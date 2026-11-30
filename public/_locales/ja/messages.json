@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "FrilLens"
+  },
+  "extensionDescription": {
+    "message": "フロントエンドの描画リソースを検査・デバッグします。"
+  },
+  "panelDescription": {
+    "message": "フロントエンド描画開発者ツール"
+  },
+  "panelStatus": {
+    "message": "初期開発段階です。リソース検査機能はまだ利用できません。"
+  }
+}

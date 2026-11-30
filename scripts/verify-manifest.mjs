@@ -1,0 +1,24 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+
+const dir = ".output/chrome-mv3";
+const manifest = JSON.parse(readFileSync(`${dir}/manifest.json`, "utf8"));
+assert.equal(manifest.manifest_version, 3);
+assert.equal(manifest.default_locale, "en");
+assert.equal(manifest.devtools_page, "devtools.html");
+for (const key of [
+  "permissions",
+  "optional_permissions",
+  "host_permissions",
+  "optional_host_permissions",
+  "content_scripts",
+  "web_accessible_resources",
+]) {
+  assert.equal(manifest[key]?.length ?? 0, 0, `Unexpected ${key}`);
+}
+assert.equal(manifest.background, undefined, "Unexpected background script");
+assert.ok(existsSync(`${dir}/panel.html`));
+for (const locale of ["en", "ko", "ja"]) {
+  assert.ok(existsSync(`${dir}/_locales/${locale}/messages.json`));
+}
+console.log("Manifest and locale verification passed.");

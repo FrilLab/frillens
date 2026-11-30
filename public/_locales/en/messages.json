@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "FrilLens"
+  },
+  "extensionDescription": {
+    "message": "Inspect and debug frontend rendering resources."
+  },
+  "panelDescription": {
+    "message": "Frontend rendering developer tools"
+  },
+  "panelStatus": {
+    "message": "Development scaffold. Resource inspection is not available yet."
+  }
+}
