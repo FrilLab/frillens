@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "FrilLens"
+  },
+  "extensionDescription": {
+    "message": "프론트엔드 렌더링 리소스를 검사하고 디버깅합니다."
+  },
+  "panelDescription": {
+    "message": "프론트엔드 렌더링 개발자 도구"
+  },
+  "panelStatus": {
+    "message": "초기 개발 단계입니다. 리소스 검사 기능은 아직 제공되지 않습니다."
+  }
+}

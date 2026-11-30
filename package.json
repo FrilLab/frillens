@@ -1,0 +1,37 @@
+{
+  "name": "frillens",
+  "version": "0.1.0",
+  "packageManager": "pnpm@12.21.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Frontend rendering resource inspector and developer tools.",
+  "scripts": {
+    "dev": "wxt",
+    "build": "wxt build",
+    "zip": "wxt zip",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "typecheck": "wxt prepare && tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "verify:manifest": "node scripts/verify-manifest.mjs"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwindcss": "4.3.5",
+    "wxt": "0.21.5"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/chrome": "0.3.9",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@wxt-dev/module-react": "1.2.2",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  },
+  "type": "module"
+}
