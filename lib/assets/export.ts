@@ -8,8 +8,9 @@ export function exportName(asset: Asset, blob: Blob): string {
     imageFormat(blob.type) ??
     textureFormat(blob.type) ??
     modelFormat(blob.type);
-  if (asset.format !== "unknown" || !format) return asset.name;
-  return `${asset.name}.${format === "jpeg" ? "jpg" : format}`;
+  if (!format || asset.format === format) return asset.name;
+  const stem = asset.name.replace(/\.(?:png|jpe?g|webp|avif|gif|svg|ktx2|hdr|glb|gltf|unknown)$/i, "");
+  return `${stem}.${format === "jpeg" ? "jpg" : format}`;
 }
 
 export async function assertExportable(blob: Blob): Promise<void> {

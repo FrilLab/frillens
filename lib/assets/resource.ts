@@ -23,6 +23,7 @@ export function assetFilename(url: URL, format: Asset["format"]): string {
   const last = url.pathname.split("/").pop() || "image";
   const safe = last.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80);
   const stem = safe.replace(/\.[^.]*$/, "").replace(/^\.+/, "") || "image";
+  if (format === "unknown") return `asset-${stem}`;
   return `asset-${stem}.${format === "jpeg" ? "jpg" : format}`;
 }
 

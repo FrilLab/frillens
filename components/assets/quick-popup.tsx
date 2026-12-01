@@ -2,13 +2,12 @@ import {
   Check,
   Copy,
   Download,
-  Image as ImageIcon,
   RefreshCw,
   ScanLine,
   Search,
   Trash2,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { exportName, saveBlobUrl } from "../../lib/assets/export";
 import {
   createPopupSession,
@@ -20,6 +19,7 @@ import { MAX_BATCH_FILES } from "../../lib/assets/zip";
 import type { Asset, AssetCategory } from "../../types/asset";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { AssetThumbnail } from "./asset-thumbnail";
 import { BatchDownload } from "./batch-download";
 
 type QuickFilter = "all" | Exclude<AssetCategory, "model">;
@@ -54,7 +54,9 @@ export function QuickPopup() {
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState<QuickFilter>("all");
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<Asset | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [external, setExternal] = useState(false);
+  const selected = state.assets.find((asset) => asset.id === selectedId);
   const [batchIds, setBatchIds] = useState<number[]>([]);
   const [preview, setPreview] = useState<string | null>(null);
   const [svgCode, setSvgCode] = useState("");
@@ -72,7 +74,7 @@ export function QuickPopup() {
     revision.current += 1;
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
     previewUrl.current = null;
-    setSelected(null);
+    setSelectedId(null);
     setPreview(null);
     setSvgCode("");
     setSvgCopied(false);
@@ -89,7 +91,7 @@ export function QuickPopup() {
         revision.current += 1;
         if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
         previewUrl.current = null;
-        setSelected(null);
+        setSelectedId(null);
         setBatchIds([]);
         setPreview(null);
         setSvgCode("");
@@ -101,7 +103,7 @@ export function QuickPopup() {
       }
     });
     session.current = instance;
-    void instance.getTabHost();
+    void instance.getTabHost().catch(() => {});
     return () => {
       if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
       previewUrl.current = null;
@@ -110,13 +112,20 @@ export function QuickPopup() {
     };
   }, []);
 
-  async function runInspect() {
+  const readAsset = useCallback(
+    (asset: Asset) =>
+      session.current?.read(asset) ?? Promise.reject(new Error("unavailable")),
+    [],
+  );
+
+  async function runInspect(includeExternal = false) {
     if (!session.current || busy) return;
     resetPreview();
     setBatchIds([]);
     setBusy(true);
     try {
-      await session.current.inspect();
+      setExternal(includeExternal);
+      await session.current.inspect(includeExternal);
     } finally {
       setBusy(false);
     }
@@ -125,6 +134,7 @@ export function QuickPopup() {
   function clearAll() {
     resetPreview();
     setBatchIds([]);
+    setExternal(false);
     session.current?.clear();
   }
 
@@ -132,7 +142,7 @@ export function QuickPopup() {
     const current = ++revision.current;
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
     previewUrl.current = null;
-    setSelected(asset);
+    setSelectedId(asset.id);
     setPreview(null);
     setSvgCode("");
     setSvgCopied(false);
@@ -176,7 +186,7 @@ export function QuickPopup() {
   );
 
   return (
-    <main className="w-[380px] max-h-[580px] overflow-y-auto space-y-2.5 p-3">
+    <main className="w-[400px] max-h-[580px] overflow-y-auto space-y-2.5 p-3">
       <header className="flex items-center justify-between gap-2 border-b border-border pb-2">
         <div className="min-w-0">
           <h1 className="text-sm font-semibold leading-tight">
@@ -202,14 +212,14 @@ export function QuickPopup() {
             type="button"
             size="sm"
             disabled={busy || !state.supported}
-            onClick={() => void runInspect()}
+            onClick={() => void runInspect(external)}
           >
             {state.scanned ? (
               <RefreshCw size={13} aria-hidden="true" />
             ) : (
               <ScanLine size={13} aria-hidden="true" />
             )}
-            {msg(state.scanned ? "rescan" : "popupInspectTab")}
+            {msg(state.scanned ? "popupRefresh" : "popupInspectTab")}
           </Button>
         </div>
       </header>
@@ -273,6 +283,17 @@ export function QuickPopup() {
             ))}
           </div>
 
+          {!external && state.assets.some((asset) => !canReadAsset(asset)) && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void runInspect(true)}
+            >
+              {msg("popupExternalOptIn")}
+            </Button>
+          )}
           {state.assets.length > 0 && (
             <BatchDownload
               selected={state.assets.filter((asset) =>
@@ -280,10 +301,7 @@ export function QuickPopup() {
               )}
               visible={visible.filter(canReadAsset)}
               onSelect={setBatchIds}
-              read={(asset) =>
-                session.current?.read(asset) ??
-                Promise.reject(new Error("unavailable"))
-              }
+              read={readAsset}
             />
           )}
 
@@ -292,14 +310,14 @@ export function QuickPopup() {
               {msg("noAssets")}
             </p>
           ) : (
-            <ul className="max-h-48 space-y-1 overflow-y-auto pr-0.5">
+            <ul className="grid max-h-72 grid-cols-2 gap-2 overflow-y-auto pr-0.5">
               {visible.map((asset) => {
                 const readable = canReadAsset(asset);
                 return (
-                  <li key={asset.id} className="flex items-center gap-1.5">
+                  <li key={asset.id} className="relative min-w-0">
                     <input
                       type="checkbox"
-                      className="accent-[#1186ce]"
+                      className="absolute top-2 left-2 z-10 accent-[#1186ce]"
                       aria-label={`${msg("selectAsset")} ${asset.name}`}
                       checked={batchIds.includes(asset.id)}
                       disabled={
@@ -320,31 +338,25 @@ export function QuickPopup() {
                       type="button"
                       aria-pressed={selected?.id === asset.id}
                       onClick={() => void selectAsset(asset)}
-                      className={`flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      className={`flex w-full min-w-0 flex-col gap-1 rounded-md border p-1.5 text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                         selected?.id === asset.id
                           ? "border-[#1186ce] bg-accent"
                           : "border-border hover:bg-accent"
                       }`}
                     >
-                      <span className="flex min-w-0 items-center gap-1.5">
-                        <ImageIcon
-                          size={12}
-                          className="shrink-0 text-muted"
-                          aria-hidden="true"
-                        />
-                        <span
-                          className="truncate font-medium"
-                          title={asset.name}
-                        >
-                          {asset.name}
-                        </span>
+                      <AssetThumbnail asset={asset} read={readAsset} />
+                      <span className="w-full truncate font-medium" title={asset.name}>
+                        {asset.name}
                       </span>
-                      <span className="shrink-0 text-[11px] text-muted">
-                        {asset.format.toUpperCase()}
+                      <span className="w-full truncate text-[11px] text-muted">
+                        {asset.format === "unknown"
+                          ? msg("popupTypePending")
+                          : asset.format.toUpperCase()}
+                        {asset.formatConfidence === "inferred" ? " ?" : ""}
                         {asset.dimensions
                           ? ` · ${asset.dimensions.width}×${asset.dimensions.height}`
                           : ""}
-                        {!readable ? ` · ${msg("metadataOnlyTag")}` : ""}
+                        {asset.size !== null ? ` · ${sizeLabel(asset.size)}` : ""}
                       </span>
                     </button>
                   </li>
@@ -360,8 +372,8 @@ export function QuickPopup() {
                   {selected.name}
                 </span>
                 <span className="shrink-0 text-[11px] text-muted">
-                  {sizeLabel(selected.size)}
-                  {dimensions ? ` · ${dimensions}` : ""}
+                  {selected.size !== null ? sizeLabel(selected.size) : ""}
+                  {dimensions ? `${selected.size !== null ? " · " : ""}${dimensions}` : ""}
                 </span>
               </div>
 
@@ -457,9 +469,11 @@ export function QuickPopup() {
         </>
       )}
 
-      <p className="border-t border-border pt-2 text-[11px] text-muted">
-        {msg("popupDevtoolsHint")}
-      </p>
+      <details className="border-t border-border pt-2 text-[11px] text-muted">
+        <summary className="cursor-pointer">{msg("popupHelp")}</summary>
+        <p className="mt-1">{msg("popupDevtoolsHint")}</p>
+        <p className="mt-1">{msg("popupExternalExplanation")}</p>
+      </details>
     </main>
   );
 }

@@ -62,3 +62,7 @@ Design follows [FrilLab Design Principles](https://github.com/FrilLab/.github/bl
 - **GPU Inspector:** read-only `<canvas>` & Canvas 2D / WebGL / WebGL2 / WebGPU capability inspection, measured main-thread rAF cadence, explicit reversible 15s opt-in draw/resource counter capture, and JSON diagnostic export.
 
 Run `pnpm fixture` for the [real Chrome test checklist](docs/ASSET_TESTING.md).
+
+### Visual Quick Mode
+
+Open the toolbar popup and select **Scan images**. Visible results display thumbnails; select one for its original preview, SVG source or download. Extensionless URLs remain candidates until actual content confirms the type. For external images choose **Load external previews** explicitly; normal CORS still applies, so some images remain inaccessible. No new browser permissions are requested. Use DevTools for recorded responses and deeper analysis.

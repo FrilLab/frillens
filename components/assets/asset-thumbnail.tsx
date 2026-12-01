@@ -1,0 +1,126 @@
+import { Image as ImageIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+
+import type { Asset } from "../../types/asset";
+
+// At most two full-size reads/decodes at once. Only a small, static
+// raster thumbnail is retained; animated originals remain in detail/export.
+const pending: (() => Promise<void>)[] = [];
+let running = 0;
+
+function pump() {
+  while (running < 2 && pending.length) {
+    const job = pending.shift();
+    if (!job) break;
+    running += 1;
+    void job().finally(() => {
+      running -= 1;
+      pump();
+    });
+  }
+}
+
+function enqueue(job: () => Promise<void>) {
+  pending.push(job);
+  pump();
+  return () => {
+    const index = pending.indexOf(job);
+    if (index >= 0) pending.splice(index, 1);
+  };
+}
+
+async function thumbnail(blob: Blob): Promise<Blob> {
+  const url = URL.createObjectURL(blob);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const { naturalWidth: width, naturalHeight: height } = image;
+    if (!width || !height || width * height > 40_000_000) {
+      throw new Error("dimensions");
+    }
+    const ratio = Math.min(1, 180 / width, 120 / height);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width * ratio));
+    canvas.height = Math.max(1, Math.round(height * ratio));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("unavailable");
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((value) => {
+        if (value) resolve(value);
+        else reject(new Error("unavailable"));
+      }, "image/png");
+    });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export function AssetThumbnail({
+  asset,
+  read,
+}: {
+  asset: Asset;
+  read: (asset: Asset) => Promise<Blob>;
+}) {
+  const ref = useRef<HTMLSpanElement | null>(null);
+  const [src, setSrc] = useState("");
+  const [failed, setFailed] = useState(false);
+  const readable = asset.readable === true;
+  const id = asset.id;
+  const latest = useRef(asset);
+  latest.current = asset;
+
+  useEffect(() => {
+    if (!readable || !ref.current) return;
+    let cancelled = false;
+    let url = "";
+    let cancelQueued: (() => void) | undefined;
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      cancelQueued = enqueue(async () => {
+        if (cancelled || latest.current.id !== id) return;
+        try {
+          const blob = await read(latest.current);
+          if (cancelled) return;
+          const small = await thumbnail(blob);
+          if (cancelled) return;
+          url = URL.createObjectURL(small);
+          setSrc(url);
+        } catch {
+          if (!cancelled) setFailed(true);
+        }
+      });
+    });
+    observer.observe(ref.current);
+    return () => {
+      cancelled = true;
+      observer.disconnect();
+      cancelQueued?.();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [id, readable, read]);
+
+  const status = !readable
+    ? "popupExternalBlocked"
+    : failed
+      ? "previewUnavailable"
+      : "previewLoading";
+  return (
+    <span
+      ref={ref}
+      className="flex aspect-[3/2] w-full items-center justify-center overflow-hidden rounded-sm bg-accent"
+    >
+      {src ? (
+        <img src={src} alt="" className="h-full w-full object-contain" />
+      ) : (
+        <span className="flex flex-col items-center gap-1 p-1 text-center text-[10px] text-muted">
+          <ImageIcon size={18} aria-hidden="true" />
+          {chrome.i18n.getMessage(status)}
+        </span>
+      )}
+    </span>
+  );
+}

@@ -19,3 +19,5 @@
 - Add Motion Inspector, Shader Inspector, and GPU Inspector DevTools views, extend synthetic loopback fixtures, and record real Chrome browser verification.
 
 No release has been published.
+
+- Improve Quick Mode with a visual thumbnail grid, extensionless image candidates, verified type/size updates, and opt-in ordinary-CORS external preview reads.

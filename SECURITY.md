@@ -41,3 +41,7 @@ See [PRIVACY.md](PRIVACY.md).
 - Motion inspector: read-only CSS/WAAPI inspection via `getAnimations()` and accessible stylesheets; no page mutation.
 - Shader inspector: MIME/path-hinted network shaders and `<script>` shader tags parsed as bounded plain text (up to 256 KiB each / 2 MiB session); optional page-scoped runtime `shaderSource`/`createShaderModule` hook is off by default, explicitly initiated, 2-minute TTL, reversible, and uninstalled on stop/navigation.
 - GPU inspector: read-only canvas scan never creates rendering contexts; optional rAF timing measures main-thread cadence only; opt-in draw/resource counter capture is explicitly initiated, 15s / 120-frame cap, reversible, and uninstalled on stop/navigation without copying buffer/texture bytes.
+
+## Visual Popup preview controls
+
+Thumbnail reads are user-initiated by Scan images and limited to visible items with two concurrent thumbnail jobs, the existing body-size limits, and reduced raster thumbnails. Original SVG is validated before rendering, never injected as markup. External image requests are a separate session opt-in, obey normal page CORS, omit credentials and referrers, reject redirects and are restricted to observed URLs from the inspected document. No permission changes. Actual browser verification of CORS, lifecycle and preview failure cases is required.
