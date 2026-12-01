@@ -12,6 +12,69 @@
     "message": "Asset Explorer"
   },
   "assetExplorerStatus": {
-    "message": "Asset inspection is planned. This panel does not collect resources yet."
+    "message": "Inspection is stopped."
+  },
+  "startInspection": {
+    "message": "Start"
+  },
+  "stopInspection": {
+    "message": "Stop"
+  },
+  "inspectionHint": {
+    "message": "Inspect loaded images in this DevTools tab. Open DevTools before loading the page, then start inspection. Stops on navigation or after 10 minutes."
+  },
+  "searchAssets": {
+    "message": "Search assets"
+  },
+  "filterAll": {
+    "message": "All"
+  },
+  "filterImage": {
+    "message": "Images"
+  },
+  "filterGif": {
+    "message": "GIF"
+  },
+  "filterSvg": {
+    "message": "SVG"
+  },
+  "assetCount": {
+    "message": "Assets: $1"
+  },
+  "inspectionActive": {
+    "message": "Inspecting"
+  },
+  "inspectionIdle": {
+    "message": "Stopped"
+  },
+  "noAssets": {
+    "message": "No supported images found. Try loading more images on the page."
+  },
+  "assetLimit": {
+    "message": "200 asset limit reached."
+  },
+  "sizeUnknown": {
+    "message": "Unknown size"
+  },
+  "previewTitle": {
+    "message": "Preview"
+  },
+  "selectAsset": {
+    "message": "Select an asset to preview."
+  },
+  "previewLoading": {
+    "message": "Loading preview…"
+  },
+  "assetTooLarge": {
+    "message": "Preview requires a known size of 5 MB or less."
+  },
+  "previewUnavailable": {
+    "message": "Preview unavailable or unsupported image content."
+  },
+  "downloadAsset": {
+    "message": "Download"
+  },
+  "exportNotice": {
+    "message": "Save only assets you have permission to use."
   }
 }

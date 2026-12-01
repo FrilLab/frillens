@@ -6,3 +6,9 @@ export interface AssetClassification {
   format: AssetFormat;
   category: AssetCategory;
 }
+
+export interface Asset extends AssetClassification {
+  id: number;
+  name: string;
+  size: number | null;
+}

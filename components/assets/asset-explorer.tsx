@@ -1,12 +1,219 @@
+import { Download, Image, Search, ScanLine } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { createInspectionSession } from "../../lib/assets/devtools";
+import type { InspectionSession } from "../../lib/assets/devtools";
+import { canReadAsset, MAX_ASSETS } from "../../lib/assets/resource";
+import type { Asset, AssetCategory } from "../../types/asset";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+
+type Filter = "all" | AssetCategory;
+const filters: { key: Filter; label: string }[] = [
+  { key: "all", label: "filterAll" },
+  { key: "image", label: "filterImage" },
+  { key: "animation", label: "filterGif" },
+  { key: "vector", label: "filterSvg" },
+];
+const message = (key: string, substitution?: string) =>
+  chrome.i18n.getMessage(key, substitution);
+
+function sizeLabel(size: number | null) {
+  if (size === null) return message("sizeUnknown");
+  return new Intl.NumberFormat(chrome.i18n.getUILanguage(), {
+    style: "unit",
+    unit: "kilobyte",
+    unitDisplay: "short",
+    maximumFractionDigits: 1,
+  }).format(size / 1024);
+}
+
 export function AssetExplorer() {
+  const [assets, setAssets] = useState<Asset[]>([]);
+  const [active, setActive] = useState(false);
+  const [filter, setFilter] = useState<Filter>("all");
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<Asset | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [dimensions, setDimensions] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
+  const session = useRef<InspectionSession | null>(null);
+  const previewUrl = useRef<string | null>(null);
+  const revision = useRef(0);
+
+  useEffect(() => {
+    const instance = createInspectionSession(setAssets, (running) => {
+      setActive(running);
+      if (!running) {
+        revision.current += 1;
+        if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+        previewUrl.current = null;
+        setSelected(null);
+        setPreview(null);
+        setDimensions("");
+        setLoading(false);
+        setError(false);
+      }
+    });
+    session.current = instance;
+    return () => {
+      instance.dispose();
+      session.current = null;
+    };
+  }, []);
+
+  async function select(asset: Asset) {
+    const current = ++revision.current;
+    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+    previewUrl.current = null;
+    setSelected(asset);
+    setPreview(null);
+    setDimensions("");
+    setError(false);
+    setLoading(false);
+    if (!canReadAsset(asset) || !session.current) return;
+
+    setLoading(true);
+    try {
+      const blob = await session.current.read(asset);
+      if (current !== revision.current) return;
+      const url = URL.createObjectURL(blob);
+      previewUrl.current = url;
+      setPreview(url);
+    } catch {
+      if (current === revision.current) setError(true);
+    } finally {
+      if (current === revision.current) setLoading(false);
+    }
+  }
+
+  function download() {
+    if (!selected || !preview || error || !dimensions) return;
+    const link = document.createElement("a");
+    link.href = preview;
+    link.download = selected.name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+  }
+
+  const visible = assets.filter(
+    (asset) =>
+      (filter === "all" || asset.category === filter) &&
+      `${asset.name} ${asset.format}`.toLowerCase().includes(query.trim().toLowerCase()),
+  );
+
   return (
-    <section className="space-y-2 rounded-lg border border-current/15 p-4">
-      <h2 className="text-base font-medium">
-        {chrome.i18n.getMessage("assetExplorerTitle")}
-      </h2>
-      <p className="text-sm opacity-70">
-        {chrome.i18n.getMessage("assetExplorerStatus")}
-      </p>
+    <section className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+        <h2 className="font-medium">{message("assetExplorerTitle")}</h2>
+        <Button
+          type="button"
+          size="sm"
+          variant={active ? "outline" : "default"}
+          onClick={() => {
+            if (active) session.current?.stop();
+            else session.current?.start();
+          }}
+        >
+          <ScanLine size={14} aria-hidden="true" />
+          {message(active ? "stopInspection" : "startInspection")}
+        </Button>
+      </div>
+      <p className="text-xs text-muted">{message("inspectionHint")}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-36 flex-1">
+          <Search className="pointer-events-none absolute top-2 left-2 text-muted" size={14} aria-hidden="true" />
+          <Input
+            className="w-full pl-7"
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            aria-label={message("searchAssets")}
+            placeholder={message("searchAssets")}
+          />
+        </div>
+        <div className="flex flex-wrap gap-1">
+          {filters.map((item) => (
+            <Button
+              key={item.key}
+              type="button"
+              size="sm"
+              variant={filter === item.key ? "outline" : "ghost"}
+              className={filter === item.key ? "border-[#1186ce] text-foreground" : "text-muted"}
+              aria-pressed={filter === item.key}
+              onClick={() => setFilter(item.key)}
+            >
+              {message(item.label)}
+            </Button>
+          ))}
+        </div>
+      </div>
+      <div className="flex items-center justify-between text-xs text-muted" role="status">
+        <span>{message("assetCount", String(visible.length))}</span>
+        <span>{message(active ? "inspectionActive" : "inspectionIdle")}</span>
+      </div>
+      {assets.length >= MAX_ASSETS && <p className="text-xs text-muted">{message("assetLimit")}</p>}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <div className="min-w-0">
+          {visible.length === 0 ? (
+            <p className="py-8 text-center text-sm text-muted">{message(active ? "noAssets" : "assetExplorerStatus")}</p>
+          ) : (
+            <ul className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2">
+              {visible.map((asset) => (
+                <li key={asset.id} className="min-w-0">
+                  <button
+                    type="button"
+                    aria-pressed={selected?.id === asset.id}
+                    className={`flex w-full min-w-0 flex-col gap-1 rounded-md border p-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected?.id === asset.id ? "border-[#1186ce]" : "border-border hover:bg-accent"}`}
+                    onClick={() => void select(asset)}
+                  >
+                    <span className="flex items-center justify-between gap-1 text-xs text-muted">
+                      <Image size={14} aria-hidden="true" />
+                      {asset.format.toUpperCase()}
+                    </span>
+                    <span className="truncate text-xs font-medium" title={asset.name}>{asset.name}</span>
+                    <span className="text-xs text-muted">{sizeLabel(asset.size)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="min-w-0 space-y-2 border-t border-border pt-3 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-4">
+          <h3 className="font-medium">{message("previewTitle")}</h3>
+          {!selected ? (
+            <p className="py-6 text-sm text-muted">{message("selectAsset")}</p>
+          ) : (
+            <>
+              <p className="break-all text-xs text-muted">{selected.name}</p>
+              {loading && <p role="status" className="py-6 text-sm text-muted">{message("previewLoading")}</p>}
+              {!canReadAsset(selected) && <p className="text-sm text-muted">{message("assetTooLarge")}</p>}
+              {error && <p role="status" className="text-sm text-muted">{message("previewUnavailable")}</p>}
+              {preview && !error && (
+                <img
+                  src={preview}
+                  alt={message("previewTitle")}
+                  className="max-h-80 w-full rounded-sm bg-accent object-contain"
+                  onLoad={(event) => {
+                    const image = event.currentTarget;
+                    setDimensions(`${image.naturalWidth} × ${image.naturalHeight}`);
+                  }}
+                  onError={() => setError(true)}
+                />
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-muted">{dimensions}</span>
+                <Button type="button" size="sm" variant="outline" disabled={!preview || error || !dimensions} onClick={download}>
+                  <Download size={14} aria-hidden="true" />
+                  {message("downloadAsset")}
+                </Button>
+              </div>
+              <p className="text-xs text-muted">{message("exportNotice")}</p>
+            </>
+          )}
+        </div>
+      </div>
     </section>
   );
 }

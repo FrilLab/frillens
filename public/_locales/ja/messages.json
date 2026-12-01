@@ -12,6 +12,69 @@
     "message": "アセットエクスプローラー"
   },
   "assetExplorerStatus": {
-    "message": "アセット検査は今後の機能です。現在はリソースを収集しません。"
+    "message": "検査は停止中です。"
+  },
+  "startInspection": {
+    "message": "開始"
+  },
+  "stopInspection": {
+    "message": "停止"
+  },
+  "inspectionHint": {
+    "message": "現在の DevTools タブで読み込まれた画像を検査します。ページの読み込み前に DevTools を開いてください。ページ移動時または10分後に停止します。"
+  },
+  "searchAssets": {
+    "message": "アセット検索"
+  },
+  "filterAll": {
+    "message": "すべて"
+  },
+  "filterImage": {
+    "message": "画像"
+  },
+  "filterGif": {
+    "message": "GIF"
+  },
+  "filterSvg": {
+    "message": "SVG"
+  },
+  "assetCount": {
+    "message": "アセット: $1"
+  },
+  "inspectionActive": {
+    "message": "検査中"
+  },
+  "inspectionIdle": {
+    "message": "停止中"
+  },
+  "noAssets": {
+    "message": "対応画像が見つかりません。ページで画像を追加で読み込んでください。"
+  },
+  "assetLimit": {
+    "message": "200件の上限に達しました。"
+  },
+  "sizeUnknown": {
+    "message": "サイズ不明"
+  },
+  "previewTitle": {
+    "message": "プレビュー"
+  },
+  "selectAsset": {
+    "message": "アセットを選択してください。"
+  },
+  "previewLoading": {
+    "message": "読み込み中…"
+  },
+  "assetTooLarge": {
+    "message": "サイズが判明している5MB以下のファイルのみプレビューできます。"
+  },
+  "previewUnavailable": {
+    "message": "プレビューできないか、非対応の画像です。"
+  },
+  "downloadAsset": {
+    "message": "ダウンロード"
+  },
+  "exportNotice": {
+    "message": "使用許可のあるアセットのみ保存してください。"
   }
 }
