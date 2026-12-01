@@ -82,7 +82,9 @@ export function BatchDownload({
         }
       }
       if (result.failed || !result.zip) {
-        setStatus(msg("batchResult", [String(result.count), String(result.failed)]));
+        setStatus(
+          msg("batchResult", [String(result.count), String(result.failed)]),
+        );
       }
     } catch {
       if (current === revision.current) setStatus(msg("batchDownloadFailed"));
@@ -124,7 +126,11 @@ export function BatchDownload({
           onClick={() => void download()}
         >
           {busy ? (
-            <LoaderCircle size={13} className="animate-spin" aria-hidden="true" />
+            <LoaderCircle
+              size={13}
+              className="animate-spin"
+              aria-hidden="true"
+            />
           ) : (
             <Download size={13} aria-hidden="true" />
           )}

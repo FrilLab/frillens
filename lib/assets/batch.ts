@@ -7,7 +7,10 @@ import {
   type ZipEntry,
 } from "./zip";
 
-export function batchSelection(visible: readonly number[], selected: readonly number[]) {
+export function batchSelection(
+  visible: readonly number[],
+  selected: readonly number[],
+) {
   const ids = [...new Set(visible)].slice(0, MAX_BATCH_FILES);
   const all = ids.length > 0 && ids.every((id) => selected.includes(id));
   return { ids, all, partial: selected.length > 0 && !all };
