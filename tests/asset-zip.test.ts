@@ -13,8 +13,10 @@ describe("bounded asset ZIP", () => {
   });
 
   it("uses flat unique names and valid ZIP headers", async () => {
-    expect(safeZipName("../../a.gif", 0)).toBe("1-a.gif");
-    expect(safeZipName("a.gif", 1)).toBe("2-a.gif");
+    const names = new Set<string>();
+    expect(safeZipName("../../a.gif", names)).toBe("a.gif");
+    expect(safeZipName("a.gif", names)).toBe("a-2.gif");
+    expect(safeZipName("A.gif", names)).toBe("A-3.gif");
     const bytes = new TextEncoder().encode("GIF89a");
     const zip = createAssetZip([
       { name: "a.gif", bytes },
@@ -25,8 +27,8 @@ describe("bounded asset ZIP", () => {
     expect(view.getUint32(view.byteLength - 22, true)).toBe(0x06054b50);
     expect(view.getUint16(view.byteLength - 12, true)).toBe(2);
     const text = new TextDecoder().decode(await zip.arrayBuffer());
-    expect(text).toContain("1-a.gif");
-    expect(text).toContain("2-a.gif");
+    expect(text).toContain("a.gif");
+    expect(text).toContain("a-2.gif");
   });
 
   it("rejects empty selection and enforces file and byte limits", () => {

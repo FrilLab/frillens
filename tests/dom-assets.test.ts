@@ -16,7 +16,7 @@ describe("DOM asset metadata", () => {
       url: "https://example.test/hero.webp?x=1",
       source: "background",
       classification: { format: "webp", category: "image" },
-      name: "asset-hero.webp",
+      name: "hero.webp",
     });
   });
 

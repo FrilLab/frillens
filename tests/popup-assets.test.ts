@@ -128,9 +128,9 @@ describe("Quick Mode popup session", () => {
     expect(current?.host).toBe("example.test");
     expect(current?.assets).toHaveLength(4);
 
-    const sameOrigin = current?.assets.find((a) => a.name === "asset-logo.png");
+    const sameOrigin = current?.assets.find((a) => a.name === "logo.png");
     const crossOrigin = current?.assets.find(
-      (a) => a.name === "asset-remote.png",
+      (a) => a.name === "remote.png",
     );
     const dataAsset = current?.assets.find((a) => a.sources.includes("data"));
     const inlineSvg = current?.assets.find((a) => a.sources.includes("inline"));
@@ -190,7 +190,7 @@ describe("Quick Mode popup session", () => {
     expect(current?.assets[0]).toMatchObject({
       format: "png",
       formatConfidence: "confirmed",
-      name: "asset-123.png",
+      name: "123.png",
       size: expect.any(Number),
     });
     session.dispose();

@@ -61,3 +61,5 @@ Scan the synthetic progress-fixture in both Popup and DevTools. Confirm its CSS-
 ## Design SVG regression
 
 Scan the 142×142 synthetic design with gradient, mask, multiply blend and bounded local shadow primitives in both views. Confirm the SVG renders; download and independently open it. External filter URLs, feImage, scripts, oversized regions and blur values must remain rejected. Actual Chrome QA remains required.
+
+A network URL ending in `wood.svg` must display and save as `wood.svg`, ignoring query strings. ZIP entries preserve safe original names and suffix only collisions (including case-insensitive collisions).

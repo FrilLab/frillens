@@ -17,10 +17,21 @@ export function crc32(bytes: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-export function safeZipName(name: string, index: number): string {
+export function safeZipName(name: string, used: Set<string>): string {
   const leaf = name.split(/[\\/]/).pop() || "asset";
   const safe = leaf.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 100);
-  return `${index + 1}-${safe.replace(/^\.+/, "") || "asset"}`;
+  const base = safe.replace(/^\.+/, "") || "asset";
+  const dot = base.lastIndexOf(".");
+  const stem = dot > 0 ? base.slice(0, dot) : base;
+  const ext = dot > 0 ? base.slice(dot) : "";
+  let unique = base;
+  let suffix = 2;
+  while (used.has(unique.toLowerCase())) {
+    unique = `${stem}-${suffix}${ext}`;
+    suffix += 1;
+  }
+  used.add(unique.toLowerCase());
+  return unique;
 }
 
 // ZIP32 stored entries only: no compression dependency, no paths, bounded size.
@@ -33,10 +44,11 @@ export function createAssetZip(entries: ZipEntry[]): Blob {
   let directorySize = 0;
   const parts: BlobPart[] = [];
   const directory: BlobPart[] = [];
-  for (const [index, entry] of entries.entries()) {
+  const names = new Set<string>();
+  for (const entry of entries) {
     total += entry.bytes.length;
     if (total > MAX_BATCH_BYTES) throw new Error("byte limit");
-    const name = new TextEncoder().encode(safeZipName(entry.name, index));
+    const name = new TextEncoder().encode(safeZipName(entry.name, names));
     const checksum = crc32(entry.bytes);
     const local = new Uint8Array(30);
     const lv = new DataView(local.buffer);

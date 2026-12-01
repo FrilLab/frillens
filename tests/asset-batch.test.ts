@@ -49,7 +49,7 @@ describe("one-step ZIP construction", () => {
     expect(result).toMatchObject({ count: 1, failed: 1 });
     expect(result?.zip?.type).toBe("application/zip");
     const bytes = await result?.zip?.arrayBuffer();
-    expect(new TextDecoder().decode(bytes)).toContain("1-image-1.gif");
+    expect(new TextDecoder().decode(bytes)).toContain("image-1.gif");
   });
 
   it("does not produce a ZIP when all reads fail", async () => {
