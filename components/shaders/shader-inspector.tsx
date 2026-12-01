@@ -239,7 +239,11 @@ export function ShaderInspector() {
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-[11px] text-muted">
-                      <span>{msg(`shaderSource_${item.sourceKind}`)}</span>
+                      <span>
+                        {msg(
+                          `shaderSource_${item.sourceKind.replace("-", "_")}`,
+                        )}
+                      </span>
                       <span>
                         {item.size === null
                           ? msg("sizeUnknown")

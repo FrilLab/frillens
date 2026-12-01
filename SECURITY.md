@@ -34,5 +34,10 @@ See [PRIVACY.md](PRIVACY.md).
 - Data URLs: image MIME allowlist, 128 KiB encoded per item, 1 MiB local reference budget, validation of decoded bytes.
 - Blob URLs: observed rendering reference, strict HTTP-origin blob syntax and same document origin check; bounded stream (5 MiB), temporary page-local job, timeout and cleanup. The inspected page context is untrusted; validate all returned bytes again. No remote HTTP replay.
 - ZIP: sequential validation, at most 20 files / 25 MiB; flat unique names, stored entries only, cancellation and temporary object URL cleanup.
-- GLB/glTF: bounded structural metadata parsing, version/length/chunk/index checks, no renderer or external URI fetch. This is not complete glTF schema validation.
-- Element inspector: fixed read-only expression, bounded allowlisted visual properties and matching declarations, no input values, text or URL-bearing styles. Code is rendered as text; no automatic execution or original source recovery.
+- GLB/glTF: bounded structural metadata parsing, version/length/chunk/index/buffer checks, no renderer or external URI fetch. This is not complete glTF schema validation.
+- KTX2/HDR textures: header-only dimension/format parsing, bounded to 5 MiB; no GPU decompression.
+- Element inspector: fixed read-only expression, bounded allowlisted visual properties, custom properties, parent inherited styles, and matching declarations, no input values, text or URL-bearing styles. Code is rendered as text; no automatic execution or original source recovery.
+- Quick Mode popup: uses `activeTab` and `scripting` permissions only upon explicit user initiation on HTTP/HTTPS pages. Same-origin resources are read with `credentials: "omit"` on explicit selection/export; cross-origin resources remain metadata-only without host permissions.
+- Motion inspector: read-only CSS/WAAPI inspection via `getAnimations()` and accessible stylesheets; no page mutation.
+- Shader inspector: MIME/path-hinted network shaders and `<script>` shader tags parsed as bounded plain text (up to 256 KiB each / 2 MiB session); optional page-scoped runtime `shaderSource`/`createShaderModule` hook is off by default, explicitly initiated, 2-minute TTL, reversible, and uninstalled on stop/navigation.
+- GPU inspector: read-only canvas scan never creates rendering contexts; optional rAF timing measures main-thread cadence only; opt-in draw/resource counter capture is explicitly initiated, 15s / 120-frame cap, reversible, and uninstalled on stop/navigation without copying buffer/texture bytes.

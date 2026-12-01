@@ -12,5 +12,10 @@
 - Add initial Data/Blob image support, bounded multi-select ZIP export, GLB/glTF metadata and texture references, and selected-element CSS inspector.
 - Add synthetic loopback browser fixture and manual acceptance checklist.
 - Add a localized toolbar usage-guide popup and verify both popup and DevTools entrypoints in the built manifest.
+- Stabilize Phase 0 defects (enable 3D model download, prevent BatchDownload focus-loss remount, serialize Blob reads, add DOM scan timeout guard).
+- Upgrade toolbar Popup to functional Quick Mode (`activeTab` + `scripting`) with search, filters, previews, SVG copy, and batch ZIP export.
+- Extend 3D/Texture Inspector with glTF buffer/accessor/extension metadata and KTX2/HDR header inspection.
+- Enhance Element Inspector with bounding coordinates, box summary, CSS custom properties, inherited styles, HTML/CSS reconstruction, and copy/save controls.
+- Add Motion Inspector, Shader Inspector, and GPU Inspector DevTools views, extend synthetic loopback fixtures, and record real Chrome browser verification.
 
 No release has been published.

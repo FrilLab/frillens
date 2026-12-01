@@ -1,22 +1,48 @@
 import { createServer } from "node:http";
 
 const images = {
-  "fixture.png": ["image/png", "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAFUlEQVR4nGMUbDvHQAgwEVQx7BUBAKO4AXWxyRojAAAAAElFTkSuQmCC"],
-  "fixture.jpg": ["image/jpeg", "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAIAAwDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDKooor7I+GP//Z"],
-  "fixture.webp": ["image/webp", "UklGRjoAAABXRUJQVlA4IC4AAAAQAgCdASoMAAgAAUAmJaACdLoB+AH4AAPIAP7rjl/9QWCsy/ew/+xmP2jP8bwA"],
-  "fixture.avif": ["image/avif", "AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAKwAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAADAAAAAgAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAM21kYXQSAAoIGAyvtEBDQaEyHRTHh4ZlAgggnlAAAADLqtUYYGkgfTwKTT+k8Mqw"],
-  "fixture.gif": ["image/gif", "R0lGODlhDAAIAIEAABGGzgAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAGQAAACwAAAAADAAIAAAIEgABCBxIsKDBgwgTKlzIsGHBgAAh+QQBGQABACwAAAAADAAIAIH/zUkAAAAAAAAAAAAIEgABCBxIsKDBgwgTKlzIsGHBgAA7"],
+  "fixture.png": [
+    "image/png",
+    "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAFUlEQVR4nGMUbDvHQAgwEVQx7BUBAKO4AXWxyRojAAAAAElFTkSuQmCC",
+  ],
+  "fixture.jpg": [
+    "image/jpeg",
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAIAAwDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDKooor7I+GP//Z",
+  ],
+  "fixture.webp": [
+    "image/webp",
+    "UklGRjoAAABXRUJQVlA4IC4AAAAQAgCdASoMAAgAAUAmJaACdLoB+AH4AAPIAP7rjl/9QWCsy/ew/+xmP2jP8bwA",
+  ],
+  "fixture.avif": [
+    "image/avif",
+    "AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAKwAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAADAAAAAgAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAM21kYXQSAAoIGAyvtEBDQaEyHRTHh4ZlAgggnlAAAADLqtUYYGkgfTwKTT+k8Mqw",
+  ],
+  "fixture.gif": [
+    "image/gif",
+    "R0lGODlhDAAIAIEAABGGzgAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAGQAAACwAAAAADAAIAAAIEgABCBxIsKDBgwgTKlzIsGHBgAAh+QQBGQABACwAAAAADAAIAIH/zUkAAAAAAAAAAAAIEgABCBxIsKDBgwgTKlzIsGHBgAA7",
+  ],
 };
-const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="#1186ce"/></svg>';
+
+const svg =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="#1186ce"/></svg>';
+
 const model = JSON.stringify({
-  asset: { version: "2.0" },
+  asset: { version: "2.0", generator: "FrilLens synthetic fixture" },
   scenes: [{ nodes: [] }],
   scene: 0,
+  buffers: [{ byteLength: 16, uri: "fixture.bin" }],
+  bufferViews: [{ buffer: 0, byteLength: 16 }],
+  accessors: [{ bufferView: 0, type: "VEC3", count: 1 }],
   images: [{ uri: "fixture.png" }],
   textures: [{ source: 0 }],
+  extensionsUsed: ["KHR_materials_unlit"],
 });
+
 const json = Buffer.from(model);
-const padded = Buffer.concat([json, Buffer.alloc((4 - json.length % 4) % 4, 32)]);
+const padded = Buffer.concat([
+  json,
+  Buffer.alloc((4 - (json.length % 4)) % 4, 32),
+]);
 const glb = Buffer.alloc(20 + padded.length);
 glb.writeUInt32LE(0x46546c67, 0);
 glb.writeUInt32LE(2, 4);
@@ -24,13 +50,60 @@ glb.writeUInt32LE(glb.length, 8);
 glb.writeUInt32LE(padded.length, 12);
 glb.writeUInt32LE(0x4e4f534a, 16);
 padded.copy(glb, 20);
+
+// Synthetic KTX2 header (80 bytes)
+const ktx2 = Buffer.alloc(80);
+Buffer.from([
+  0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a,
+]).copy(ktx2, 0);
+ktx2.writeUInt32LE(37, 12);
+ktx2.writeUInt32LE(64, 20);
+ktx2.writeUInt32LE(64, 24);
+ktx2.writeUInt32LE(1, 28);
+ktx2.writeUInt32LE(1, 32);
+ktx2.writeUInt32LE(1, 36);
+ktx2.writeUInt32LE(1, 40);
+ktx2.writeUInt32LE(0, 44);
+
+// Synthetic Radiance HDR header
+const hdr = Buffer.from(
+  "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 16 +X 16\n" + "\x00".repeat(32),
+);
+
+const vertShader = `attribute vec2 a_pos;
+uniform vec2 u_scale;
+void main() {
+  gl_Position = vec4(a_pos * u_scale, 0.0, 1.0);
+}`;
+
+const fragShader = `precision mediump float;
+uniform vec4 u_color;
+void main() {
+  gl_FragColor = u_color;
+}`;
+
+const wgslShader = `struct Uniforms { color: vec4<f32> };
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@vertex
+fn vs_main(@builtin(vertex_index) idx: u32) -> @builtin(position) vec4<f32> {
+  return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+}
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+  return u.color;
+}`;
+
 const page = `<!doctype html><html lang="en"><meta charset="utf-8">
 <title>FrilLens synthetic fixture</title>
 <style>
 :root{--accent:#1186ce}body{font:16px system-ui;padding:20px}
 img,svg,video{width:48px;height:32px;object-fit:contain}
+@keyframes pulse-box{0%{opacity:0.6;transform:scale(0.95)}100%{opacity:1;transform:scale(1)}}
 #sample{display:flex;gap:8px;align-items:center;padding:12px;color:white;
-background:linear-gradient(135deg,var(--accent),#171717);border-radius:8px}
+background:linear-gradient(135deg,var(--accent),#171717);border-radius:8px;
+transition:transform 250ms cubic-bezier(0.2,0.8,0.2,1)}
+#pulse{width:48px;height:24px;background:var(--accent);animation:pulse-box 1200ms ease-in-out infinite alternate}
+#waapi{width:48px;height:24px;background:#ffcd49}
 #background{width:100px;height:48px;background-image:url('/fixture.webp'),url('/fixture.png')}
 #background::before{content:"";display:block;width:24px;height:24px;background-image:url('/fixture.gif')}
 #grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -44,10 +117,16 @@ background:linear-gradient(135deg,var(--accent),#171717);border-radius:8px}
 <img src="data:image/gif;base64,${images["fixture.gif"][1]}">
 <img src="data:image/svg+xml,${encodeURIComponent(svg)}">
 <img src="/missing.png"><img src="/unsupported.svg">
-</div><button id="sample">Inspect this button</button>
+</div>
+<div id="pulse"></div><div id="waapi"></div>
+<canvas id="gl-canvas" width="120" height="80"></canvas>
+<button id="sample">Inspect this button</button>
 <input type="text" value="SYNTHETIC_PRIVATE_INPUT" aria-label="Synthetic excluded input">
 <button id="add">Add dynamic images</button><button id="revoke">Revoke Blob</button>
-<button id="models">Load model metadata</button>
+<button id="models">Load model, texture & shader metadata</button>
+<button id="draw">Render WebGL frame</button>
+<script id="inline-vert" type="x-shader/x-vertex">${vertShader}</script>
+<script id="inline-frag" type="x-shader/x-fragment">${fragShader}</script>
 <script>
 let blobUrl;
 const gifBytes = Uint8Array.from(atob("${images["fixture.gif"][1]}"), c => c.charCodeAt(0));
@@ -57,25 +136,95 @@ function addImage(src) {
 }
 blobUrl = URL.createObjectURL(new Blob([gifBytes], {type:"image/gif"}));
 addImage(blobUrl);
+document.querySelector("#waapi").animate([{opacity:0.4},{opacity:1}],{duration:900,iterations:Infinity});
 document.querySelector("#revoke").onclick = () => URL.revokeObjectURL(blobUrl);
 document.querySelector("#add").onclick = () => addImage("/fixture.svg?dynamic=1");
 document.querySelector("#models").onclick = () => {
-  Promise.all([fetch("/fixture.gltf"),fetch("/fixture.glb")]).then(r=>Promise.all(r.map(x=>x.arrayBuffer())));
+  Promise.all([
+    fetch("/fixture.gltf"),
+    fetch("/fixture.glb"),
+    fetch("/fixture.ktx2"),
+    fetch("/fixture.hdr"),
+    fetch("/fixture.vert"),
+    fetch("/fixture.frag"),
+    fetch("/fixture.wgsl"),
+  ]).then(r=>Promise.all(r.map(x=>x.arrayBuffer())));
+};
+document.querySelector("#draw").onclick = () => {
+  const canvas = document.querySelector("#gl-canvas");
+  const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
+  if (!gl) return;
+  const vs = gl.createShader(gl.VERTEX_SHADER);
+  gl.shaderSource(vs, ${JSON.stringify(vertShader)});
+  gl.compileShader(vs);
+  const fs = gl.createShader(gl.FRAGMENT_SHADER);
+  gl.shaderSource(fs, ${JSON.stringify(fragShader)});
+  gl.compileShader(fs);
+  const prog = gl.createProgram();
+  gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+  gl.useProgram(prog);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0,0.5,-0.5,-0.5,0.5,-0.5]), gl.STATIC_DRAW);
+  gl.clearColor(0.07, 0.52, 0.81, 1.0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
 };
 </script></html>`;
+
 const server = createServer((request, response) => {
   const path = new URL(request.url || "/", "http://127.0.0.1").pathname;
-  let type, body;
-  if (path === "/") { type = "text/html; charset=utf-8"; body = Buffer.from(page); }
-  else if (path === "/fixture.svg") { type = "image/svg+xml"; body = Buffer.from(svg); }
-  else if (path === "/unsupported.svg") { type = "image/svg+xml"; body = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><foreignObject width="10" height="10"/></svg>'); }
-  else if (path === "/fixture.gltf") { type = "model/gltf+json"; body = json; }
-  else if (path === "/fixture.glb") { type = "model/gltf-binary"; body = glb; }
-  else if (Object.hasOwn(images, path.slice(1))) {
+  let type;
+  let body;
+  if (path === "/") {
+    type = "text/html; charset=utf-8";
+    body = Buffer.from(page);
+  } else if (path === "/fixture.svg") {
+    type = "image/svg+xml";
+    body = Buffer.from(svg);
+  } else if (path === "/unsupported.svg") {
+    type = "image/svg+xml";
+    body = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject width="10" height="10"/></svg>',
+    );
+  } else if (path === "/fixture.gltf") {
+    type = "model/gltf+json";
+    body = json;
+  } else if (path === "/fixture.glb") {
+    type = "model/gltf-binary";
+    body = glb;
+  } else if (path === "/fixture.ktx2") {
+    type = "image/ktx2";
+    body = ktx2;
+  } else if (path === "/fixture.hdr") {
+    type = "image/vnd.radiance";
+    body = hdr;
+  } else if (path === "/fixture.vert") {
+    type = "x-shader/x-vertex";
+    body = Buffer.from(vertShader);
+  } else if (path === "/fixture.frag") {
+    type = "x-shader/x-fragment";
+    body = Buffer.from(fragShader);
+  } else if (path === "/fixture.wgsl") {
+    type = "text/wgsl";
+    body = Buffer.from(wgslShader);
+  } else if (Object.hasOwn(images, path.slice(1))) {
     const image = images[path.slice(1)];
-    type = image[0]; body = Buffer.from(image[1], "base64");
-  } else { response.writeHead(404); response.end(); return; }
-  response.writeHead(200, {"Content-Type":type,"Content-Length":body.length,"Cache-Control":"no-store"});
+    type = image[0];
+    body = Buffer.from(image[1], "base64");
+  } else {
+    response.writeHead(404);
+    response.end();
+    return;
+  }
+  response.writeHead(200, {
+    "Content-Type": type,
+    "Content-Length": body.length,
+    "Cache-Control": "no-store",
+  });
   response.end(body);
 });
-server.listen(4178, "127.0.0.1", () => console.log("Fixture: http://127.0.0.1:4178"));
+
+server.listen(4178, "127.0.0.1", () =>
+  console.log("Fixture: http://127.0.0.1:4178"),
+);
