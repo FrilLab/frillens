@@ -379,7 +379,7 @@ export function MotionInspector() {
                                 <span>
                                   {kf.offset === null
                                     ? "auto"
-                                    : `${Math.round(kf.offset * 100)}%`}
+                                    : `${Math.round(kf.offset * 10000) / 100}%`}
                                 </span>
                                 <span>{kf.easing}</span>
                               </div>
