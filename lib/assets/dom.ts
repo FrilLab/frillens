@@ -190,7 +190,7 @@ export function parseDomImage(value: unknown): DomImage | null {
 
 export function parseDomSnapshot(value: unknown) {
   if (typeof value !== "object" || value === null) {
-    return { urls: [], svgs: [], locals: [], svgHints: undefined };
+    return { urls: [], svgs: [], locals: [] };
   }
   const item = value as Record<string, unknown>;
   const urls: DomImage[] = [];
@@ -235,7 +235,9 @@ export function parseDomSnapshot(value: unknown) {
       if (size > MAX_INLINE_BYTES || total + size > MAX_INLINE_TOTAL) continue;
       svgs.push(raw);
       svgHints.push(
-        parseSvgHint(Array.isArray(item.svgHints) ? item.svgHints[index] : undefined),
+        parseSvgHint(
+          Array.isArray(item.svgHints) ? item.svgHints[index] : undefined,
+        ),
       );
       total += size;
     }

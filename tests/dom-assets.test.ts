@@ -42,6 +42,18 @@ describe("DOM asset metadata", () => {
     });
   });
 
+  it("keeps bounded SVG hints aligned with accepted sources", () => {
+    expect(
+      parseDomSnapshot({
+        svgs: [42, "<svg/>"],
+        svgHints: [{ color: "#000" }, { color: "#fff", bounds: [0, 0, 24, 24] }],
+      }),
+    ).toMatchObject({
+      svgs: ["<svg/>"],
+      svgHints: [{ color: "#fff", bounds: [0, 0, 24, 24] }],
+    });
+  });
+
   it("bounds untrusted snapshot strings", () => {
     expect(
       parseDomSnapshot({

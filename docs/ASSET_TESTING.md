@@ -49,3 +49,7 @@ Load `.output/chrome-mv3` as an unpacked extension in Chrome Developer mode. Ope
 ## Minimal Popup follow-up
 
 Verify OFF clears all results, ON scans including ordinary CORS external images, refresh is icon-only, no external preview explanation block, and valid static SVG with comments, presentation style and gradients renders. Confirm active SVG and external references remain blocked. Actual browser QA pending.
+
+## SVG resolver regression fixture
+
+With the fixture open, scan in Popup and DevTools. Confirm `sprite-arrow-drop-down.svg` and `sprite-sprite-check.svg` show actual graphics even though the source only defines them. Select the visible cross-root `use` icon: confirm the referenced symbol is included in the reconstructed code, root computed color is applied, and no network fetch occurs. Copy/download the reconstructed SVG and open it independently; verify Original SVG still shows the captured source. Verify the missing reference and cyclic definition do not produce exportable variants. Check sharp SVG previews and contrast for dark/light icons. Repeat filter/refresh/stop to check cleanup. This is a manual browser acceptance test, not a claim that it has already run.

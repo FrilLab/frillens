@@ -19,3 +19,5 @@ Data URL strings and validated image bytes are bounded and held in memory only. 
 After an explicit scan, visible image cards load bounded local thumbnails with at most two thumbnail jobs in progress. Same-origin HTTP reads may make an unauthenticated request. An explicit ON switch permits ordinary CORS-allowed requests for observed image URLs only; no credentials, referrers, redirects, additional permissions or bypass. Blocked responses remain unavailable. Thumbnails are temporary local object URLs, released on removal/close. Originals are still validated before download.
 
 ON starts same-origin and ordinary CORS external image previews in the current popup session; OFF clears session data and discards outstanding results. Already-started requests may finish or time out. No additional permission or credentials are used.
+
+Inline SVG inspection also records bounded root color/fill/stroke and measured bounds where available. Reconstructed variants and their original source remain temporary in-memory data subject to the existing combined inline budget. No external sprite references are fetched during resolution.
