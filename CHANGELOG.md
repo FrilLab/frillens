@@ -9,5 +9,7 @@
 - Apply FrilLab neutral design tokens and shadcn/ui primitives.
 - Add bounded top-document DOM image and CSS background discovery, validated inline SVG source view and manual DOM rescan without additional permissions.
 - Fix CI-reported Biome formatting and DevTools evaluation callback types.
+- Add initial Data/Blob image support, bounded multi-select ZIP export, GLB/glTF metadata and texture references, and selected-element CSS inspector.
+- Add synthetic loopback browser fixture and manual acceptance checklist.
 
 No release has been published.

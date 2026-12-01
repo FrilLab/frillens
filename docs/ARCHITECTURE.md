@@ -46,3 +46,13 @@ See [roadmap](ROADMAP.md) and [security policy](../SECURITY.md).
 ## DOM discovery
 
 Start performs a bounded snapshot after the network log is inspected. Scan DOM repeats it on demand for dynamic changes. The bundled expression reads img currentSrc/src, video poster and computed background-image including pseudo-elements, plus serialized top-level inline SVG. It scans up to 3,000 elements and returns up to 200 URL references and 60 inline candidates. Untrusted result fields are checked again in the extension. Only validated static SVG is retained (64 KiB each and 1 MiB per session). No external resource requests or source execution. Shadow DOM, iframe DOM, and advanced CSS URL syntax are not yet covered.
+
+## Next inspector modules
+
+- `lib/assets/local.ts`, `blob-reader.ts`: data validation and selected observed same-origin Blob reading. The page-local job has bounded streaming, polling and cleanup; returned data is untrusted.
+- `lib/assets/zip.ts`, `export.ts`: flat stored ZIP, limits and safe export names; batch UI separate from single preview.
+- `lib/assets/model.ts`, `types/model.ts`: GLB/glTF metadata and recorded texture-reference matching, no renderer.
+- `lib/elements/inspect.ts`, `components/elements/`: explicit native Elements selection, visual CSS projection and read-only reconstruction.
+- `scripts/asset-fixture.mjs`: synthetic loopback fixture. See `docs/ASSET_TESTING.md`.
+
+Asset and element views are mutually exclusive. Leaving a view clears its inspection data. No new browser permissions or dependencies.

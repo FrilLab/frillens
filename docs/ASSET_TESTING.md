@@ -1,17 +1,26 @@
-# Asset Explorer browser checks
+# Real Chrome smoke test (#5)
 
-Use a local test page with synthetic or openly licensed PNG/JPEG/WebP/AVIF/GIF and static SVG files, duplicate image URLs, an inline SVG, an image served with a query string and an unsupported or active SVG. Keep DevTools open before page load. Run the documented checks and load the unpacked build.
+## Reproducible fixture
 
-- Start: network image GET metadata, DOM/CSS references and validated inline SVG in the current document appear. Search and All/Images/GIF/SVG filters work; duplicate URLs are collapsed. Query strings are not displayed.
-- Select: only the selected response body is read; the raster or supported static SVG is displayed in a local image element. GIF animates. Dimensions appear after decoding. Download preserves returned bytes with safe filename and no new request.
-- Unsupported content, script/event-bearing SVG, external-reference SVG, partial response, missing body and oversized asset are not downloadable. Supported static inline SVG is discoverable and its code is selectable text. Blob/data URLs remain out of scope.
-- Stop/navigation/timeout clear the list and preview; late callbacks cannot repopulate the session. Reopen and start again. With Network Preserve log enabled, older document entries should not appear.
-- Inspect manifest and permissions: no host/debugger/content script/background collection. Test light/dark theme, keyboard focus and en/ko/ja.
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+pnpm verify:manifest
+pnpm fixture
+```
 
-Record actual Chrome version, cases exercised and outcomes on the PR. This is a manual test plan, not evidence that it has been run.
+Load `.output/chrome-mv3` as an unpacked extension in Chrome Developer mode. Open DevTools before navigating to http://127.0.0.1:4178. Select FrilLens. All fixture assets are synthetic; the fixture server binds to loopback only.
 
-## DOM/CSS checks
+## Acceptance checks (manual, not yet verified)
 
-- Add img with srcset/currentSrc, a video poster, CSS background-image with multiple URL layers and ::before/::after backgrounds. Verify matching network entries receive source labels rather than duplicates; a known-extension URL without recorded content is metadata only.
-- Insert a new synthetic SVG or CSS background after Start, click Scan DOM, confirm discovery and deduplication. Inline SVG source is selectable text, not injected markup. SVG with scripts, external references or unsupported attributes is excluded.
-- Verify limits and stop/navigation cleanup; inspect the Network panel to confirm no request replay. Test same-origin and cross-origin iframe/Shadow DOM cases as documented unsupported DOM scope.
+- Start, list, search and filter: PNG/JPEG/WebP/AVIF/GIF, external and inline SVG; check duplicate URL and query-redacted names. Preview and download, compare bytes against fixture. Check GIF animation and actual dimensions. Unsupported SVG must not export.
+- DOM/CSS: srcset/currentSrc, video poster, multiple backgrounds and pseudo-element. Add dynamic image and rescan. Preserve log and navigate: inspection must stop and clear.
+- Data and Blob: base64 GIF, percent-encoded SVG, existing same-document Blob GIF; read only selected Blob, revoke it and confirm failure. No HTTP replay. Check unknown MIME, oversize and active SVG rejection.
+- Batch: select three supported assets, Prepare ZIP, Save ZIP. Verify filenames are flat/unique and bytes preserved, failures reported. Cancel, change selection, switch views or stop mid-preparation.
+- Models: click Load model metadata after Start; select GLB/glTF; verify counts and texture link to recorded fixture.png. No rendering or external dependency fetch. Download original validated model only.
+- Elements: select #sample in native Elements, return to FrilLens, select Element Inspector / Inspect selected. Check computed CSS, gradient, flex, matched declarations. Select the synthetic input and verify its value does not appear. Check SVG source, inaccessible stylesheet behavior, stop/navigation, keyboard, themes and three locales.
+- Check no new manifest permissions, no remote requests or persistent storage, bounded memory/time, stale result cleanup. Record Chrome version, OS, exact commit, expected/actual per case and screenshots where appropriate.
+
+## Current evidence
+
+The prior PR #4 passed CI, not real Chrome. For this follow-up, local Chromium 144.0.7559.96 was present but launch attempts timed out; GitHub/npm DNS resolution was unavailable, so the actual WXT extension could not be installed or launched locally. This checklist and fixture are preparation, not browser test success. Keep #5 open until a real Chrome run is recorded.

@@ -45,6 +45,15 @@ See [Privacy](PRIVACY.md), [Security](SECURITY.md), [Contributing](CONTRIBUTING.
 3. Select an asset to preview its cached DevTools response or validated inline SVG. SVG source is shown as selectable text; save authorized assets on request. No request is replayed.
 4. Stop to clear all session data. Navigation and a 10-minute timeout also stop inspection.
 
-DOM discovery checks up to 3,000 elements of the top document, img currentSrc/src, video poster and computed background-image (including ::before/::after). Known image extensions can appear as metadata without a recorded body; extensionless references are matched against network entries. Inline SVG is restricted to validated static markup, up to 64 KiB each and 1 MiB per session. Shadow DOM, iframe DOM, data/blob URLs, Canvas and GPU-generated images are not included. Preview is limited to known-size bodies up to 5 MiB and a conservative static SVG subset (512 KiB). A maximum of 200 displayed assets and 200 additional unmatched DOM URL references are retained in memory. Unknown, inaccessible, partial, oversized and unsupported resources cannot be exported. Asset names omit query strings. Chrome may not retain every response body.
+DOM discovery checks up to 3,000 elements of the top document, img currentSrc/src, video poster and computed background-image (including ::before/::after). Known image extensions can appear as metadata without a recorded body; extensionless references are matched against network entries. Inline SVG is restricted to validated static markup, up to 64 KiB each and 1 MiB per session. Shadow DOM, iframe DOM, Canvas and GPU-generated images are not included. Preview is limited to known-size bodies up to 5 MiB and a conservative static SVG subset (512 KiB). A maximum of 200 displayed assets and 200 additional unmatched DOM URL references are retained in memory. Unknown, inaccessible, partial, oversized and unsupported resources cannot be exported. Asset names omit query strings. Chrome may not retain every response body.
 
 Design follows [FrilLab Design Principles](https://github.com/FrilLab/.github/blob/main/DESIGN.md): neutral light/dark surfaces, functional minimalism, shadcn/ui primitives and contextual controls.
+
+## Next inspector features (development)
+
+- Data URL and observed same-document Blob image support, with bounded local reads and static SVG validation.
+- Multi-select and prepare/save ZIP (20 files, 25 MiB); no new ZIP dependency.
+- GLB/glTF structure and texture-reference metadata (no renderer or automatic external dependency loading).
+- Element Inspector: select an element in native Chrome Elements and explicitly inspect it in FrilLens. Reconstructed computed CSS and partial accessible matching declarations are shown as text, not original application source.
+
+Run `pnpm fixture` for the [real Chrome test checklist](docs/ASSET_TESTING.md). These features require actual browser verification before release.

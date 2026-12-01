@@ -92,10 +92,11 @@ export function AssetExplorer() {
 
     setLoading(true);
     try {
-      const blob = await session.current.read(asset);
+      const instance = session.current;
+      const blob = await instance.read(asset);
       const code = blob.type === "image/svg+xml" ? await blob.text() : "";
       const details = asset.category === "model"
-        ? await session.current.modelDetails(asset, blob)
+        ? await instance.modelDetails(asset, blob)
         : null;
       if (current !== revision.current) return;
       setSvgCode(code);
@@ -303,6 +304,10 @@ export function AssetExplorer() {
                   className="max-h-80 w-full rounded-sm bg-accent object-contain"
                   onLoad={(event) => {
                     const image = event.currentTarget;
+                    if (image.naturalWidth * image.naturalHeight > 40_000_000) {
+                      setError(true);
+                      return;
+                    }
                     setDimensions(
                       `${image.naturalWidth} × ${image.naturalHeight}`,
                     );

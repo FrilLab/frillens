@@ -13,3 +13,5 @@ See [roadmap](docs/ROADMAP.md) and [architecture](docs/ARCHITECTURE.md). Keep en
 Follow [FrilLab DESIGN.md](https://github.com/FrilLab/.github/blob/main/DESIGN.md) and FrilSub's functional minimalism: shadcn/ui primitives, semantic neutral light/dark colors, accessible contextual controls, responsive DevTools layout, no redundant or decorative UI.
 
 DOM scanning uses a fixed bundled read-only expression and untrusted result validation. Never fetch discovered URLs or execute page-supplied code. Keep SVG source as text and preserve session limits.
+
+For #5–#9, follow the detailed issue acceptance criteria and docs/ASSET_TESTING.md. Keep browser evidence separate from CI. Local Blob reading is limited to observed same-origin blob references, never remote HTTP. No model rendering or arbitrary code execution; ZIP and CSS outputs must remain bounded.

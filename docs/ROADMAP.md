@@ -20,3 +20,13 @@ Asset Explorer is the first vertical slice. Use DevTools APIs where possible; pr
 ## Release gates
 
 Each milestone requires focused tests with synthetic fixtures, privacy and permission review, correct user-facing claims, and passing CI. Capture must be explicitly initiated, scoped to the inspected tab, bounded and cleared on navigation/stop. No credential collection, unrelated browsing logs, access-control or DRM bypass, remote telemetry, or unauthorized redistribution. Never execute captured source in extension contexts.
+
+## Agent-ready execution issues
+
+- [#5 Real Chrome verification and fixture](https://github.com/FrilLab/frillens/issues/5)
+- [#6 Data/Blob URL images](https://github.com/FrilLab/frillens/issues/6)
+- [#7 Multi-selection and ZIP](https://github.com/FrilLab/frillens/issues/7)
+- [#8 GLB/glTF and texture references](https://github.com/FrilLab/frillens/issues/8)
+- [#9 Element Inspector](https://github.com/FrilLab/frillens/issues/9)
+
+Initial implementations are under review; individual issue acceptance criteria and actual browser evidence remain required.

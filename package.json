@@ -14,7 +14,8 @@
     "typecheck": "wxt prepare && tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "verify:manifest": "node scripts/verify-manifest.mjs"
+    "verify:manifest": "node scripts/verify-manifest.mjs",
+    "fixture": "node scripts/asset-fixture.mjs"
   },
   "dependencies": {
     "@radix-ui/react-slot": "1.5.0",

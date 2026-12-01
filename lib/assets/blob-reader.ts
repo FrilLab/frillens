@@ -6,9 +6,11 @@ import { imageFormat, isLocalBlobUrl } from "./local";
 // polled only for a selected, observed, same-origin Blob URL.
 function evaluate(expression: string): Promise<unknown> {
   return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("timeout")), 3000);
     chrome.devtools.inspectedWindow.eval(
       expression,
       (result: unknown, error: unknown) => {
+        clearTimeout(timer);
         if (error) reject(new Error("unavailable"));
         else resolve(result);
       },
@@ -66,6 +68,7 @@ export async function readLocalBlob(
     if (!started?.ok) throw new Error("unavailable");
     for (let i = 0; i < 60 && valid(); i++) {
       const result = await evaluate(`window[${key}]?.result ?? null`);
+      if (!valid()) throw new Error("unavailable");
       if (result !== null && typeof result === "object") {
         const { mime, body } = result as Record<string, unknown>;
         const format = typeof mime === "string" ? imageFormat(mime) : null;
