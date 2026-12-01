@@ -1,7 +1,9 @@
-import { Download, Image, Search, ScanLine } from "lucide-react";
+import { Download, Image, ScanLine, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { createInspectionSession } from "../../lib/assets/devtools";
-import type { InspectionSession } from "../../lib/assets/devtools";
+import {
+  createInspectionSession,
+  type InspectionSession,
+} from "../../lib/assets/devtools";
 import { canReadAsset, MAX_ASSETS } from "../../lib/assets/resource";
 import type { Asset, AssetCategory } from "../../types/asset";
 import { Button } from "../ui/button";

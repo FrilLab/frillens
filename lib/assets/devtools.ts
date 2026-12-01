@@ -95,10 +95,15 @@ export function createInspectionSession(
     const revision = generation;
     if (!active || !reader) return Promise.reject(new Error("unavailable"));
     return new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error("timeout")), 10000);
+      let expired = false;
+      const timeout = setTimeout(() => {
+        expired = true;
+        reject(new Error("timeout"));
+      }, 10000);
       try {
         reader((content, encoding) => {
           clearTimeout(timeout);
+          if (expired) return;
           if (!active || generation !== revision) {
             reject(new Error("unavailable"));
             return;

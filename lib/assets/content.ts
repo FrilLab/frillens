@@ -95,12 +95,12 @@ export function validateStaticSvg(bytes: Uint8Array): boolean {
   const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   const xml = text.replace(/^\s*<\?xml\s+[^?]*\?>/i, "");
   if (/<!|<\?/i.test(xml)) return false;
-  const document = new DOMParser().parseFromString(xml, "image/svg+xml");
-  const root = document.documentElement;
+  const parsed = new DOMParser().parseFromString(xml, "image/svg+xml");
+  const root = parsed.documentElement;
   if (root.localName !== "svg" || root.namespaceURI !== "http://www.w3.org/2000/svg") {
     return false;
   }
-  const elements = document.getElementsByTagName("*");
+  const elements = parsed.getElementsByTagName("*");
   if (elements.length > 5000) return false;
   for (const element of elements) {
     if (

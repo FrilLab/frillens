@@ -15,7 +15,7 @@ Single purpose: inspect and debug frontend rendering resources. This roadmap des
 
 ## First implementation slice
 
-Asset Explorer is the first vertical slice. Use DevTools APIs where possible; preserve the existing no-privileged-permissions manifest until a specific reviewed feature requires a change. Start with metadata for rendering resources, not arbitrary request/response logging. Add preview and export only after resource access and rendering safety are verified.
+Asset Explorer is the first vertical slice. Use DevTools APIs where possible; preserve the existing no-privileged-permissions manifest until a specific reviewed feature requires a change. Initial implementation covers HTTP(S) image response metadata, explicit selected preview and individual download for PNG/JPEG/WebP/AVIF/GIF and conservative static SVG. Remaining 0.1 work includes browser smoke tests, inline SVG and CSS/DOM discovery where network metadata is insufficient, 3D/texture/font follow-up, and any further safe preview/export refinements. Do not mark the milestone complete until verified.
 
 ## Release gates
 
