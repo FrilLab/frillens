@@ -8,6 +8,8 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { saveBlobUrl } from "../../lib/assets/export";
+import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
+import { createTrackedTimers } from "../../lib/runtime/session";
 import {
   createShaderSession,
   type ShaderCandidate,
@@ -35,8 +37,12 @@ export function ShaderInspector() {
 
   const session = useRef<ShaderSession | null>(null);
   const revision = useRef(0);
+  const timersRef = useRef(createTrackedTimers());
+  const urlsRef = useRef(new ObjectUrlRegistry());
 
   useEffect(() => {
+    const timers = timersRef.current;
+    const urls = urlsRef.current;
     const instance = createShaderSession(
       setCandidates,
       (running) => {
@@ -55,6 +61,8 @@ export function ShaderInspector() {
     return () => {
       instance.dispose();
       session.current = null;
+      timers.dispose();
+      urls.dispose();
     };
   }, []);
 
@@ -82,18 +90,18 @@ export function ShaderInspector() {
     try {
       await navigator.clipboard.writeText(entry.source);
       setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      timersRef.current.set(() => setCopied(false), 1500);
     } catch {}
   }
 
   function downloadSource() {
     if (!entry) return;
     const blob = new Blob([entry.source], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
+    const url = urlsRef.current.create(blob);
     try {
       saveBlobUrl(url, entry.name);
     } finally {
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      urlsRef.current.scheduleRevoke(url, 1000);
     }
   }
 

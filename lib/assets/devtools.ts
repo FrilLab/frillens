@@ -1,5 +1,7 @@
 import type { Asset, AssetSource } from "../../types/asset";
 import type { ModelDetails, TextureMetadata } from "../../types/model";
+import { SessionResourceBudget } from "../runtime/budget";
+import { createOperationScope } from "../runtime/session";
 import { readLocalBlob } from "./blob-reader";
 import { classifyAssetMimeType } from "./classify";
 import {
@@ -43,6 +45,7 @@ export interface InspectionSession {
   inspectSvg: (asset: Asset) => Promise<SvgPipelineResult | null>;
   modelDetails: (asset: Asset, blob: Blob) => Promise<ModelDetails>;
   textureDetails: (asset: Asset, blob: Blob) => Promise<TextureMetadata>;
+  budgetSnapshot?: () => ReturnType<SessionResourceBudget["snapshot"]>;
 }
 
 export function createInspectionSession(
@@ -50,18 +53,19 @@ export function createInspectionSession(
   onActive: (active: boolean) => void,
 ): InspectionSession {
   let active = false;
-  let generation = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let scanTimer: ReturnType<typeof setTimeout> | undefined;
   let timeOrigin: number | null = null;
   let documentOrigin: string | null = null;
   let sessionDeadline = 0;
-  let scanSequence = 0;
   let nextId = 0;
   let scanning = false;
   let inlineBytes = 0;
   let localBytes = 0;
   let localQueue: Promise<unknown> = Promise.resolve();
+  let activeScanOp: ReturnType<typeof scope.begin> | null = null;
+
+  const scope = createOperationScope();
+  const budget = new SessionResourceBudget();
+
   const assets = new Map<number, Asset>();
   const urls = new Map<string, number>();
   const pending = new Map<string, AssetSource[]>();
@@ -129,27 +133,23 @@ export function createInspectionSession(
   function scan() {
     if (!active || timeOrigin === null || scanning) return;
     scanning = true;
-    const revision = generation;
-    const sequence = ++scanSequence;
-    if (scanTimer !== undefined) clearTimeout(scanTimer);
-    scanTimer = setTimeout(() => {
-      if (generation === revision && sequence === scanSequence) {
+    const scanOp = scope.begin();
+    activeScanOp = scanOp;
+    const ownedTimer = scanOp.setTimeout(() => {
+      if (activeScanOp === scanOp) {
+        activeScanOp = null;
         scanning = false;
-        scanSequence += 1;
-        scanTimer = undefined;
+        scanOp.cancel();
       }
     }, 10000);
     chrome.devtools.inspectedWindow.eval(
       DOM_SCAN,
       (result: unknown, exceptionInfo: unknown) => {
-        if (!active || generation !== revision || sequence !== scanSequence) {
+        if (!active || !scanOp.isCurrent() || activeScanOp !== scanOp) {
           return;
         }
-        if (scanTimer !== undefined) {
-          clearTimeout(scanTimer);
-          scanTimer = undefined;
-        }
-        if (!active || generation !== revision) return;
+        scanOp.clearTimeout(ownedTimer);
+        activeScanOp = null;
         scanning = false;
         if (exceptionInfo) return;
         const snapshot = parseDomSnapshot(result);
@@ -250,7 +250,7 @@ export function createInspectionSession(
               sources: ["blob", item.source],
             });
             localReaders.set(id, () =>
-              readLocalBlob(item.url, () => active && generation === revision),
+              readLocalBlob(item.url, () => active && scanOp.isCurrent()),
             );
           }
           urls.set(item.url, id);
@@ -360,8 +360,8 @@ export function createInspectionSession(
   }
 
   function stop() {
-    generation += 1;
-    scanSequence += 1;
+    scope.invalidate();
+    activeScanOp = null;
     documentOrigin = null;
     sessionDeadline = 0;
     active = false;
@@ -369,12 +369,9 @@ export function createInspectionSession(
     inlineBytes = 0;
     localBytes = 0;
     timeOrigin = null;
-    if (timer !== undefined) clearTimeout(timer);
-    timer = undefined;
-    if (scanTimer !== undefined) clearTimeout(scanTimer);
-    scanTimer = undefined;
     chrome.devtools.network.onRequestFinished.removeListener(onRequest);
     chrome.devtools.network.onNavigated.removeListener(onNavigated);
+    budget.clear();
     assets.clear();
     urls.clear();
     pending.clear();
@@ -419,15 +416,15 @@ export function createInspectionSession(
     if (deadline <= Date.now()) return;
     active = true;
     sessionDeadline = deadline;
-    const revision = generation;
+    const op = scope.begin();
     onActive(true);
     chrome.devtools.network.onRequestFinished.addListener(onRequest);
     chrome.devtools.network.onNavigated.addListener(onNavigated);
-    timer = setTimeout(stop, Math.max(0, deadline - Date.now()));
+    scope.setTimeout(stop, Math.max(0, deadline - Date.now()));
     chrome.devtools.inspectedWindow.eval(
       "({ timeOrigin: performance.timeOrigin, origin: location.origin })",
       (result: unknown, exceptionInfo: unknown) => {
-        if (!active || generation !== revision) return;
+        if (!active || !op.isCurrent()) return;
         const origin =
           typeof result === "object" && result !== null
             ? (result as Record<string, unknown>).timeOrigin
@@ -448,7 +445,7 @@ export function createInspectionSession(
         }
         timeOrigin = origin;
         chrome.devtools.network.getHAR((log) => {
-          if (!active || generation !== revision) return;
+          if (!active || !op.isCurrent()) return;
           const entries = Array.isArray(log?.entries) ? log.entries : [];
           for (const entry of entries.slice(-1000)) accept(entry);
           publish();
@@ -501,114 +498,170 @@ export function createInspectionSession(
     }
   }
 
-  async function readUncached(asset: Asset, revision: number): Promise<Blob> {
-    const local = localReaders.get(asset.id);
-    if (active && local) {
-      const task = localQueue
-        .catch(() => undefined)
-        .then(async () => {
-          if (!active || generation !== revision)
-            throw new Error("unavailable");
-          const blob = await local();
-          if (!active || generation !== revision)
-            throw new Error("unavailable");
-          let svg = svgPipelines.get(asset.id);
-          if (!svg && blob.type === "image/svg+xml") {
-            svg = createSvgPipelineFromBytes(
-              new Uint8Array(await blob.arrayBuffer()),
-              MAX_ASSET_BYTES,
-            );
+  function commitBlobToBudget(
+    assetId: number,
+    blob: Blob,
+    svg?: SvgPipelineResult,
+  ) {
+    const derivedBytes = svg
+      ? svg.previewBlob.size +
+        (svg.exportDecision.svgText?.length ?? 0) +
+        (svg.reconstructedSource?.length ?? 0)
+      : 0;
+    const total = blob.size + derivedBytes;
+    const key = `asset:${assetId}`;
+    const ok = budget.commit(key, total, "original", {
+      onEvict: () => {
+        readCache.delete(assetId);
+        svgPipelines.delete(assetId);
+      },
+    });
+    if (!ok) {
+      throw new SvgStageError(
+        "oversize",
+        "decoding",
+        "size_limit_exceeded",
+        "session_budget_exceeded",
+      );
+    }
+  }
+
+  async function readUncached(
+    asset: Asset,
+    op: ReturnType<typeof scope.begin>,
+  ): Promise<Blob> {
+    const reservation = budget.reserveRead(
+      `asset:${asset.id}`,
+      asset.size ?? MAX_ASSET_BYTES,
+    );
+    if (!reservation) {
+      throw new SvgStageError(
+        "oversize",
+        "decoding",
+        "size_limit_exceeded",
+        "session_budget_exceeded",
+      );
+    }
+    try {
+      const local = localReaders.get(asset.id);
+      if (active && local) {
+        const task = localQueue
+          .catch(() => undefined)
+          .then(async () => {
+            if (!active || !op.isCurrent()) {
+              throw new Error("unavailable");
+            }
+            const blob = await local();
+            if (!active || !op.isCurrent()) {
+              throw new Error("unavailable");
+            }
+            let svg = svgPipelines.get(asset.id);
+            if (!svg && blob.type === "image/svg+xml") {
+              svg = createSvgPipelineFromBytes(
+                new Uint8Array(await blob.arrayBuffer()),
+                MAX_ASSET_BYTES,
+              );
+            }
+            commitBlobToBudget(asset.id, blob, svg);
+            updateAssetAfterRead(asset, blob, svg);
+            return blob;
+          });
+        localQueue = task;
+        return await task;
+      }
+      const reader = readers.get(asset.id);
+      const isCurrent = () => active && op.isCurrent();
+      if (!isCurrent() || !canReadAsset(assets.get(asset.id) ?? asset)) {
+        throw responseUnavailable("missing_response_body");
+      }
+      const targetUrl = [...urls].find(([, id]) => id === asset.id)?.[0];
+      let body: { content: string; encoding: string } | undefined;
+      if (reader) {
+        try {
+          body = await readRecordedBody(reader, isCurrent);
+        } catch (error) {
+          if (
+            !isCurrent() ||
+            !(error instanceof SvgStageError) ||
+            error.diagnostic.status !== "source_unavailable" ||
+            !targetUrl ||
+            isModelFormat(asset.format) ||
+            isTextureFormat(asset.format)
+          ) {
+            throw error;
           }
-          updateAssetAfterRead(asset, blob, svg);
-          return blob;
-        });
-      localQueue = task;
-      return task;
-    }
-    const reader = readers.get(asset.id);
-    const isCurrent = () => active && generation === revision;
-    if (!isCurrent() || !canReadAsset(assets.get(asset.id) ?? asset)) {
-      throw responseUnavailable("missing_response_body");
-    }
-    const targetUrl = [...urls].find(([, id]) => id === asset.id)?.[0];
-    let body: { content: string; encoding: string } | undefined;
-    if (reader) {
-      try {
-        body = await readRecordedBody(reader, isCurrent);
-      } catch (error) {
-        if (
-          !isCurrent() ||
-          !(error instanceof SvgStageError) ||
-          error.diagnostic.status !== "source_unavailable" ||
-          !targetUrl ||
-          isModelFormat(asset.format) ||
-          isTextureFormat(asset.format)
-        ) {
-          throw error;
         }
       }
-    }
-    if (
-      !body &&
-      targetUrl &&
-      !isModelFormat(asset.format) &&
-      !isTextureFormat(asset.format)
-    ) {
-      const fallback = await findRecordedResource(targetUrl, isCurrent);
-      body = await readRecordedBody(fallback, isCurrent);
-    }
-    if (!body || !isCurrent()) {
-      throw responseUnavailable("missing_response_body");
-    }
-    const { content, encoding } = body;
-    if (isModelFormat(asset.format)) {
-      const blob = createModelBlob(content, encoding, asset.format);
+      if (
+        !body &&
+        targetUrl &&
+        !isModelFormat(asset.format) &&
+        !isTextureFormat(asset.format)
+      ) {
+        const fallback = await findRecordedResource(targetUrl, isCurrent);
+        body = await readRecordedBody(fallback, isCurrent);
+      }
+      if (!body || !isCurrent()) {
+        throw responseUnavailable("missing_response_body");
+      }
+      const { content, encoding } = body;
+      if (isModelFormat(asset.format)) {
+        const blob = createModelBlob(content, encoding, asset.format);
+        commitBlobToBudget(asset.id, blob);
+        updateAssetAfterRead(asset, blob);
+        return blob;
+      }
+      if (isTextureFormat(asset.format)) {
+        const blob = createTextureBlob(content, encoding, asset.format);
+        commitBlobToBudget(asset.id, blob);
+        updateAssetAfterRead(asset, blob);
+        return blob;
+      }
+      let format = asset.format;
+      if (format === "unknown") {
+        const bytes =
+          encoding === "base64"
+            ? Uint8Array.from(atob(content.replace(/\s+/g, "")), (c) =>
+                c.charCodeAt(0),
+              )
+            : new TextEncoder().encode(content);
+        const sniffed = sniffImageFormat(bytes);
+        if (!sniffed) throw new Error("unsupported");
+        format = sniffed;
+      }
+      if (format === "svg") {
+        const pipeline =
+          svgPipelines.get(asset.id) ??
+          createSvgPipeline(content, encoding, MAX_ASSET_BYTES);
+        commitBlobToBudget(asset.id, pipeline.previewBlob, pipeline);
+        updateAssetAfterRead(asset, pipeline.previewBlob, pipeline);
+        return pipeline.previewBlob;
+      }
+      const blob = createAssetBlob(content, encoding, format);
+      commitBlobToBudget(asset.id, blob);
       updateAssetAfterRead(asset, blob);
       return blob;
+    } finally {
+      reservation.release();
     }
-    if (isTextureFormat(asset.format)) {
-      const blob = createTextureBlob(content, encoding, asset.format);
-      updateAssetAfterRead(asset, blob);
-      return blob;
-    }
-    let format = asset.format;
-    if (format === "unknown") {
-      const bytes =
-        encoding === "base64"
-          ? Uint8Array.from(atob(content.replace(/\s+/g, "")), (c) =>
-              c.charCodeAt(0),
-            )
-          : new TextEncoder().encode(content);
-      const sniffed = sniffImageFormat(bytes);
-      if (!sniffed) throw new Error("unsupported");
-      format = sniffed;
-    }
-    if (format === "svg") {
-      const pipeline =
-        svgPipelines.get(asset.id) ??
-        createSvgPipeline(content, encoding, MAX_ASSET_BYTES);
-      updateAssetAfterRead(asset, pipeline.previewBlob, pipeline);
-      return pipeline.previewBlob;
-    }
-    const blob = createAssetBlob(content, encoding, format);
-    updateAssetAfterRead(asset, blob);
-    return blob;
   }
 
   async function read(asset: Asset): Promise<Blob> {
     if (!active) throw new Error("unavailable");
-    const revision = generation;
+    const op = scope.begin();
     let pendingRead = readCache.get(asset.id);
-    if (!pendingRead) {
-      pendingRead = readUncached(asset, revision).catch((error) => {
-        if (active && generation === revision) {
-          readCache.delete(asset.id);
-          recordReadError(asset, error);
-        }
-        throw error;
-      });
-      readCache.set(asset.id, pendingRead);
+    if (pendingRead) {
+      budget.touch(`asset:${asset.id}`);
+      return pendingRead;
     }
+    pendingRead = readUncached(asset, op).catch((error) => {
+      if (active && op.isCurrent()) {
+        readCache.delete(asset.id);
+        recordReadError(asset, error);
+      }
+      throw error;
+    });
+    readCache.set(asset.id, pendingRead);
     return pendingRead;
   }
 
@@ -672,5 +725,6 @@ export function createInspectionSession(
     inspectSvg,
     modelDetails,
     textureDetails,
+    budgetSnapshot: () => budget.snapshot(),
   };
 }

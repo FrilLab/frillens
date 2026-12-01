@@ -1,4 +1,5 @@
 import type { ImageFormat } from "../../types/asset";
+import { isWithinRasterBounds, parseRasterDimensions } from "./dimensions";
 import { MAX_ASSET_BYTES } from "./resource";
 import { matchesRasterSignature, sniffImageFormat } from "./signatures";
 import { decodeSvgContent } from "./svg/parse";
@@ -122,6 +123,15 @@ export function validatedImageBlob(
       "mime_classification",
       "invalid_svg",
       "signature_mismatch",
+    );
+  }
+  const dims = parseRasterDimensions(bytes, format);
+  if (dims && !isWithinRasterBounds(dims)) {
+    throw new SvgStageError(
+      "oversize",
+      "decoding",
+      "size_limit_exceeded",
+      "raster_dimensions_exceeded",
     );
   }
   return new Blob([bytes], { type: MIME[format] });

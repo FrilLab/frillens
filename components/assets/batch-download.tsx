@@ -4,6 +4,7 @@ import { batchSelection, buildBatchZip } from "../../lib/assets/batch";
 import { assertExportable, saveBlobUrl } from "../../lib/assets/export";
 import type { SvgPipelineResult } from "../../lib/assets/svg/types";
 import { MAX_BATCH_FILES } from "../../lib/assets/zip";
+import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
 import type { Asset } from "../../types/asset";
 import { Button } from "../ui/button";
 
@@ -30,6 +31,7 @@ export function BatchDownload({
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const revision = useRef(0);
+  const urlsRef = useRef(new ObjectUrlRegistry());
   const selectionKey = selected.map((asset) => asset.id).join(",");
   const checkbox = useRef<HTMLInputElement | null>(null);
   const { ids, all, partial } = batchSelection(
@@ -52,8 +54,10 @@ export function BatchDownload({
   }, [selectionKey]);
 
   useEffect(() => {
+    const urls = urlsRef.current;
     return () => {
       revision.current += 1;
+      urls.dispose();
     };
   }, []);
 
@@ -78,12 +82,12 @@ export function BatchDownload({
       );
       if (!result || current !== revision.current) return;
       if (result.zip) {
-        const url = URL.createObjectURL(result.zip);
+        const url = urlsRef.current.create(result.zip);
         try {
           saveBlobUrl(url, "frillens-assets.zip");
         } finally {
           // Allow Chrome to consume the blob after the anchor click.
-          setTimeout(() => URL.revokeObjectURL(url), 30000);
+          urlsRef.current.scheduleRevoke(url, 30000);
         }
       }
       if (result.failed || !result.zip) {

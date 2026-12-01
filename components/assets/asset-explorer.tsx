@@ -21,6 +21,8 @@ import { canReadAsset, MAX_ASSETS } from "../../lib/assets/resource";
 import { SVG_BUDGETS } from "../../lib/assets/svg/types";
 import { isTextureFormat } from "../../lib/assets/texture";
 import { MAX_BATCH_FILES } from "../../lib/assets/zip";
+import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
+import { createTrackedTimers } from "../../lib/runtime/session";
 import type { Asset, AssetCategory } from "../../types/asset";
 import type {
   ModelDetails as Details,
@@ -78,13 +80,17 @@ export function AssetExplorer() {
   const session = useRef<InspectionSession | null>(null);
   const previewUrl = useRef<string | null>(null);
   const revision = useRef(0);
+  const timersRef = useRef(createTrackedTimers());
+  const urlsRef = useRef(new ObjectUrlRegistry());
 
   useEffect(() => {
+    const timers = timersRef.current;
+    const urls = urlsRef.current;
     const instance = createInspectionSession(setAssets, (running) => {
       setActive(running);
       if (!running) {
         revision.current += 1;
-        if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+        urls.revoke(previewUrl.current);
         previewUrl.current = null;
         setSelectedId(null);
         setBatchIds([]);
@@ -103,6 +109,9 @@ export function AssetExplorer() {
     return () => {
       instance.dispose();
       session.current = null;
+      previewUrl.current = null;
+      timers.dispose();
+      urls.dispose();
     };
   }, []);
 
@@ -120,7 +129,7 @@ export function AssetExplorer() {
 
   function resetSelection() {
     revision.current += 1;
-    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+    urlsRef.current.revoke(previewUrl.current);
     previewUrl.current = null;
     setSelectedId(null);
     setBatchIds([]);
@@ -138,7 +147,7 @@ export function AssetExplorer() {
 
   async function select(asset: Asset) {
     const current = ++revision.current;
-    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+    urlsRef.current.revoke(previewUrl.current);
     previewUrl.current = null;
     setSelectedId(asset.id);
     setPreview(null);
@@ -181,7 +190,7 @@ export function AssetExplorer() {
         setDimensions(`${texDetails.width} × ${texDetails.height}`);
       }
       setDownloadName(exportName(asset, blob));
-      const url = URL.createObjectURL(blob);
+      const url = urlsRef.current.create(blob);
       previewUrl.current = url;
       setPreview(url);
     } catch (err) {
@@ -201,11 +210,11 @@ export function AssetExplorer() {
         readAsset,
         inspectSvg,
       );
-      const url = URL.createObjectURL(prepared.blob);
+      const url = urlsRef.current.create(prepared.blob);
       try {
         saveBlobUrl(url, prepared.filename || downloadName || selected.name);
       } finally {
-        setTimeout(() => URL.revokeObjectURL(url), 30000);
+        urlsRef.current.scheduleRevoke(url, 30000);
       }
     } catch (err) {
       setError(previewErrorKey(err));
@@ -217,7 +226,7 @@ export function AssetExplorer() {
     try {
       await navigator.clipboard.writeText(svgCode);
       setSvgCopied(true);
-      setTimeout(() => setSvgCopied(false), 1500);
+      timersRef.current.set(() => setSvgCopied(false), 1500);
     } catch {}
   }
 

@@ -7,6 +7,7 @@ import {
   parseMotionSnapshot,
   reconstructMotionCss,
 } from "../../lib/motion/inspect";
+import { createTrackedTimers } from "../../lib/runtime/session";
 import type { MotionAnimation, MotionSnapshot } from "../../types/motion";
 import { Button } from "../ui/button";
 
@@ -127,13 +128,15 @@ export function MotionInspector() {
   const [error, setError] = useState(false);
   const [copied, setCopied] = useState(false);
   const revision = useRef(0);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const evalTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const timersRef = useRef(createTrackedTimers());
 
   useEffect(() => {
+    const timers = timersRef.current;
     function reset() {
       revision.current += 1;
-      if (timer.current !== null) clearTimeout(timer.current);
-      timer.current = null;
+      timers.clear(evalTimer.current);
+      evalTimer.current = null;
       setSnapshot(null);
       setSelectedId(null);
       setBusy(false);
@@ -143,17 +146,18 @@ export function MotionInspector() {
     return () => {
       chrome.devtools.network.onNavigated.removeListener(reset);
       reset();
+      timers.dispose();
     };
   }, []);
 
   function inspect(scope: "selected" | "document") {
     const current = ++revision.current;
-    if (timer.current !== null) clearTimeout(timer.current);
+    timersRef.current.clear(evalTimer.current);
     setSnapshot(null);
     setSelectedId(null);
     setError(false);
     setBusy(true);
-    timer.current = setTimeout(() => {
+    evalTimer.current = timersRef.current.set(() => {
       if (revision.current !== current) return;
       revision.current += 1;
       setBusy(false);
@@ -164,13 +168,14 @@ export function MotionInspector() {
       scope === "selected" ? MOTION_SCAN_SELECTED : MOTION_SCAN_DOCUMENT,
       (result: unknown, exception: unknown) => {
         if (revision.current !== current) return;
-        if (timer.current !== null) clearTimeout(timer.current);
+        timersRef.current.clear(evalTimer.current);
+        evalTimer.current = null;
         setBusy(false);
         const parsed = exception ? null : parseMotionSnapshot(result);
         setSnapshot(parsed);
         setSelectedId(parsed?.animations[0]?.id ?? null);
         setError(!parsed);
-        timer.current = setTimeout(
+        evalTimer.current = timersRef.current.set(
           () => {
             if (revision.current === current) {
               setSnapshot(null);
@@ -192,7 +197,7 @@ export function MotionInspector() {
     try {
       await navigator.clipboard.writeText(reconstructedCss);
       setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      timersRef.current.set(() => setCopied(false), 1500);
     } catch {}
   }
 

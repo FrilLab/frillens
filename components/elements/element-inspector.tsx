@@ -10,20 +10,12 @@ import {
   reconstructCss,
   reconstructHtml,
 } from "../../lib/elements/inspect";
+import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
+import { createTrackedTimers } from "../../lib/runtime/session";
 import { Button } from "../ui/button";
 
 function message(key: string, sub?: string) {
   return chrome.i18n.getMessage(key, sub);
-}
-
-function downloadText(content: string, filename: string, mime: string) {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  try {
-    saveBlobUrl(url, filename);
-  } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
 }
 
 function CodeView({
@@ -32,12 +24,16 @@ function CodeView({
   code,
   filename,
   mime = "text/plain;charset=utf-8",
+  urls,
+  timers,
 }: {
   id: string;
   label: string;
   code: string;
   filename?: string;
   mime?: string;
+  urls: ObjectUrlRegistry;
+  timers: ReturnType<typeof createTrackedTimers>;
 }) {
   const [copied, setCopied] = useState(false);
 
@@ -45,8 +41,19 @@ function CodeView({
     try {
       await navigator.clipboard.writeText(code);
       setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      timers.set(() => setCopied(false), 1500);
     } catch {}
+  }
+
+  function downloadText() {
+    if (!filename) return;
+    const blob = new Blob([code], { type: mime });
+    const url = urls.create(blob);
+    try {
+      saveBlobUrl(url, filename);
+    } finally {
+      urls.scheduleRevoke(url, 1000);
+    }
   }
 
   return (
@@ -76,7 +83,7 @@ function CodeView({
               size="sm"
               variant="ghost"
               className="h-6 px-2 text-xs"
-              onClick={() => downloadText(code, filename, mime)}
+              onClick={downloadText}
             >
               <Download size={12} aria-hidden="true" />
               {message("exportCode")}
@@ -101,19 +108,29 @@ export function ElementInspector() {
   const [busy, setBusy] = useState(false);
   const [selectionChanged, setSelectionChanged] = useState(false);
   const revision = useRef(0);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const evalTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const timersRef = useRef(createTrackedTimers());
+  const urlsRef = useRef(new ObjectUrlRegistry());
 
   useEffect(() => {
+    const timers = timersRef.current;
+    const urls = urlsRef.current;
     function reset() {
       revision.current += 1;
-      if (timer.current !== null) clearTimeout(timer.current);
-      timer.current = null;
+      timers.clear(evalTimer.current);
+      evalTimer.current = null;
       setDetails(null);
       setError(false);
       setBusy(false);
       setSelectionChanged(false);
     }
     function onSelChanged() {
+      revision.current += 1;
+      timers.clear(evalTimer.current);
+      evalTimer.current = null;
+      setDetails(null);
+      setError(false);
+      setBusy(false);
       setSelectionChanged(true);
     }
     chrome.devtools.network.onNavigated.addListener(reset);
@@ -126,17 +143,19 @@ export function ElementInspector() {
         onSelChanged,
       );
       reset();
+      timers.dispose();
+      urls.dispose();
     };
   }, []);
 
   function inspect() {
     const current = ++revision.current;
-    if (timer.current !== null) clearTimeout(timer.current);
+    timersRef.current.clear(evalTimer.current);
     setDetails(null);
     setError(false);
     setBusy(true);
     setSelectionChanged(false);
-    timer.current = setTimeout(() => {
+    evalTimer.current = timersRef.current.set(() => {
       if (revision.current !== current) return;
       revision.current += 1;
       setBusy(false);
@@ -146,12 +165,13 @@ export function ElementInspector() {
       ELEMENT_SCAN,
       (result: unknown, exception: unknown) => {
         if (revision.current !== current) return;
-        if (timer.current !== null) clearTimeout(timer.current);
+        timersRef.current.clear(evalTimer.current);
+        evalTimer.current = null;
         setBusy(false);
         const parsed = exception ? null : parseElementDetails(result);
         setDetails(parsed);
         setError(!parsed);
-        timer.current = setTimeout(
+        evalTimer.current = timersRef.current.set(
           () => {
             if (revision.current === current) setDetails(null);
           },
@@ -222,6 +242,8 @@ export function ElementInspector() {
               code={reconstructCss(details)}
               filename={`frillens-${details.tag}.css`}
               mime="text/css;charset=utf-8"
+              urls={urlsRef.current}
+              timers={timersRef.current}
             />
             <CodeView
               id="reconstructed-html"
@@ -229,18 +251,24 @@ export function ElementInspector() {
               code={reconstructHtml(details)}
               filename={`frillens-${details.tag}.html`}
               mime="text/html;charset=utf-8"
+              urls={urlsRef.current}
+              timers={timersRef.current}
             />
           </div>
           <CodeView
             id="matched-css"
             label={message("matchedCss")}
             code={formatMatchedRules(details) || message("noMatchedRules")}
+            urls={urlsRef.current}
+            timers={timersRef.current}
           />
           {inheritedText && (
             <CodeView
               id="inherited-css"
               label={message("inheritedCss")}
               code={inheritedText}
+              urls={urlsRef.current}
+              timers={timersRef.current}
             />
           )}
           <p className="text-xs text-muted">
@@ -253,6 +281,8 @@ export function ElementInspector() {
               code={details.svg}
               filename="frillens-element.svg"
               mime="image/svg+xml;charset=utf-8"
+              urls={urlsRef.current}
+              timers={timersRef.current}
             />
           )}
           <p className="text-xs text-muted">{message("elementNotice")}</p>

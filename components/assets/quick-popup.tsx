@@ -14,6 +14,8 @@ import { requestQuickDetection } from "../../lib/assets/quick-detection";
 import { canReadAsset } from "../../lib/assets/resource";
 import { SVG_BUDGETS } from "../../lib/assets/svg/types";
 import { MAX_BATCH_FILES } from "../../lib/assets/zip";
+import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
+import { createTrackedTimers } from "../../lib/runtime/session";
 import type { Asset, AssetCategory } from "../../types/asset";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -77,10 +79,12 @@ export function QuickPopup() {
   const scanRevision = useRef(0);
   const controlRevision = useRef(0);
   const tabIdRef = useRef<number | null>(null);
+  const timersRef = useRef(createTrackedTimers());
+  const urlsRef = useRef(new ObjectUrlRegistry());
 
   function resetPreview() {
     revision.current += 1;
-    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+    urlsRef.current.revoke(previewUrl.current);
     previewUrl.current = null;
     setSelectedId(null);
     setPreview(null);
@@ -95,12 +99,14 @@ export function QuickPopup() {
 
   useEffect(() => {
     let disposed = false;
+    const timers = timersRef.current;
+    const urls = urlsRef.current;
     const instance = createPopupSession((next) => {
       if (disposed) return;
       setState(next);
       if (!next.scanned) {
         revision.current += 1;
-        if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+        urls.revoke(previewUrl.current);
         previewUrl.current = null;
         setSelectedId(null);
         setBatchIds([]);
@@ -169,10 +175,12 @@ export function QuickPopup() {
       controlRevision.current += 1;
       scanRevision.current += 1;
       chrome.tabs.onUpdated.removeListener(updated);
-      if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+      urls.revoke(previewUrl.current);
       previewUrl.current = null;
       instance.dispose();
       session.current = null;
+      timers.dispose();
+      urls.dispose();
     };
   }, []);
 
@@ -252,7 +260,7 @@ export function QuickPopup() {
 
   async function selectAsset(asset: Asset) {
     const current = ++revision.current;
-    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+    urlsRef.current.revoke(previewUrl.current);
     previewUrl.current = null;
     setSelectedId(asset.id);
     setPreview(null);
@@ -280,7 +288,7 @@ export function QuickPopup() {
       setSvgCode(code);
       setExportRestricted(Boolean(svgInfo && !svgInfo.exportDecision.allowed));
       setDownloadName(exportName(asset, blob));
-      const url = URL.createObjectURL(blob);
+      const url = urlsRef.current.create(blob);
       previewUrl.current = url;
       setPreview(url);
     } catch (error) {
@@ -298,11 +306,11 @@ export function QuickPopup() {
         readAsset,
         inspectSvg,
       );
-      const url = URL.createObjectURL(prepared.blob);
+      const url = urlsRef.current.create(prepared.blob);
       try {
         saveBlobUrl(url, prepared.filename || downloadName || selected.name);
       } finally {
-        setTimeout(() => URL.revokeObjectURL(url), 30000);
+        urlsRef.current.scheduleRevoke(url, 30000);
       }
     } catch (error) {
       setPreviewError(previewErrorKey(error));
@@ -314,7 +322,7 @@ export function QuickPopup() {
     try {
       await navigator.clipboard.writeText(svgCode);
       setSvgCopied(true);
-      setTimeout(() => setSvgCopied(false), 1500);
+      timersRef.current.set(() => setSvgCopied(false), 1500);
     } catch {}
   }
 
