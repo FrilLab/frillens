@@ -379,5 +379,80 @@
   },
   "motionNotice": {
     "message": "ブラウザ標準のCSS/WAAPIアニメーションの読み取り専用検査です。命令型JS/GSAPループおよびクロスオリジン@keyframes規則は対象外です。"
+  },
+  "shaderTitle": {
+    "message": "シェーダーインスペクター"
+  },
+  "shaderScanDom": {
+    "message": "scriptタグをスキャン"
+  },
+  "shaderEnableHook": {
+    "message": "ランタイムフック有効化"
+  },
+  "shaderDisableHook": {
+    "message": "ランタイムフック無効化"
+  },
+  "shaderPullRuntime": {
+    "message": "ランタイム収集"
+  },
+  "shaderHint": {
+    "message": "記録済みネットワーク応答、シェーダーscriptタグ、または明示的・復元可能なランタイムフックからGLSL/WGSLを検査します。"
+  },
+  "shaderSearch": {
+    "message": "シェーダー検索"
+  },
+  "shaderCount": {
+    "message": "シェーダー: $1"
+  },
+  "shaderHookActive": {
+    "message": "ランタイムフック有効（最大2分）"
+  },
+  "shaderEmpty": {
+    "message": "シェーダーが見つかりません。.glsl/.wgslを読み込むか、生成前にランタイムフックを有効にしてください。"
+  },
+  "shaderSource_network": {
+    "message": "ネットワーク"
+  },
+  "shaderSource_dom-script": {
+    "message": "scriptタグ"
+  },
+  "shaderSource_runtime-hook": {
+    "message": "ランタイムフック"
+  },
+  "shaderConfidence_confirmed": {
+    "message": "MIME/API確定"
+  },
+  "shaderConfidence_inferred": {
+    "message": "パス推定"
+  },
+  "shaderSourceTitle": {
+    "message": "シェーダーソースとメタデータ"
+  },
+  "shaderSelect": {
+    "message": "シェーダーを選択してプレーンテキストとメタデータを確認してください。"
+  },
+  "shaderUnavailable": {
+    "message": "シェーダーソースが取得できないか、サイズ超過またはUTF-8検証に失敗しました。"
+  },
+  "shaderLanguage": {
+    "message": "言語"
+  },
+  "shaderStage": {
+    "message": "ステージ"
+  },
+  "shaderLines": {
+    "message": "行数 / サイズ"
+  },
+  "shaderVersion": {
+    "message": "バージョン"
+  },
+  "shaderEntryPoints": {
+    "message": "エントリーポイント"
+  },
+  "shaderBindings": {
+    "message": "ユニフォームとバインディング"
+  },
+  "shaderNotice": {
+    "message": "プレーンテキスト検査専用であり、拡張機能内でシェーダーは実行しません。フック有効化前にコンパイルされたシェーダーは復元できません。"
   }
 }

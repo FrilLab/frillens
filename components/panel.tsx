@@ -2,10 +2,13 @@ import { useState } from "react";
 import { AssetExplorer } from "./assets/asset-explorer";
 import { ElementInspector } from "./elements/element-inspector";
 import { MotionInspector } from "./motion/motion-inspector";
+import { ShaderInspector } from "./shaders/shader-inspector";
 import { Button } from "./ui/button";
 
 export function Panel() {
-  const [view, setView] = useState<"assets" | "elements" | "motion">("assets");
+  const [view, setView] = useState<
+    "assets" | "elements" | "motion" | "shaders"
+  >("assets");
   return (
     <main className="mx-auto max-w-7xl space-y-4 p-3 sm:p-4">
       <header className="flex flex-wrap items-center justify-between gap-2">
@@ -44,13 +47,24 @@ export function Panel() {
         >
           {chrome.i18n.getMessage("motionTitle")}
         </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={view === "shaders" ? "default" : "ghost"}
+          aria-pressed={view === "shaders"}
+          onClick={() => setView("shaders")}
+        >
+          {chrome.i18n.getMessage("shaderTitle")}
+        </Button>
       </nav>
       {view === "assets" ? (
         <AssetExplorer />
       ) : view === "elements" ? (
         <ElementInspector />
-      ) : (
+      ) : view === "motion" ? (
         <MotionInspector />
+      ) : (
+        <ShaderInspector />
       )}
     </main>
   );

@@ -379,5 +379,80 @@
   },
   "motionNotice": {
     "message": "Read-only inspection of browser-native CSS/WAAPI animations. Imperative JS/GSAP loops and cross-origin @keyframes rules are outside scope."
+  },
+  "shaderTitle": {
+    "message": "Shader Inspector"
+  },
+  "shaderScanDom": {
+    "message": "Scan script tags"
+  },
+  "shaderEnableHook": {
+    "message": "Enable runtime hook"
+  },
+  "shaderDisableHook": {
+    "message": "Disable runtime hook"
+  },
+  "shaderPullRuntime": {
+    "message": "Collect runtime"
+  },
+  "shaderHint": {
+    "message": "Inspect GLSL and WGSL shader resources from recorded responses, shader script tags, or an explicit, reversible runtime hook."
+  },
+  "shaderSearch": {
+    "message": "Search shaders"
+  },
+  "shaderCount": {
+    "message": "Shaders: $1"
+  },
+  "shaderHookActive": {
+    "message": "Runtime hook active (2m cap)"
+  },
+  "shaderEmpty": {
+    "message": "No shader resources found. Load .glsl/.wgsl resources or enable the runtime hook before creating shaders."
+  },
+  "shaderSource_network": {
+    "message": "Network"
+  },
+  "shaderSource_dom-script": {
+    "message": "Script tag"
+  },
+  "shaderSource_runtime-hook": {
+    "message": "Runtime hook"
+  },
+  "shaderConfidence_confirmed": {
+    "message": "MIME/API confirmed"
+  },
+  "shaderConfidence_inferred": {
+    "message": "Path inferred"
+  },
+  "shaderSourceTitle": {
+    "message": "Shader source & metadata"
+  },
+  "shaderSelect": {
+    "message": "Select a shader to view plain-text source and metadata."
+  },
+  "shaderUnavailable": {
+    "message": "Shader source unavailable, oversized, or invalid UTF-8."
+  },
+  "shaderLanguage": {
+    "message": "Language"
+  },
+  "shaderStage": {
+    "message": "Stage"
+  },
+  "shaderLines": {
+    "message": "Lines / Size"
+  },
+  "shaderVersion": {
+    "message": "Version"
+  },
+  "shaderEntryPoints": {
+    "message": "Entry points"
+  },
+  "shaderBindings": {
+    "message": "Uniforms & bindings"
+  },
+  "shaderNotice": {
+    "message": "Plain-text inspection only; shaders are never executed in the extension. Shaders compiled before enabling the runtime hook cannot be recovered."
   }
 }
