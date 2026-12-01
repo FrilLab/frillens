@@ -2,6 +2,7 @@ import type { AssetClassification } from "../../types/asset";
 import { classifyAssetMimeType } from "./classify";
 import { isLocalBlobUrl, MAX_DATA_URL, MAX_LOCAL_TOTAL } from "./local";
 import { assetFilename } from "./resource";
+import { parseSvgHint, type SvgHint } from "./svg-resolver";
 
 export const MAX_INLINE_BYTES = 64 * 1024;
 export const MAX_INLINE_TOTAL = 1024 * 1024;
@@ -11,6 +12,7 @@ export const MAX_INLINE_TOTAL = 1024 * 1024;
 export const DOM_SCAN = String.raw`(() => {
   const urls = [];
   const svgs = [];
+  const svgHints = [];
   const seen = new Set();
   const urlIndex = new Map();
   let bytes = 0;
@@ -88,6 +90,13 @@ export const DOM_SCAN = String.raw`(() => {
         const size = new TextEncoder().encode(code).length;
         if (size <= 65536 && bytes + size <= 1048576) {
           svgs.push(code);
+          const style = getComputedStyle(element);
+          let bounds;
+          try {
+            const box = element.getBBox();
+            bounds = [box.x, box.y, box.width, box.height];
+          } catch {}
+          svgHints.push({ color: style.color, fill: style.fill, stroke: style.stroke, bounds });
           bytes += size;
         }
       }
@@ -98,7 +107,7 @@ export const DOM_SCAN = String.raw`(() => {
       backgrounds(element, "::after");
     }
   }
-  return { urls, svgs };
+  return { urls, svgs, svgHints };
 })()`;
 
 export interface DomImage {
@@ -181,7 +190,7 @@ export function parseDomImage(value: unknown): DomImage | null {
 
 export function parseDomSnapshot(value: unknown) {
   if (typeof value !== "object" || value === null) {
-    return { urls: [], svgs: [], locals: [] };
+    return { urls: [], svgs: [], locals: [], svgHints: undefined };
   }
   const item = value as Record<string, unknown>;
   const urls: DomImage[] = [];
@@ -218,14 +227,23 @@ export function parseDomSnapshot(value: unknown) {
     }
   }
   let total = 0;
+  const svgHints: SvgHint[] = [];
   if (Array.isArray(item.svgs)) {
-    for (const raw of item.svgs.slice(0, 60)) {
+    for (const [index, raw] of item.svgs.slice(0, 60).entries()) {
       if (typeof raw !== "string" || raw.length > MAX_INLINE_BYTES) continue;
       const size = new TextEncoder().encode(raw).length;
       if (size > MAX_INLINE_BYTES || total + size > MAX_INLINE_TOTAL) continue;
       svgs.push(raw);
+      svgHints.push(
+        parseSvgHint(Array.isArray(item.svgHints) ? item.svgHints[index] : undefined),
+      );
       total += size;
     }
   }
-  return { urls, svgs, locals };
+  return {
+    urls,
+    svgs,
+    locals,
+    ...(Array.isArray(item.svgHints) ? { svgHints } : {}),
+  };
 }

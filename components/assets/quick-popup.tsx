@@ -410,7 +410,7 @@ export function QuickPopup() {
                 <img
                   src={preview}
                   alt={msg("previewTitle")}
-                  className="max-h-36 w-full rounded-sm bg-accent object-contain"
+                  className={`max-h-36 w-full rounded-sm object-contain ${selected.format === "svg" ? "bg-[#a3a3a3]" : "bg-accent"}`}
                   onLoad={(event) => {
                     const img = event.currentTarget;
                     if (img.naturalWidth * img.naturalHeight > 40_000_000) {
@@ -423,11 +423,25 @@ export function QuickPopup() {
                 />
               )}
 
+              {selected.svgOriginal && (
+                <details className="space-y-1 text-xs text-muted">
+                  <summary className="cursor-pointer">
+                    {msg("svgOriginalSource")}
+                  </summary>
+                  <textarea
+                    readOnly
+                    value={selected.svgOriginal}
+                    rows={4}
+                    aria-label={msg("svgOriginalSource")}
+                    className="w-full rounded-md border border-input bg-background p-2 font-mono text-xs"
+                  />
+                </details>
+              )}
               {svgCode && (
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] text-muted">
-                      {msg("svgSource")}
+                      {msg(selected.svgOriginal ? "svgResolvedSource" : "svgSource")}
                     </span>
                     <Button
                       type="button"
@@ -448,7 +462,7 @@ export function QuickPopup() {
                     readOnly
                     value={svgCode}
                     rows={4}
-                    aria-label={msg("svgSource")}
+                    aria-label={msg(selected.svgOriginal ? "svgResolvedSource" : "svgSource")}
                     className="w-full rounded-md border border-input bg-background p-1.5 font-mono text-[11px]"
                   />
                 </div>

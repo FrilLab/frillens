@@ -1,5 +1,6 @@
 import { Image as ImageIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { canReadAsset } from "../../lib/assets/resource";
 import type { Asset } from "../../types/asset";
 
 // At most two full-size reads/decodes at once. Only a small, static
@@ -38,6 +39,7 @@ async function thumbnail(blob: Blob): Promise<Blob> {
     if (!width || !height || width * height > 40_000_000) {
       throw new Error("dimensions");
     }
+    if (blob.type === "image/svg+xml") return blob;
     const ratio = Math.min(1, 180 / width, 120 / height);
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(width * ratio));
@@ -74,7 +76,7 @@ export function AssetThumbnail({
   const ref = useRef<HTMLSpanElement | null>(null);
   const [src, setSrc] = useState("");
   const [failed, setFailed] = useState("");
-  const readable = asset.readable === true;
+  const readable = canReadAsset(asset);
   const id = asset.id;
   const latest = useRef(asset);
   latest.current = asset;
@@ -116,7 +118,7 @@ export function AssetThumbnail({
   return (
     <span
       ref={ref}
-      className="flex aspect-[3/2] w-full items-center justify-center overflow-hidden rounded-sm bg-accent"
+      className={`flex aspect-[3/2] w-full items-center justify-center overflow-hidden rounded-sm ${asset.format === "svg" ? "bg-[#a3a3a3]" : "bg-accent"}`}
     >
       {src ? (
         <img src={src} alt="" className="h-full w-full object-contain" />

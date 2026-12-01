@@ -12,6 +12,7 @@ import {
   MAX_SESSION_MS,
   networkImage,
 } from "./resource";
+import { resolveInlineSvgs } from "./svg-resolver";
 import { createTextureBlob, inspectTexture, isTextureFormat } from "./texture";
 
 type ReadImage = NonNullable<ReturnType<typeof networkImage>>["read"];
@@ -203,22 +204,26 @@ export function createInspectionSession(
           urls.set(item.url, id);
           localBytes += item.url.length;
         }
-        for (const code of snapshot.svgs) {
+        for (const resolved of resolveInlineSvgs(snapshot.svgs, snapshot.svgHints)) {
+          const { code, original, name } = resolved;
           if (assets.size >= MAX_ASSETS || inline.has(code)) continue;
           const size = new TextEncoder().encode(code).length;
-          if (inlineBytes + size > MAX_INLINE_TOTAL) break;
+          const retained =
+            size + (original ? new TextEncoder().encode(original).length : 0);
+          if (inlineBytes + retained > MAX_INLINE_TOTAL) break;
           try {
             createAssetBlob(code, "", "svg");
           } catch {
             continue;
           }
           inline.add(code);
-          inlineBytes += size;
+          inlineBytes += retained;
           const asset: Asset = {
             id: ++nextId,
             format: "svg",
             category: "vector",
-            name: `inline-${nextId}.svg`,
+            name: name ?? `inline-${nextId}.svg`,
+            ...(original ? { svgOriginal: original } : {}),
             size,
             sources: ["inline"],
           };

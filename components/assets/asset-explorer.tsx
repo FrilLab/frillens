@@ -7,7 +7,7 @@ import {
   ScanLine,
   Search,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   createInspectionSession,
   type InspectionSession,
@@ -23,6 +23,7 @@ import type {
 } from "../../types/model";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { AssetThumbnail } from "./asset-thumbnail";
 import { BatchDownload } from "./batch-download";
 import { ModelDetails, TextureDetails } from "./model-details";
 
@@ -92,6 +93,12 @@ export function AssetExplorer() {
       session.current = null;
     };
   }, []);
+
+  const readAsset = useCallback(
+    (asset: Asset) =>
+      session.current?.read(asset) ?? Promise.reject(new Error("unavailable")),
+    [],
+  );
 
   function resetSelection() {
     revision.current += 1;
@@ -308,6 +315,9 @@ export function AssetExplorer() {
                     className={`flex w-full min-w-0 flex-col gap-1 rounded-md border p-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected?.id === asset.id ? "border-[#1186ce]" : "border-border hover:bg-accent"}`}
                     onClick={() => void select(asset)}
                   >
+                    {asset.format === "svg" && (
+                      <AssetThumbnail asset={asset} read={readAsset} />
+                    )}
                     <span className="flex items-center justify-between gap-1 text-xs text-muted">
                       <Image size={14} aria-hidden="true" />
                       {asset.format.toUpperCase()}
@@ -365,7 +375,7 @@ export function AssetExplorer() {
                 <img
                   src={preview}
                   alt={message("previewTitle")}
-                  className="max-h-80 w-full rounded-sm bg-accent object-contain"
+                  className={`max-h-80 w-full rounded-sm object-contain ${selected.format === "svg" ? "bg-[#a3a3a3]" : "bg-accent"}`}
                   onLoad={(event) => {
                     const image = event.currentTarget;
                     if (image.naturalWidth * image.naturalHeight > 40_000_000) {
@@ -396,11 +406,25 @@ export function AssetExplorer() {
                   {message("downloadAsset")}
                 </Button>
               </div>
+              {selected.svgOriginal && (
+                <details className="space-y-1 text-xs text-muted">
+                  <summary className="cursor-pointer">
+                    {message("svgOriginalSource")}
+                  </summary>
+                  <textarea
+                    readOnly
+                    value={selected.svgOriginal}
+                    rows={4}
+                    aria-label={message("svgOriginalSource")}
+                    className="w-full rounded-md border border-input bg-background p-2 font-mono text-xs"
+                  />
+                </details>
+              )}
               {svgCode && (
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-2">
                     <label htmlFor="svg-source" className="text-xs font-medium">
-                      {message("svgSource")}
+                      {message(selected.svgOriginal ? "svgResolvedSource" : "svgSource")}
                     </label>
                     <Button
                       type="button"
