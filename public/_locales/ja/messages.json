@@ -169,5 +169,29 @@
   },
   "modelNotice": {
     "message": "メタデータのみ。モデル描画や外部依存リソースの読み込みは行いません。"
+  },
+  "elementTitle": {
+    "message": "要素インスペクター"
+  },
+  "inspectElement": {
+    "message": "選択要素を検査"
+  },
+  "elementHint": {
+    "message": "Chrome Elementsで要素を選択してから検査してください。トップ文書のみ対応します。"
+  },
+  "elementUnavailable": {
+    "message": "対応する選択要素がありません。Chrome Elementsで選択してください。"
+  },
+  "computedCss": {
+    "message": "計算済みCSSの再構成"
+  },
+  "matchedCss": {
+    "message": "アクセス可能な一致宣言（一部）"
+  },
+  "inaccessibleRules": {
+    "message": "アクセス不可のスタイルシート: $1"
+  },
+  "elementNotice": {
+    "message": "限定的な再構成であり、元のコンポーネントや完全なカスケードではありません。テキスト、入力値、URLを含むスタイルは除外します。"
   }
 }

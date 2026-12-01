@@ -169,5 +169,29 @@
   },
   "modelNotice": {
     "message": "메타데이터만 표시합니다. 모델 렌더링 및 외부 종속 리소스를 로드하지 않습니다."
+  },
+  "elementTitle": {
+    "message": "요소 분석"
+  },
+  "inspectElement": {
+    "message": "선택 요소 검사"
+  },
+  "elementHint": {
+    "message": "Chrome Elements에서 요소를 선택한 후 이곳에서 검사하세요. 최상위 문서만 지원합니다."
+  },
+  "elementUnavailable": {
+    "message": "지원되는 선택 요소가 없습니다. 먼저 Chrome Elements에서 요소를 선택하세요."
+  },
+  "computedCss": {
+    "message": "계산된 CSS 재구성"
+  },
+  "matchedCss": {
+    "message": "접근 가능한 일치 스타일 선언 (부분)"
+  },
+  "inaccessibleRules": {
+    "message": "접근 불가 스타일시트: $1"
+  },
+  "elementNotice": {
+    "message": "제한된 재구성 결과이며 원본 컴포넌트나 전체 캐스케이드가 아닙니다. 텍스트, 입력값 및 URL 스타일은 제외됩니다."
   }
 }
