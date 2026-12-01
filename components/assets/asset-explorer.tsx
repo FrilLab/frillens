@@ -366,9 +366,10 @@ export function AssetExplorer() {
                     className={`flex w-full min-w-0 flex-col gap-1 rounded-md border p-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected?.id === asset.id ? "border-[#1186ce]" : "border-border hover:bg-accent"}`}
                     onClick={() => void select(asset)}
                   >
-                    {asset.format === "svg" && (
-                      <AssetThumbnail asset={asset} read={readAsset} />
-                    )}
+                    {asset.category !== "model" &&
+                      !isTextureFormat(asset.format) && (
+                        <AssetThumbnail asset={asset} read={readAsset} />
+                      )}
                     <span className="flex items-center justify-between gap-1 text-xs text-muted">
                       <Image size={14} aria-hidden="true" />
                       {asset.format.toUpperCase()}

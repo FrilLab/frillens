@@ -10,6 +10,7 @@ import {
   sniffImageFormat,
   validatedImageBlob,
 } from "./content";
+import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
 import {
   collectDocumentAssets,
   DOM_SCAN_LIMITS,
@@ -411,6 +412,7 @@ export function createPopupSession(
       ];
 
       for (const item of snapshot.urls) {
+        const itemSources: AssetSource[] = item.sources ?? [item.source];
         const existingId = urls.get(item.url);
         const existing =
           existingId === undefined ? undefined : assets.get(existingId);
@@ -420,7 +422,7 @@ export function createPopupSession(
             ...(item.dimensions && !existing.dimensions
               ? { dimensions: item.dimensions }
               : {}),
-            sources: mergeSources(existing, [item.source]),
+            sources: mergeSources(existing, itemSources),
           });
           continue;
         }
@@ -442,7 +444,7 @@ export function createPopupSession(
           size: null,
           ...(item.dimensions ? { dimensions: item.dimensions } : {}),
           readable: sameOrigin || external,
-          sources: [item.source],
+          sources: itemSources,
         };
         urls.set(item.url, id);
         assets.set(id, asset);
@@ -786,9 +788,34 @@ export function createPopupSession(
     const current = assets.get(asset.id);
     const classification = classifyAssetMimeType(blob.type);
     if (current && classification) {
+      let rasterInfo: RasterHeaderInfo | null = null;
+      if (
+        classification.format !== "svg" &&
+        classification.format !== "unknown" &&
+        classification.format !== "glb" &&
+        classification.format !== "gltf" &&
+        classification.format !== "ktx2" &&
+        classification.format !== "hdr"
+      ) {
+        rasterInfo = parseRasterDimensions(
+          new Uint8Array(await blob.arrayBuffer()),
+          classification.format,
+        );
+      }
+      if (!op.isCurrent()) throw new Error("unavailable");
+      const animated = rasterInfo?.animated ?? current.animated;
+      const category =
+        animated === true ? "animation" : classification.category;
+      const dimensions =
+        rasterInfo && rasterInfo.width > 0 && rasterInfo.height > 0
+          ? { width: rasterInfo.width, height: rasterInfo.height }
+          : current.dimensions;
       const updated: Asset = {
         ...current,
         ...classification,
+        category,
+        ...(animated !== undefined ? { animated } : {}),
+        ...(dimensions ? { dimensions } : {}),
         formatConfidence: "confirmed",
         name: exportName(current, blob),
         size: blob.size,
@@ -798,8 +825,10 @@ export function createPopupSession(
       if (
         current.formatConfidence !== "confirmed" ||
         current.format !== updated.format ||
+        current.category !== updated.category ||
         current.size !== updated.size ||
-        current.status !== updated.status
+        current.status !== updated.status ||
+        !current.dimensions !== !updated.dimensions
       ) {
         assets.set(asset.id, updated);
         emit({ assets: [...assets.values()] });

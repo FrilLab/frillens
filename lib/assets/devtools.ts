@@ -8,8 +8,10 @@ import {
   createAssetBlob,
   createSvgPipeline,
   createSvgPipelineFromBytes,
+  decodeAssetBytes,
   sniffImageFormat,
 } from "./content";
+import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
 import { DOM_SCAN, MAX_INLINE_TOTAL, parseDomSnapshot } from "./dom";
 import { exportName } from "./export";
 import { dataImage, MAX_LOCAL_TOTAL } from "./local";
@@ -24,6 +26,8 @@ import {
   MAX_ASSET_BYTES,
   MAX_ASSETS,
   MAX_SESSION_MS,
+  type NetworkImage,
+  networkAmbiguousCandidate,
   networkImage,
 } from "./resource";
 import { resolveInlineSvgs } from "./svg/resolver";
@@ -69,6 +73,8 @@ export function createInspectionSession(
   const assets = new Map<number, Asset>();
   const urls = new Map<string, number>();
   const pending = new Map<string, AssetSource[]>();
+  const ambiguousNetwork = new Map<string, NetworkImage>();
+  const networkMeta = new Map<number, { startedAt: number }>();
   const inline = new Set<string>();
   const readers = new Map<number, ReadImage>();
   const localReaders = new Map<number, () => Promise<Blob>>();
@@ -83,22 +89,33 @@ export function createInspectionSession(
     return [...new Set([...asset.sources, ...sources])];
   }
 
-  function accept(entry: unknown) {
-    if (!active || timeOrigin === null) return;
-    const image = networkImage(entry);
-    // Allow 50ms sub-millisecond clock rounding between HAR ISO timestamps and performance.timeOrigin.
-    if (!image || image.startedAt < Math.floor(timeOrigin) - 50) return;
+  function registerNetworkCandidate(
+    image: NetworkImage,
+    extraSources: AssetSource[] = [],
+  ) {
     const existingId = urls.get(image.url);
     const existing =
       existingId === undefined ? undefined : assets.get(existingId);
     if (!existing && assets.size >= MAX_ASSETS) return;
     const sources: AssetSource[] = [
       "network",
+      ...extraSources,
       ...(pending.get(image.url) ?? []),
     ];
+    pending.delete(image.url);
     // Network HAR responses with unknown content.size are still readable up to MAX_ASSET_BYTES.
     const readable =
       image.size === null || (image.size > 0 && image.size <= MAX_ASSET_BYTES);
+    const prevMeta = existing ? networkMeta.get(existing.id) : undefined;
+    const isFreshRevision =
+      Boolean(existing) &&
+      readable &&
+      prevMeta !== undefined &&
+      prevMeta.startedAt !== image.startedAt;
+    const revision = isFreshRevision
+      ? (existing?.revision ?? 1) + 1
+      : (existing?.revision ?? 1);
+
     const asset: Asset = {
       id: existing?.id ?? ++nextId,
       format: image.format,
@@ -106,6 +123,7 @@ export function createInspectionSession(
       name: image.name,
       size: image.size,
       readable,
+      revision,
       ...(image.formatConfidence
         ? { formatConfidence: image.formatConfidence }
         : {}),
@@ -120,9 +138,37 @@ export function createInspectionSession(
       });
       return;
     }
+    if (isFreshRevision && existing) {
+      readCache.delete(existing.id);
+      svgPipelines.delete(existing.id);
+      budget.evict(`asset:${existing.id}`);
+    }
     urls.set(image.url, asset.id);
+    networkMeta.set(asset.id, { startedAt: image.startedAt });
     assets.set(asset.id, asset);
     if (readable) readers.set(asset.id, image.read);
+  }
+
+  function accept(entry: unknown) {
+    if (!active || timeOrigin === null) return;
+    const image = networkImage(entry);
+    if (image) {
+      // Allow 50ms sub-millisecond clock rounding between HAR ISO timestamps and performance.timeOrigin.
+      if (image.startedAt < Math.floor(timeOrigin) - 50) return;
+      registerNetworkCandidate(image);
+      return;
+    }
+    const ambiguous = networkAmbiguousCandidate(entry);
+    if (!ambiguous || ambiguous.startedAt < Math.floor(timeOrigin) - 50) return;
+    const pendingSources = pending.get(ambiguous.url);
+    if (pendingSources) {
+      registerNetworkCandidate(ambiguous, pendingSources);
+    } else if (
+      ambiguousNetwork.size < MAX_ASSETS ||
+      ambiguousNetwork.has(ambiguous.url)
+    ) {
+      ambiguousNetwork.set(ambiguous.url, ambiguous);
+    }
   }
 
   function onRequest(entry: unknown) {
@@ -154,6 +200,7 @@ export function createInspectionSession(
         if (exceptionInfo) return;
         const snapshot = parseDomSnapshot(result);
         for (const item of snapshot.urls) {
+          const itemSources: AssetSource[] = item.sources ?? [item.source];
           const id = urls.get(item.url);
           const existing = id === undefined ? undefined : assets.get(id);
           if (existing) {
@@ -162,14 +209,20 @@ export function createInspectionSession(
               ...(item.dimensions && !existing.dimensions
                 ? { dimensions: item.dimensions }
                 : {}),
-              sources: mergeSources(existing, [item.source]),
+              sources: mergeSources(existing, itemSources),
             });
             continue;
           }
           if (!item.classification) {
+            const amb = ambiguousNetwork.get(item.url);
+            if (amb) {
+              ambiguousNetwork.delete(item.url);
+              registerNetworkCandidate(amb, itemSources);
+              continue;
+            }
             if (pending.size < MAX_ASSETS || pending.has(item.url)) {
               pending.set(item.url, [
-                ...new Set([...(pending.get(item.url) ?? []), item.source]),
+                ...new Set([...(pending.get(item.url) ?? []), ...itemSources]),
               ]);
             }
             continue;
@@ -184,7 +237,7 @@ export function createInspectionSession(
               typeof chrome.devtools.inspectedWindow.getResources ===
               "function",
             ...(item.dimensions ? { dimensions: item.dimensions } : {}),
-            sources: [item.source],
+            sources: itemSources,
           };
           urls.set(item.url, asset.id);
           assets.set(asset.id, asset);
@@ -375,6 +428,8 @@ export function createInspectionSession(
     assets.clear();
     urls.clear();
     pending.clear();
+    ambiguousNetwork.clear();
+    networkMeta.clear();
     inline.clear();
     readers.clear();
     localReaders.clear();
@@ -459,15 +514,26 @@ export function createInspectionSession(
     asset: Asset,
     blob: Blob,
     svg?: SvgPipelineResult,
+    rasterInfo?: RasterHeaderInfo | null,
   ) {
     if (svg) svgPipelines.set(asset.id, svg);
     const current = assets.get(asset.id);
     const classification = classifyAssetMimeType(blob.type);
     if (current && classification) {
       const { diagnostic: _oldDiagnostic, ...base } = current;
+      const animated = rasterInfo?.animated ?? current.animated;
+      const category =
+        animated === true ? "animation" : classification.category;
+      const dimensions =
+        rasterInfo && rasterInfo.width > 0 && rasterInfo.height > 0
+          ? { width: rasterInfo.width, height: rasterInfo.height }
+          : current.dimensions;
       const updated: Asset = {
         ...base,
         ...classification,
+        category,
+        ...(animated !== undefined ? { animated } : {}),
+        ...(dimensions ? { dimensions } : {}),
         formatConfidence: "confirmed",
         name: exportName(current, blob),
         size: blob.size,
@@ -477,8 +543,10 @@ export function createInspectionSession(
       if (
         current.formatConfidence !== "confirmed" ||
         current.format !== updated.format ||
+        current.category !== updated.category ||
         current.size !== updated.size ||
-        current.status !== updated.status
+        current.status !== updated.status ||
+        !current.dimensions !== !updated.dimensions
       ) {
         assets.set(asset.id, updated);
         publish();
@@ -556,14 +624,29 @@ export function createInspectionSession(
               throw new Error("unavailable");
             }
             let svg = svgPipelines.get(asset.id);
+            let rasterInfo: RasterHeaderInfo | null = null;
             if (!svg && blob.type === "image/svg+xml") {
               svg = createSvgPipelineFromBytes(
                 new Uint8Array(await blob.arrayBuffer()),
                 MAX_ASSET_BYTES,
               );
+            } else if (blob.type !== "image/svg+xml") {
+              const cls = classifyAssetMimeType(blob.type);
+              if (
+                cls &&
+                cls.format !== "svg" &&
+                cls.format !== "unknown" &&
+                !isModelFormat(cls.format) &&
+                !isTextureFormat(cls.format)
+              ) {
+                rasterInfo = parseRasterDimensions(
+                  new Uint8Array(await blob.arrayBuffer()),
+                  cls.format,
+                );
+              }
             }
             commitBlobToBudget(asset.id, blob, svg);
-            updateAssetAfterRead(asset, blob, svg);
+            updateAssetAfterRead(asset, blob, svg, rasterInfo);
             return blob;
           });
         localQueue = task;
@@ -637,9 +720,11 @@ export function createInspectionSession(
         updateAssetAfterRead(asset, pipeline.previewBlob, pipeline);
         return pipeline.previewBlob;
       }
+      const bytes = decodeAssetBytes(content, encoding, format);
+      const rasterInfo = parseRasterDimensions(bytes, format);
       const blob = createAssetBlob(content, encoding, format);
       commitBlobToBudget(asset.id, blob);
-      updateAssetAfterRead(asset, blob);
+      updateAssetAfterRead(asset, blob, undefined, rasterInfo);
       return blob;
     } finally {
       reservation.release();

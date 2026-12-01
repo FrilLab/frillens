@@ -26,8 +26,9 @@ export function exportName(asset: Asset, blob: Blob): string {
     textureFormat(blob.type) ??
     modelFormat(blob.type);
   if (!format || asset.format === format) return asset.name;
+  if (format === "png" && /\.apng$/i.test(asset.name)) return asset.name;
   const stem = asset.name.replace(
-    /\.(?:png|jpe?g|webp|avif|gif|svg|ktx2|hdr|glb|gltf|unknown)$/i,
+    /\.(?:png|apng|jpe?g|webp|avif|gif|svg|ktx2|hdr|glb|gltf|unknown)$/i,
     "",
   );
   return `${stem}.${format === "jpeg" ? "jpg" : format}`;

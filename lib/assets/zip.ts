@@ -1,3 +1,5 @@
+import { sanitizeLeafFilename } from "./resource";
+
 export const MAX_BATCH_FILES = 20;
 export const MAX_BATCH_BYTES = 25 * 1024 * 1024;
 
@@ -18,9 +20,7 @@ export function crc32(bytes: Uint8Array): number {
 }
 
 export function safeZipName(name: string, used: Set<string>): string {
-  const leaf = name.split(/[\\/]/).pop() || "asset";
-  const safe = leaf.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 100);
-  const base = safe.replace(/^\.+/, "") || "asset";
+  const base = sanitizeLeafFilename(name, "asset");
   const dot = base.lastIndexOf(".");
   const stem = dot > 0 ? base.slice(0, dot) : base;
   const ext = dot > 0 ? base.slice(dot) : "";

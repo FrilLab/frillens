@@ -43,7 +43,53 @@ function parseGifHeader(bytes: Uint8Array): RasterHeaderInfo | null {
   const dv = view(bytes);
   const width = dv.getUint16(6, true);
   const height = dv.getUint16(8, true);
-  return { width, height };
+  let animated: boolean | undefined;
+  if (bytes.length > 13) {
+    // Bounded walk of GIF blocks to check for >1 image descriptors (animated GIF).
+    const packed = bytes[10] ?? 0;
+    let offset =
+      13 + ((packed & 0x80) !== 0 ? 3 * (1 << ((packed & 0x07) + 1)) : 0);
+    let imageCount = 0;
+    for (let steps = 0; steps < 256 && offset < bytes.length; steps++) {
+      const intro = bytes[offset];
+      if (intro === 0x3b) break; // Trailer
+      if (intro === 0x2c) {
+        // Image Descriptor
+        imageCount += 1;
+        if (imageCount >= 2) {
+          animated = true;
+          break;
+        }
+        if (offset + 10 > bytes.length) break;
+        const imgPacked = bytes[offset + 9] ?? 0;
+        offset +=
+          10 +
+          ((imgPacked & 0x80) !== 0 ? 3 * (1 << ((imgPacked & 0x07) + 1)) : 0) +
+          1; // +1 LZW min code size
+        while (offset < bytes.length) {
+          const subLen = bytes[offset] ?? 0;
+          offset += 1;
+          if (subLen === 0) break;
+          offset += subLen;
+        }
+      } else if (intro === 0x21) {
+        // Extension block
+        offset += 2;
+        while (offset < bytes.length) {
+          const subLen = bytes[offset] ?? 0;
+          offset += 1;
+          if (subLen === 0) break;
+          offset += subLen;
+        }
+      } else {
+        break;
+      }
+    }
+    if (animated === undefined && imageCount === 1) animated = false;
+  }
+  return animated !== undefined
+    ? { width, height, animated }
+    : { width, height };
 }
 
 function parseJpegHeader(bytes: Uint8Array): RasterHeaderInfo | null {
