@@ -1,5 +1,10 @@
 import type { ImageFormat } from "../../types/asset";
 import { MAX_ASSET_BYTES } from "./resource";
+import {
+  FILTER_PRIMITIVES,
+  safeEffectProperty,
+  safeFilterElement,
+} from "./svg-effects";
 import { safeSvgAnimation } from "./svg-style";
 
 const MIME: Record<ImageFormat, string> = {
@@ -97,6 +102,8 @@ const SVG_ELEMENTS = new Set([
   "pattern",
   "marker",
   "animate",
+  "filter",
+  ...FILTER_PRIMITIVES,
 ]);
 const SVG_ATTRIBUTES = new Set([
   "xmlns",
@@ -188,6 +195,10 @@ const SVG_ATTRIBUTES = new Set([
   "marker-start",
   "marker-mid",
   "marker-end",
+  "filter",
+  "mask-type",
+  "mix-blend-mode",
+  "isolation",
 ]);
 
 const STYLE_PROPERTIES = new Set([
@@ -220,6 +231,10 @@ const STYLE_PROPERTIES = new Set([
   "mask",
   "stop-color",
   "stop-opacity",
+  "filter",
+  "mask-type",
+  "mix-blend-mode",
+  "isolation",
 ]);
 
 export function safeSvgStyle(value: string): boolean {
@@ -230,6 +245,8 @@ export function safeSvgStyle(value: string): boolean {
     if (colon < 0) return false;
     const property = declaration.slice(0, colon).trim().toLowerCase();
     const raw = declaration.slice(colon + 1).trim();
+    const effect = safeEffectProperty(property, raw);
+    if (effect !== undefined) return effect;
     return (
       STYLE_PROPERTIES.has(property) &&
       !!raw &&
@@ -255,6 +272,8 @@ export function validateStaticSvg(bytes: Uint8Array): boolean {
   const elements = parsed.getElementsByTagName("*");
   if (elements.length > 5000) return false;
   let animations = 0;
+  let filters = 0;
+  let primitives = 0;
   for (const element of elements) {
     if (
       element.namespaceURI !== "http://www.w3.org/2000/svg" ||
@@ -262,12 +281,22 @@ export function validateStaticSvg(bytes: Uint8Array): boolean {
     ) {
       return false;
     }
+    if (element.localName === "filter") {
+      if (++filters > 16 || !safeFilterElement(element)) return false;
+      continue;
+    }
+    if (FILTER_PRIMITIVES.has(element.localName)) {
+      if (++primitives > 128 || !safeFilterElement(element)) return false;
+      continue;
+    }
     if (element.localName === "animate") {
       if (++animations > 12 || !safeSvgAnimation(element)) return false;
       continue;
     }
     for (const attr of element.attributes) {
       if (!SVG_ATTRIBUTES.has(attr.name)) return false;
+      const effect = safeEffectProperty(attr.name, attr.value);
+      if (effect !== undefined && !effect) return false;
       if (attr.name === "style") {
         if (!safeSvgStyle(attr.value)) return false;
         continue;
