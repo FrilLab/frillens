@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { AssetExplorer } from "./assets/asset-explorer";
 import { ElementInspector } from "./elements/element-inspector";
+import { GpuInspector } from "./gpu/gpu-inspector";
 import { MotionInspector } from "./motion/motion-inspector";
 import { ShaderInspector } from "./shaders/shader-inspector";
 import { Button } from "./ui/button";
 
 export function Panel() {
   const [view, setView] = useState<
-    "assets" | "elements" | "motion" | "shaders"
+    "assets" | "elements" | "motion" | "shaders" | "gpu"
   >("assets");
   return (
     <main className="mx-auto max-w-7xl space-y-4 p-3 sm:p-4">
@@ -56,6 +57,15 @@ export function Panel() {
         >
           {chrome.i18n.getMessage("shaderTitle")}
         </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={view === "gpu" ? "default" : "ghost"}
+          aria-pressed={view === "gpu"}
+          onClick={() => setView("gpu")}
+        >
+          {chrome.i18n.getMessage("gpuTitle")}
+        </Button>
       </nav>
       {view === "assets" ? (
         <AssetExplorer />
@@ -63,8 +73,10 @@ export function Panel() {
         <ElementInspector />
       ) : view === "motion" ? (
         <MotionInspector />
-      ) : (
+      ) : view === "shaders" ? (
         <ShaderInspector />
+      ) : (
+        <GpuInspector />
       )}
     </main>
   );

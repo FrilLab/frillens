@@ -454,5 +454,89 @@
   },
   "shaderNotice": {
     "message": "일반 텍스트 검사 전용이며 확장 프로그램 내에서 셰이더를 실행하지 않습니다. 런타임 훅 활성화 이전에 컴파일된 셰이더는 복구할 수 없습니다."
+  },
+  "gpuTitle": {
+    "message": "GPU 인스펙터"
+  },
+  "gpuScan": {
+    "message": "캔버스 스캔"
+  },
+  "gpuMeasureTiming": {
+    "message": "rAF 주기 측정"
+  },
+  "gpuStartCapture": {
+    "message": "캡처 시작"
+  },
+  "gpuStopCapture": {
+    "message": "캡처 중지"
+  },
+  "gpuHint": {
+    "message": "읽기 전용 캔버스 및 그래픽 API 검사입니다. 명시적 옵트인 캡처는 새 컨텍스트를 생성하지 않고 제한된 드로우/리소스 카운터를 기록합니다."
+  },
+  "gpuIdle": {
+    "message": "캔버스 스캔을 눌러 렌더링 표면과 브라우저 그래픽 API 지원 여부를 확인하세요."
+  },
+  "gpuCapabilities": {
+    "message": "브라우저 API 지원 상태"
+  },
+  "gpuSupported": {
+    "message": "지원됨"
+  },
+  "gpuUnsupported": {
+    "message": "미지원"
+  },
+  "gpuTimingTitle": {
+    "message": "실측 메인 스레드 rAF 프레임 주기"
+  },
+  "gpuAvgFrame": {
+    "message": "평균 간격"
+  },
+  "gpuMinMaxFrame": {
+    "message": "최소 / 최대"
+  },
+  "gpuSampleFrames": {
+    "message": "샘플 수"
+  },
+  "gpuCanvases": {
+    "message": "캔버스 요소: $1"
+  },
+  "gpuExport": {
+    "message": "JSON 내보내기"
+  },
+  "gpuNoCanvases": {
+    "message": "최상위 문서에서 <canvas> 요소를 찾지 못했습니다."
+  },
+  "gpuContextUnobserved": {
+    "message": "컨텍스트 미생성/미관측"
+  },
+  "gpuContextLost": {
+    "message": "컨텍스트 손실"
+  },
+  "gpuCaptureActive": {
+    "message": "옵트인 진단 캡처 (활성, 최대 15초 / 120프레임)"
+  },
+  "gpuCaptureStopped": {
+    "message": "옵트인 진단 캡처 요약"
+  },
+  "gpuDrawCalls": {
+    "message": "드로우 콜"
+  },
+  "gpuClears": {
+    "message": "클리어"
+  },
+  "gpuBuffers": {
+    "message": "버퍼 생성"
+  },
+  "gpuTextures": {
+    "message": "텍스처 생성"
+  },
+  "gpuPipelines": {
+    "message": "프로그램 / 파이프라인"
+  },
+  "gpuFramesRecorded": {
+    "message": "기록된 프레임"
+  },
+  "gpuNotice": {
+    "message": "읽기 전용 스캔은 새 컨텍스트를 생성하거나 GPU VRAM을 추정하지 않습니다. 캡처 이전 컨텍스트와 OffscreenCanvas 워커는 범위 밖입니다."
   }
 }

@@ -454,5 +454,89 @@
   },
   "shaderNotice": {
     "message": "プレーンテキスト検査専用であり、拡張機能内でシェーダーは実行しません。フック有効化前にコンパイルされたシェーダーは復元できません。"
+  },
+  "gpuTitle": {
+    "message": "GPUインスペクター"
+  },
+  "gpuScan": {
+    "message": "Canvasをスキャン"
+  },
+  "gpuMeasureTiming": {
+    "message": "rAF間隔を計測"
+  },
+  "gpuStartCapture": {
+    "message": "キャプチャ開始"
+  },
+  "gpuStopCapture": {
+    "message": "キャプチャ停止"
+  },
+  "gpuHint": {
+    "message": "読み取り専用のCanvasおよびグラフィックスAPI検査です。明示的なオプトインキャプチャは新規コンテキストを生成せず、上限付きで描画/リソース数を記録します。"
+  },
+  "gpuIdle": {
+    "message": "「Canvasをスキャン」を押して描画サーフェスとAPIサポート状況を確認してください。"
+  },
+  "gpuCapabilities": {
+    "message": "ブラウザAPI対応状況"
+  },
+  "gpuSupported": {
+    "message": "対応"
+  },
+  "gpuUnsupported": {
+    "message": "非対応"
+  },
+  "gpuTimingTitle": {
+    "message": "実測メインスレッドrAFフレーム間隔"
+  },
+  "gpuAvgFrame": {
+    "message": "平均間隔"
+  },
+  "gpuMinMaxFrame": {
+    "message": "最小 / 最大"
+  },
+  "gpuSampleFrames": {
+    "message": "サンプル数"
+  },
+  "gpuCanvases": {
+    "message": "Canvas要素: $1"
+  },
+  "gpuExport": {
+    "message": "JSONを書き出し"
+  },
+  "gpuNoCanvases": {
+    "message": "トップ文書に<canvas>要素が見つかりません。"
+  },
+  "gpuContextUnobserved": {
+    "message": "コンテキスト未生成/未観測"
+  },
+  "gpuContextLost": {
+    "message": "コンテキスト喪失"
+  },
+  "gpuCaptureActive": {
+    "message": "オプトイン診断キャプチャ（有効・最大15秒 / 120フレーム）"
+  },
+  "gpuCaptureStopped": {
+    "message": "オプトイン診断キャプチャ概要"
+  },
+  "gpuDrawCalls": {
+    "message": "ドローコール"
+  },
+  "gpuClears": {
+    "message": "クリア回数"
+  },
+  "gpuBuffers": {
+    "message": "バッファ生成"
+  },
+  "gpuTextures": {
+    "message": "テクスチャ生成"
+  },
+  "gpuPipelines": {
+    "message": "プログラム / パイプライン"
+  },
+  "gpuFramesRecorded": {
+    "message": "記録フレーム数"
+  },
+  "gpuNotice": {
+    "message": "読み取り専用スキャンはコンテキスト生成やGPUメモリ推定を行いません。開始前のコンテキストやOffscreenCanvasワーカーは対象外です。"
   }
 }
