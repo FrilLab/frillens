@@ -13,6 +13,11 @@ import { exportName } from "./export";
 import { dataImage, MAX_LOCAL_TOTAL } from "./local";
 import { createModelBlob, inspectModel, isModelFormat } from "./model";
 import {
+  findRecordedResource,
+  readRecordedBody,
+  responseUnavailable,
+} from "./recorded-resource";
+import {
   canReadAsset,
   MAX_ASSET_BYTES,
   MAX_ASSETS,
@@ -49,6 +54,9 @@ export function createInspectionSession(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let scanTimer: ReturnType<typeof setTimeout> | undefined;
   let timeOrigin: number | null = null;
+  let documentOrigin: string | null = null;
+  let sessionDeadline = 0;
+  let scanSequence = 0;
   let nextId = 0;
   let scanning = false;
   let inlineBytes = 0;
@@ -122,13 +130,21 @@ export function createInspectionSession(
     if (!active || timeOrigin === null || scanning) return;
     scanning = true;
     const revision = generation;
+    const sequence = ++scanSequence;
     if (scanTimer !== undefined) clearTimeout(scanTimer);
     scanTimer = setTimeout(() => {
-      if (generation === revision) scanning = false;
+      if (generation === revision && sequence === scanSequence) {
+        scanning = false;
+        scanSequence += 1;
+        scanTimer = undefined;
+      }
     }, 10000);
     chrome.devtools.inspectedWindow.eval(
       DOM_SCAN,
       (result: unknown, exceptionInfo: unknown) => {
+        if (!active || generation !== revision || sequence !== scanSequence) {
+          return;
+        }
         if (scanTimer !== undefined) {
           clearTimeout(scanTimer);
           scanTimer = undefined;
@@ -164,6 +180,8 @@ export function createInspectionSession(
             id: ++nextId,
             name: item.name,
             size: null,
+            readable:
+              typeof chrome.devtools.inspectedWindow.getResources === "function",
             ...(item.dimensions ? { dimensions: item.dimensions } : {}),
             sources: [item.source],
           };
@@ -342,6 +360,9 @@ export function createInspectionSession(
 
   function stop() {
     generation += 1;
+    scanSequence += 1;
+    documentOrigin = null;
+    sessionDeadline = 0;
     active = false;
     scanning = false;
     inlineBytes = 0;
@@ -352,7 +373,7 @@ export function createInspectionSession(
     if (scanTimer !== undefined) clearTimeout(scanTimer);
     scanTimer = undefined;
     chrome.devtools.network.onRequestFinished.removeListener(onRequest);
-    chrome.devtools.network.onNavigated.removeListener(stop);
+    chrome.devtools.network.onNavigated.removeListener(onNavigated);
     assets.clear();
     urls.clear();
     pending.clear();
@@ -365,16 +386,45 @@ export function createInspectionSession(
     onActive(false);
   }
 
+  function httpOrigin(value: unknown): string | null {
+    if (typeof value !== "string") return null;
+    try {
+      const url = new URL(value);
+      return ["http:", "https:"].includes(url.protocol) &&
+        !url.username &&
+        !url.password
+        ? url.origin
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function onNavigated(url: string) {
+    const origin = httpOrigin(url);
+    if (!active || !origin || origin !== documentOrigin) {
+      stop();
+      return;
+    }
+    beginDocument(sessionDeadline, origin);
+  }
+
   function start() {
+    beginDocument(Date.now() + MAX_SESSION_MS);
+  }
+
+  function beginDocument(deadline: number, expectedOrigin?: string) {
     stop();
+    if (deadline <= Date.now()) return;
     active = true;
+    sessionDeadline = deadline;
     const revision = generation;
     onActive(true);
     chrome.devtools.network.onRequestFinished.addListener(onRequest);
-    chrome.devtools.network.onNavigated.addListener(stop);
-    timer = setTimeout(stop, MAX_SESSION_MS);
+    chrome.devtools.network.onNavigated.addListener(onNavigated);
+    timer = setTimeout(stop, Math.max(0, deadline - Date.now()));
     chrome.devtools.inspectedWindow.eval(
-      "({ timeOrigin: performance.timeOrigin })",
+      "({ timeOrigin: performance.timeOrigin, origin: location.origin })",
       (result: unknown, exceptionInfo: unknown) => {
         if (!active || generation !== revision) return;
         const origin =
@@ -387,6 +437,13 @@ export function createInspectionSession(
           !Number.isFinite(origin) ||
           origin <= 0
         ) {
+          stop();
+          return;
+        }
+        documentOrigin = httpOrigin(
+          (result as Record<string, unknown>).origin,
+        );
+        if (expectedOrigin && documentOrigin !== expectedOrigin) {
           stop();
           return;
         }
@@ -411,8 +468,9 @@ export function createInspectionSession(
     const current = assets.get(asset.id);
     const classification = classifyAssetMimeType(blob.type);
     if (current && classification) {
+      const { diagnostic: _oldDiagnostic, ...base } = current;
       const updated: Asset = {
-        ...current,
+        ...base,
         ...classification,
         formatConfidence: "confirmed",
         name: exportName(current, blob),
@@ -469,78 +527,68 @@ export function createInspectionSession(
       return task;
     }
     const reader = readers.get(asset.id);
-    if (!active || !reader) return Promise.reject(new Error("unavailable"));
-    return new Promise((resolve, reject) => {
-      let expired = false;
-      const timeout = setTimeout(() => {
-        expired = true;
-        reject(new Error("timeout"));
-      }, 10000);
+    const isCurrent = () => active && generation === revision;
+    if (!isCurrent() || !canReadAsset(asset)) {
+      throw responseUnavailable("missing_response_body");
+    }
+    const targetUrl = [...urls].find(([, id]) => id === asset.id)?.[0];
+    let body: { content: string; encoding: string } | undefined;
+    if (reader) {
       try {
-        reader((content, encoding) => {
-          clearTimeout(timeout);
-          if (expired) return;
-          if (!active || generation !== revision) {
-            reject(new Error("unavailable"));
-            return;
-          }
-          try {
-            if (!content) {
-              throw new SvgStageError(
-                "unavailable",
-                "response_availability",
-                "source_unavailable",
-                "missing_response_body",
-              );
-            }
-            if (isModelFormat(asset.format)) {
-              const blob = createModelBlob(content, encoding, asset.format);
-              updateAssetAfterRead(asset, blob);
-              resolve(blob);
-              return;
-            }
-            if (isTextureFormat(asset.format)) {
-              const blob = createTextureBlob(content, encoding, asset.format);
-              updateAssetAfterRead(asset, blob);
-              resolve(blob);
-              return;
-            }
-            let format = asset.format;
-            if (format === "unknown") {
-              if (encoding === "base64") {
-                const raw = atob(content.replace(/\s+/g, ""));
-                const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
-                const sniffed = sniffImageFormat(bytes);
-                if (!sniffed) throw new Error("unsupported");
-                format = sniffed;
-              } else {
-                const bytes = new TextEncoder().encode(content);
-                const sniffed = sniffImageFormat(bytes);
-                if (!sniffed) throw new Error("unsupported");
-                format = sniffed;
-              }
-            }
-            if (format === "svg") {
-              const existingPipeline = svgPipelines.get(asset.id);
-              const pipeline =
-                existingPipeline ??
-                createSvgPipeline(content, encoding, MAX_ASSET_BYTES);
-              updateAssetAfterRead(asset, pipeline.previewBlob, pipeline);
-              resolve(pipeline.previewBlob);
-              return;
-            }
-            const blob = createAssetBlob(content, encoding, format);
-            updateAssetAfterRead(asset, blob);
-            resolve(blob);
-          } catch (error) {
-            reject(error);
-          }
-        });
+        body = await readRecordedBody(reader, isCurrent);
       } catch (error) {
-        clearTimeout(timeout);
-        reject(error);
+        if (
+          !isCurrent() ||
+          !(error instanceof SvgStageError) ||
+          error.diagnostic.status !== "source_unavailable" ||
+          !targetUrl ||
+          isModelFormat(asset.format) ||
+          isTextureFormat(asset.format)
+        ) {
+          throw error;
+        }
       }
-    });
+    }
+    if (!body && targetUrl) {
+      const fallback = await findRecordedResource(targetUrl, isCurrent);
+      body = await readRecordedBody(fallback, isCurrent);
+    }
+    if (!body || !isCurrent()) {
+      throw responseUnavailable("missing_response_body");
+    }
+    const { content, encoding } = body;
+    if (isModelFormat(asset.format)) {
+      const blob = createModelBlob(content, encoding, asset.format);
+      updateAssetAfterRead(asset, blob);
+      return blob;
+    }
+    if (isTextureFormat(asset.format)) {
+      const blob = createTextureBlob(content, encoding, asset.format);
+      updateAssetAfterRead(asset, blob);
+      return blob;
+    }
+    let format = asset.format;
+    if (format === "unknown") {
+      const bytes =
+        encoding === "base64"
+          ? Uint8Array.from(atob(content.replace(/\\s+/g, "")), (c) =>
+              c.charCodeAt(0),
+            )
+          : new TextEncoder().encode(content);
+      const sniffed = sniffImageFormat(bytes);
+      if (!sniffed) throw new Error("unsupported");
+      format = sniffed;
+    }
+    if (format === "svg") {
+      const pipeline =
+        svgPipelines.get(asset.id) ??
+        createSvgPipeline(content, encoding, MAX_ASSET_BYTES);
+      updateAssetAfterRead(asset, pipeline.previewBlob, pipeline);
+      return pipeline.previewBlob;
+    }
+    const blob = createAssetBlob(content, encoding, format);
+    updateAssetAfterRead(asset, blob);
+    return blob;
   }
 
   async function read(asset: Asset): Promise<Blob> {
