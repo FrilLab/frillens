@@ -32,7 +32,8 @@ describe("DevTools asset inspection session", () => {
           },
           onNavigated: {
             addListener: (fn: (url: string) => void) => navListeners.add(fn),
-            removeListener: (fn: (url: string) => void) => navListeners.delete(fn),
+            removeListener: (fn: (url: string) => void) =>
+              navListeners.delete(fn),
           },
         },
       },
@@ -266,7 +267,10 @@ describe("DevTools asset inspection session", () => {
     const unrelatedRead = vi.fn();
     resourcesMock.mockImplementation((cb: (resources: unknown[]) => void) =>
       cb([
-        { url: "https://cdn.other.test/wood.svg?v=2", getContent: unrelatedRead },
+        {
+          url: "https://cdn.other.test/wood.svg?v=2",
+          getContent: unrelatedRead,
+        },
         { url, getContent: matchingRead },
       ]),
     );

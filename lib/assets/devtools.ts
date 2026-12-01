@@ -181,7 +181,8 @@ export function createInspectionSession(
             name: item.name,
             size: null,
             readable:
-              typeof chrome.devtools.inspectedWindow.getResources === "function",
+              typeof chrome.devtools.inspectedWindow.getResources ===
+              "function",
             ...(item.dimensions ? { dimensions: item.dimensions } : {}),
             sources: [item.source],
           };
@@ -440,9 +441,7 @@ export function createInspectionSession(
           stop();
           return;
         }
-        documentOrigin = httpOrigin(
-          (result as Record<string, unknown>).origin,
-        );
+        documentOrigin = httpOrigin((result as Record<string, unknown>).origin);
         if (expectedOrigin && documentOrigin !== expectedOrigin) {
           stop();
           return;
