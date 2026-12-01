@@ -454,5 +454,89 @@
   },
   "shaderNotice": {
     "message": "Plain-text inspection only; shaders are never executed in the extension. Shaders compiled before enabling the runtime hook cannot be recovered."
+  },
+  "gpuTitle": {
+    "message": "GPU Inspector"
+  },
+  "gpuScan": {
+    "message": "Scan canvases"
+  },
+  "gpuMeasureTiming": {
+    "message": "Measure rAF cadence"
+  },
+  "gpuStartCapture": {
+    "message": "Start capture"
+  },
+  "gpuStopCapture": {
+    "message": "Stop capture"
+  },
+  "gpuHint": {
+    "message": "Read-only canvas and graphics API inspection. Explicit opt-in capture records bounded draw/resource counters without creating new contexts."
+  },
+  "gpuIdle": {
+    "message": "Click Scan canvases to inspect rendering surfaces and browser graphics API support."
+  },
+  "gpuCapabilities": {
+    "message": "Browser API capabilities"
+  },
+  "gpuSupported": {
+    "message": "Supported"
+  },
+  "gpuUnsupported": {
+    "message": "Unsupported"
+  },
+  "gpuTimingTitle": {
+    "message": "Measured main-thread rAF cadence"
+  },
+  "gpuAvgFrame": {
+    "message": "Avg interval"
+  },
+  "gpuMinMaxFrame": {
+    "message": "Min / Max"
+  },
+  "gpuSampleFrames": {
+    "message": "Samples"
+  },
+  "gpuCanvases": {
+    "message": "Canvas elements: $1"
+  },
+  "gpuExport": {
+    "message": "Export JSON"
+  },
+  "gpuNoCanvases": {
+    "message": "No <canvas> elements found in the top document."
+  },
+  "gpuContextUnobserved": {
+    "message": "Context not created/observed"
+  },
+  "gpuContextLost": {
+    "message": "Context lost"
+  },
+  "gpuCaptureActive": {
+    "message": "Opt-in diagnostic capture (active, 15s / 120 frames cap)"
+  },
+  "gpuCaptureStopped": {
+    "message": "Opt-in diagnostic capture summary"
+  },
+  "gpuDrawCalls": {
+    "message": "Draw calls"
+  },
+  "gpuClears": {
+    "message": "Clears"
+  },
+  "gpuBuffers": {
+    "message": "Buffers created"
+  },
+  "gpuTextures": {
+    "message": "Textures created"
+  },
+  "gpuPipelines": {
+    "message": "Programs / pipelines"
+  },
+  "gpuFramesRecorded": {
+    "message": "Frames recorded"
+  },
+  "gpuNotice": {
+    "message": "Read-only scan never creates contexts or estimates GPU VRAM. Pre-existing contexts and OffscreenCanvas workers are outside capture scope."
   }
 }
