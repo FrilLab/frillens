@@ -55,7 +55,6 @@ export function QuickPopup() {
   const [filter, setFilter] = useState<QuickFilter>("all");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [external, setExternal] = useState(false);
   const selected = state.assets.find((asset) => asset.id === selectedId);
   const [batchIds, setBatchIds] = useState<number[]>([]);
   const [preview, setPreview] = useState<string | null>(null);
@@ -124,7 +123,6 @@ export function QuickPopup() {
     setBatchIds([]);
     setBusy(true);
     try {
-      setExternal(includeExternal);
       await session.current.inspect(includeExternal);
     } finally {
       setBusy(false);
@@ -134,7 +132,6 @@ export function QuickPopup() {
   function clearAll() {
     resetPreview();
     setBatchIds([]);
-    setExternal(false);
     session.current?.clear();
   }
 
@@ -212,7 +209,7 @@ export function QuickPopup() {
             type="button"
             size="sm"
             disabled={busy || !state.supported}
-            onClick={() => void runInspect(external)}
+            onClick={() => void runInspect()}
           >
             {state.scanned ? (
               <RefreshCw size={13} aria-hidden="true" />
@@ -283,16 +280,23 @@ export function QuickPopup() {
             ))}
           </div>
 
-          {!external && state.assets.some((asset) => !canReadAsset(asset)) && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              onClick={() => void runInspect(true)}
-            >
-              {msg("popupExternalOptIn")}
-            </Button>
+          {state.assets.some(
+            (asset) => !canReadAsset(asset) && !asset.sources.includes("blob"),
+          ) && (
+            <div className="space-y-1">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void runInspect(true)}
+              >
+                {msg("popupExternalOptIn")}
+              </Button>
+              <p className="text-[11px] text-muted">
+                {msg("popupExternalExplanation")}
+              </p>
+            </div>
           )}
           {state.assets.length > 0 && (
             <BatchDownload
@@ -345,7 +349,10 @@ export function QuickPopup() {
                       }`}
                     >
                       <AssetThumbnail asset={asset} read={readAsset} />
-                      <span className="w-full truncate font-medium" title={asset.name}>
+                      <span
+                        className="w-full truncate font-medium"
+                        title={asset.name}
+                      >
                         {asset.name}
                       </span>
                       <span className="w-full truncate text-[11px] text-muted">
@@ -356,7 +363,9 @@ export function QuickPopup() {
                         {asset.dimensions
                           ? ` · ${asset.dimensions.width}×${asset.dimensions.height}`
                           : ""}
-                        {asset.size !== null ? ` · ${sizeLabel(asset.size)}` : ""}
+                        {asset.size !== null
+                          ? ` · ${sizeLabel(asset.size)}`
+                          : ""}
                       </span>
                     </button>
                   </li>
@@ -373,7 +382,9 @@ export function QuickPopup() {
                 </span>
                 <span className="shrink-0 text-[11px] text-muted">
                   {selected.size !== null ? sizeLabel(selected.size) : ""}
-                  {dimensions ? `${selected.size !== null ? " · " : ""}${dimensions}` : ""}
+                  {dimensions
+                    ? `${selected.size !== null ? " · " : ""}${dimensions}`
+                    : ""}
                 </span>
               </div>
 

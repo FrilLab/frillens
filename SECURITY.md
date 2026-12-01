@@ -17,7 +17,7 @@ See [PRIVACY.md](PRIVACY.md).
 
 ## Asset Explorer controls
 
-- Network bodies are accepted only for supported image MIME types from successful HTTP(S) GET requests, excluding partial responses and URLs containing embedded credentials. DOM URL-only candidates are metadata inferred from known image extensions, never fetched.
+- Network bodies are accepted only for supported image MIME types from successful HTTP(S) GET requests, excluding partial responses and URLs containing embedded credentials. In DevTools, DOM URL-only candidates are metadata inferred from known image extensions and never fetched.
 - Current-document time boundary, 200 resource maximum, 10-minute session, clear on stop/navigation, no network replay.
 - Read network response bodies only after selection; known size up to 5 MiB, post-read size and format-signature checks. Size limits are not proof of safe decoded dimensions.
 - Render previews with an image element and local object URL; never use captured HTML/SVG as extension markup. SVG preview/export accepts only a narrow static element/attribute subset, no DTD, scripts, external references or CSS; unsupported SVG remains metadata only.
@@ -27,7 +27,7 @@ See [PRIVACY.md](PRIVACY.md).
 
 - Fixed bundled read-only DevTools expression, no interpolation of page data or user code, no page event hooks, no persistent injection. The page context can be hostile; validate every returned field and bound result sizes before use.
 - Top document only, maximum 3,000 scanned elements, 200 URL candidates and 60 inline SVG candidates per scan. Only validated static SVG is retained, with a 64 KiB per-item and 1 MiB session limit. SVG source is displayed as text, not HTML.
-- No form values, cookies, credentials or whole-document HTML capture. No DOM/CSS URL replay, no remote loading of previews. DOM URL references without an available recorded response are metadata only. No new host or debugger permissions.
+- No form values, cookies, credentials or whole-document HTML capture. DevTools performs no DOM/CSS URL replay or remote loading of previews. DOM URL references without an available recorded response are metadata only. No new host or debugger permissions.
 
 ## Additional inspector controls
 
@@ -37,7 +37,7 @@ See [PRIVACY.md](PRIVACY.md).
 - GLB/glTF: bounded structural metadata parsing, version/length/chunk/index/buffer checks, no renderer or external URI fetch. This is not complete glTF schema validation.
 - KTX2/HDR textures: header-only dimension/format parsing, bounded to 5 MiB; no GPU decompression.
 - Element inspector: fixed read-only expression, bounded allowlisted visual properties, custom properties, parent inherited styles, and matching declarations, no input values, text or URL-bearing styles. Code is rendered as text; no automatic execution or original source recovery.
-- Quick Mode popup: uses `activeTab` and `scripting` permissions only upon explicit user initiation on HTTP/HTTPS pages. Same-origin resources are read with `credentials: "omit"` on explicit selection/export; cross-origin resources remain metadata-only without host permissions.
+- Quick Mode popup: uses `activeTab` and `scripting` permissions only upon explicit user initiation on HTTP/HTTPS pages. Same-origin resources are read with `credentials: "omit"` after explicit scan or selection/export; external previews require separate opt-in and ordinary CORS (see below).
 - Motion inspector: read-only CSS/WAAPI inspection via `getAnimations()` and accessible stylesheets; no page mutation.
 - Shader inspector: MIME/path-hinted network shaders and `<script>` shader tags parsed as bounded plain text (up to 256 KiB each / 2 MiB session); optional page-scoped runtime `shaderSource`/`createShaderModule` hook is off by default, explicitly initiated, 2-minute TTL, reversible, and uninstalled on stop/navigation.
 - GPU inspector: read-only canvas scan never creates rendering contexts; optional rAF timing measures main-thread cadence only; opt-in draw/resource counter capture is explicitly initiated, 15s / 120-frame cap, reversible, and uninstalled on stop/navigation without copying buffer/texture bytes.

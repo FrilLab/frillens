@@ -6,6 +6,7 @@ import {
   validatedImageBlob,
 } from "./content";
 import { MAX_INLINE_TOTAL, parseDomSnapshot } from "./dom";
+import { exportName } from "./export";
 import {
   dataImage,
   imageFormat,
@@ -13,7 +14,6 @@ import {
   MAX_LOCAL_TOTAL,
 } from "./local";
 import { assetFilename, MAX_ASSET_BYTES, MAX_ASSETS } from "./resource";
-import { exportName } from "./export";
 
 export interface PopupInspectionState {
   assets: Asset[];
@@ -164,7 +164,7 @@ function scanActiveDocument() {
   return { urls, svgs, origin: location.origin };
 }
 
-// Executed inside the active tab ONLY on explicit user selection/export.
+// Executed inside the scanned document for user-initiated previews or export.
 // External HTTP reads require separate opt-in and ordinary page CORS.
 async function readObservedResource(
   targetUrl: string,
@@ -179,7 +179,8 @@ async function readObservedResource(
     const allowedOrigin = isBlob
       ? parsed.origin === location.origin
       : ["http:", "https:"].includes(parsed.protocol) &&
-        !parsed.username && !parsed.password &&
+        !parsed.username &&
+        !parsed.password &&
         (parsed.origin === location.origin || external);
     if (!allowedOrigin) return { failed: true };
 
@@ -271,7 +272,6 @@ export function createPopupSession(
     generation += 1;
     assets.clear();
     readers.clear();
-    nextId = 0;
     emit({ assets: [], scanned: false, error: null });
   }
 
@@ -343,7 +343,9 @@ export function createPopupSession(
         throw new Error("unavailable");
       }
       const documentId = results[0]?.documentId;
-      const target = documentId ? { tabId, documentIds: [documentId] } : { tabId };
+      const target = documentId
+        ? { tabId, documentIds: [documentId] }
+        : { tabId };
       const snapshot = parseDomSnapshot(rawResult);
       const urls = new Map<string, number>();
       let inlineBytes = 0;
@@ -379,7 +381,9 @@ export function createPopupSession(
           ...(item.classification ?? { format: "unknown", category: "image" }),
           id,
           name: item.name || assetFilename(new URL(item.url), "unknown"),
-          ...(item.classification ? { formatConfidence: "inferred" as const } : {}),
+          ...(item.classification
+            ? { formatConfidence: "inferred" as const }
+            : {}),
           size: null,
           ...(item.dimensions ? { dimensions: item.dimensions } : {}),
           readable: sameOrigin || external,

@@ -18,7 +18,7 @@ pnpm dev
 ```
 
 FrilLens provides two modes:
-- **Quick Mode (Toolbar Popup):** click the toolbar icon and press **Inspect tab** to inspect DOM images, CSS backgrounds, inline SVG, Data URLs, and same-origin Blob URLs on the active HTTP/HTTPS tab using `activeTab` and `scripting` (with `credentials: "omit"` for same-origin images; cross-origin resources remain metadata-only).
+- **Quick Mode (Toolbar Popup):** click the toolbar icon and press **Scan images** to inspect DOM images, CSS backgrounds, inline SVG, Data URLs, and same-origin Blob URLs on the active HTTP/HTTPS tab using `activeTab` and `scripting` (unauthenticated same-origin preview reads; external previews require explicit opt-in and ordinary CORS).
 - **Advanced Mode (Chrome DevTools):** open Chrome DevTools (`Cmd+Option+I` on macOS, `Ctrl+Shift+I` on Windows/Linux) and select **FrilLens** (checking the overflow menu if hidden) for full network response Asset Explorer, 3D/Texture metadata, Element Inspector, Motion Inspector, Shader Inspector, and GPU Inspector.
 
 If necessary, load the unpacked build from `.output/chrome-mv3` in `chrome://extensions` (Developer mode).
@@ -32,7 +32,7 @@ pnpm verify:manifest
 pnpm zip
 ```
 
-Built extension: `.output/chrome-mv3`. The extension uses only `activeTab` and `scripting` permissions (no host permissions, no `debugger`, no background scripts, no content scripts) and performs no remote transmission.
+Built extension: `.output/chrome-mv3`. The extension uses only `activeTab` and `scripting` permissions (no host permissions, no `debugger`, no background scripts, no content scripts) and performs no telemetry or upload of inspected data. Popup preview reads may issue bounded image requests as described below.
 
 ## Scope and privacy
 

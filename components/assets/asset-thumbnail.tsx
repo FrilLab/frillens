@@ -1,6 +1,5 @@
 import { Image as ImageIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-
 import type { Asset } from "../../types/asset";
 
 // At most two full-size reads/decodes at once. Only a small, static

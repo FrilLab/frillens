@@ -13,7 +13,7 @@ Load `.output/chrome-mv3` as an unpacked extension in Chrome Developer mode. Ope
 
 ## Acceptance checks (manual desktop Chrome required for HTTP fixture)
 
-- Toolbar Quick Mode: pin FrilLens, click its icon on `http://127.0.0.1:4178`, click **Inspect tab**, and verify DOM images, CSS backgrounds, inline SVG, Data URLs, and same-origin Blob URLs load without calling DevTools APIs. Verify cross-origin resources (if any) stay metadata-only and non-HTTP pages show the unsupported message.
+- Toolbar Quick Mode: pin FrilLens, click its icon on `http://127.0.0.1:4178`, click **Scan images**, and verify DOM images, CSS backgrounds, inline SVG, Data URLs, and same-origin Blob URLs load without calling DevTools APIs. Verify cross-origin resources (if any) stay metadata-only until explicit external-preview opt-in and non-HTTP pages show the unsupported message.
 - DevTools Registration: close/reopen DevTools after installation, select FrilLens in the toolbar or overflow menu, and confirm `panel.html` loads without console errors across all five views.
 - Asset Explorer: Start, list, search, and filter PNG/JPEG/WebP/AVIF/GIF, external and inline SVG; check duplicate URL and query-redacted names. Preview and download, compare bytes against fixture. Check GIF animation and actual dimensions. Unsupported SVG must not export.
 - DOM/CSS: `srcset`/`currentSrc`, `video poster`, multiple backgrounds and `::before`/`::after`. Click **Add dynamic images** and **Scan DOM**. Preserve log and navigate: inspection must stop and clear.
