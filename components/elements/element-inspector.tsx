@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  type ElementDetails,
   ELEMENT_SCAN,
+  type ElementDetails,
   formatMatchedRules,
   parseElementDetails,
   reconstructCss,
@@ -12,14 +12,20 @@ function message(key: string) {
   return chrome.i18n.getMessage(key);
 }
 
-function CodeView({ id, label, code }: {
+function CodeView({
+  id,
+  label,
+  code,
+}: {
   id: string;
   label: string;
   code: string;
 }) {
   return (
     <div className="space-y-1">
-      <label htmlFor={id} className="text-xs font-medium">{label}</label>
+      <label htmlFor={id} className="text-xs font-medium">
+        {label}
+      </label>
       <textarea
         id={id}
         readOnly
@@ -75,9 +81,12 @@ export function ElementInspector() {
         const parsed = exception ? null : parseElementDetails(result);
         setDetails(parsed);
         setError(!parsed);
-        timer.current = setTimeout(() => {
-          if (revision.current === current) setDetails(null);
-        }, 10 * 60 * 1000);
+        timer.current = setTimeout(
+          () => {
+            if (revision.current === current) setDetails(null);
+          },
+          10 * 60 * 1000,
+        );
       },
     );
   }
@@ -97,7 +106,9 @@ export function ElementInspector() {
         <>
           <div className="flex justify-between border-b border-border pb-2 text-sm">
             <code>{details.tag}</code>
-            <span>{details.width} × {details.height}</span>
+            <span>
+              {details.width} × {details.height}
+            </span>
           </div>
           <CodeView
             id="computed-css"
@@ -110,10 +121,17 @@ export function ElementInspector() {
             code={formatMatchedRules(details)}
           />
           <p className="text-xs text-muted">
-            {chrome.i18n.getMessage("inaccessibleRules", String(details.inaccessible))}
+            {chrome.i18n.getMessage(
+              "inaccessibleRules",
+              String(details.inaccessible),
+            )}
           </p>
           {details.svg && (
-            <CodeView id="element-svg" label={message("svgSource")} code={details.svg} />
+            <CodeView
+              id="element-svg"
+              label={message("svgSource")}
+              code={details.svg}
+            />
           )}
           <p className="text-xs text-muted">{message("elementNotice")}</p>
         </>

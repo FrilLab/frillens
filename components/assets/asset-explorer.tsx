@@ -95,9 +95,10 @@ export function AssetExplorer() {
       const instance = session.current;
       const blob = await instance.read(asset);
       const code = blob.type === "image/svg+xml" ? await blob.text() : "";
-      const details = asset.category === "model"
-        ? await instance.modelDetails(asset, blob)
-        : null;
+      const details =
+        asset.category === "model"
+          ? await instance.modelDetails(asset, blob)
+          : null;
       if (current !== revision.current) return;
       setSvgCode(code);
       setModel(details);
@@ -206,7 +207,8 @@ export function AssetExplorer() {
           visible={visible.filter(canReadAsset)}
           onSelect={setBatchIds}
           read={(asset) =>
-            session.current?.read(asset) ?? Promise.reject(new Error("unavailable"))
+            session.current?.read(asset) ??
+            Promise.reject(new Error("unavailable"))
           }
         />
       )}
@@ -230,7 +232,8 @@ export function AssetExplorer() {
                     checked={batchIds.includes(asset.id)}
                     disabled={
                       !canReadAsset(asset) ||
-                      (batchIds.length >= MAX_BATCH_FILES && !batchIds.includes(asset.id))
+                      (batchIds.length >= MAX_BATCH_FILES &&
+                        !batchIds.includes(asset.id))
                     }
                     onChange={(event) => {
                       const checked = event.target.checked;

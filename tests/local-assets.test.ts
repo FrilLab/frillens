@@ -24,9 +24,13 @@ describe("local image references", () => {
 
   it("only recognizes bounded HTTP-origin Blob URLs", () => {
     expect(
-      isLocalBlobUrl("blob:https://example.test/01234567-1234-1234-1234-123456789012"),
+      isLocalBlobUrl(
+        "blob:https://example.test/01234567-1234-1234-1234-123456789012",
+      ),
     ).toBe(true);
-    expect(isLocalBlobUrl("blob:null/01234567-1234-1234-1234-123456789012")).toBe(false);
+    expect(
+      isLocalBlobUrl("blob:null/01234567-1234-1234-1234-123456789012"),
+    ).toBe(false);
     expect(isLocalBlobUrl("https://example.test/image")).toBe(false);
   });
 });

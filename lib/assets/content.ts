@@ -203,7 +203,10 @@ export function createAssetBlob(
   encoding: string,
   format: ImageFormat,
 ): Blob {
-  return validatedImageBlob(decodeAssetBytes(content, encoding, format), format);
+  return validatedImageBlob(
+    decodeAssetBytes(content, encoding, format),
+    format,
+  );
 }
 
 export function validatedImageBlob(

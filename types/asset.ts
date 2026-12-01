@@ -11,7 +11,13 @@ export interface AssetClassification {
   category: AssetCategory;
 }
 
-export type AssetSource = "network" | "dom" | "background" | "inline" | "data" | "blob";
+export type AssetSource =
+  | "network"
+  | "dom"
+  | "background"
+  | "inline"
+  | "data"
+  | "blob";
 
 export interface Asset extends AssetClassification {
   id: number;

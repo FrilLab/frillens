@@ -12,12 +12,13 @@ describe("glTF metadata", () => {
     textures: [{ source: 0 }],
   };
   it("inspects references without exposing query strings", () => {
-    expect(inspectModel(encode(model), "gltf", () => "asset-texture.png"))
-      .toMatchObject({
-        meshes: 1,
-        textures: 1,
-        references: [{ name: "texture.png", matchedAsset: "asset-texture.png" }],
-      });
+    expect(
+      inspectModel(encode(model), "gltf", () => "asset-texture.png"),
+    ).toMatchObject({
+      meshes: 1,
+      textures: 1,
+      references: [{ name: "texture.png", matchedAsset: "asset-texture.png" }],
+    });
   });
 
   it("rejects wrong versions and indices", () => {

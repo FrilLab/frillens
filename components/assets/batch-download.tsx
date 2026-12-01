@@ -36,7 +36,13 @@ export function BatchDownload({ selected, visible, onSelect, read }: Props) {
     url.current = null;
   }
 
-  useEffect(() => () => clear(), []);
+  useEffect(() => {
+    return () => {
+      revision.current += 1;
+      if (url.current) URL.revokeObjectURL(url.current);
+      url.current = null;
+    };
+  }, []);
 
   function cancel() {
     clear();
@@ -95,10 +101,12 @@ export function BatchDownload({ selected, visible, onSelect, read }: Props) {
           onClick={() => {
             cancel();
             onSelect(
-              [...new Set([
-                ...selected.map((asset) => asset.id),
-                ...visible.map((asset) => asset.id),
-              ])].slice(0, MAX_BATCH_FILES),
+              [
+                ...new Set([
+                  ...selected.map((asset) => asset.id),
+                  ...visible.map((asset) => asset.id),
+                ]),
+              ].slice(0, MAX_BATCH_FILES),
             );
           }}
         >

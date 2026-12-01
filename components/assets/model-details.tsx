@@ -14,7 +14,10 @@ export function ModelDetails({ details }: { details: Details }) {
     <div className="space-y-3">
       <dl className="grid grid-cols-2 gap-1 text-xs">
         {fields.map(([label, value]) => (
-          <div key={label} className="flex justify-between gap-2 border-b border-border py-1">
+          <div
+            key={label}
+            className="flex justify-between gap-2 border-b border-border py-1"
+          >
             <dt className="text-muted">{chrome.i18n.getMessage(label)}</dt>
             <dd>{value}</dd>
           </div>
@@ -32,7 +35,9 @@ export function ModelDetails({ details }: { details: Details }) {
           </li>
         ))}
       </ul>
-      <p className="text-xs text-muted">{chrome.i18n.getMessage("modelNotice")}</p>
+      <p className="text-xs text-muted">
+        {chrome.i18n.getMessage("modelNotice")}
+      </p>
     </div>
   );
 }
