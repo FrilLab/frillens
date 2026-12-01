@@ -94,6 +94,8 @@ const SVG_ELEMENTS = new Set([
   "stop",
   "clipPath",
   "mask",
+  "pattern",
+  "marker",
 ]);
 const SVG_ATTRIBUTES = new Set([
   "xmlns",
@@ -151,13 +153,96 @@ const SVG_ATTRIBUTES = new Set([
   "role",
   "aria-label",
   "aria-hidden",
+  "version",
+  "color",
+  "style",
+  "vector-effect",
+  "shape-rendering",
+  "paint-order",
+  "display",
+  "visibility",
+  "overflow",
+  "stroke-miterlimit",
+  "font-style",
+  "letter-spacing",
+  "alignment-baseline",
+  "dx",
+  "dy",
+  "rotate",
+  "textLength",
+  "lengthAdjust",
+  "focusable",
+  "patternUnits",
+  "patternContentUnits",
+  "patternTransform",
+  "maskUnits",
+  "maskContentUnits",
+  "clipPathUnits",
+  "markerUnits",
+  "markerWidth",
+  "markerHeight",
+  "refX",
+  "refY",
+  "orient",
+  "marker-start",
+  "marker-mid",
+  "marker-end",
 ]);
+
+const STYLE_PROPERTIES = new Set([
+  "fill",
+  "fill-opacity",
+  "fill-rule",
+  "stroke",
+  "stroke-width",
+  "stroke-opacity",
+  "stroke-linecap",
+  "stroke-linejoin",
+  "stroke-dasharray",
+  "stroke-dashoffset",
+  "stroke-miterlimit",
+  "opacity",
+  "color",
+  "display",
+  "visibility",
+  "vector-effect",
+  "shape-rendering",
+  "paint-order",
+  "font-family",
+  "font-size",
+  "font-weight",
+  "font-style",
+  "letter-spacing",
+  "text-anchor",
+  "clip-path",
+  "clip-rule",
+  "mask",
+  "stop-color",
+  "stop-opacity",
+]);
+
+export function safeSvgStyle(value: string): boolean {
+  if (value.length > 4096 || /[\\{}<>@]|\/\*/.test(value)) return false;
+  return value.split(";").every((declaration) => {
+    if (!declaration.trim()) return true;
+    const colon = declaration.indexOf(":");
+    if (colon < 0) return false;
+    const property = declaration.slice(0, colon).trim().toLowerCase();
+    const raw = declaration.slice(colon + 1).trim();
+    return (
+      STYLE_PROPERTIES.has(property) &&
+      !!raw &&
+      !/javascript\s*:|data\s*:|var\s*\(|attr\s*\(/i.test(raw) &&
+      (!/url\s*\(/i.test(raw) || /^url\(\s*#[\w.-]+\s*\)$/.test(raw))
+    );
+  });
+}
 
 export function validateStaticSvg(bytes: Uint8Array): boolean {
   if (bytes.length > 512 * 1024) return false;
   const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   const xml = text.replace(/^\s*<\?xml\s+[^?]*\?>/i, "");
-  if (/<!|<\?/i.test(xml)) return false;
+  if (/<!|<\?/i.test(xml.replace(/<!--[\s\S]*?-->/g, ""))) return false;
   const parsed = new DOMParser().parseFromString(xml, "image/svg+xml");
   const root = parsed.documentElement;
   if (
@@ -177,6 +262,10 @@ export function validateStaticSvg(bytes: Uint8Array): boolean {
     }
     for (const attr of element.attributes) {
       if (!SVG_ATTRIBUTES.has(attr.name)) return false;
+      if (attr.name === "style") {
+        if (!safeSvgStyle(attr.value)) return false;
+        continue;
+      }
       if (attr.name === "xmlns" && attr.value !== "http://www.w3.org/2000/svg")
         return false;
       if (
@@ -220,6 +309,8 @@ export function validatedImageBlob(
     format === "svg"
       ? validateStaticSvg(bytes)
       : matchesRasterSignature(bytes, format);
-  if (!valid) throw new Error("unsupported");
+  if (!valid) {
+    throw new Error(format === "svg" ? "svgUnsupported" : "unsupported");
+  }
   return new Blob([bytes], { type: MIME[format] });
 }
