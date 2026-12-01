@@ -313,5 +313,71 @@
   },
   "inheritedCss": {
     "message": "親要素からの継承スタイル"
+  },
+  "motionTitle": {
+    "message": "モーションインスペクター"
+  },
+  "motionInspectSelected": {
+    "message": "$0 要素を検査"
+  },
+  "motionScanDocument": {
+    "message": "文書をスキャン"
+  },
+  "motionHint": {
+    "message": "ページを変更せずにCSSアニメーション、トランジション、キーフレーム、Web Animations APIのタイミングを検査します。"
+  },
+  "motionUnavailable": {
+    "message": "選択要素または文書のアニメーション情報を取得できません。"
+  },
+  "motionSummary": {
+    "message": "アニメーション: $1"
+  },
+  "motionTransitionCount": {
+    "message": "トランジション: $1"
+  },
+  "motionReducedOn": {
+    "message": "視差効果を減らす: 有効"
+  },
+  "motionReducedOff": {
+    "message": "視差効果を減らす: 標準"
+  },
+  "motionEmpty": {
+    "message": "この範囲にアクティブなCSS/WAAPIアニメーションまたはトランジションはありません。"
+  },
+  "motionTransitionsTitle": {
+    "message": "宣言されたCSSトランジション"
+  },
+  "motionSelectAnimation": {
+    "message": "アニメーションを選択してタイミングとキーフレームを確認してください。"
+  },
+  "motionEasingLabel": {
+    "message": "イージング関数"
+  },
+  "motionDelay": {
+    "message": "遅延"
+  },
+  "motionDuration": {
+    "message": "再生時間"
+  },
+  "motionIterations": {
+    "message": "反復回数"
+  },
+  "motionDirection": {
+    "message": "方向"
+  },
+  "motionFillMode": {
+    "message": "フィルモード"
+  },
+  "motionCurrentTime": {
+    "message": "現在時刻"
+  },
+  "motionKeyframes": {
+    "message": "キーフレーム"
+  },
+  "motionReconstructedCss": {
+    "message": "再構成アニメーションCSS"
+  },
+  "motionNotice": {
+    "message": "ブラウザ標準のCSS/WAAPIアニメーションの読み取り専用検査です。命令型JS/GSAPループおよびクロスオリジン@keyframes規則は対象外です。"
   }
 }

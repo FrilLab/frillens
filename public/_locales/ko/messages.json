@@ -313,5 +313,71 @@
   },
   "inheritedCss": {
     "message": "부모로부터 상속된 스타일"
+  },
+  "motionTitle": {
+    "message": "모션 인스펙터"
+  },
+  "motionInspectSelected": {
+    "message": "$0 요소 검사"
+  },
+  "motionScanDocument": {
+    "message": "문서 전체 검사"
+  },
+  "motionHint": {
+    "message": "페이지를 수정하지 않고 CSS 애니메이션, 트랜지션, 키프레임 및 Web Animations API 타이밍을 검사합니다."
+  },
+  "motionUnavailable": {
+    "message": "선택한 요소나 문서의 애니메이션 정보를 읽을 수 없습니다."
+  },
+  "motionSummary": {
+    "message": "애니메이션: $1"
+  },
+  "motionTransitionCount": {
+    "message": "트랜지션: $1"
+  },
+  "motionReducedOn": {
+    "message": "모션 감소 설정: 활성화"
+  },
+  "motionReducedOff": {
+    "message": "모션 감소 설정: 기본"
+  },
+  "motionEmpty": {
+    "message": "현재 범위에서 활성 CSS/WAAPI 애니메이션 또는 트랜지션이 없습니다."
+  },
+  "motionTransitionsTitle": {
+    "message": "선언된 CSS 트랜지션"
+  },
+  "motionSelectAnimation": {
+    "message": "애니메이션을 선택해 타이밍과 키프레임을 확인하세요."
+  },
+  "motionEasingLabel": {
+    "message": "타이밍 함수"
+  },
+  "motionDelay": {
+    "message": "지연"
+  },
+  "motionDuration": {
+    "message": "재생 시간"
+  },
+  "motionIterations": {
+    "message": "반복 횟수"
+  },
+  "motionDirection": {
+    "message": "방향"
+  },
+  "motionFillMode": {
+    "message": "채우기 모드"
+  },
+  "motionCurrentTime": {
+    "message": "현재 시간"
+  },
+  "motionKeyframes": {
+    "message": "키프레임"
+  },
+  "motionReconstructedCss": {
+    "message": "재구성된 애니메이션 CSS"
+  },
+  "motionNotice": {
+    "message": "브라우저 기본 CSS/WAAPI 애니메이션의 읽기 전용 검사입니다. 명령형 JS/GSAP 루프와 교차 출처 @keyframes 규칙은 범위 밖입니다."
   }
 }
