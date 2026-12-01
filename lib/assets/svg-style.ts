@@ -182,12 +182,16 @@ export function safeSvgAnimation(element: Element): boolean {
   ]);
   if (
     element.children.length ||
+    element.textContent?.trim() ||
     !element.parentElement ||
     !["svg", "g", "path", "circle", "rect", "ellipse", "line", "polyline", "polygon", "text", "use", "tspan"].includes(element.parentElement.localName) ||
     element.attributes.length !== names.size ||
     [...element.attributes].some((a) => !names.has(a.name) || a.namespaceURI !== null) ||
     element.getAttribute("calcMode") !== "linear"
   ) {
+    return false;
+  }
+  if (!/^(?:[1-9]|1[0-9]|20)$/.test(element.getAttribute("repeatCount") ?? "")) {
     return false;
   }
   const dur = element.getAttribute("dur") ?? "";

@@ -139,7 +139,8 @@ export const DOM_SCAN = String.raw`(() => {
               const frames = effect.getKeyframes();
               if (frames.length < 2 || frames.length > 12 || frames.some((frame) => frame.easing !== "linear" || frame.composite !== "auto" && frame.composite !== "replace")) continue;
               for (const [property, key] of [["opacity","opacity"],["stroke-opacity","strokeOpacity"],["fill-opacity","fillOpacity"],["stroke-width","strokeWidth"],["stroke-dashoffset","strokeDashoffset"]]) {
-                if (count >= 12 || target.motion.length >= 3 || target.motion.some((m) => m.property === property)) break;
+                if (count >= 12 || target.motion.length >= 3) break;
+                if (target.motion.some((m) => m.property === property)) continue;
                 const values = frames.map((frame) => frame[key]);
                 if (!values.every((v) => typeof v === "string" && v.length <= 24)) continue;
                 target.motion.push({
@@ -283,17 +284,21 @@ export function parseDomSnapshot(value: unknown) {
   }
   let total = 0;
   const svgHints: SvgHint[] = [];
+  let remainingNodes = 512;
   if (Array.isArray(item.svgs)) {
     for (const [index, raw] of item.svgs.slice(0, 60).entries()) {
       if (typeof raw !== "string" || raw.length > MAX_INLINE_BYTES) continue;
       const size = new TextEncoder().encode(raw).length;
       if (size > MAX_INLINE_BYTES || total + size > MAX_INLINE_TOTAL) continue;
       svgs.push(raw);
-      svgHints.push(
-        parseSvgHint(
-          Array.isArray(item.svgHints) ? item.svgHints[index] : undefined,
-        ),
+      const hint = parseSvgHint(
+        Array.isArray(item.svgHints) ? item.svgHints[index] : undefined,
       );
+      if (hint.nodes) {
+        hint.nodes = hint.nodes.slice(0, remainingNodes);
+        remainingNodes -= hint.nodes.length;
+      }
+      svgHints.push(hint);
       total += size;
     }
   }

@@ -196,6 +196,21 @@ function resolveReferences(
   }
 }
 
+export function measuredViewBox(hint: SvgHint): string | null {
+  if (!hint.bounds) return null;
+  const [x, y, w, h] = hint.bounds;
+  let stroke = 0;
+  for (const node of hint.nodes ?? []) {
+    if (node.values.stroke === "none") continue;
+    const width = Number.parseFloat(node.values["stroke-width"] ?? "0");
+    if (Number.isFinite(width)) stroke = Math.max(stroke, width);
+  }
+  const pad = Math.min(128, stroke / 2 + 1);
+  return validViewBox(
+    [x - pad, y - pad, w + pad * 2, h + pad * 2].join(" "),
+  );
+}
+
 function applyNodeStyles(root: Element, nodes: SvgNodeStyle[]) {
   const elements = [root, ...root.querySelectorAll("*")];
   for (const node of nodes) {
@@ -216,6 +231,8 @@ function applyNodeStyles(root: Element, nodes: SvgNodeStyle[]) {
       element.setAttribute(key, value);
     }
     for (const motion of node.motion ?? []) {
+      const first = motion.values[0];
+      if (first !== undefined) element.setAttribute(motion.property, first);
       const animate = root.ownerDocument.createElementNS(NS, "animate");
       animate.setAttribute("attributeName", motion.property);
       animate.setAttribute("values", motion.values.join(";"));
@@ -307,7 +324,7 @@ export function resolveInlineSvgs(
       const clone = root.cloneNode(true) as Element;
       applyViewport(
         clone,
-        viewport(root) ?? hint.bounds?.join(" ") ?? "0 0 24 24",
+        viewport(root) ?? measuredViewBox(hint) ?? "0 0 24 24",
         hint,
       );
       if (resolveReferences(clone, local, global)) {

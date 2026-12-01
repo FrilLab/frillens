@@ -171,7 +171,13 @@ function scanActiveDocument(svgProperties: readonly string[]) {
             index: number;
             tag: string;
             values: Record<string, string>;
-            motion: { property: string; values: unknown[]; times: number[]; duration: number; repeat: number }[];
+            motion: {
+              property: string;
+              values: unknown[];
+              times: number[];
+              duration: number;
+              repeat: number;
+            }[];
           }[] = [];
           const elements = svgNodeBudget > 0 ? [element, ...Array.from(element.querySelectorAll("*")).slice(0, Math.min(127, svgNodeBudget - 1))] : [];
           svgNodeBudget -= elements.length;
@@ -212,7 +218,8 @@ function scanActiveDocument(svgProperties: readonly string[]) {
               const frames = effect.getKeyframes();
               if (frames.length < 2 || frames.length > 12 || frames.some((frame) => frame.easing !== "linear" || frame.composite !== "auto" && frame.composite !== "replace")) continue;
               for (const [property, key] of [["opacity","opacity"],["stroke-opacity","strokeOpacity"],["fill-opacity","fillOpacity"],["stroke-width","strokeWidth"],["stroke-dashoffset","strokeDashoffset"]] as const) {
-                if (count >= 12 || target.motion.length >= 3 || target.motion.some((m) => m.property === property)) break;
+                if (count >= 12 || target.motion.length >= 3) break;
+                if (target.motion.some((m) => m.property === property)) continue;
                 const values = frames.map((frame) => (frame as unknown as Record<string, unknown>)[key]);
                 if (!values.every((v) => typeof v === "string" && v.length <= 24)) continue;
                 target.motion.push({
