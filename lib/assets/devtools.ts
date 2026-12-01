@@ -1,9 +1,11 @@
 import type { Asset, AssetSource } from "../../types/asset";
+import type { ModelDetails } from "../../types/model";
 import { readLocalBlob } from "./blob-reader";
 import { classifyAssetMimeType } from "./classify";
 import { createAssetBlob } from "./content";
 import { DOM_SCAN, MAX_INLINE_TOTAL, parseDomSnapshot } from "./dom";
 import { dataImage, MAX_LOCAL_TOTAL } from "./local";
+import { createModelBlob, inspectModel, isModelFormat } from "./model";
 import {
   canReadAsset,
   MAX_ASSETS,
@@ -19,6 +21,7 @@ export interface InspectionSession {
   dispose: () => void;
   scan: () => void;
   read: (asset: Asset) => Promise<Blob>;
+  modelDetails: (asset: Asset, blob: Blob) => Promise<ModelDetails>;
 }
 
 export function createInspectionSession(
@@ -295,7 +298,11 @@ export function createInspectionSession(
           }
           try {
             if (asset.format === "unknown") throw new Error("unsupported");
-            resolve(createAssetBlob(content, encoding, asset.format));
+            resolve(
+              isModelFormat(asset.format)
+                ? createModelBlob(content, encoding, asset.format)
+                : createAssetBlob(content, encoding, asset.format),
+            );
           } catch (error) {
             reject(error);
           }
@@ -307,5 +314,30 @@ export function createInspectionSession(
     });
   }
 
-  return { start, stop, dispose: stop, scan, read };
+  async function modelDetails(asset: Asset, blob: Blob): Promise<ModelDetails> {
+    if (!isModelFormat(asset.format)) throw new Error("not a model");
+    const base = [...urls].find(([, id]) => id === asset.id)?.[0];
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    return inspectModel(bytes, asset.format, (uri) => {
+      if (!base) return null;
+      try {
+        const target = new URL(uri, base);
+        if (
+          !["http:", "https:"].includes(target.protocol) ||
+          target.username ||
+          target.password
+        ) {
+          return null;
+        }
+        target.hash = "";
+        const id = urls.get(target.href);
+        const entry = id === undefined ? undefined : assets.get(id);
+        return entry && entry.category !== "model" ? entry.name : null;
+      } catch {
+        return null;
+      }
+    });
+  }
+
+  return { start, stop, dispose: stop, scan, read, modelDetails };
 }

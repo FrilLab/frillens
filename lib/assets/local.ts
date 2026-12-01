@@ -7,7 +7,9 @@ export const MAX_LOCAL_TOTAL = 1024 * 1024;
 
 export function imageFormat(mime: string): ImageFormat | null {
   const format = classifyAssetMimeType(mime)?.format;
-  return format && format !== "unknown" ? format : null;
+  return format && format !== "unknown" && format !== "glb" && format !== "gltf"
+    ? format
+    : null;
 }
 
 export function dataImage(value: string): Blob {

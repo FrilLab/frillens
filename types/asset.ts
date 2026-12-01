@@ -1,8 +1,10 @@
 export type ImageFormat = "png" | "jpeg" | "webp" | "avif" | "gif" | "svg";
 
-export type AssetFormat = ImageFormat | "unknown";
+export type ModelFormat = "glb" | "gltf";
 
-export type AssetCategory = "image" | "animation" | "vector";
+export type AssetFormat = ImageFormat | ModelFormat | "unknown";
+
+export type AssetCategory = "image" | "animation" | "vector" | "model";
 
 export interface AssetClassification {
   format: AssetFormat;

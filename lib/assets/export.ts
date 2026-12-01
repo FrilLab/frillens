@@ -1,5 +1,6 @@
 import type { Asset } from "../../types/asset";
 import { imageFormat } from "./local";
+import { inspectModel, modelFormat } from "./model";
 
 export function exportName(asset: Asset, blob: Blob): string {
   const format = imageFormat(blob.type);
@@ -8,6 +9,11 @@ export function exportName(asset: Asset, blob: Blob): string {
 }
 
 export async function assertExportable(blob: Blob): Promise<void> {
+  const model = modelFormat(blob.type);
+  if (model) {
+    inspectModel(new Uint8Array(await blob.arrayBuffer()), model);
+    return;
+  }
   if (!imageFormat(blob.type)) throw new Error("unsupported");
   const url = URL.createObjectURL(blob);
   try {

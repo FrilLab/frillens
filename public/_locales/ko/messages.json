@@ -130,5 +130,44 @@
   },
   "batchLimit": {
     "message": "최대 20개 / 25 MiB. 사용 권한이 있는 에셋만 저장하세요."
+  },
+  "filterModel": {
+    "message": "3D"
+  },
+  "modelScenes": {
+    "message": "장면"
+  },
+  "modelNodes": {
+    "message": "노드"
+  },
+  "modelMeshes": {
+    "message": "메시"
+  },
+  "modelMaterials": {
+    "message": "재질"
+  },
+  "modelTextures": {
+    "message": "텍스처"
+  },
+  "modelImages": {
+    "message": "이미지"
+  },
+  "modelAnimations": {
+    "message": "애니메이션"
+  },
+  "textureReferences": {
+    "message": "이미지 참조"
+  },
+  "texture_embedded": {
+    "message": "내장"
+  },
+  "texture_external": {
+    "message": "외부"
+  },
+  "texture_unknown": {
+    "message": "알 수 없음"
+  },
+  "modelNotice": {
+    "message": "메타데이터만 표시합니다. 모델 렌더링 및 외부 종속 리소스를 로드하지 않습니다."
   }
 }

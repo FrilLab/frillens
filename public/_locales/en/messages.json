@@ -130,5 +130,44 @@
   },
   "batchLimit": {
     "message": "Up to 20 files / 25 MiB. Save authorized assets only."
+  },
+  "filterModel": {
+    "message": "3D"
+  },
+  "modelScenes": {
+    "message": "Scenes"
+  },
+  "modelNodes": {
+    "message": "Nodes"
+  },
+  "modelMeshes": {
+    "message": "Meshes"
+  },
+  "modelMaterials": {
+    "message": "Materials"
+  },
+  "modelTextures": {
+    "message": "Textures"
+  },
+  "modelImages": {
+    "message": "Images"
+  },
+  "modelAnimations": {
+    "message": "Animations"
+  },
+  "textureReferences": {
+    "message": "Image references"
+  },
+  "texture_embedded": {
+    "message": "Embedded"
+  },
+  "texture_external": {
+    "message": "External"
+  },
+  "texture_unknown": {
+    "message": "Unknown"
+  },
+  "modelNotice": {
+    "message": "Metadata only; no model rendering or external dependencies are loaded."
   }
 }

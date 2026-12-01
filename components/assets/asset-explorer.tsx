@@ -8,9 +8,11 @@ import { exportName, saveBlobUrl } from "../../lib/assets/export";
 import { canReadAsset, MAX_ASSETS } from "../../lib/assets/resource";
 import { MAX_BATCH_FILES } from "../../lib/assets/zip";
 import type { Asset, AssetCategory } from "../../types/asset";
+import type { ModelDetails as Details } from "../../types/model";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { BatchDownload } from "./batch-download";
+import { ModelDetails } from "./model-details";
 
 type Filter = "all" | AssetCategory;
 const filters: { key: Filter; label: string }[] = [
@@ -18,6 +20,7 @@ const filters: { key: Filter; label: string }[] = [
   { key: "image", label: "filterImage" },
   { key: "animation", label: "filterGif" },
   { key: "vector", label: "filterSvg" },
+  { key: "model", label: "filterModel" },
 ];
 const message = (key: string, substitution?: string) =>
   chrome.i18n.getMessage(key, substitution);
@@ -41,6 +44,7 @@ export function AssetExplorer() {
   const [batchIds, setBatchIds] = useState<number[]>([]);
   const [preview, setPreview] = useState<string | null>(null);
   const [svgCode, setSvgCode] = useState("");
+  const [model, setModel] = useState<Details | null>(null);
   const [downloadName, setDownloadName] = useState("");
   const [dimensions, setDimensions] = useState("");
   const [loading, setLoading] = useState(false);
@@ -60,6 +64,7 @@ export function AssetExplorer() {
         setBatchIds([]);
         setPreview(null);
         setSvgCode("");
+        setModel(null);
         setDimensions("");
         setLoading(false);
         setError(false);
@@ -79,6 +84,7 @@ export function AssetExplorer() {
     setSelected(asset);
     setPreview(null);
     setSvgCode("");
+    setModel(null);
     setDimensions("");
     setError(false);
     setLoading(false);
@@ -88,8 +94,12 @@ export function AssetExplorer() {
     try {
       const blob = await session.current.read(asset);
       const code = blob.type === "image/svg+xml" ? await blob.text() : "";
+      const details = asset.category === "model"
+        ? await session.current.modelDetails(asset, blob)
+        : null;
       if (current !== revision.current) return;
       setSvgCode(code);
+      setModel(details);
       setDownloadName(exportName(asset, blob));
       const url = URL.createObjectURL(blob);
       previewUrl.current = url;
@@ -102,7 +112,7 @@ export function AssetExplorer() {
   }
 
   function download() {
-    if (!selected || !preview || error || !dimensions) return;
+    if (!selected || !preview || error || (!dimensions && !model)) return;
     saveBlobUrl(preview, downloadName || selected.name);
   }
 
@@ -286,7 +296,7 @@ export function AssetExplorer() {
                   {message("previewUnavailable")}
                 </p>
               )}
-              {preview && !error && (
+              {preview && !error && !model && (
                 <img
                   src={preview}
                   alt={message("previewTitle")}
@@ -300,6 +310,7 @@ export function AssetExplorer() {
                   onError={() => setError(true)}
                 />
               )}
+              {model && <ModelDetails details={model} />}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs text-muted">{dimensions}</span>
                 <Button
