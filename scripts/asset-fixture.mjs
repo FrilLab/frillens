@@ -93,6 +93,18 @@ fn fs_main() -> @location(0) vec4<f32> {
   return u.color;
 }`;
 
+const designSvg = `<svg width="142" height="142" viewBox="0 0 142 142" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g filter="url(#design-shadow)"><circle cx="71" cy="65" r="59" fill="url(#design-gold)"/></g>
+<mask id="design-mask" style="mask-type:luminance" maskUnits="userSpaceOnUse" x="12" y="6" width="119" height="119"><circle cx="71" cy="65" r="59" fill="white"/></mask>
+<g mask="url(#design-mask)" style="mix-blend-mode:multiply" opacity=".2"><rect x="82" y="78" width="29" height="103" rx="14" transform="rotate(45 82 78)" stroke="#EBB570" stroke-width="5.9"/></g>
+<defs><filter id="design-shadow" x="0" y="0" width="142" height="142" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="5.90937"/><feGaussianBlur stdDeviation="5.90937"/>
+<feComposite in2="hardAlpha" operator="arithmetic" k2="-1" k3="1"/>
+<feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+</filter><linearGradient id="design-gold" x1="12" y1="6" x2="12" y2="124" gradientUnits="userSpaceOnUse"><stop stop-color="#F9C685"/><stop offset="1" stop-color="#DB963B"/></linearGradient></defs></svg>`;
+
 const page = `<!doctype html><html lang="en"><meta charset="utf-8">
 <title>FrilLens synthetic fixture</title>
 <style>
@@ -125,17 +137,8 @@ transition:transform 250ms cubic-bezier(0.2,0.8,0.2,1)}
 <svg viewBox="0 0 24 24" style="color:#1186ce"><use href="#sprite-check" width="24" height="24"/></svg>
 <svg width="24" height="24" style="color:#ffcd49"><path fill="currentColor" d="M2 2h20v20H2z"/></svg>
 <svg viewBox="0 0 24 24"><use href="#missing-sprite"/></svg>
-<svg width="142" height="142" viewBox="0 0 142 142" fill="none" xmlns="http://www.w3.org/2000/svg">
-<g filter="url(#design-shadow)"><circle cx="71" cy="65" r="59" fill="url(#design-gold)"/></g>
-<mask id="design-mask" style="mask-type:luminance" maskUnits="userSpaceOnUse" x="12" y="6" width="119" height="119"><circle cx="71" cy="65" r="59" fill="white"/></mask>
-<g mask="url(#design-mask)" style="mix-blend-mode:multiply" opacity=".2"><rect x="82" y="78" width="29" height="103" rx="14" transform="rotate(45 82 78)" stroke="#EBB570" stroke-width="5.9"/></g>
-<defs><filter id="design-shadow" x="0" y="0" width="142" height="142" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-<feFlood flood-opacity="0" result="BackgroundImageFix"/>
-<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
-<feOffset dy="5.90937"/><feGaussianBlur stdDeviation="5.90937"/>
-<feComposite in2="hardAlpha" operator="arithmetic" k2="-1" k3="1"/>
-<feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
-</filter><linearGradient id="design-gold" x1="12" y1="6" x2="12" y2="124" gradientUnits="userSpaceOnUse"><stop stop-color="#F9C685"/><stop offset="1" stop-color="#DB963B"/></linearGradient></defs></svg>
+${designSvg}
+<img src="/wood.svg?fixture=1" alt="Synthetic design SVG">
 <svg class="progress-fixture" viewBox="0 0 56 56"><path class="progress-ring" fill="none" d="M28 8 A20 20 0 1 0 28.01 8"/></svg>
 <img src="data:image/gif;base64,${images["fixture.gif"][1]}">
 <img src="data:image/svg+xml,${encodeURIComponent(svg)}">
@@ -205,6 +208,9 @@ const server = createServer((request, response) => {
   } else if (path === "/fixture.svg") {
     type = "image/svg+xml";
     body = Buffer.from(svg);
+  } else if (path === "/wood.svg") {
+    type = "image/svg+xml";
+    body = Buffer.from(designSvg);
   } else if (path === "/unsupported.svg") {
     type = "image/svg+xml";
     body = Buffer.from(
