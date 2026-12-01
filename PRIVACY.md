@@ -9,3 +9,7 @@ Selecting a network asset reads its existing response body through DevTools for 
 No account, analytics, remote transmission or persistent browsing storage is used. Future permissions and data handling changes require documentation and review before release.
 
 Questions: [repository issues](https://github.com/FrilLab/frillens/issues). Do not post private data.
+
+## Additional inspector capabilities (development)
+
+Data URL strings and validated image bytes are bounded and held in memory only. An observed same-origin Blob URL is read only on selection or explicit batch preparation, in the inspected top document. A short-lived page-local job is polled, aborted and removed; no HTTP URL is requested. Model inspection reads recorded GLB/glTF bodies and projects metadata; references are never fetched automatically. Element inspection reads a bounded set of visual styles from an explicitly selected element, not page text, form values, identifiers or arbitrary attributes. URL-bearing style values are excluded. Prepared ZIP data is temporary and released on cancellation, selection change, stop or view exit. Explicitly saved files are controlled by the user.

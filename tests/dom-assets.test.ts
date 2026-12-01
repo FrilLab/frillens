@@ -33,12 +33,21 @@ describe("DOM asset metadata", () => {
     },
   );
 
+  it("retains supported local references separately", () => {
+    const url = "data:image/gif;base64,R0lGODlhAAE=";
+    expect(parseDomSnapshot({ urls: [{ url, source: "dom" }] })).toEqual({
+      urls: [],
+      svgs: [],
+      locals: [{ url, source: "dom" }],
+    });
+  });
+
   it("bounds untrusted snapshot strings", () => {
     expect(
       parseDomSnapshot({
         urls: [{ url: "bad", source: "dom" }],
         svgs: ["<svg/>", "x".repeat(MAX_INLINE_BYTES + 1), 42],
       }),
-    ).toEqual({ urls: [], svgs: ["<svg/>"] });
+    ).toEqual({ urls: [], svgs: ["<svg/>"], locals: [] });
   });
 });

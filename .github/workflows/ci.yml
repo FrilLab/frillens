@@ -31,3 +31,11 @@ jobs:
       - run: pnpm build
       - run: pnpm verify:manifest
       - run: pnpm zip
+      - name: Retain unpacked extension for browser QA
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frillens-chrome-mv3
+          path: .output/chrome-mv3/
+          if-no-files-found: error
+          retention-days: 3
+          include-hidden-files: true

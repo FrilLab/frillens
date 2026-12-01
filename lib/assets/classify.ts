@@ -18,6 +18,10 @@ export function classifyAssetMimeType(
       return { format: "gif", category: "animation" };
     case "image/svg+xml":
       return { format: "svg", category: "vector" };
+    case "model/gltf-binary":
+      return { format: "glb", category: "model" };
+    case "model/gltf+json":
+      return { format: "gltf", category: "model" };
     default:
       return null;
   }

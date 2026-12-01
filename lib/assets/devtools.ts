@@ -1,6 +1,11 @@
 import type { Asset, AssetSource } from "../../types/asset";
+import type { ModelDetails } from "../../types/model";
+import { readLocalBlob } from "./blob-reader";
+import { classifyAssetMimeType } from "./classify";
 import { createAssetBlob } from "./content";
 import { DOM_SCAN, MAX_INLINE_TOTAL, parseDomSnapshot } from "./dom";
+import { dataImage, MAX_LOCAL_TOTAL } from "./local";
+import { createModelBlob, inspectModel, isModelFormat } from "./model";
 import {
   canReadAsset,
   MAX_ASSETS,
@@ -16,6 +21,7 @@ export interface InspectionSession {
   dispose: () => void;
   scan: () => void;
   read: (asset: Asset) => Promise<Blob>;
+  modelDetails: (asset: Asset, blob: Blob) => Promise<ModelDetails>;
 }
 
 export function createInspectionSession(
@@ -29,11 +35,14 @@ export function createInspectionSession(
   let nextId = 0;
   let scanning = false;
   let inlineBytes = 0;
+  let localBytes = 0;
+  let localReading = false;
   const assets = new Map<number, Asset>();
   const urls = new Map<string, number>();
   const pending = new Map<string, AssetSource[]>();
   const inline = new Set<string>();
   const readers = new Map<number, ReadImage>();
+  const localReaders = new Map<number, () => Promise<Blob>>();
 
   function publish() {
     onAssets([...assets.values()]);
@@ -121,6 +130,57 @@ export function createInspectionSession(
           urls.set(item.url, asset.id);
           assets.set(asset.id, asset);
         }
+        for (const item of snapshot.locals) {
+          const existingId = urls.get(item.url);
+          const existing =
+            existingId === undefined ? undefined : assets.get(existingId);
+          if (existing) {
+            assets.set(existing.id, {
+              ...existing,
+              sources: mergeSources(existing, [item.source]),
+            });
+            continue;
+          }
+          if (
+            assets.size >= MAX_ASSETS ||
+            localBytes + item.url.length > MAX_LOCAL_TOTAL
+          ) {
+            continue;
+          }
+          const id = ++nextId;
+          if (item.url.startsWith("data:")) {
+            try {
+              const blob = dataImage(item.url);
+              const classification = classifyAssetMimeType(blob.type);
+              if (!classification) continue;
+              assets.set(id, {
+                ...classification,
+                id,
+                name: `data-${id}.${classification.format}`,
+                size: blob.size,
+                sources: ["data", item.source],
+              });
+              localReaders.set(id, () => Promise.resolve(blob));
+            } catch {
+              continue;
+            }
+          } else {
+            assets.set(id, {
+              id,
+              name: `blob-${id}`,
+              format: "unknown",
+              category: "image",
+              size: null,
+              readable: true,
+              sources: ["blob", item.source],
+            });
+            localReaders.set(id, () =>
+              readLocalBlob(item.url, () => active && generation === revision),
+            );
+          }
+          urls.set(item.url, id);
+          localBytes += item.url.length;
+        }
         for (const code of snapshot.svgs) {
           if (assets.size >= MAX_ASSETS || inline.has(code)) continue;
           const size = new TextEncoder().encode(code).length;
@@ -153,6 +213,7 @@ export function createInspectionSession(
     active = false;
     scanning = false;
     inlineBytes = 0;
+    localBytes = 0;
     timeOrigin = null;
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
@@ -163,6 +224,7 @@ export function createInspectionSession(
     pending.clear();
     inline.clear();
     readers.clear();
+    localReaders.clear();
     onAssets([]);
     onActive(false);
   }
@@ -203,7 +265,20 @@ export function createInspectionSession(
     );
   }
 
-  function read(asset: Asset): Promise<Blob> {
+  async function read(asset: Asset): Promise<Blob> {
+    const local = localReaders.get(asset.id);
+    if (active && local) {
+      if (localReading) throw new Error("busy");
+      localReading = true;
+      const current = generation;
+      try {
+        const blob = await local();
+        if (!active || generation !== current) throw new Error("unavailable");
+        return blob;
+      } finally {
+        localReading = false;
+      }
+    }
     const reader = readers.get(asset.id);
     const revision = generation;
     if (!active || !reader) return Promise.reject(new Error("unavailable"));
@@ -222,7 +297,12 @@ export function createInspectionSession(
             return;
           }
           try {
-            resolve(createAssetBlob(content, encoding, asset.format));
+            if (asset.format === "unknown") throw new Error("unsupported");
+            resolve(
+              isModelFormat(asset.format)
+                ? createModelBlob(content, encoding, asset.format)
+                : createAssetBlob(content, encoding, asset.format),
+            );
           } catch (error) {
             reject(error);
           }
@@ -234,5 +314,30 @@ export function createInspectionSession(
     });
   }
 
-  return { start, stop, dispose: stop, scan, read };
+  async function modelDetails(asset: Asset, blob: Blob): Promise<ModelDetails> {
+    if (!isModelFormat(asset.format)) throw new Error("not a model");
+    const base = [...urls].find(([, id]) => id === asset.id)?.[0];
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    return inspectModel(bytes, asset.format, (uri) => {
+      if (!base) return null;
+      try {
+        const target = new URL(uri, base);
+        if (
+          !["http:", "https:"].includes(target.protocol) ||
+          target.username ||
+          target.password
+        ) {
+          return null;
+        }
+        target.hash = "";
+        const id = urls.get(target.href);
+        const entry = id === undefined ? undefined : assets.get(id);
+        return entry && entry.category !== "model" ? entry.name : null;
+      } catch {
+        return null;
+      }
+    });
+  }
+
+  return { start, stop, dispose: stop, scan, read, modelDetails };
 }

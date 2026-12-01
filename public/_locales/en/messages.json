@@ -97,5 +97,116 @@
   },
   "bodyUnavailable": {
     "message": "No recorded response body or known size. Open DevTools before loading the page."
+  },
+  "source_data": {
+    "message": "Data URL"
+  },
+  "source_blob": {
+    "message": "Blob URL"
+  },
+  "batchSelected": {
+    "message": "Selected: $1"
+  },
+  "selectVisible": {
+    "message": "Select visible"
+  },
+  "clearSelection": {
+    "message": "Clear"
+  },
+  "cancelBatch": {
+    "message": "Cancel"
+  },
+  "prepareZip": {
+    "message": "Prepare ZIP"
+  },
+  "saveZip": {
+    "message": "Save ZIP"
+  },
+  "batchResult": {
+    "message": "Ready: $1; skipped or failed: $2"
+  },
+  "batchPreparing": {
+    "message": "Preparing ZIP…"
+  },
+  "batchLimit": {
+    "message": "Up to 20 files / 25 MiB. Save authorized assets only."
+  },
+  "filterModel": {
+    "message": "3D"
+  },
+  "modelScenes": {
+    "message": "Scenes"
+  },
+  "modelNodes": {
+    "message": "Nodes"
+  },
+  "modelMeshes": {
+    "message": "Meshes"
+  },
+  "modelMaterials": {
+    "message": "Materials"
+  },
+  "modelTextures": {
+    "message": "Textures"
+  },
+  "modelImages": {
+    "message": "Images"
+  },
+  "modelAnimations": {
+    "message": "Animations"
+  },
+  "textureReferences": {
+    "message": "Image references"
+  },
+  "texture_embedded": {
+    "message": "Embedded"
+  },
+  "texture_external": {
+    "message": "External"
+  },
+  "texture_unknown": {
+    "message": "Unknown"
+  },
+  "modelNotice": {
+    "message": "Metadata only; no model rendering or external dependencies are loaded."
+  },
+  "elementTitle": {
+    "message": "Element Inspector"
+  },
+  "inspectElement": {
+    "message": "Inspect selected"
+  },
+  "elementHint": {
+    "message": "Select an element in Chrome Elements, then return here and inspect. Only the top document is supported."
+  },
+  "elementUnavailable": {
+    "message": "No supported selected element. Select one in Chrome Elements first."
+  },
+  "computedCss": {
+    "message": "Reconstructed computed CSS"
+  },
+  "matchedCss": {
+    "message": "Accessible matching declarations (partial)"
+  },
+  "inaccessibleRules": {
+    "message": "Inaccessible stylesheets: $1"
+  },
+  "elementNotice": {
+    "message": "This is a bounded reconstruction, not original component source or complete cascade. Text, input values and URL-bearing styles are excluded."
+  },
+  "popupTitle": {
+    "message": "Open FrilLens in DevTools"
+  },
+  "popupStepOpen": {
+    "message": "Open Developer Tools on the page you want to inspect."
+  },
+  "popupStepPanel": {
+    "message": "Choose FrilLens in the DevTools tabs (check the overflow menu if hidden)."
+  },
+  "popupStepStart": {
+    "message": "Click Start in Asset Explorer, or select an element in Elements before using Element Inspector."
+  },
+  "popupNote": {
+    "message": "This popup is a usage guide. Inspection runs inside DevTools; reload the inspected page with DevTools open if network assets are missing."
   }
 }

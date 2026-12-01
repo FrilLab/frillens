@@ -1,17 +1,28 @@
-export type AssetFormat = "png" | "jpeg" | "webp" | "avif" | "gif" | "svg";
+export type ImageFormat = "png" | "jpeg" | "webp" | "avif" | "gif" | "svg";
 
-export type AssetCategory = "image" | "animation" | "vector";
+export type ModelFormat = "glb" | "gltf";
+
+export type AssetFormat = ImageFormat | ModelFormat | "unknown";
+
+export type AssetCategory = "image" | "animation" | "vector" | "model";
 
 export interface AssetClassification {
   format: AssetFormat;
   category: AssetCategory;
 }
 
-export type AssetSource = "network" | "dom" | "background" | "inline";
+export type AssetSource =
+  | "network"
+  | "dom"
+  | "background"
+  | "inline"
+  | "data"
+  | "blob";
 
 export interface Asset extends AssetClassification {
   id: number;
   name: string;
   size: number | null;
+  readable?: boolean;
   sources: AssetSource[];
 }

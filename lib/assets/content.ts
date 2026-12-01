@@ -1,7 +1,7 @@
-import type { AssetFormat } from "../../types/asset";
+import type { ImageFormat } from "../../types/asset";
 import { MAX_ASSET_BYTES } from "./resource";
 
-const MIME: Record<AssetFormat, string> = {
+const MIME: Record<ImageFormat, string> = {
   png: "image/png",
   jpeg: "image/jpeg",
   webp: "image/webp",
@@ -13,7 +13,7 @@ const MIME: Record<AssetFormat, string> = {
 export function decodeAssetBytes(
   content: string,
   encoding: string,
-  format: AssetFormat,
+  format: ImageFormat,
 ): Uint8Array<ArrayBuffer> {
   if (encoding === "base64") {
     if (content.length > Math.ceil(MAX_ASSET_BYTES / 3) * 4) {
@@ -41,7 +41,7 @@ function ascii(bytes: Uint8Array, offset: number, length: number): string {
 
 export function matchesRasterSignature(
   bytes: Uint8Array,
-  format: Exclude<AssetFormat, "svg">,
+  format: Exclude<ImageFormat, "svg">,
 ): boolean {
   switch (format) {
     case "png":
@@ -201,9 +201,21 @@ export function validateStaticSvg(bytes: Uint8Array): boolean {
 export function createAssetBlob(
   content: string,
   encoding: string,
-  format: AssetFormat,
+  format: ImageFormat,
 ): Blob {
-  const bytes = decodeAssetBytes(content, encoding, format);
+  return validatedImageBlob(
+    decodeAssetBytes(content, encoding, format),
+    format,
+  );
+}
+
+export function validatedImageBlob(
+  bytes: Uint8Array<ArrayBuffer>,
+  format: ImageFormat,
+): Blob {
+  if (bytes.length === 0 || bytes.length > MAX_ASSET_BYTES) {
+    throw new Error("oversize");
+  }
   const valid =
     format === "svg"
       ? validateStaticSvg(bytes)

@@ -28,3 +28,11 @@ See [PRIVACY.md](PRIVACY.md).
 - Fixed bundled read-only DevTools expression, no interpolation of page data or user code, no page event hooks, no persistent injection. The page context can be hostile; validate every returned field and bound result sizes before use.
 - Top document only, maximum 3,000 scanned elements, 200 URL candidates and 60 inline SVG candidates per scan. Only validated static SVG is retained, with a 64 KiB per-item and 1 MiB session limit. SVG source is displayed as text, not HTML.
 - No form values, cookies, credentials or whole-document HTML capture. No DOM/CSS URL replay, no remote loading of previews. DOM URL references without an available recorded response are metadata only. No new host or debugger permissions.
+
+## Additional inspector controls
+
+- Data URLs: image MIME allowlist, 128 KiB encoded per item, 1 MiB local reference budget, validation of decoded bytes.
+- Blob URLs: observed rendering reference, strict HTTP-origin blob syntax and same document origin check; bounded stream (5 MiB), temporary page-local job, timeout and cleanup. The inspected page context is untrusted; validate all returned bytes again. No remote HTTP replay.
+- ZIP: sequential validation, at most 20 files / 25 MiB; flat unique names, stored entries only, cancellation and temporary object URL cleanup.
+- GLB/glTF: bounded structural metadata parsing, version/length/chunk/index checks, no renderer or external URI fetch. This is not complete glTF schema validation.
+- Element inspector: fixed read-only expression, bounded allowlisted visual properties and matching declarations, no input values, text or URL-bearing styles. Code is rendered as text; no automatic execution or original source recovery.

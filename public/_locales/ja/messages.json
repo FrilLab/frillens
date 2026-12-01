@@ -97,5 +97,116 @@
   },
   "bodyUnavailable": {
     "message": "記録されたレスポンスまたはサイズ情報がありません。ページ読み込み前にDevToolsを開いてください。"
+  },
+  "source_data": {
+    "message": "Data URL"
+  },
+  "source_blob": {
+    "message": "Blob URL"
+  },
+  "batchSelected": {
+    "message": "選択: $1"
+  },
+  "selectVisible": {
+    "message": "表示項目を選択"
+  },
+  "clearSelection": {
+    "message": "解除"
+  },
+  "cancelBatch": {
+    "message": "キャンセル"
+  },
+  "prepareZip": {
+    "message": "ZIPを準備"
+  },
+  "saveZip": {
+    "message": "ZIPを保存"
+  },
+  "batchResult": {
+    "message": "準備: $1件・除外/失敗: $2件"
+  },
+  "batchPreparing": {
+    "message": "ZIP準備中…"
+  },
+  "batchLimit": {
+    "message": "最大20件 / 25 MiB。使用許可のある素材のみ保存してください。"
+  },
+  "filterModel": {
+    "message": "3D"
+  },
+  "modelScenes": {
+    "message": "シーン"
+  },
+  "modelNodes": {
+    "message": "ノード"
+  },
+  "modelMeshes": {
+    "message": "メッシュ"
+  },
+  "modelMaterials": {
+    "message": "マテリアル"
+  },
+  "modelTextures": {
+    "message": "テクスチャ"
+  },
+  "modelImages": {
+    "message": "画像"
+  },
+  "modelAnimations": {
+    "message": "アニメーション"
+  },
+  "textureReferences": {
+    "message": "画像参照"
+  },
+  "texture_embedded": {
+    "message": "埋め込み"
+  },
+  "texture_external": {
+    "message": "外部"
+  },
+  "texture_unknown": {
+    "message": "不明"
+  },
+  "modelNotice": {
+    "message": "メタデータのみ。モデル描画や外部依存リソースの読み込みは行いません。"
+  },
+  "elementTitle": {
+    "message": "要素インスペクター"
+  },
+  "inspectElement": {
+    "message": "選択要素を検査"
+  },
+  "elementHint": {
+    "message": "Chrome Elementsで要素を選択してから検査してください。トップ文書のみ対応します。"
+  },
+  "elementUnavailable": {
+    "message": "対応する選択要素がありません。Chrome Elementsで選択してください。"
+  },
+  "computedCss": {
+    "message": "計算済みCSSの再構成"
+  },
+  "matchedCss": {
+    "message": "アクセス可能な一致宣言（一部）"
+  },
+  "inaccessibleRules": {
+    "message": "アクセス不可のスタイルシート: $1"
+  },
+  "elementNotice": {
+    "message": "限定的な再構成であり、元のコンポーネントや完全なカスケードではありません。テキスト、入力値、URLを含むスタイルは除外します。"
+  },
+  "popupTitle": {
+    "message": "DevToolsでFrilLensを開く"
+  },
+  "popupStepOpen": {
+    "message": "検査するページで開発者ツールを開きます。"
+  },
+  "popupStepPanel": {
+    "message": "DevToolsのFrilLensタブを選択します。見つからない場合はオーバーフローメニューを確認してください。"
+  },
+  "popupStepStart": {
+    "message": "アセット検査で開始するか、Elementsで要素を選択してから要素インスペクターを使用してください。"
+  },
+  "popupNote": {
+    "message": "このポップアップは使用案内です。検査はDevToolsで実行されます。ネットワーク素材がない場合はDevToolsを開いたままページを再読み込みしてください。"
   }
 }

@@ -4,10 +4,15 @@ import {
   createInspectionSession,
   type InspectionSession,
 } from "../../lib/assets/devtools";
+import { exportName, saveBlobUrl } from "../../lib/assets/export";
 import { canReadAsset, MAX_ASSETS } from "../../lib/assets/resource";
+import { MAX_BATCH_FILES } from "../../lib/assets/zip";
 import type { Asset, AssetCategory } from "../../types/asset";
+import type { ModelDetails as Details } from "../../types/model";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { BatchDownload } from "./batch-download";
+import { ModelDetails } from "./model-details";
 
 type Filter = "all" | AssetCategory;
 const filters: { key: Filter; label: string }[] = [
@@ -15,6 +20,7 @@ const filters: { key: Filter; label: string }[] = [
   { key: "image", label: "filterImage" },
   { key: "animation", label: "filterGif" },
   { key: "vector", label: "filterSvg" },
+  { key: "model", label: "filterModel" },
 ];
 const message = (key: string, substitution?: string) =>
   chrome.i18n.getMessage(key, substitution);
@@ -35,8 +41,11 @@ export function AssetExplorer() {
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Asset | null>(null);
+  const [batchIds, setBatchIds] = useState<number[]>([]);
   const [preview, setPreview] = useState<string | null>(null);
   const [svgCode, setSvgCode] = useState("");
+  const [model, setModel] = useState<Details | null>(null);
+  const [downloadName, setDownloadName] = useState("");
   const [dimensions, setDimensions] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
@@ -52,8 +61,10 @@ export function AssetExplorer() {
         if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
         previewUrl.current = null;
         setSelected(null);
+        setBatchIds([]);
         setPreview(null);
         setSvgCode("");
+        setModel(null);
         setDimensions("");
         setLoading(false);
         setError(false);
@@ -73,6 +84,7 @@ export function AssetExplorer() {
     setSelected(asset);
     setPreview(null);
     setSvgCode("");
+    setModel(null);
     setDimensions("");
     setError(false);
     setLoading(false);
@@ -80,10 +92,17 @@ export function AssetExplorer() {
 
     setLoading(true);
     try {
-      const blob = await session.current.read(asset);
-      const code = asset.format === "svg" ? await blob.text() : "";
+      const instance = session.current;
+      const blob = await instance.read(asset);
+      const code = blob.type === "image/svg+xml" ? await blob.text() : "";
+      const details =
+        asset.category === "model"
+          ? await instance.modelDetails(asset, blob)
+          : null;
       if (current !== revision.current) return;
       setSvgCode(code);
+      setModel(details);
+      setDownloadName(exportName(asset, blob));
       const url = URL.createObjectURL(blob);
       previewUrl.current = url;
       setPreview(url);
@@ -95,13 +114,8 @@ export function AssetExplorer() {
   }
 
   function download() {
-    if (!selected || !preview || error || !dimensions) return;
-    const link = document.createElement("a");
-    link.href = preview;
-    link.download = selected.name;
-    document.body.append(link);
-    link.click();
-    link.remove();
+    if (!selected || !preview || error || (!dimensions && !model)) return;
+    saveBlobUrl(preview, downloadName || selected.name);
   }
 
   const visible = assets.filter(
@@ -186,6 +200,18 @@ export function AssetExplorer() {
         <span>{message("assetCount", String(visible.length))}</span>
         <span>{message(active ? "inspectionActive" : "inspectionIdle")}</span>
       </div>
+      {active && (
+        <BatchDownload
+          key={batchIds.join(",")}
+          selected={assets.filter((asset) => batchIds.includes(asset.id))}
+          visible={visible.filter(canReadAsset)}
+          onSelect={setBatchIds}
+          read={(asset) =>
+            session.current?.read(asset) ??
+            Promise.reject(new Error("unavailable"))
+          }
+        />
+      )}
       {assets.length >= MAX_ASSETS && (
         <p className="text-xs text-muted">{message("assetLimit")}</p>
       )}
@@ -198,7 +224,26 @@ export function AssetExplorer() {
           ) : (
             <ul className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2">
               {visible.map((asset) => (
-                <li key={asset.id} className="min-w-0">
+                <li key={asset.id} className="flex min-w-0 items-start gap-1">
+                  <input
+                    type="checkbox"
+                    className="mt-2 accent-[#1186ce]"
+                    aria-label={`${message("selectAsset")} ${asset.name}`}
+                    checked={batchIds.includes(asset.id)}
+                    disabled={
+                      !canReadAsset(asset) ||
+                      (batchIds.length >= MAX_BATCH_FILES &&
+                        !batchIds.includes(asset.id))
+                    }
+                    onChange={(event) => {
+                      const checked = event.target.checked;
+                      setBatchIds((ids) =>
+                        checked
+                          ? [...ids, asset.id].slice(0, MAX_BATCH_FILES)
+                          : ids.filter((id) => id !== asset.id),
+                      );
+                    }}
+                  />
                   <button
                     type="button"
                     aria-pressed={selected?.id === asset.id}
@@ -255,13 +300,17 @@ export function AssetExplorer() {
                   {message("previewUnavailable")}
                 </p>
               )}
-              {preview && !error && (
+              {preview && !error && !model && (
                 <img
                   src={preview}
                   alt={message("previewTitle")}
                   className="max-h-80 w-full rounded-sm bg-accent object-contain"
                   onLoad={(event) => {
                     const image = event.currentTarget;
+                    if (image.naturalWidth * image.naturalHeight > 40_000_000) {
+                      setError(true);
+                      return;
+                    }
                     setDimensions(
                       `${image.naturalWidth} × ${image.naturalHeight}`,
                     );
@@ -269,6 +318,7 @@ export function AssetExplorer() {
                   onError={() => setError(true)}
                 />
               )}
+              {model && <ModelDetails details={model} />}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs text-muted">{dimensions}</span>
                 <Button
