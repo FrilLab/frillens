@@ -208,5 +208,110 @@
   },
   "popupNote": {
     "message": "このポップアップは使用案内です。検査はDevToolsで実行されます。ネットワーク素材がない場合はDevToolsを開いたままページを再読み込みしてください。"
+  },
+  "batchHidden": {
+    "message": "$1件非表示"
+  },
+  "copyCode": {
+    "message": "コピー"
+  },
+  "copied": {
+    "message": "コピー済み"
+  },
+  "exportCode": {
+    "message": "保存"
+  },
+  "modelVersion": {
+    "message": "glTFバージョン"
+  },
+  "modelGenerator": {
+    "message": "ジェネレーター"
+  },
+  "modelBufferViews": {
+    "message": "バッファビュー"
+  },
+  "modelAccessors": {
+    "message": "アクセサ"
+  },
+  "modelAccessorTypes": {
+    "message": "アクセサ型"
+  },
+  "modelBuffers": {
+    "message": "バッファ"
+  },
+  "modelExtensions": {
+    "message": "拡張機能"
+  },
+  "modelRequired": {
+    "message": "必須"
+  },
+  "noTextureReferences": {
+    "message": "画像参照は宣言されていません。"
+  },
+  "textureFormat": {
+    "message": "テクスチャ形式"
+  },
+  "textureDimensions": {
+    "message": "解像度"
+  },
+  "textureDepth": {
+    "message": "深度"
+  },
+  "textureLevels": {
+    "message": "ミップレベル"
+  },
+  "textureLayers": {
+    "message": "配列レイヤー"
+  },
+  "textureFaces": {
+    "message": "面数"
+  },
+  "textureEncoding": {
+    "message": "エンコード"
+  },
+  "textureNotice": {
+    "message": "テクスチャヘッダーのメタデータのみ表示し、GPU展開は行いません。"
+  },
+  "popupQuickSubtitle": {
+    "message": "クイックアセット検査"
+  },
+  "popupInspectTab": {
+    "message": "タブを検査"
+  },
+  "popupUnsupportedPage": {
+    "message": "クイック検査は通常のHTTPまたはHTTPSページでのみ動作します。"
+  },
+  "popupQuickHint": {
+    "message": "「タブを検査」を押してDOM画像、CSS背景、インラインSVG、Data URL、同一オリジンBlob URLを探索します。"
+  },
+  "popupScanFailed": {
+    "message": "アクティブなタブを検査できませんでした。"
+  },
+  "metadataOnlyTag": {
+    "message": "メタデータ"
+  },
+  "popupCrossOriginUnavailable": {
+    "message": "クイックモードではクロスオリジン素材のメタデータのみ表示されます。記録済みレスポンスはDevToolsのFrilLensをご利用ください。"
+  },
+  "popupDevtoolsHint": {
+    "message": "要素・モーション・シェーダー・GPU・完全なネットワーク検査は Chrome DevTools → FrilLens をご利用ください。"
+  },
+  "elementSelectionChanged": {
+    "message": "選択変更あり"
+  },
+  "elementChildren": {
+    "message": "子要素 $1件"
+  },
+  "elementShadowRoot": {
+    "message": "Shadow DOMあり（内部は未探索）"
+  },
+  "reconstructedHtml": {
+    "message": "安全なHTML/CSS再構成"
+  },
+  "noMatchedRules": {
+    "message": "アクセス可能な一致宣言はありません。"
+  },
+  "inheritedCss": {
+    "message": "親要素からの継承スタイル"
   }
 }

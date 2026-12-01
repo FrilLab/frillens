@@ -9,8 +9,12 @@ assert.equal(manifest.devtools_page, "devtools.html");
 assert.equal(manifest.action?.default_popup, "popup.html");
 assert.ok(existsSync(`${dir}/popup.html`));
 assert.ok(existsSync(`${dir}/devtools.html`));
+assert.deepEqual(
+  [...(manifest.permissions ?? [])].sort(),
+  ["activeTab", "scripting"],
+  "Unexpected permissions",
+);
 for (const key of [
-  "permissions",
   "optional_permissions",
   "host_permissions",
   "optional_host_permissions",

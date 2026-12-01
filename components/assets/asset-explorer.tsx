@@ -1,4 +1,12 @@
-import { Download, Image, RefreshCw, ScanLine, Search } from "lucide-react";
+import {
+  Check,
+  Copy,
+  Download,
+  Image,
+  RefreshCw,
+  ScanLine,
+  Search,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   createInspectionSession,
@@ -6,13 +14,17 @@ import {
 } from "../../lib/assets/devtools";
 import { exportName, saveBlobUrl } from "../../lib/assets/export";
 import { canReadAsset, MAX_ASSETS } from "../../lib/assets/resource";
+import { isTextureFormat } from "../../lib/assets/texture";
 import { MAX_BATCH_FILES } from "../../lib/assets/zip";
 import type { Asset, AssetCategory } from "../../types/asset";
-import type { ModelDetails as Details } from "../../types/model";
+import type {
+  ModelDetails as Details,
+  TextureMetadata,
+} from "../../types/model";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { BatchDownload } from "./batch-download";
-import { ModelDetails } from "./model-details";
+import { ModelDetails, TextureDetails } from "./model-details";
 
 type Filter = "all" | AssetCategory;
 const filters: { key: Filter; label: string }[] = [
@@ -44,7 +56,9 @@ export function AssetExplorer() {
   const [batchIds, setBatchIds] = useState<number[]>([]);
   const [preview, setPreview] = useState<string | null>(null);
   const [svgCode, setSvgCode] = useState("");
+  const [svgCopied, setSvgCopied] = useState(false);
   const [model, setModel] = useState<Details | null>(null);
+  const [texture, setTexture] = useState<TextureMetadata | null>(null);
   const [downloadName, setDownloadName] = useState("");
   const [dimensions, setDimensions] = useState("");
   const [loading, setLoading] = useState(false);
@@ -64,7 +78,9 @@ export function AssetExplorer() {
         setBatchIds([]);
         setPreview(null);
         setSvgCode("");
+        setSvgCopied(false);
         setModel(null);
+        setTexture(null);
         setDimensions("");
         setLoading(false);
         setError(false);
@@ -84,7 +100,9 @@ export function AssetExplorer() {
     setSelected(asset);
     setPreview(null);
     setSvgCode("");
+    setSvgCopied(false);
     setModel(null);
+    setTexture(null);
     setDimensions("");
     setError(false);
     setLoading(false);
@@ -99,9 +117,16 @@ export function AssetExplorer() {
         asset.category === "model"
           ? await instance.modelDetails(asset, blob)
           : null;
+      const texDetails = isTextureFormat(asset.format)
+        ? await instance.textureDetails(asset, blob)
+        : null;
       if (current !== revision.current) return;
       setSvgCode(code);
       setModel(details);
+      setTexture(texDetails);
+      if (texDetails) {
+        setDimensions(`${texDetails.width} × ${texDetails.height}`);
+      }
       setDownloadName(exportName(asset, blob));
       const url = URL.createObjectURL(blob);
       previewUrl.current = url;
@@ -114,8 +139,18 @@ export function AssetExplorer() {
   }
 
   function download() {
-    if (!selected || !preview || error || (!dimensions && !model)) return;
+    if (!selected || !preview || error || (!dimensions && !model && !texture))
+      return;
     saveBlobUrl(preview, downloadName || selected.name);
+  }
+
+  async function copySvg() {
+    if (!svgCode) return;
+    try {
+      await navigator.clipboard.writeText(svgCode);
+      setSvgCopied(true);
+      setTimeout(() => setSvgCopied(false), 1500);
+    } catch {}
   }
 
   const visible = assets.filter(
@@ -202,7 +237,6 @@ export function AssetExplorer() {
       </div>
       {active && (
         <BatchDownload
-          key={batchIds.join(",")}
           selected={assets.filter((asset) => batchIds.includes(asset.id))}
           visible={visible.filter(canReadAsset)}
           onSelect={setBatchIds}
@@ -262,6 +296,9 @@ export function AssetExplorer() {
                     </span>
                     <span className="text-xs text-muted">
                       {sizeLabel(asset.size)}
+                      {asset.dimensions
+                        ? ` · ${asset.dimensions.width}×${asset.dimensions.height}`
+                        : ""}
                     </span>
                     <span className="text-xs text-muted">
                       {asset.sources
@@ -300,7 +337,7 @@ export function AssetExplorer() {
                   {message("previewUnavailable")}
                 </p>
               )}
-              {preview && !error && !model && (
+              {preview && !error && !model && !texture && (
                 <img
                   src={preview}
                   alt={message("previewTitle")}
@@ -319,13 +356,16 @@ export function AssetExplorer() {
                 />
               )}
               {model && <ModelDetails details={model} />}
+              {texture && <TextureDetails texture={texture} />}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs text-muted">{dimensions}</span>
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={!preview || error || !dimensions}
+                  disabled={
+                    !preview || error || (!dimensions && !model && !texture)
+                  }
                   onClick={download}
                 >
                   <Download size={14} aria-hidden="true" />
@@ -334,9 +374,24 @@ export function AssetExplorer() {
               </div>
               {svgCode && (
                 <div className="space-y-1">
-                  <label htmlFor="svg-source" className="text-xs font-medium">
-                    {message("svgSource")}
-                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="svg-source" className="text-xs font-medium">
+                      {message("svgSource")}
+                    </label>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void copySvg()}
+                    >
+                      {svgCopied ? (
+                        <Check size={14} aria-hidden="true" />
+                      ) : (
+                        <Copy size={14} aria-hidden="true" />
+                      )}
+                      {message(svgCopied ? "copied" : "copyCode")}
+                    </Button>
+                  </div>
                   <textarea
                     id="svg-source"
                     readOnly

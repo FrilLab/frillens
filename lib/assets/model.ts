@@ -1,5 +1,9 @@
 import type { AssetFormat, ModelFormat } from "../../types/asset";
-import type { ModelDetails, TextureReference } from "../../types/model";
+import type {
+  BufferReference,
+  ModelDetails,
+  TextureReference,
+} from "../../types/model";
 import { MAX_ASSET_BYTES } from "./resource";
 
 export function isModelFormat(format: AssetFormat): format is ModelFormat {
@@ -72,6 +76,22 @@ function safeReferenceName(value: string): string {
   return leaf.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80);
 }
 
+function safeIdentifierList(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 100) {
+    throw new Error("invalid extension list");
+  }
+  const result: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string" || item.length === 0 || item.length > 80) {
+      throw new Error("invalid extension name");
+    }
+    const safe = item.replace(/[^a-zA-Z0-9._-]/g, "_");
+    if (!result.includes(safe)) result.push(safe);
+  }
+  return result;
+}
+
 export function inspectModel(
   bytes: Uint8Array,
   format: ModelFormat,
@@ -81,12 +101,84 @@ export function inspectModel(
     jsonBytes(bytes, format),
   );
   const model = object(JSON.parse(text));
-  if (object(model.asset).version !== "2.0") {
+  const assetInfo = object(model.asset);
+  if (assetInfo.version !== "2.0") {
     throw new Error("unsupported glTF version");
   }
+  const generator =
+    typeof assetInfo.generator === "string" && assetInfo.generator.trim()
+      ? assetInfo.generator
+          .trim()
+          .replace(/[^\x20-\x7E]/g, " ")
+          .slice(0, 120)
+      : null;
+
   const images = collection(model.images);
   const textures = collection(model.textures);
+  const rawBuffers = collection(model.buffers);
   const views = collection(model.bufferViews);
+  const accessors = collection(model.accessors);
+
+  const buffers: BufferReference[] = rawBuffers
+    .slice(0, 100)
+    .map((raw, index) => {
+      const buffer = object(raw);
+      const byteLength = buffer.byteLength;
+      if (
+        typeof byteLength !== "number" ||
+        !Number.isSafeInteger(byteLength) ||
+        byteLength < 0
+      ) {
+        throw new Error("invalid buffer byteLength");
+      }
+      if (typeof buffer.uri === "string" && !buffer.uri.startsWith("data:")) {
+        return {
+          index,
+          byteLength,
+          kind: "external",
+          name: safeReferenceName(buffer.uri),
+        };
+      }
+      return {
+        index,
+        byteLength,
+        kind: "embedded",
+        name: "",
+      };
+    });
+
+  for (const rawView of views) {
+    const bv = object(rawView);
+    if (
+      typeof bv.buffer !== "number" ||
+      !Number.isInteger(bv.buffer) ||
+      bv.buffer < 0 ||
+      bv.buffer >= rawBuffers.length
+    ) {
+      throw new Error("invalid bufferView buffer reference");
+    }
+  }
+
+  const accessorTypes = new Set<string>();
+  for (const rawAcc of accessors) {
+    const acc = object(rawAcc);
+    if (
+      acc.bufferView !== undefined &&
+      (typeof acc.bufferView !== "number" ||
+        !Number.isInteger(acc.bufferView) ||
+        acc.bufferView < 0 ||
+        acc.bufferView >= views.length)
+    ) {
+      throw new Error("invalid accessor bufferView reference");
+    }
+    if (
+      typeof acc.type === "string" &&
+      /^(SCALAR|VEC[234]|MAT[234])$/.test(acc.type)
+    ) {
+      accessorTypes.add(acc.type);
+    }
+  }
+
   for (const texture of textures) {
     const item = object(texture);
     if (
@@ -129,7 +221,26 @@ export function inspectModel(
       }
       return { index, kind: "unknown", name: "", matchedAsset: null };
     });
+
+  const extensionsUsed = safeIdentifierList(model.extensionsUsed);
+  const extensionsRequired = safeIdentifierList(model.extensionsRequired);
+  const notes: string[] = [];
+  if (extensionsUsed.includes("KHR_draco_mesh_compression")) {
+    notes.push("Draco mesh compression declared (metadata only)");
+  }
+  if (extensionsUsed.includes("EXT_meshopt_compression")) {
+    notes.push("Meshopt compression declared (metadata only)");
+  }
+  if (extensionsUsed.includes("KHR_texture_basisu")) {
+    notes.push("KTX2/BasisU texture extension declared");
+  }
+  if (buffers.some((b) => b.kind === "external")) {
+    notes.push("External buffer URIs are listed as metadata and not fetched");
+  }
+
   return {
+    version: assetInfo.version,
+    generator,
     scenes: collection(model.scenes).length,
     nodes: collection(model.nodes).length,
     meshes: collection(model.meshes).length,
@@ -137,6 +248,13 @@ export function inspectModel(
     textures: textures.length,
     images: images.length,
     animations: collection(model.animations).length,
+    bufferViews: views.length,
+    accessors: accessors.length,
+    accessorTypes: [...accessorTypes],
+    buffers,
+    extensionsUsed,
+    extensionsRequired,
+    notes,
     references,
   };
 }

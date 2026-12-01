@@ -29,12 +29,27 @@ export function BatchDownload({ selected, visible, onSelect, read }: Props) {
   const [ready, setReady] = useState<string | null>(null);
   const url = useRef<string | null>(null);
   const revision = useRef(0);
+  const selectionKey = selected.map((asset) => asset.id).join(",");
+  const visibleSelectedCount = selected.filter((asset) =>
+    visible.some((item) => item.id === asset.id),
+  ).length;
+  const hiddenCount = Math.max(0, selected.length - visibleSelectedCount);
 
   function clear() {
     revision.current += 1;
     if (url.current) URL.revokeObjectURL(url.current);
     url.current = null;
   }
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset prepared ZIP whenever selected IDs change without unmounting focus.
+  useEffect(() => {
+    revision.current += 1;
+    if (url.current) URL.revokeObjectURL(url.current);
+    url.current = null;
+    setBusy(false);
+    setReady(null);
+    setStatus("");
+  }, [selectionKey]);
 
   useEffect(() => {
     return () => {
@@ -92,6 +107,9 @@ export function BatchDownload({ selected, visible, onSelect, read }: Props) {
       <div className="flex flex-wrap items-center gap-1">
         <span className="mr-auto text-xs text-muted">
           {msg("batchSelected", [String(selected.length)])}
+          {hiddenCount > 0
+            ? ` (${msg("batchHidden", [String(hiddenCount)])})`
+            : ""}
         </span>
         <Button
           type="button"

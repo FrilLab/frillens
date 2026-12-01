@@ -1,9 +1,13 @@
 import type { Asset } from "../../types/asset";
 import { imageFormat } from "./local";
 import { inspectModel, modelFormat } from "./model";
+import { inspectTexture, textureFormat } from "./texture";
 
 export function exportName(asset: Asset, blob: Blob): string {
-  const format = imageFormat(blob.type);
+  const format =
+    imageFormat(blob.type) ??
+    textureFormat(blob.type) ??
+    modelFormat(blob.type);
   if (asset.format !== "unknown" || !format) return asset.name;
   return `${asset.name}.${format === "jpeg" ? "jpg" : format}`;
 }
@@ -12,6 +16,11 @@ export async function assertExportable(blob: Blob): Promise<void> {
   const model = modelFormat(blob.type);
   if (model) {
     inspectModel(new Uint8Array(await blob.arrayBuffer()), model);
+    return;
+  }
+  const texture = textureFormat(blob.type);
+  if (texture) {
+    inspectTexture(new Uint8Array(await blob.arrayBuffer()), texture);
     return;
   }
   if (!imageFormat(blob.type)) throw new Error("unsupported");

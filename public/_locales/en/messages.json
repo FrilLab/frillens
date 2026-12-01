@@ -208,5 +208,110 @@
   },
   "popupNote": {
     "message": "This popup is a usage guide. Inspection runs inside DevTools; reload the inspected page with DevTools open if network assets are missing."
+  },
+  "batchHidden": {
+    "message": "$1 hidden"
+  },
+  "copyCode": {
+    "message": "Copy"
+  },
+  "copied": {
+    "message": "Copied"
+  },
+  "exportCode": {
+    "message": "Save"
+  },
+  "modelVersion": {
+    "message": "glTF version"
+  },
+  "modelGenerator": {
+    "message": "Generator"
+  },
+  "modelBufferViews": {
+    "message": "Buffer views"
+  },
+  "modelAccessors": {
+    "message": "Accessors"
+  },
+  "modelAccessorTypes": {
+    "message": "Accessor types"
+  },
+  "modelBuffers": {
+    "message": "Buffers"
+  },
+  "modelExtensions": {
+    "message": "Extensions"
+  },
+  "modelRequired": {
+    "message": "Required"
+  },
+  "noTextureReferences": {
+    "message": "No image references declared."
+  },
+  "textureFormat": {
+    "message": "Texture format"
+  },
+  "textureDimensions": {
+    "message": "Dimensions"
+  },
+  "textureDepth": {
+    "message": "Depth"
+  },
+  "textureLevels": {
+    "message": "Mip levels"
+  },
+  "textureLayers": {
+    "message": "Array layers"
+  },
+  "textureFaces": {
+    "message": "Faces"
+  },
+  "textureEncoding": {
+    "message": "Encoding"
+  },
+  "textureNotice": {
+    "message": "Texture header metadata only; GPU decompression is not performed."
+  },
+  "popupQuickSubtitle": {
+    "message": "Quick asset inspection"
+  },
+  "popupInspectTab": {
+    "message": "Inspect tab"
+  },
+  "popupUnsupportedPage": {
+    "message": "Quick inspection works only on standard HTTP or HTTPS pages."
+  },
+  "popupQuickHint": {
+    "message": "Click Inspect tab to scan DOM images, CSS backgrounds, inline SVG, Data URLs, and same-origin Blob URLs."
+  },
+  "popupScanFailed": {
+    "message": "Could not inspect the active tab."
+  },
+  "metadataOnlyTag": {
+    "message": "Metadata"
+  },
+  "popupCrossOriginUnavailable": {
+    "message": "Cross-origin asset metadata only in Quick Mode. Open FrilLens in DevTools to inspect recorded network responses."
+  },
+  "popupDevtoolsHint": {
+    "message": "Open Chrome DevTools → FrilLens for Element, Motion, Shader, GPU, and full recorded network inspection."
+  },
+  "elementSelectionChanged": {
+    "message": "Selection changed"
+  },
+  "elementChildren": {
+    "message": "$1 children"
+  },
+  "elementShadowRoot": {
+    "message": "Has Shadow DOM (not traversed)"
+  },
+  "reconstructedHtml": {
+    "message": "Safe HTML/CSS reconstruction"
+  },
+  "noMatchedRules": {
+    "message": "No accessible matching declarations."
+  },
+  "inheritedCss": {
+    "message": "Inherited parent styles"
   }
 }
