@@ -104,6 +104,7 @@ export const DOM_SCAN = String.raw`(() => {
           svgNodeBudget -= elements.length;
           const index = new Map(elements.map((node, i) => [node, i]));
           for (const [i, node] of elements.entries()) {
+            if (node.localName === "animate") continue;
             if (node.closest("defs, symbol") && node.localName !== "stop") continue;
             const values = {};
             const computed = getComputedStyle(node);

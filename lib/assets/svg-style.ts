@@ -63,12 +63,18 @@ export function safeVisualValue(value: unknown): string | null {
     : null;
 }
 
-export function safeMotionValue(property: string, value: unknown): string | null {
+export function safeMotionValue(
+  property: string,
+  value: unknown,
+): string | null {
   if (!animated.has(property) || typeof value !== "string") return null;
   if (!/^-?\d+(?:\.\d+)?(?:px)?$/.test(value)) return null;
   const n = Number.parseFloat(value);
   if (!Number.isFinite(n) || Math.abs(n) > 10000) return null;
-  if (property.endsWith("opacity") && (n < 0 || n > 1 || value.endsWith("px"))) {
+  if (
+    property.endsWith("opacity") &&
+    (n < 0 || n > 1 || value.endsWith("px"))
+  ) {
     return null;
   }
   if (property === "stroke-width" && n < 0) return null;
@@ -184,25 +190,44 @@ export function safeSvgAnimation(element: Element): boolean {
     element.children.length ||
     element.textContent?.trim() ||
     !element.parentElement ||
-    !["svg", "g", "path", "circle", "rect", "ellipse", "line", "polyline", "polygon", "text", "use", "tspan"].includes(element.parentElement.localName) ||
+    ![
+      "svg",
+      "g",
+      "path",
+      "circle",
+      "rect",
+      "ellipse",
+      "line",
+      "polyline",
+      "polygon",
+      "text",
+      "use",
+      "tspan",
+    ].includes(element.parentElement.localName) ||
     element.attributes.length !== names.size ||
-    [...element.attributes].some((a) => !names.has(a.name) || a.namespaceURI !== null) ||
+    [...element.attributes].some(
+      (a) => !names.has(a.name) || a.namespaceURI !== null,
+    ) ||
     element.getAttribute("calcMode") !== "linear"
   ) {
     return false;
   }
-  if (!/^(?:[1-9]|1[0-9]|20)$/.test(element.getAttribute("repeatCount") ?? "")) {
+  if (
+    !/^(?:[1-9]|1[0-9]|20)$/.test(element.getAttribute("repeatCount") ?? "")
+  ) {
     return false;
   }
   const dur = element.getAttribute("dur") ?? "";
   if (!/^\d+(?:\.\d+)?ms$/.test(dur)) return false;
   const times = (element.getAttribute("keyTimes") ?? "").split(";");
   if (times.some((v) => !/^(?:0(?:\.\d+)?|1(?:\.0+)?)$/.test(v))) return false;
-  return parseSvgMotion({
-    property: element.getAttribute("attributeName"),
-    values: (element.getAttribute("values") ?? "").split(";"),
-    times: times.map(Number),
-    duration: Number.parseFloat(dur),
-    repeat: Number(element.getAttribute("repeatCount")),
-  }) !== null;
+  return (
+    parseSvgMotion({
+      property: element.getAttribute("attributeName"),
+      values: (element.getAttribute("values") ?? "").split(";"),
+      times: times.map(Number),
+      duration: Number.parseFloat(dur),
+      repeat: Number(element.getAttribute("repeatCount")),
+    }) !== null
+  );
 }

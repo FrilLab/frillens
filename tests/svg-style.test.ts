@@ -82,7 +82,9 @@ describe("computed SVG presentation", () => {
     }
     expect(safeSvgAnimation(node())).toBe(true);
     expect(safeSvgAnimation(node({ begin: "click" }))).toBe(false);
-    expect(safeSvgAnimation(node({ href: "https://example.test" }))).toBe(false);
+    expect(safeSvgAnimation(node({ href: "https://example.test" }))).toBe(
+      false,
+    );
     expect(safeSvgAnimation(node({ attributeName: "href" }))).toBe(false);
     expect(safeSvgAnimation(node({ repeatCount: "indefinite" }))).toBe(false);
   });

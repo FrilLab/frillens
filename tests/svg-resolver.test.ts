@@ -37,7 +37,13 @@ describe("SVG resolver input boundaries", () => {
     expect(
       measuredViewBox({
         bounds: [0, 0, 40, 40],
-        nodes: [{ index: 1, tag: "path", values: { stroke: "#04aa6d", "stroke-width": "4px" } }],
+        nodes: [
+          {
+            index: 1,
+            tag: "path",
+            values: { stroke: "#04aa6d", "stroke-width": "4px" },
+          },
+        ],
       }),
     ).toBe("-3 -3 46 46");
   });

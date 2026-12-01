@@ -179,11 +179,21 @@ function scanActiveDocument(svgProperties: readonly string[]) {
               repeat: number;
             }[];
           }[] = [];
-          const elements = svgNodeBudget > 0 ? [element, ...Array.from(element.querySelectorAll("*")).slice(0, Math.min(127, svgNodeBudget - 1))] : [];
+          const elements =
+            svgNodeBudget > 0
+              ? [
+                  element,
+                  ...Array.from(element.querySelectorAll("*")).slice(
+                    0,
+                    Math.min(127, svgNodeBudget - 1),
+                  ),
+                ]
+              : [];
           svgNodeBudget -= elements.length;
           const index = new Map(elements.map((node, i) => [node, i]));
           for (const [i, node] of elements.entries()) {
-            if (node.closest("defs, symbol") && node.localName !== "stop") continue;
+            if (node.closest("defs, symbol") && node.localName !== "stop")
+              continue;
             const values: Record<string, string> = {};
             const computed = getComputedStyle(node);
             for (const key of svgProperties) {
@@ -196,7 +206,8 @@ function scanActiveDocument(svgProperties: readonly string[]) {
                   here.hash = "";
                   const hash = url.hash;
                   url.hash = "";
-                  if (url.href === here.href && /^#[\w.-]+$/.test(hash)) value = "url(" + hash + ")";
+                  if (url.href === here.href && /^#[\w.-]+$/.test(hash))
+                    value = `url(${hash})`;
                 } catch {}
               }
               if (value && value.length <= 160) values[key] = value;
@@ -205,27 +216,70 @@ function scanActiveDocument(svgProperties: readonly string[]) {
           }
           if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
             let count = 0;
-            for (const animation of element.getAnimations({ subtree: true }).slice(0, 24)) {
+            for (const animation of element
+              .getAnimations({ subtree: true })
+              .slice(0, 24)) {
               if (count >= 12 || animation.playState !== "running") continue;
               const effect = animation.effect;
-              if (!(effect instanceof KeyframeEffect) || !effect.target || effect.pseudoElement) continue;
+              if (
+                !(effect instanceof KeyframeEffect) ||
+                !effect.target ||
+                effect.pseudoElement
+              )
+                continue;
               const targetIndex = index.get(effect.target as Element);
               const target = nodes.find((node) => node.index === targetIndex);
               if (!target || target.motion.length >= 3) continue;
               const timing = effect.getTiming();
-              if (timing.direction !== "normal" || timing.easing !== "linear" || timing.delay !== 0 || timing.iterationStart !== 0 || animation.playbackRate !== 1 ||
-                  typeof timing.duration !== "number" || timing.duration < 500 || timing.duration > 60000) continue;
+              if (
+                timing.direction !== "normal" ||
+                timing.easing !== "linear" ||
+                timing.delay !== 0 ||
+                timing.iterationStart !== 0 ||
+                animation.playbackRate !== 1 ||
+                typeof timing.duration !== "number" ||
+                timing.duration < 500 ||
+                timing.duration > 60000
+              )
+                continue;
               const frames = effect.getKeyframes();
-              if (frames.length < 2 || frames.length > 12 || frames.some((frame) => frame.easing !== "linear" || frame.composite !== "auto" && frame.composite !== "replace")) continue;
-              for (const [property, key] of [["opacity","opacity"],["stroke-opacity","strokeOpacity"],["fill-opacity","fillOpacity"],["stroke-width","strokeWidth"],["stroke-dashoffset","strokeDashoffset"]] as const) {
+              if (
+                frames.length < 2 ||
+                frames.length > 12 ||
+                frames.some(
+                  (frame) =>
+                    frame.easing !== "linear" ||
+                    (frame.composite !== "auto" &&
+                      frame.composite !== "replace"),
+                )
+              )
+                continue;
+              for (const [property, key] of [
+                ["opacity", "opacity"],
+                ["stroke-opacity", "strokeOpacity"],
+                ["fill-opacity", "fillOpacity"],
+                ["stroke-width", "strokeWidth"],
+                ["stroke-dashoffset", "strokeDashoffset"],
+              ] as const) {
                 if (count >= 12 || target.motion.length >= 3) break;
-                if (target.motion.some((m) => m.property === property)) continue;
-                const values = frames.map((frame) => (frame as unknown as Record<string, unknown>)[key]);
-                if (!values.every((v) => typeof v === "string" && v.length <= 24)) continue;
+                if (target.motion.some((m) => m.property === property))
+                  continue;
+                const values = frames.map(
+                  (frame) => (frame as unknown as Record<string, unknown>)[key],
+                );
+                if (
+                  !values.every((v) => typeof v === "string" && v.length <= 24)
+                )
+                  continue;
                 target.motion.push({
-                  property, values, times: frames.map((frame) => frame.computedOffset ?? -1),
+                  property,
+                  values,
+                  times: frames.map((frame) => frame.computedOffset ?? -1),
                   duration: timing.duration,
-                  repeat: Math.min(20, Math.max(1, Math.floor(timing.iterations ?? 1))),
+                  repeat: Math.min(
+                    20,
+                    Math.max(1, Math.floor(timing.iterations ?? 1)),
+                  ),
                 });
                 count++;
               }

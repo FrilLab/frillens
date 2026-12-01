@@ -206,9 +206,7 @@ export function measuredViewBox(hint: SvgHint): string | null {
     if (Number.isFinite(width)) stroke = Math.max(stroke, width);
   }
   const pad = Math.min(128, stroke / 2 + 1);
-  return validViewBox(
-    [x - pad, y - pad, w + pad * 2, h + pad * 2].join(" "),
-  );
+  return validViewBox([x - pad, y - pad, w + pad * 2, h + pad * 2].join(" "));
 }
 
 function applyNodeStyles(root: Element, nodes: SvgNodeStyle[]) {
