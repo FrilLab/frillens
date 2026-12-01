@@ -73,21 +73,84 @@ export function matchesRasterSignature(
 // A deliberately narrow static SVG subset. Never inject captured markup into
 // the extension DOM. Unsupported SVGs stay visible as metadata only.
 const SVG_ELEMENTS = new Set([
-  "svg", "g", "defs", "symbol", "use", "path", "rect", "circle", "ellipse",
-  "line", "polyline", "polygon", "text", "tspan", "title", "desc",
-  "linearGradient", "radialGradient", "stop", "clipPath", "mask",
+  "svg",
+  "g",
+  "defs",
+  "symbol",
+  "use",
+  "path",
+  "rect",
+  "circle",
+  "ellipse",
+  "line",
+  "polyline",
+  "polygon",
+  "text",
+  "tspan",
+  "title",
+  "desc",
+  "linearGradient",
+  "radialGradient",
+  "stop",
+  "clipPath",
+  "mask",
 ]);
 const SVG_ATTRIBUTES = new Set([
-  "xmlns", "xmlns:xlink", "viewBox", "width", "height", "x", "y", "x1", "y1",
-  "x2", "y2", "cx", "cy", "r", "rx", "ry", "d", "points", "transform",
-  "id", "class", "fill", "fill-opacity", "fill-rule", "stroke",
-  "stroke-width", "stroke-opacity", "stroke-linecap", "stroke-linejoin",
-  "stroke-dasharray", "stroke-dashoffset", "opacity", "clip-path",
-  "clip-rule", "mask", "gradientUnits", "gradientTransform", "offset",
-  "stop-color", "stop-opacity", "spreadMethod", "fx", "fy", "fr",
-  "preserveAspectRatio", "font-family", "font-size", "font-weight",
-  "text-anchor", "dominant-baseline", "href", "xlink:href",
-  "role", "aria-label", "aria-hidden",
+  "xmlns",
+  "xmlns:xlink",
+  "viewBox",
+  "width",
+  "height",
+  "x",
+  "y",
+  "x1",
+  "y1",
+  "x2",
+  "y2",
+  "cx",
+  "cy",
+  "r",
+  "rx",
+  "ry",
+  "d",
+  "points",
+  "transform",
+  "id",
+  "class",
+  "fill",
+  "fill-opacity",
+  "fill-rule",
+  "stroke",
+  "stroke-width",
+  "stroke-opacity",
+  "stroke-linecap",
+  "stroke-linejoin",
+  "stroke-dasharray",
+  "stroke-dashoffset",
+  "opacity",
+  "clip-path",
+  "clip-rule",
+  "mask",
+  "gradientUnits",
+  "gradientTransform",
+  "offset",
+  "stop-color",
+  "stop-opacity",
+  "spreadMethod",
+  "fx",
+  "fy",
+  "fr",
+  "preserveAspectRatio",
+  "font-family",
+  "font-size",
+  "font-weight",
+  "text-anchor",
+  "dominant-baseline",
+  "href",
+  "xlink:href",
+  "role",
+  "aria-label",
+  "aria-hidden",
 ]);
 
 export function validateStaticSvg(bytes: Uint8Array): boolean {
@@ -97,7 +160,10 @@ export function validateStaticSvg(bytes: Uint8Array): boolean {
   if (/<!|<\?/i.test(xml)) return false;
   const parsed = new DOMParser().parseFromString(xml, "image/svg+xml");
   const root = parsed.documentElement;
-  if (root.localName !== "svg" || root.namespaceURI !== "http://www.w3.org/2000/svg") {
+  if (
+    root.localName !== "svg" ||
+    root.namespaceURI !== "http://www.w3.org/2000/svg"
+  ) {
     return false;
   }
   const elements = parsed.getElementsByTagName("*");
@@ -111,10 +177,19 @@ export function validateStaticSvg(bytes: Uint8Array): boolean {
     }
     for (const attr of element.attributes) {
       if (!SVG_ATTRIBUTES.has(attr.name)) return false;
-      if (attr.name === "xmlns" && attr.value !== "http://www.w3.org/2000/svg") return false;
-      if (attr.name === "xmlns:xlink" && attr.value !== "http://www.w3.org/1999/xlink") return false;
-      if (attr.localName === "href" && !/^#[\w.-]+$/.test(attr.value)) return false;
-      if (/url\s*\(/i.test(attr.value) && !/^url\(\s*#[\w.-]+\s*\)$/.test(attr.value)) {
+      if (attr.name === "xmlns" && attr.value !== "http://www.w3.org/2000/svg")
+        return false;
+      if (
+        attr.name === "xmlns:xlink" &&
+        attr.value !== "http://www.w3.org/1999/xlink"
+      )
+        return false;
+      if (attr.localName === "href" && !/^#[\w.-]+$/.test(attr.value))
+        return false;
+      if (
+        /url\s*\(/i.test(attr.value) &&
+        !/^url\(\s*#[\w.-]+\s*\)$/.test(attr.value)
+      ) {
         return false;
       }
       if (/\\|javascript\s*:|data\s*:/i.test(attr.value)) return false;
@@ -130,7 +205,9 @@ export function createAssetBlob(
 ): Blob {
   const bytes = decodeAssetBytes(content, encoding, format);
   const valid =
-    format === "svg" ? validateStaticSvg(bytes) : matchesRasterSignature(bytes, format);
+    format === "svg"
+      ? validateStaticSvg(bytes)
+      : matchesRasterSignature(bytes, format);
   if (!valid) throw new Error("unsupported");
   return new Blob([bytes], { type: MIME[format] });
 }

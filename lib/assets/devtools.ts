@@ -1,6 +1,11 @@
 import type { Asset } from "../../types/asset";
 import { createAssetBlob } from "./content";
-import { canReadAsset, MAX_ASSETS, MAX_SESSION_MS, networkImage } from "./resource";
+import {
+  canReadAsset,
+  MAX_ASSETS,
+  MAX_SESSION_MS,
+  networkImage,
+} from "./resource";
 
 type ReadImage = NonNullable<ReturnType<typeof networkImage>>["read"];
 
@@ -75,7 +80,11 @@ export function createInspectionSession(
       "performance.timeOrigin",
       (result: unknown) => {
         if (!active || generation !== revision) return;
-        if (typeof result !== "number" || !Number.isFinite(result) || result <= 0) {
+        if (
+          typeof result !== "number" ||
+          !Number.isFinite(result) ||
+          result <= 0
+        ) {
           stop();
           return;
         }

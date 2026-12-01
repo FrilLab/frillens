@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { canReadAsset, MAX_ASSET_BYTES, networkImage } from "../lib/assets/resource";
+import {
+  canReadAsset,
+  MAX_ASSET_BYTES,
+  networkImage,
+} from "../lib/assets/resource";
 
 const entry = {
-  request: { method: "GET", url: "https://example.test/picture.gif?token=synthetic" },
+  request: {
+    method: "GET",
+    url: "https://example.test/picture.gif?token=synthetic",
+  },
   response: { status: 200, content: { mimeType: "image/gif", size: 42 } },
   startedDateTime: "2026-01-01T00:00:00Z",
   getContent: () => undefined,
@@ -20,19 +27,26 @@ describe("network image metadata", () => {
   });
 
   it.each(["POST", "PUT", "DELETE"])("rejects %s requests", (method) => {
-    expect(networkImage({ ...entry, request: { ...entry.request, method } })).toBeNull();
+    expect(
+      networkImage({ ...entry, request: { ...entry.request, method } }),
+    ).toBeNull();
   });
 
   it.each([206, 302, 401, 403, 404, 500])("rejects status %s", (status) => {
-    expect(networkImage({ ...entry, response: { ...entry.response, status } })).toBeNull();
+    expect(
+      networkImage({ ...entry, response: { ...entry.response, status } }),
+    ).toBeNull();
   });
 
-  it.each(["data:image/png;base64,AA==", "file:///image.png", "https://user:pass@example.test/a.png"])(
-    "rejects non-HTTP or embedded credentials: %s",
-    (url) => {
-      expect(networkImage({ ...entry, request: { ...entry.request, url } })).toBeNull();
-    },
-  );
+  it.each([
+    "data:image/png;base64,AA==",
+    "file:///image.png",
+    "https://user:pass@example.test/a.png",
+  ])("rejects non-HTTP or embedded credentials: %s", (url) => {
+    expect(
+      networkImage({ ...entry, request: { ...entry.request, url } }),
+    ).toBeNull();
+  });
 
   it("rejects missing timing or body reader", () => {
     expect(networkImage({ ...entry, startedDateTime: "" })).toBeNull();

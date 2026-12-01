@@ -7,7 +7,9 @@ export function Panel() {
         <h1 className="text-base font-semibold">
           <span className="text-[#1186ce]">Fril</span>Lens
         </h1>
-        <p className="text-xs text-muted">{chrome.i18n.getMessage("panelDescription")}</p>
+        <p className="text-xs text-muted">
+          {chrome.i18n.getMessage("panelDescription")}
+        </p>
       </header>
       <AssetExplorer />
     </main>

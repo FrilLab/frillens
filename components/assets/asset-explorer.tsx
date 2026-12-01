@@ -102,7 +102,9 @@ export function AssetExplorer() {
   const visible = assets.filter(
     (asset) =>
       (filter === "all" || asset.category === filter) &&
-      `${asset.name} ${asset.format}`.toLowerCase().includes(query.trim().toLowerCase()),
+      `${asset.name} ${asset.format}`
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
   );
 
   return (
@@ -125,7 +127,11 @@ export function AssetExplorer() {
       <p className="text-xs text-muted">{message("inspectionHint")}</p>
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-36 flex-1">
-          <Search className="pointer-events-none absolute top-2 left-2 text-muted" size={14} aria-hidden="true" />
+          <Search
+            className="pointer-events-none absolute top-2 left-2 text-muted"
+            size={14}
+            aria-hidden="true"
+          />
           <Input
             className="w-full pl-7"
             type="search"
@@ -142,7 +148,11 @@ export function AssetExplorer() {
               type="button"
               size="sm"
               variant={filter === item.key ? "outline" : "ghost"}
-              className={filter === item.key ? "border-[#1186ce] text-foreground" : "text-muted"}
+              className={
+                filter === item.key
+                  ? "border-[#1186ce] text-foreground"
+                  : "text-muted"
+              }
               aria-pressed={filter === item.key}
               onClick={() => setFilter(item.key)}
             >
@@ -151,15 +161,22 @@ export function AssetExplorer() {
           ))}
         </div>
       </div>
-      <div className="flex items-center justify-between text-xs text-muted" role="status">
+      <div
+        className="flex items-center justify-between text-xs text-muted"
+        role="status"
+      >
         <span>{message("assetCount", String(visible.length))}</span>
         <span>{message(active ? "inspectionActive" : "inspectionIdle")}</span>
       </div>
-      {assets.length >= MAX_ASSETS && <p className="text-xs text-muted">{message("assetLimit")}</p>}
+      {assets.length >= MAX_ASSETS && (
+        <p className="text-xs text-muted">{message("assetLimit")}</p>
+      )}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="min-w-0">
           {visible.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted">{message(active ? "noAssets" : "assetExplorerStatus")}</p>
+            <p className="py-8 text-center text-sm text-muted">
+              {message(active ? "noAssets" : "assetExplorerStatus")}
+            </p>
           ) : (
             <ul className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2">
               {visible.map((asset) => (
@@ -174,8 +191,15 @@ export function AssetExplorer() {
                       <Image size={14} aria-hidden="true" />
                       {asset.format.toUpperCase()}
                     </span>
-                    <span className="truncate text-xs font-medium" title={asset.name}>{asset.name}</span>
-                    <span className="text-xs text-muted">{sizeLabel(asset.size)}</span>
+                    <span
+                      className="truncate text-xs font-medium"
+                      title={asset.name}
+                    >
+                      {asset.name}
+                    </span>
+                    <span className="text-xs text-muted">
+                      {sizeLabel(asset.size)}
+                    </span>
                   </button>
                 </li>
               ))}
@@ -189,9 +213,19 @@ export function AssetExplorer() {
           ) : (
             <>
               <p className="break-all text-xs text-muted">{selected.name}</p>
-              {loading && <p role="status" className="py-6 text-sm text-muted">{message("previewLoading")}</p>}
-              {!canReadAsset(selected) && <p className="text-sm text-muted">{message("assetTooLarge")}</p>}
-              {error && <p role="status" className="text-sm text-muted">{message("previewUnavailable")}</p>}
+              {loading && (
+                <p role="status" className="py-6 text-sm text-muted">
+                  {message("previewLoading")}
+                </p>
+              )}
+              {!canReadAsset(selected) && (
+                <p className="text-sm text-muted">{message("assetTooLarge")}</p>
+              )}
+              {error && (
+                <p role="status" className="text-sm text-muted">
+                  {message("previewUnavailable")}
+                </p>
+              )}
               {preview && !error && (
                 <img
                   src={preview}
@@ -199,14 +233,22 @@ export function AssetExplorer() {
                   className="max-h-80 w-full rounded-sm bg-accent object-contain"
                   onLoad={(event) => {
                     const image = event.currentTarget;
-                    setDimensions(`${image.naturalWidth} × ${image.naturalHeight}`);
+                    setDimensions(
+                      `${image.naturalWidth} × ${image.naturalHeight}`,
+                    );
                   }}
                   onError={() => setError(true)}
                 />
               )}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs text-muted">{dimensions}</span>
-                <Button type="button" size="sm" variant="outline" disabled={!preview || error || !dimensions} onClick={download}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!preview || error || !dimensions}
+                  onClick={download}
+                >
                   <Download size={14} aria-hidden="true" />
                   {message("downloadAsset")}
                 </Button>
