@@ -110,6 +110,8 @@ describe("glTF and texture metadata", () => {
       layers: 1,
       faces: 1,
       encoding: "vkFormat:37 (Zstandard)",
+      validationStatus: "header_only",
+      warnings: ["header_only_payload"],
     });
 
     const hdr = new TextEncoder().encode(

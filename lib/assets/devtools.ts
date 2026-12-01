@@ -1,4 +1,4 @@
-import type { Asset, AssetSource } from "../../types/asset";
+import type { Asset, AssetFormat, AssetSource } from "../../types/asset";
 import type { ModelDetails, TextureMetadata } from "../../types/model";
 import { SessionResourceBudget } from "../runtime/budget";
 import { createOperationScope } from "../runtime/session";
@@ -15,7 +15,16 @@ import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
 import { DOM_SCAN, MAX_INLINE_TOTAL, parseDomSnapshot } from "./dom";
 import { exportName } from "./export";
 import { dataImage, MAX_LOCAL_TOTAL } from "./local";
-import { createModelBlob, inspectModel, isModelFormat } from "./model";
+import {
+  createModelBlob,
+  type DependencyResolver,
+  type ExtractedModelTextureFile,
+  extractEmbeddedModelTextures,
+  inspectModel,
+  isModelFormat,
+  sniffModelFormat,
+} from "./model";
+import { type BuiltModelPackage, buildModelPackageZip } from "./package";
 import {
   findRecordedResource,
   readRecordedBody,
@@ -25,9 +34,13 @@ import {
   canReadAsset,
   MAX_ASSET_BYTES,
   MAX_ASSETS,
+  MAX_MODEL_BYTES,
   MAX_SESSION_MS,
+  maxBytesForFormat,
+  type NetworkBinaryBuffer,
   type NetworkImage,
   networkAmbiguousCandidate,
+  networkBinaryBufferCandidate,
   networkImage,
 } from "./resource";
 import { resolveInlineSvgs } from "./svg/resolver";
@@ -36,7 +49,12 @@ import {
   type SvgPipelineResult,
   SvgStageError,
 } from "./svg/types";
-import { createTextureBlob, inspectTexture, isTextureFormat } from "./texture";
+import {
+  createTextureBlob,
+  inspectTexture,
+  isTextureFormat,
+  sniffTextureFormat,
+} from "./texture";
 
 type ReadImage = NonNullable<ReturnType<typeof networkImage>>["read"];
 
@@ -48,6 +66,11 @@ export interface InspectionSession {
   read: (asset: Asset) => Promise<Blob>;
   inspectSvg: (asset: Asset) => Promise<SvgPipelineResult | null>;
   modelDetails: (asset: Asset, blob: Blob) => Promise<ModelDetails>;
+  modelPackage?: (asset: Asset, blob: Blob) => Promise<BuiltModelPackage>;
+  extractModelTextures?: (
+    asset: Asset,
+    blob: Blob,
+  ) => Promise<ExtractedModelTextureFile[]>;
   textureDetails: (asset: Asset, blob: Blob) => Promise<TextureMetadata>;
   budgetSnapshot?: () => ReturnType<SessionResourceBudget["snapshot"]>;
 }
@@ -74,6 +97,8 @@ export function createInspectionSession(
   const urls = new Map<string, number>();
   const pending = new Map<string, AssetSource[]>();
   const ambiguousNetwork = new Map<string, NetworkImage>();
+  const recordedBuffers = new Map<string, NetworkBinaryBuffer>();
+  const modelDepUrls = new Map<number, Map<string, string>>();
   const networkMeta = new Map<number, { startedAt: number }>();
   const inline = new Set<string>();
   const readers = new Map<number, ReadImage>();
@@ -103,9 +128,10 @@ export function createInspectionSession(
       ...(pending.get(image.url) ?? []),
     ];
     pending.delete(image.url);
-    // Network HAR responses with unknown content.size are still readable up to MAX_ASSET_BYTES.
+    const maxBytes = maxBytesForFormat(image.format);
+    // Network HAR responses with unknown content.size are still readable up to format cap.
     const readable =
-      image.size === null || (image.size > 0 && image.size <= MAX_ASSET_BYTES);
+      image.size === null || (image.size > 0 && image.size <= maxBytes);
     const prevMeta = existing ? networkMeta.get(existing.id) : undefined;
     const isFreshRevision =
       Boolean(existing) &&
@@ -158,16 +184,27 @@ export function createInspectionSession(
       registerNetworkCandidate(image);
       return;
     }
+    const binCandidate = networkBinaryBufferCandidate(entry);
+    if (binCandidate && binCandidate.startedAt >= Math.floor(timeOrigin) - 50) {
+      if (
+        recordedBuffers.size < MAX_ASSETS ||
+        recordedBuffers.has(binCandidate.url)
+      ) {
+        recordedBuffers.set(binCandidate.url, binCandidate);
+      }
+      return;
+    }
     const ambiguous = networkAmbiguousCandidate(entry);
-    if (!ambiguous || ambiguous.startedAt < Math.floor(timeOrigin) - 50) return;
-    const pendingSources = pending.get(ambiguous.url);
-    if (pendingSources) {
-      registerNetworkCandidate(ambiguous, pendingSources);
-    } else if (
-      ambiguousNetwork.size < MAX_ASSETS ||
-      ambiguousNetwork.has(ambiguous.url)
-    ) {
-      ambiguousNetwork.set(ambiguous.url, ambiguous);
+    if (ambiguous && ambiguous.startedAt >= Math.floor(timeOrigin) - 50) {
+      const pendingSources = pending.get(ambiguous.url);
+      if (pendingSources) {
+        registerNetworkCandidate(ambiguous, pendingSources);
+      } else if (
+        ambiguousNetwork.size < MAX_ASSETS ||
+        ambiguousNetwork.has(ambiguous.url)
+      ) {
+        ambiguousNetwork.set(ambiguous.url, ambiguous);
+      }
     }
   }
 
@@ -429,6 +466,8 @@ export function createInspectionSession(
     urls.clear();
     pending.clear();
     ambiguousNetwork.clear();
+    recordedBuffers.clear();
+    modelDepUrls.clear();
     networkMeta.clear();
     inline.clear();
     readers.clear();
@@ -600,7 +639,7 @@ export function createInspectionSession(
   ): Promise<Blob> {
     const reservation = budget.reserveRead(
       `asset:${asset.id}`,
-      asset.size ?? MAX_ASSET_BYTES,
+      asset.size ?? maxBytesForFormat(asset.format),
     );
     if (!reservation) {
       throw new SvgStageError(
@@ -700,7 +739,7 @@ export function createInspectionSession(
         updateAssetAfterRead(asset, blob);
         return blob;
       }
-      let format = asset.format;
+      let format: AssetFormat = asset.format;
       if (format === "unknown") {
         const bytes =
           encoding === "base64"
@@ -708,9 +747,24 @@ export function createInspectionSession(
                 c.charCodeAt(0),
               )
             : new TextEncoder().encode(content);
-        const sniffed = sniffImageFormat(bytes);
+        const sniffed =
+          sniffImageFormat(bytes) ??
+          sniffTextureFormat(bytes) ??
+          sniffModelFormat(bytes);
         if (!sniffed) throw new Error("unsupported");
         format = sniffed;
+      }
+      if (isModelFormat(format)) {
+        const blob = createModelBlob(content, encoding, format);
+        commitBlobToBudget(asset.id, blob);
+        updateAssetAfterRead(asset, blob);
+        return blob;
+      }
+      if (isTextureFormat(format)) {
+        const blob = createTextureBlob(content, encoding, format);
+        commitBlobToBudget(asset.id, blob);
+        updateAssetAfterRead(asset, blob);
+        return blob;
       }
       if (format === "svg") {
         const pipeline =
@@ -767,29 +821,168 @@ export function createInspectionSession(
     return null;
   }
 
+  function resolveTargetUrl(
+    base: string | undefined,
+    uri: string,
+  ): string | null {
+    if (!base) return null;
+    try {
+      const target = new URL(uri, base);
+      if (
+        !["http:", "https:"].includes(target.protocol) ||
+        target.username ||
+        target.password
+      ) {
+        return null;
+      }
+      target.hash = "";
+      return target.href;
+    } catch {
+      return null;
+    }
+  }
+
   async function modelDetails(asset: Asset, blob: Blob): Promise<ModelDetails> {
     if (!isModelFormat(asset.format)) throw new Error("not a model");
     const base = [...urls].find(([, id]) => id === asset.id)?.[0];
     const bytes = new Uint8Array(await blob.arrayBuffer());
-    return inspectModel(bytes, asset.format, (uri) => {
-      if (!base) return null;
-      try {
-        const target = new URL(uri, base);
-        if (
-          !["http:", "https:"].includes(target.protocol) ||
-          target.username ||
-          target.password
-        ) {
-          return null;
-        }
-        target.hash = "";
-        const id = urls.get(target.href);
-        const entry = id === undefined ? undefined : assets.get(id);
-        return entry && entry.category !== "model" ? entry.name : null;
-      } catch {
-        return null;
+    const resolvedTargets = new Map<string, string>();
+    const resolveDep: DependencyResolver = (req) => {
+      const href = resolveTargetUrl(base, req.uri);
+      if (!href) {
+        return { status: "missing", matchedAsset: null };
       }
+      resolvedTargets.set(`${req.role}:${req.index}`, href);
+      if (req.role === "buffer") {
+        const buf = recordedBuffers.get(href);
+        if (!buf) return { status: "missing", matchedAsset: null };
+        if (
+          buf.size !== null &&
+          req.expectedByteLength !== undefined &&
+          buf.size < req.expectedByteLength
+        ) {
+          return {
+            status: "missing",
+            matchedAsset: buf.name,
+            byteLength: buf.size,
+          };
+        }
+        return {
+          status: "present",
+          matchedAsset: buf.name,
+          byteLength: buf.size,
+        };
+      }
+      const id = urls.get(href);
+      const entry = id === undefined ? undefined : assets.get(id);
+      if (entry && entry.category !== "model") {
+        if (!canReadAsset(entry)) {
+          return {
+            status: "missing",
+            matchedAsset: entry.name,
+            byteLength: entry.size,
+          };
+        }
+        return {
+          status: readCache.has(entry.id) ? "validated" : "present",
+          matchedAsset: entry.name,
+          byteLength: entry.size,
+        };
+      }
+      const ambig = ambiguousNetwork.get(href);
+      if (ambig) {
+        const readable =
+          ambig.size === null ||
+          (ambig.size > 0 && ambig.size <= MAX_ASSET_BYTES);
+        return {
+          status: readable ? "present" : "missing",
+          matchedAsset: ambig.name,
+          byteLength: ambig.size,
+        };
+      }
+      return { status: "missing", matchedAsset: null };
+    };
+    const details = inspectModel(bytes, asset.format, {
+      resolveDependency: resolveDep,
     });
+    modelDepUrls.set(asset.id, resolvedTargets);
+    return details;
+  }
+
+  async function modelPackage(
+    asset: Asset,
+    blob: Blob,
+  ): Promise<BuiltModelPackage> {
+    if (!isModelFormat(asset.format)) throw new Error("not a model");
+    const base = [...urls].find(([, id]) => id === asset.id)?.[0];
+    const modelBytes = new Uint8Array(await blob.arrayBuffer());
+    const details = await modelDetails(asset, blob);
+    const depTargets = modelDepUrls.get(asset.id);
+    return buildModelPackageZip({
+      modelBytes,
+      format: asset.format,
+      modelFilename: exportName(asset, blob),
+      details,
+      loadDependency: async (dep) => {
+        const href =
+          depTargets?.get(dep.id) ??
+          (dep.uri ? resolveTargetUrl(base, dep.uri) : null);
+        if (!href) return null;
+        if (dep.role === "buffer") {
+          const buf = recordedBuffers.get(href);
+          if (!buf) return null;
+          const op = scope.begin();
+          const body = await readRecordedBody(
+            buf.read,
+            () => active && op.isCurrent(),
+          );
+          if (!body.content) return null;
+          if (body.encoding === "base64") {
+            const clean = body.content.replace(/\s+/g, "");
+            if (clean.length > Math.ceil(MAX_MODEL_BYTES / 3) * 4) return null;
+            const bin = atob(clean);
+            const out = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+            return out;
+          }
+          return new TextEncoder().encode(body.content);
+        }
+        const id = urls.get(href);
+        const entry = id === undefined ? undefined : assets.get(id);
+        if (entry) {
+          const depBlob = await read(entry);
+          return new Uint8Array(await depBlob.arrayBuffer());
+        }
+        const ambig = ambiguousNetwork.get(href);
+        if (ambig) {
+          const op = scope.begin();
+          const body = await readRecordedBody(
+            ambig.read,
+            () => active && op.isCurrent(),
+          );
+          if (!body.content) return null;
+          if (body.encoding === "base64") {
+            const clean = body.content.replace(/\s+/g, "");
+            if (clean.length > Math.ceil(MAX_ASSET_BYTES / 3) * 4) return null;
+            const bin = atob(clean);
+            const out = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+            return out;
+          }
+          return new TextEncoder().encode(body.content);
+        }
+        return null;
+      },
+    });
+  }
+
+  async function extractModelTextures(
+    asset: Asset,
+    blob: Blob,
+  ): Promise<ExtractedModelTextureFile[]> {
+    if (!isModelFormat(asset.format)) throw new Error("not a model");
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    return extractEmbeddedModelTextures(bytes, asset.format);
   }
 
   async function textureDetails(
@@ -809,6 +1002,8 @@ export function createInspectionSession(
     read,
     inspectSvg,
     modelDetails,
+    modelPackage,
+    extractModelTextures,
     textureDetails,
     budgetSnapshot: () => budget.snapshot(),
   };

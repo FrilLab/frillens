@@ -3,7 +3,14 @@ import { classifyAssetMimeType } from "./classify";
 
 export const MAX_ASSETS = 200;
 export const MAX_ASSET_BYTES = 5 * 1024 * 1024;
+export const MAX_MODEL_BYTES = 16 * 1024 * 1024;
 export const MAX_SESSION_MS = 10 * 60 * 1000;
+
+export function maxBytesForFormat(format: Asset["format"]): number {
+  return format === "glb" || format === "gltf"
+    ? MAX_MODEL_BYTES
+    : MAX_ASSET_BYTES;
+}
 
 const AMBIGUOUS_IMAGE_MIMES = new Set([
   "",
@@ -25,7 +32,19 @@ const EXT_CLASSIFICATION: Record<string, AssetClassification> = {
   avif: { format: "avif", category: "image" },
   gif: { format: "gif", category: "animation" },
   svg: { format: "svg", category: "vector" },
+  ktx2: { format: "ktx2", category: "image" },
+  hdr: { format: "hdr", category: "image" },
+  glb: { format: "glb", category: "model" },
+  gltf: { format: "gltf", category: "model" },
 };
+
+export interface NetworkBinaryBuffer {
+  url: string;
+  name: string;
+  size: number | null;
+  startedAt: number;
+  read: (callback: (content: string, encoding: string) => void) => void;
+}
 
 export interface NetworkImage extends AssetClassification {
   url: string;
@@ -216,11 +235,81 @@ export function networkAmbiguousCandidate(value: unknown): NetworkImage | null {
   };
 }
 
+export function networkBinaryBufferCandidate(
+  value: unknown,
+): NetworkBinaryBuffer | null {
+  const entry = record(value);
+  const request = record(entry.request);
+  const response = record(entry.response);
+  const content = record(response.content);
+
+  if (
+    request.method !== "GET" ||
+    typeof request.url !== "string" ||
+    request.url.length > 8192 ||
+    typeof response.status !== "number" ||
+    ((response.status < 200 || response.status >= 300) &&
+      response.status !== 304) ||
+    response.status === 206 ||
+    typeof content.mimeType !== "string" ||
+    typeof entry.getContent !== "function"
+  ) {
+    return null;
+  }
+
+  const rawMime = content.mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  if (
+    rawMime !== "" &&
+    rawMime !== "application/octet-stream" &&
+    rawMime !== "application/binary" &&
+    rawMime !== "binary/octet-stream"
+  ) {
+    return null;
+  }
+
+  let url: URL;
+  try {
+    url = new URL(request.url);
+  } catch {
+    return null;
+  }
+  if (
+    !["https:", "http:"].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    !url.pathname.toLowerCase().endsWith(".bin")
+  ) {
+    return null;
+  }
+  url.hash = "";
+  const size =
+    typeof content.size === "number" &&
+    Number.isSafeInteger(content.size) &&
+    content.size > 0
+      ? content.size
+      : null;
+  if (size !== null && size > MAX_MODEL_BYTES) return null;
+  const startedAt =
+    typeof entry.startedDateTime === "string"
+      ? Date.parse(entry.startedDateTime)
+      : Number.NaN;
+  if (!Number.isFinite(startedAt)) return null;
+
+  return {
+    url: url.href,
+    name: sanitizeLeafFilename(url.pathname.split("/").pop() || "buffer.bin"),
+    size,
+    startedAt,
+    read: (entry.getContent as NetworkBinaryBuffer["read"]).bind(value),
+  };
+}
+
 export function canReadAsset(
-  asset: Pick<Asset, "size"> & Partial<Pick<Asset, "readable">>,
+  asset: Pick<Asset, "size"> & Partial<Pick<Asset, "readable" | "format">>,
 ): boolean {
+  const limit = maxBytesForFormat(asset.format ?? "unknown");
   return (
     asset.readable ??
-    (asset.size !== null && asset.size > 0 && asset.size <= MAX_ASSET_BYTES)
+    (asset.size !== null && asset.size > 0 && asset.size <= limit)
   );
 }

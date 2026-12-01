@@ -613,5 +613,62 @@
   },
   "svgAnimationReconstructedNote": {
     "message": "再構成アニメーション"
+  },
+  "modelValidationLabel": {
+    "message": "検証範囲"
+  },
+  "modelValidation_structural": {
+    "message": "構造検証済み"
+  },
+  "modelValidation_incomplete_dependencies": {
+    "message": "依存関係が不完全"
+  },
+  "modelValidation_unsupported_extension": {
+    "message": "未対応拡張（メタデータのみ）"
+  },
+  "modelValidation_metadata_only": {
+    "message": "メタデータのみ"
+  },
+  "modelDownloadPackage": {
+    "message": "パッケージ保存 (ZIP)"
+  },
+  "modelPackageIncomplete": {
+    "message": "一部または全部の依存ファイルが記録されていないか検証できないためパッケージ化できません。個別の元ファイル保存は引き続き利用できます。"
+  },
+  "modelDependencies": {
+    "message": "依存リソース"
+  },
+  "modelEmbeddedTextures": {
+    "message": "埋め込みテクスチャ"
+  },
+  "dep_validated": {
+    "message": "検証済み"
+  },
+  "dep_present": {
+    "message": "記録済み"
+  },
+  "dep_missing": {
+    "message": "欠落"
+  },
+  "dep_ambiguous": {
+    "message": "曖昧"
+  },
+  "dep_unsupported": {
+    "message": "未対応"
+  },
+  "dep_invalid_uri": {
+    "message": "安全でないURI"
+  },
+  "textureValidation_validated_payload": {
+    "message": "ペイロード検証済み"
+  },
+  "textureValidation_header_only": {
+    "message": "ヘッダーのみ"
+  },
+  "textureValidation_truncated": {
+    "message": "切り詰められたデータ"
+  },
+  "textureValidation_unsupported_compression": {
+    "message": "未対応圧縮"
   }
 }

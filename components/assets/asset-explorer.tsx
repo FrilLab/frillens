@@ -221,6 +221,44 @@ export function AssetExplorer() {
     }
   }
 
+  async function downloadModelPackage() {
+    if (!selected || !model || !session.current?.modelPackage) return;
+    try {
+      const instance = session.current;
+      const blob = await instance.read(selected);
+      const pkg = await instance.modelPackage?.(selected, blob);
+      if (!pkg) return;
+      const url = urlsRef.current.create(pkg.blob);
+      try {
+        saveBlobUrl(url, pkg.filename);
+      } finally {
+        urlsRef.current.scheduleRevoke(url, 30000);
+      }
+    } catch (err) {
+      setError(previewErrorKey(err));
+    }
+  }
+
+  async function downloadEmbeddedTexture(imageIndex: number) {
+    if (!selected || !session.current?.extractModelTextures) return;
+    try {
+      const instance = session.current;
+      const blob = await instance.read(selected);
+      const extracted = await instance.extractModelTextures?.(selected, blob);
+      const target = extracted?.find((item) => item.index === imageIndex);
+      if (!target) return;
+      const texBlob = new Blob([target.bytes], { type: target.mimeType });
+      const url = urlsRef.current.create(texBlob);
+      try {
+        saveBlobUrl(url, target.name);
+      } finally {
+        urlsRef.current.scheduleRevoke(url, 30000);
+      }
+    } catch (err) {
+      setError(previewErrorKey(err));
+    }
+  }
+
   async function copySvg() {
     if (!svgCode) return;
     try {
@@ -453,7 +491,15 @@ export function AssetExplorer() {
                   {selected.diagnostic.stage}: {selected.diagnostic.reason}
                 </p>
               )}
-              {model && <ModelDetails details={model} />}
+              {model && (
+                <ModelDetails
+                  details={model}
+                  onDownloadPackage={() => void downloadModelPackage()}
+                  onDownloadEmbeddedTexture={(idx) =>
+                    void downloadEmbeddedTexture(idx)
+                  }
+                />
+              )}
               {texture && <TextureDetails texture={texture} />}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs text-muted">{dimensions}</span>

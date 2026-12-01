@@ -613,5 +613,62 @@
   },
   "svgAnimationReconstructedNote": {
     "message": "Reconstructed animation"
+  },
+  "modelValidationLabel": {
+    "message": "Validation"
+  },
+  "modelValidation_structural": {
+    "message": "Structural"
+  },
+  "modelValidation_incomplete_dependencies": {
+    "message": "Incomplete dependencies"
+  },
+  "modelValidation_unsupported_extension": {
+    "message": "Unsupported extension (metadata only)"
+  },
+  "modelValidation_metadata_only": {
+    "message": "Metadata only"
+  },
+  "modelDownloadPackage": {
+    "message": "Download package (ZIP)"
+  },
+  "modelPackageIncomplete": {
+    "message": "Complete package unavailable: one or more dependencies were not recorded or failed validation. Individual original file export remains available."
+  },
+  "modelDependencies": {
+    "message": "Dependencies"
+  },
+  "modelEmbeddedTextures": {
+    "message": "Embedded textures"
+  },
+  "dep_validated": {
+    "message": "Validated"
+  },
+  "dep_present": {
+    "message": "Recorded"
+  },
+  "dep_missing": {
+    "message": "Missing"
+  },
+  "dep_ambiguous": {
+    "message": "Ambiguous"
+  },
+  "dep_unsupported": {
+    "message": "Unsupported"
+  },
+  "dep_invalid_uri": {
+    "message": "Unsafe URI"
+  },
+  "textureValidation_validated_payload": {
+    "message": "Validated payload"
+  },
+  "textureValidation_header_only": {
+    "message": "Header only"
+  },
+  "textureValidation_truncated": {
+    "message": "Truncated payload"
+  },
+  "textureValidation_unsupported_compression": {
+    "message": "Unsupported compression"
   }
 }
