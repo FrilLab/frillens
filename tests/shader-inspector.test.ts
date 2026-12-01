@@ -1,0 +1,144 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  analyzeShaderMetadata,
+  classifyShaderResource,
+  decodeShaderContent,
+  MAX_SHADER_BYTES,
+} from "../lib/shaders/analyze";
+import {
+  createShaderSession,
+  type ShaderCandidate,
+} from "../lib/shaders/devtools";
+
+describe("shader analysis", () => {
+  it("distinguishes MIME-confirmed vs path-inferred shaders and rejects JS", () => {
+    expect(classifyShaderResource("application/wgsl", "/a.txt")).toEqual({
+      language: "wgsl",
+      stageHint: "unknown",
+      confidence: "confirmed",
+    });
+    expect(classifyShaderResource("text/plain", "/shaders/test.frag")).toEqual({
+      language: "glsl",
+      stageHint: "fragment",
+      confidence: "inferred",
+    });
+    expect(
+      classifyShaderResource("application/javascript", "/shader.glsl"),
+    ).toBeNull();
+  });
+
+  it("extracts GLSL version, uniforms, and stage", () => {
+    const glsl = `#version 300 es
+precision mediump float;
+uniform vec2 u_resolution;
+in vec2 a_pos;
+void main() {
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}`;
+    const meta = analyzeShaderMetadata(glsl, "glsl");
+    expect(meta.stage).toBe("vertex");
+    expect(meta.version).toBe("300 es");
+    expect(meta.entryPoints).toEqual(["main"]);
+    expect(meta.uniforms).toEqual([
+      { kind: "uniform", type: "vec2", name: "u_resolution" },
+      { kind: "attribute", type: "vec2", name: "a_pos" },
+    ]);
+  });
+
+  it("extracts WGSL bindings, entry points, and compute stage", () => {
+    const wgsl = `@group(0) @binding(1) var<storage, read_write> data: array<f32>;
+@compute @workgroup_size(64)
+fn main_compute() {}`;
+    const meta = analyzeShaderMetadata(wgsl, "wgsl");
+    expect(meta.stage).toBe("compute");
+    expect(meta.entryPoints).toEqual(["@compute main_compute"]);
+    expect(meta.uniforms).toEqual([
+      {
+        kind: "binding",
+        type: "array<f32>",
+        name: "data",
+        binding: "@group(0) @binding(1) <storage, read_write>",
+      },
+    ]);
+  });
+
+  it("rejects binary control characters and oversized shaders", () => {
+    expect(() => decodeShaderContent("\x00\x01\x02", "")).toThrow();
+    expect(() =>
+      decodeShaderContent("a".repeat(MAX_SHADER_BYTES + 1), ""),
+    ).toThrow();
+  });
+});
+
+describe("shader DevTools session", () => {
+  const reqListeners = new Set<(e: unknown) => void>();
+  const navListeners = new Set<() => void>();
+
+  beforeEach(() => {
+    vi.stubGlobal("chrome", {
+      devtools: {
+        inspectedWindow: {
+          eval: vi.fn((expr: string, cb: (r: unknown, e: unknown) => void) => {
+            if (expr.includes("timeOrigin")) {
+              cb({ timeOrigin: 1000 }, undefined);
+            } else if (expr.includes("querySelectorAll")) {
+              cb(
+                [
+                  {
+                    type: "x-shader/x-fragment",
+                    id: "inline-frag",
+                    source: "void main() { gl_FragColor = vec4(1.0); }",
+                  },
+                ],
+                undefined,
+              );
+            } else {
+              cb({ ok: true, active: false, entries: [] }, undefined);
+            }
+          }),
+        },
+        network: {
+          getHAR: vi.fn((cb: (log: { entries: unknown[] }) => void) =>
+            cb({ entries: [] }),
+          ),
+          onRequestFinished: {
+            addListener: (fn: (e: unknown) => void) => reqListeners.add(fn),
+            removeListener: (fn: (e: unknown) => void) =>
+              reqListeners.delete(fn),
+          },
+          onNavigated: {
+            addListener: (fn: () => void) => navListeners.add(fn),
+            removeListener: (fn: () => void) => navListeners.delete(fn),
+          },
+        },
+      },
+    });
+  });
+
+  afterEach(() => {
+    reqListeners.clear();
+    navListeners.clear();
+    vi.unstubAllGlobals();
+  });
+
+  it("discovers inline shader script tags and clears on navigation", async () => {
+    let items: ShaderCandidate[] = [];
+    const session = createShaderSession(
+      (next) => {
+        items = next;
+      },
+      () => {},
+      () => {},
+    );
+    session.start();
+    expect(items).toHaveLength(1);
+    const first = items[0];
+    expect(first?.name).toBe("inline-frag.glsl");
+    if (!first) throw new Error("missing item");
+    const entry = await session.read(first);
+    expect(entry.stage).toBe("fragment");
+    for (const fn of navListeners) fn();
+    expect(items).toHaveLength(0);
+    session.dispose();
+  });
+});

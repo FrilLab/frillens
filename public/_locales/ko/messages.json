@@ -379,5 +379,80 @@
   },
   "motionNotice": {
     "message": "브라우저 기본 CSS/WAAPI 애니메이션의 읽기 전용 검사입니다. 명령형 JS/GSAP 루프와 교차 출처 @keyframes 규칙은 범위 밖입니다."
+  },
+  "shaderTitle": {
+    "message": "셰이더 인스펙터"
+  },
+  "shaderScanDom": {
+    "message": "스크립트 태그 검사"
+  },
+  "shaderEnableHook": {
+    "message": "런타임 훅 켜기"
+  },
+  "shaderDisableHook": {
+    "message": "런타임 훅 끄기"
+  },
+  "shaderPullRuntime": {
+    "message": "런타임 수집"
+  },
+  "shaderHint": {
+    "message": "기록된 네트워크 응답, 셰이더 스크립트 태그 또는 명시적·복구 가능한 런타임 훅에서 GLSL 및 WGSL 셰이더를 검사합니다."
+  },
+  "shaderSearch": {
+    "message": "셰이더 검색"
+  },
+  "shaderCount": {
+    "message": "셰이더: $1"
+  },
+  "shaderHookActive": {
+    "message": "런타임 훅 활성 (최대 2분)"
+  },
+  "shaderEmpty": {
+    "message": "발견된 셰이더가 없습니다. .glsl/.wgsl 리소스를 로드하거나 셰이더 컴파일 전에 런타임 훅을 활성화하세요."
+  },
+  "shaderSource_network": {
+    "message": "네트워크"
+  },
+  "shaderSource_dom-script": {
+    "message": "스크립트 태그"
+  },
+  "shaderSource_runtime-hook": {
+    "message": "런타임 훅"
+  },
+  "shaderConfidence_confirmed": {
+    "message": "MIME/API 확인됨"
+  },
+  "shaderConfidence_inferred": {
+    "message": "경로 추정"
+  },
+  "shaderSourceTitle": {
+    "message": "셰이더 소스 및 메타데이터"
+  },
+  "shaderSelect": {
+    "message": "셰이더를 선택해 일반 텍스트 소스와 메타데이터를 확인하세요."
+  },
+  "shaderUnavailable": {
+    "message": "셰이더 소스를 읽을 수 없거나 크기 제한 또는 UTF-8 검증에 실패했습니다."
+  },
+  "shaderLanguage": {
+    "message": "언어"
+  },
+  "shaderStage": {
+    "message": "단계"
+  },
+  "shaderLines": {
+    "message": "줄 / 크기"
+  },
+  "shaderVersion": {
+    "message": "버전"
+  },
+  "shaderEntryPoints": {
+    "message": "진입점"
+  },
+  "shaderBindings": {
+    "message": "유니폼 및 바인딩"
+  },
+  "shaderNotice": {
+    "message": "일반 텍스트 검사 전용이며 확장 프로그램 내에서 셰이더를 실행하지 않습니다. 런타임 훅 활성화 이전에 컴파일된 셰이더는 복구할 수 없습니다."
   }
 }
