@@ -330,6 +330,7 @@ export function createPopupSession(
       return;
     }
 
+    const origin = check.origin;
     try {
       const results = await chrome.scripting.executeScript({
         target: { tabId },
@@ -401,7 +402,7 @@ export function createPopupSession(
             const res = await chrome.scripting.executeScript({
               target,
               func: readObservedResource,
-              args: [targetUrl, MAX_ASSET_BYTES, check.origin, external],
+              args: [targetUrl, MAX_ASSET_BYTES, origin, external],
             });
             if (generation !== revision) throw new Error("unavailable");
             const data = res[0]?.result as
@@ -486,7 +487,7 @@ export function createPopupSession(
               const res = await chrome.scripting.executeScript({
                 target,
                 func: readObservedResource,
-                args: [targetUrl, MAX_ASSET_BYTES, check.origin, false],
+                args: [targetUrl, MAX_ASSET_BYTES, origin, false],
               });
               if (generation !== revision) throw new Error("unavailable");
               const data = res[0]?.result as
