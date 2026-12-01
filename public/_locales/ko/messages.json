@@ -21,7 +21,7 @@
     "message": "중지"
   },
   "inspectionHint": {
-    "message": "현재 DevTools 탭에 로드된 이미지를 검사합니다. 페이지 로드 전에 DevTools를 열고 검사하세요. 페이지 이동 또는 10분 후 중지됩니다."
+    "message": "현재 탭의 네트워크 이미지와 DOM/CSS 에셋을 검사합니다. 동적 변경 후 다시 검사하세요. 페이지 이동 또는 10분 후 중지됩니다."
   },
   "searchAssets": {
     "message": "에셋 검색"
@@ -76,5 +76,26 @@
   },
   "exportNotice": {
     "message": "사용 권한이 있는 에셋만 저장하세요."
+  },
+  "rescan": {
+    "message": "DOM 다시 검사"
+  },
+  "source_network": {
+    "message": "네트워크"
+  },
+  "source_dom": {
+    "message": "DOM"
+  },
+  "source_background": {
+    "message": "CSS 배경"
+  },
+  "source_inline": {
+    "message": "인라인 SVG"
+  },
+  "svgSource": {
+    "message": "SVG 코드 (선택하여 복사)"
+  },
+  "bodyUnavailable": {
+    "message": "기록된 응답 본문 또는 파일 크기가 없습니다. 페이지 로드 전에 DevTools를 열어 주세요."
   }
 }

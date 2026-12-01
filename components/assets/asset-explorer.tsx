@@ -1,4 +1,4 @@
-import { Download, Image, ScanLine, Search } from "lucide-react";
+import { Download, Image, RefreshCw, ScanLine, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   createInspectionSession,
@@ -36,6 +36,7 @@ export function AssetExplorer() {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Asset | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const [svgCode, setSvgCode] = useState("");
   const [dimensions, setDimensions] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
@@ -52,6 +53,7 @@ export function AssetExplorer() {
         previewUrl.current = null;
         setSelected(null);
         setPreview(null);
+        setSvgCode("");
         setDimensions("");
         setLoading(false);
         setError(false);
@@ -70,6 +72,7 @@ export function AssetExplorer() {
     previewUrl.current = null;
     setSelected(asset);
     setPreview(null);
+    setSvgCode("");
     setDimensions("");
     setError(false);
     setLoading(false);
@@ -78,7 +81,9 @@ export function AssetExplorer() {
     setLoading(true);
     try {
       const blob = await session.current.read(asset);
+      const code = asset.format === "svg" ? await blob.text() : "";
       if (current !== revision.current) return;
+      setSvgCode(code);
       const url = URL.createObjectURL(blob);
       previewUrl.current = url;
       setPreview(url);
@@ -111,18 +116,31 @@ export function AssetExplorer() {
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
         <h2 className="font-medium">{message("assetExplorerTitle")}</h2>
-        <Button
-          type="button"
-          size="sm"
-          variant={active ? "outline" : "default"}
-          onClick={() => {
-            if (active) session.current?.stop();
-            else session.current?.start();
-          }}
-        >
-          <ScanLine size={14} aria-hidden="true" />
-          {message(active ? "stopInspection" : "startInspection")}
-        </Button>
+        <div className="flex items-center gap-1">
+          {active && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => session.current?.scan()}
+            >
+              <RefreshCw size={14} aria-hidden="true" />
+              {message("rescan")}
+            </Button>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant={active ? "outline" : "default"}
+            onClick={() => {
+              if (active) session.current?.stop();
+              else session.current?.start();
+            }}
+          >
+            <ScanLine size={14} aria-hidden="true" />
+            {message(active ? "stopInspection" : "startInspection")}
+          </Button>
+        </div>
       </div>
       <p className="text-xs text-muted">{message("inspectionHint")}</p>
       <div className="flex flex-wrap items-center gap-2">
@@ -219,7 +237,9 @@ export function AssetExplorer() {
                 </p>
               )}
               {!canReadAsset(selected) && (
-                <p className="text-sm text-muted">{message("assetTooLarge")}</p>
+                <p className="text-sm text-muted">{message(
+                      selected.size === null ? "bodyUnavailable" : "assetTooLarge",
+                    )}</p>
               )}
               {error && (
                 <p role="status" className="text-sm text-muted">
@@ -253,6 +273,20 @@ export function AssetExplorer() {
                   {message("downloadAsset")}
                 </Button>
               </div>
+              {svgCode && (
+                <div className="space-y-1">
+                  <label htmlFor="svg-source" className="text-xs font-medium">
+                    {message("svgSource")}
+                  </label>
+                  <textarea
+                    id="svg-source"
+                    readOnly
+                    value={svgCode}
+                    rows={8}
+                    className="w-full rounded-md border border-input bg-background p-2 font-mono text-xs"
+                  />
+                </div>
+              )}
               <p className="text-xs text-muted">{message("exportNotice")}</p>
             </>
           )}

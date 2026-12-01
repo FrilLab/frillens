@@ -63,6 +63,8 @@ export function networkImage(value: unknown): NetworkImage | null {
     return null;
   }
 
+  url.hash = "";
+
   const size =
     typeof content.size === "number" &&
     Number.isSafeInteger(content.size) &&

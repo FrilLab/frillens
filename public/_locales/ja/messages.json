@@ -21,7 +21,7 @@
     "message": "停止"
   },
   "inspectionHint": {
-    "message": "現在の DevTools タブで読み込まれた画像を検査します。ページの読み込み前に DevTools を開いてください。ページ移動時または10分後に停止します。"
+    "message": "現在のタブのネットワーク画像とDOM/CSSを検査します。動的変更後は再検査してください。ページ移動時または10分後に停止します。"
   },
   "searchAssets": {
     "message": "アセット検索"
@@ -76,5 +76,26 @@
   },
   "exportNotice": {
     "message": "使用許可のあるアセットのみ保存してください。"
+  },
+  "rescan": {
+    "message": "DOMを再検査"
+  },
+  "source_network": {
+    "message": "ネットワーク"
+  },
+  "source_dom": {
+    "message": "DOM"
+  },
+  "source_background": {
+    "message": "CSS背景"
+  },
+  "source_inline": {
+    "message": "インラインSVG"
+  },
+  "svgSource": {
+    "message": "SVGソース（選択してコピー）"
+  },
+  "bodyUnavailable": {
+    "message": "記録されたレスポンスまたはサイズ情報がありません。ページ読み込み前にDevToolsを開いてください。"
   }
 }

@@ -7,8 +7,11 @@ export interface AssetClassification {
   category: AssetCategory;
 }
 
+export type AssetSource = "network" | "dom" | "background" | "inline";
+
 export interface Asset extends AssetClassification {
   id: number;
   name: string;
   size: number | null;
+  sources: AssetSource[];
 }

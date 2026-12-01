@@ -21,7 +21,7 @@
     "message": "Stop"
   },
   "inspectionHint": {
-    "message": "Inspect loaded images in this DevTools tab. Open DevTools before loading the page, then start inspection. Stops on navigation or after 10 minutes."
+    "message": "Inspect network images and DOM/CSS assets in this tab. Rescan after dynamic changes. Stops on navigation or after 10 minutes."
   },
   "searchAssets": {
     "message": "Search assets"
@@ -76,5 +76,26 @@
   },
   "exportNotice": {
     "message": "Save only assets you have permission to use."
+  },
+  "rescan": {
+    "message": "Scan DOM"
+  },
+  "source_network": {
+    "message": "Network"
+  },
+  "source_dom": {
+    "message": "DOM"
+  },
+  "source_background": {
+    "message": "CSS background"
+  },
+  "source_inline": {
+    "message": "Inline SVG"
+  },
+  "svgSource": {
+    "message": "SVG source (select to copy)"
+  },
+  "bodyUnavailable": {
+    "message": "No recorded response body or known size. Open DevTools before loading the page."
   }
 }
