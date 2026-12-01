@@ -60,4 +60,4 @@ Start performs a bounded snapshot after the network log is inspected. Scan DOM r
 
 DevTools views clean up on navigation/stop/unmount and never call DevTools-only APIs from Popup. Permissions are strictly `activeTab` and `scripting` with zero host permissions or dependencies.
 
-Quick Mode visual results use bounded lazy thumbnail jobs and update asset metadata after validated reads. External preview requests are separately initiated, scoped to the current scan and subject to normal CORS. The DevTools adapter still reads recorded response bodies without replaying requests.
+Quick Mode visual results use bounded lazy thumbnail jobs and update asset metadata after validated reads. External preview requests are initiated by the ON switch, scoped to the current scan and subject to normal CORS. The DevTools adapter still reads recorded response bodies without replaying requests.

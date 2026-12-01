@@ -165,7 +165,7 @@ function scanActiveDocument() {
 }
 
 // Executed inside the scanned document for user-initiated previews or export.
-// External HTTP reads require separate opt-in and ordinary page CORS.
+// Explicit ON enables ordinary CORS reads of observed HTTP image URLs.
 async function readObservedResource(
   targetUrl: string,
   maxBytes: number,
@@ -198,7 +198,7 @@ async function readObservedResource(
       if (!response.ok || !response.body) return { failed: true };
       const mime = response.headers.get("content-type") || "";
       if (!/^image\/(png|jpeg|webp|avif|gif|svg\+xml)(?:;|$)/i.test(mime)) {
-        return { failed: true };
+        return { failed: true, reason: "mime" };
       }
       const reader = response.body.getReader();
       let size = 0;
@@ -208,7 +208,7 @@ async function readObservedResource(
           const part = await reader.read();
           if (part.done) break;
           size += part.value.length;
-          if (size > maxBytes) return { failed: true };
+          if (size > maxBytes) return { failed: true, reason: "oversize" };
           chunks.push(part.value);
         }
       } finally {
@@ -406,12 +406,18 @@ export function createPopupSession(
             });
             if (generation !== revision) throw new Error("unavailable");
             const data = res[0]?.result as
-              | { mime?: unknown; body?: unknown; failed?: unknown }
+              | { mime?: unknown; body?: unknown; reason?: unknown }
               | undefined;
             const fmt =
               typeof data?.mime === "string" ? imageFormat(data.mime) : null;
             if (!fmt || typeof data?.body !== "string") {
-              throw new Error("unavailable");
+              throw new Error(
+                data?.reason === "oversize"
+                  ? "oversize"
+                  : data?.reason === "mime"
+                    ? "unsupported"
+                    : "unavailable",
+              );
             }
             return validatedImageBlob(
               decodeAssetBytes(data.body, "base64", fmt),
@@ -491,12 +497,18 @@ export function createPopupSession(
               });
               if (generation !== revision) throw new Error("unavailable");
               const data = res[0]?.result as
-                | { mime?: unknown; body?: unknown }
+                | { mime?: unknown; body?: unknown; reason?: unknown }
                 | undefined;
               const fmt =
                 typeof data?.mime === "string" ? imageFormat(data.mime) : null;
               if (!fmt || typeof data?.body !== "string") {
-                throw new Error("unavailable");
+                throw new Error(
+                  data?.reason === "oversize"
+                    ? "oversize"
+                    : data?.reason === "mime"
+                      ? "unsupported"
+                      : "unavailable",
+                );
               }
               return validatedImageBlob(
                 decodeAssetBytes(data.body, "base64", fmt),

@@ -16,4 +16,6 @@ Data URL strings and validated image bytes are bounded and held in memory only. 
 
 ## Visual Popup previews
 
-After an explicit scan, visible image cards load bounded local thumbnails with at most two thumbnail jobs in progress. Same-origin HTTP reads may make an unauthenticated request. A separate external-preview action permits ordinary CORS-allowed requests for observed image URLs only; no credentials, referrers, redirects, additional permissions or bypass. Blocked responses remain unavailable. Thumbnails are temporary local object URLs, released on removal/close. Originals are still validated before download.
+After an explicit scan, visible image cards load bounded local thumbnails with at most two thumbnail jobs in progress. Same-origin HTTP reads may make an unauthenticated request. A explicit ON switch permits ordinary CORS-allowed requests for observed image URLs only; no credentials, referrers, redirects, additional permissions or bypass. Blocked responses remain unavailable. Thumbnails are temporary local object URLs, released on removal/close. Originals are still validated before download.
+
+ON starts same-origin and ordinary CORS external image previews in the current popup session; OFF clears session data and discards outstanding results. Already-started requests may finish or time out. No additional permission or credentials are used.

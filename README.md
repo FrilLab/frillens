@@ -18,7 +18,7 @@ pnpm dev
 ```
 
 FrilLens provides two modes:
-- **Quick Mode (Toolbar Popup):** click the toolbar icon and press **Scan images** to inspect DOM images, CSS backgrounds, inline SVG, Data URLs, and same-origin Blob URLs on the active HTTP/HTTPS tab using `activeTab` and `scripting` (unauthenticated same-origin preview reads; external previews require explicit opt-in and ordinary CORS).
+- **Quick Mode (Toolbar Popup):** click the toolbar icon and press **ON** to inspect DOM images, CSS backgrounds, inline SVG, Data URLs, and same-origin Blob URLs on the active HTTP/HTTPS tab using `activeTab` and `scripting` (unauthenticated same-origin preview reads; external previews require explicit ON and ordinary CORS).
 - **Advanced Mode (Chrome DevTools):** open Chrome DevTools (`Cmd+Option+I` on macOS, `Ctrl+Shift+I` on Windows/Linux) and select **FrilLens** (checking the overflow menu if hidden) for full network response Asset Explorer, 3D/Texture metadata, Element Inspector, Motion Inspector, Shader Inspector, and GPU Inspector.
 
 If necessary, load the unpacked build from `.output/chrome-mv3` in `chrome://extensions` (Developer mode).
@@ -65,4 +65,4 @@ Run `pnpm fixture` for the [real Chrome test checklist](docs/ASSET_TESTING.md).
 
 ### Visual Quick Mode
 
-Open the toolbar popup and select **Scan images**. Visible results display thumbnails; select one for its original preview, SVG source or download. Extensionless URLs remain candidates until actual content confirms the type. For external images choose **Load external previews** explicitly; normal CORS still applies, so some images remain inaccessible. No new browser permissions are requested. Use DevTools for recorded responses and deeper analysis.
+Open the toolbar popup and switch **ON**. Visible results display thumbnails; select one for its original preview, SVG source or download. Extensionless URLs remain candidates until actual content confirms the type. External previews also start with the explicit ON action; normal CORS still applies, so some images remain inaccessible. No new browser permissions are requested. Use DevTools for recorded responses and deeper analysis.
