@@ -1,11 +1,18 @@
 export type ShaderLanguage = "glsl" | "wgsl";
 
-export type ShaderStage = "vertex" | "fragment" | "compute" | "unknown";
+export type ShaderStage =
+  | "vertex"
+  | "fragment"
+  | "compute"
+  | "multi"
+  | "unknown";
 
 export type ShaderSourceKind = "network" | "dom-script" | "runtime-hook";
 
+export type ShaderCompileStatus = "unobserved" | "compiled" | "failed";
+
 export interface ShaderUniform {
-  kind: "uniform" | "binding" | "attribute";
+  kind: "uniform" | "binding" | "attribute" | "output" | "struct" | "block";
   type: string;
   name: string;
   binding?: string;
@@ -16,6 +23,9 @@ export interface ShaderEntry {
   name: string;
   language: ShaderLanguage;
   stage: ShaderStage;
+  stages?: ShaderStage[];
+  stageConfidence?: "observed" | "inferred";
+  compileStatus?: ShaderCompileStatus;
   confidence: "confirmed" | "inferred";
   sourceKind: ShaderSourceKind;
   size: number;
@@ -23,5 +33,7 @@ export interface ShaderEntry {
   version: string | null;
   entryPoints: string[];
   uniforms: ShaderUniform[];
+  parseWarnings?: string[];
+  partial?: boolean;
   source: string;
 }

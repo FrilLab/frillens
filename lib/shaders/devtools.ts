@@ -1,4 +1,5 @@
 import type {
+  ShaderCompileStatus,
   ShaderEntry,
   ShaderLanguage,
   ShaderStage,
@@ -34,6 +35,8 @@ export interface ShaderCandidate {
   stage: ShaderStage;
   confidence: "confirmed" | "inferred";
   sourceKind: ShaderEntry["sourceKind"];
+  compileStatus?: ShaderCompileStatus;
+  revision?: number;
   size: number | null;
   readable: boolean;
 }
@@ -76,18 +79,26 @@ function buildShaderHookInstallExpr(token: string): string {
     ttlMs: SHADER_HOOK_TTL_MS,
     setupBody: `
       const entries = [];
+      const shaderMap = new WeakMap();
       let totalBytes = 0;
+      let droppedCount = 0;
       const maxEntries = 40;
       const maxItemBytes = ${MAX_SHADER_BYTES};
       const maxTotalBytes = 1048576;
 
-      const push = (language, stage, source) => {
+      const push = (language, stage, source, shaderObj) => {
         if (!state.isActive()) return;
         if (typeof source !== "string" || !source.trim()) return;
-        if (entries.length >= maxEntries || source.length > maxItemBytes) return;
-        if (totalBytes + source.length > maxTotalBytes) return;
+        if (entries.length >= maxEntries || source.length > maxItemBytes || totalBytes + source.length > maxTotalBytes) {
+          droppedCount += 1;
+          return;
+        }
         totalBytes += source.length;
-        entries.push({ language, stage, source });
+        const rec = { language, stage, source, compileStatus: "unobserved" };
+        if (shaderObj && typeof shaderObj === "object") {
+          shaderMap.set(shaderObj, rec);
+        }
+        entries.push(rec);
       };
 
       const wrapWebGL = (Ctor) => {
@@ -102,7 +113,17 @@ function buildShaderHookInstallExpr(token: string): string {
               if (st === ctx.VERTEX_SHADER) stage = "vertex";
               else if (st === ctx.FRAGMENT_SHADER) stage = "fragment";
             }
-            push("glsl", stage, source);
+            push("glsl", stage, source, shader);
+          },
+        });
+        wrapMethod(Ctor.prototype, "compileShader", {
+          after(ctx, args) {
+            const shader = args[0];
+            if (!shader || !ctx || typeof ctx.getShaderParameter !== "function" || typeof ctx.COMPILE_STATUS !== "number") return;
+            const rec = shaderMap.get(shader);
+            if (!rec) return;
+            const ok = ctx.getShaderParameter(shader, ctx.COMPILE_STATUS);
+            rec.compileStatus = ok === true ? "compiled" : ok === false ? "failed" : "unobserved";
           },
         });
       };
@@ -115,7 +136,7 @@ function buildShaderHookInstallExpr(token: string): string {
           before(_ctx, args) {
             const descriptor = args[0];
             if (descriptor && typeof descriptor.code === "string") {
-              push("wgsl", "unknown", descriptor.code);
+              push("wgsl", "unknown", descriptor.code, null);
             }
           },
         });
@@ -124,7 +145,9 @@ function buildShaderHookInstallExpr(token: string): string {
       state.drain = () => {
         const copy = entries.splice(0, entries.length);
         totalBytes = 0;
-        return copy;
+        const dropped = droppedCount;
+        droppedCount = 0;
+        return { entries: copy, droppedCount: dropped };
       };
     `,
   });
@@ -136,9 +159,10 @@ function buildDrainHookExpr(expectedToken: string): string {
   return `(() => {
   const hook = window[${keyLit}];
   if (!hook?.active || hook.token !== ${tokenLit} || typeof hook.drain !== "function") {
-    return { active: false, entries: [] };
+    return { active: false, entries: [], droppedCount: 0 };
   }
-  return { active: true, entries: hook.drain() };
+  const drained = hook.drain();
+  return { active: true, entries: drained.entries || [], droppedCount: drained.droppedCount || 0 };
 })()`;
 }
 
@@ -181,6 +205,7 @@ export function createShaderSession(
 
   const candidates = new Map<number, ShaderCandidate>();
   const urls = new Map<string, number>();
+  const networkMeta = new Map<number, { startedAt: number }>();
   const inlineKeys = new Set<string>();
   const resolvedCache = new Map<number, ShaderEntry>();
   const inFlightReads = new Map<number, Promise<ShaderEntry>>();
@@ -188,6 +213,28 @@ export function createShaderSession(
     number,
     (cb: (content: string, encoding: string) => void) => void
   >();
+  let pollTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function clearPollTimer() {
+    if (pollTimer !== null) {
+      scope.clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  function schedulePoll() {
+    clearPollTimer();
+    if (!active || !hookEnabled || !activeHookToken) return;
+    pollTimer = scope.setTimeout(() => {
+      pollTimer = null;
+      if (!active || !hookEnabled || !activeHookToken) return;
+      void pollRuntimeHook().finally(() => {
+        if (active && hookEnabled && activeHookToken) {
+          schedulePoll();
+        }
+      });
+    }, 1000);
+  }
 
   function publish() {
     onCandidates([...candidates.values()]);
@@ -251,10 +298,34 @@ export function createShaderSession(
         ? content.size
         : null;
     const sanitizedUrl = sanitizeUrlForDiagnostics(url.href);
-    if (urls.has(url.href) || urls.has(sanitizedUrl)) return;
+    const existingId = urls.get(url.href) ?? urls.get(sanitizedUrl);
+    const existing =
+      existingId !== undefined ? candidates.get(existingId) : undefined;
+    const readable = size === null || (size > 0 && size <= MAX_SHADER_BYTES);
+
+    if (existing) {
+      const prevMeta = networkMeta.get(existing.id);
+      if (readable && prevMeta && prevMeta.startedAt !== startedAt) {
+        resolvedCache.delete(existing.id);
+        budget.evict(`shader:${existing.id}`);
+        networkMeta.set(existing.id, { startedAt });
+        candidates.set(existing.id, {
+          ...existing,
+          size,
+          readable: true,
+          revision: (existing.revision ?? 1) + 1,
+        });
+        networkReaders.set(
+          existing.id,
+          (
+            entry.getContent as (cb: (c: string, e: string) => void) => void
+          ).bind(rawEntry),
+        );
+      }
+      return;
+    }
 
     const id = ++nextId;
-    const readable = size !== null && size > 0 && size <= MAX_SHADER_BYTES;
     const item: ShaderCandidate = {
       id,
       name: shaderName(url, classification.language),
@@ -262,10 +333,13 @@ export function createShaderSession(
       stage: classification.stageHint,
       confidence: classification.confidence,
       sourceKind: "network",
+      compileStatus: "unobserved",
+      revision: 1,
       size,
       readable,
     };
     urls.set(url.href, id);
+    networkMeta.set(id, { startedAt });
     candidates.set(id, item);
     if (readable) {
       networkReaders.set(
@@ -284,11 +358,12 @@ export function createShaderSession(
     confidence: "confirmed" | "inferred",
     sourceKind: ShaderEntry["sourceKind"],
     source: string,
+    compileStatus: ShaderCompileStatus = "unobserved",
   ) {
     if (candidates.size >= MAX_SHADERS) return;
     if (!validateShaderSource(source)) return;
     const meta = analyzeShaderMetadata(source, language, stageHint);
-    const dedupKey = `${language}:${meta.stage}:${source}`;
+    const dedupKey = `${sourceKind}:${language}:${meta.stage}:${source}`;
     if (inlineKeys.has(dedupKey)) return;
 
     const id = ++nextId;
@@ -308,6 +383,8 @@ export function createShaderSession(
       stage: meta.stage,
       confidence,
       sourceKind,
+      compileStatus,
+      revision: 1,
       size: meta.size,
       readable: true,
     };
@@ -318,6 +395,7 @@ export function createShaderSession(
       language,
       confidence,
       sourceKind,
+      compileStatus,
       source,
       ...meta,
     });
@@ -371,6 +449,7 @@ export function createShaderSession(
   }
 
   function stop() {
+    clearPollTimer();
     scope.invalidate();
     active = false;
     timeOrigin = null;
@@ -394,6 +473,7 @@ export function createShaderSession(
     budget.clear();
     candidates.clear();
     urls.clear();
+    networkMeta.clear();
     inlineKeys.clear();
     resolvedCache.clear();
     inFlightReads.clear();
@@ -437,16 +517,57 @@ export function createShaderSession(
     );
   }
 
+  function ingestRuntimeEntries(entries: unknown[]) {
+    for (const raw of entries.slice(0, 40)) {
+      const item = record(raw);
+      const language: ShaderLanguage =
+        item.language === "wgsl" ? "wgsl" : "glsl";
+      const stage: ShaderStage =
+        item.stage === "vertex" ||
+        item.stage === "fragment" ||
+        item.stage === "compute"
+          ? item.stage
+          : "unknown";
+      const compileStatus: ShaderCompileStatus =
+        item.compileStatus === "compiled" || item.compileStatus === "failed"
+          ? item.compileStatus
+          : "unobserved";
+      const source = typeof item.source === "string" ? item.source : "";
+      addInlineSource(
+        `runtime-${nextId + 1}.${language}`,
+        language,
+        stage,
+        "confirmed",
+        "runtime-hook",
+        source,
+        compileStatus,
+      );
+    }
+    publish();
+  }
+
   function setRuntimeHook(enabled: boolean): Promise<boolean> {
     const op = scope.begin();
     return serialize(async () => {
       if (!active || !op.isCurrent()) return false;
       if (!enabled) {
+        clearPollTimer();
         const tokenToRemove = activeHookToken;
         hookEnabled = false;
         activeHookToken = null;
         onHookState(false);
         if (tokenToRemove) {
+          // Final drain before uninstalling so buffered runtime shaders are not lost.
+          try {
+            const drained = record(
+              await evalInspectedWindow(buildDrainHookExpr(tokenToRemove), {
+                timeoutMs: 3000,
+              }),
+            );
+            if (active && op.isCurrent() && Array.isArray(drained.entries)) {
+              ingestRuntimeEntries(drained.entries);
+            }
+          } catch {}
           await evalInspectedWindow(
             buildTransactionalUninstallExpression(
               SHADER_HOOK_KEY,
@@ -480,6 +601,7 @@ export function createShaderSession(
           activeHookToken = token;
           hookEnabled = true;
           onHookState(true);
+          schedulePoll();
           return true;
         }
         activeHookToken = null;
@@ -514,34 +636,14 @@ export function createShaderSession(
         }),
       );
       if (!active || !op.isCurrent() || activeHookToken !== token) return;
+      if (Array.isArray(res.entries) && res.entries.length > 0) {
+        ingestRuntimeEntries(res.entries);
+      }
       if (res.active !== true) {
+        clearPollTimer();
         hookEnabled = false;
         activeHookToken = null;
         onHookState(false);
-        return;
-      }
-      if (Array.isArray(res.entries)) {
-        for (const raw of res.entries.slice(0, 40)) {
-          const item = record(raw);
-          const language: ShaderLanguage =
-            item.language === "wgsl" ? "wgsl" : "glsl";
-          const stage: ShaderStage =
-            item.stage === "vertex" ||
-            item.stage === "fragment" ||
-            item.stage === "compute"
-              ? item.stage
-              : "unknown";
-          const source = typeof item.source === "string" ? item.source : "";
-          addInlineSource(
-            `runtime-${nextId + 1}.${language}`,
-            language,
-            stage,
-            "confirmed",
-            "runtime-hook",
-            source,
-          );
-        }
-        publish();
       }
     } catch {}
   }

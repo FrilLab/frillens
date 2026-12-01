@@ -5,6 +5,14 @@ export type GpuContextKind =
   | "webgpu"
   | "unobserved";
 
+export type GpuCaptureEndReason =
+  | "active"
+  | "manual_stop"
+  | "ttl_expired"
+  | "frame_limit"
+  | "navigation"
+  | "unavailable";
+
 export interface GpuCapabilities {
   canvas2d: boolean;
   webgl: boolean;
@@ -28,17 +36,34 @@ export interface GpuFrameSample {
   drawCalls: number;
 }
 
+export interface GpuContextStats {
+  contextKind: Exclude<GpuContextKind, "unobserved">;
+  drawCalls: number;
+  clears: number;
+  buffersCreated: number;
+  texturesCreated: number;
+}
+
 export interface GpuCaptureSummary {
+  captureId?: string;
   active: boolean;
+  endReason?: GpuCaptureEndReason;
+  elapsedMs?: number;
   observedContexts: GpuContextKind[];
   drawCalls: number;
+  attemptedDrawCalls?: number;
+  instancedDraws?: number;
+  indirectDraws?: number;
+  computeDispatches?: number;
   clears: number;
   buffersCreated: number;
   texturesCreated: number;
   programsOrPipelinesCreated: number;
   contextLostEvents: number;
+  contextRestoredEvents?: number;
   framesRecorded: number;
   frames: GpuFrameSample[];
+  perContext?: GpuContextStats[];
 }
 
 export interface GpuTimingSample {

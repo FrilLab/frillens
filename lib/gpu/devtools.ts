@@ -1,8 +1,10 @@
 import type {
   GpuCanvasInfo,
   GpuCapabilities,
+  GpuCaptureEndReason,
   GpuCaptureSummary,
   GpuContextKind,
+  GpuContextStats,
   GpuFrameSample,
   GpuSnapshot,
   GpuTimingSample,
@@ -22,6 +24,7 @@ import {
 const MAX_CANVASES = 50;
 const MAX_CAPTURE_FRAMES = 120;
 const GPU_CAPTURE_KEY = "__frillens_gpu_capture__";
+const GPU_FINAL_KEY = "__frillens_gpu_final__";
 const RAF_TIMING_KEY = "__frillens_raf_timing__";
 const GPU_CAPTURE_TTL_MS = 15_000;
 const RAF_TIMING_TTL_MS = 3_000;
@@ -34,8 +37,9 @@ export const GPU_READONLY_SCAN = `(() => {
     webgpu: typeof navigator !== "undefined" && "gpu" in navigator,
   };
   const cap = window[${JSON.stringify(GPU_CAPTURE_KEY)}];
-  const observedMap = cap?.canvasKinds;
-  const lostSet = cap?.lostCanvases;
+  const fin = window[${JSON.stringify(GPU_FINAL_KEY)}];
+  const observedMap = cap?.canvasKinds || fin?.canvasKinds;
+  const lostSet = cap?.lostCanvases || fin?.lostCanvases;
   const canvases = [];
   const list = Array.from(document.querySelectorAll("canvas")).slice(0, 50);
   for (let i = 0; i < list.length; i++) {
@@ -51,10 +55,13 @@ export const GPU_READONLY_SCAN = `(() => {
       contextLost: Boolean(lostSet?.has(el)),
     });
   }
+  const capture = cap?.summary
+    ? cap.summary()
+    : (fin?.summary ? fin.summary() : null);
   return {
     capabilities,
     canvases,
-    capture: cap?.summary ? cap.summary() : null,
+    capture,
   };
 })()`;
 
@@ -183,32 +190,101 @@ function buildCancelRafTimingExpr(expectedToken?: string | null): string {
 })()`;
 }
 
+function buildClearFinalExpr(): string {
+  const finalKeyLit = JSON.stringify(GPU_FINAL_KEY);
+  return `(() => { try { delete window[${finalKeyLit}]; } catch { window[${finalKeyLit}] = undefined; } return { ok: true }; })()`;
+}
+
 function buildGpuCaptureInstallExpr(token: string): string {
+  const finalKeyLit = JSON.stringify(GPU_FINAL_KEY);
   return buildTransactionalInstallExpression({
     globalKey: GPU_CAPTURE_KEY,
     token,
     ttlMs: GPU_CAPTURE_TTL_MS,
     setupBody: `
+      try { delete window[${finalKeyLit}]; } catch { window[${finalKeyLit}] = undefined; }
       const canvasKinds = new WeakMap();
       const lostCanvases = new WeakSet();
       const trackedContextCanvases = new WeakSet();
       const observedKinds = new Set();
+      const perContextMap = new Map();
       const frames = [];
+      const startedAt = performance.now();
       let drawCalls = 0;
+      let attemptedDrawCalls = 0;
+      let instancedDraws = 0;
+      let indirectDraws = 0;
+      let computeDispatches = 0;
       let clears = 0;
       let buffersCreated = 0;
       let texturesCreated = 0;
       let programsOrPipelinesCreated = 0;
       let contextLostEvents = 0;
+      let contextRestoredEvents = 0;
       let frameDraws = 0;
       let rafId = 0;
-      let lastFrame = performance.now();
+      let installSucceeded = false;
+      let endReason = "active";
+      let lastFrame = startedAt;
+
+      const inferKind = (ctx) => {
+        if (!ctx || typeof ctx !== "object") return null;
+        if (typeof WebGL2RenderingContext === "function" && ctx instanceof WebGL2RenderingContext) return "webgl2";
+        if (typeof WebGLRenderingContext === "function" && ctx instanceof WebGLRenderingContext) return "webgl";
+        if (typeof CanvasRenderingContext2D === "function" && ctx instanceof CanvasRenderingContext2D) return "2d";
+        if (typeof GPUDevice === "function" && ctx instanceof GPUDevice) return "webgpu";
+        return null;
+      };
+
+      const ctxBucket = (ctx, fallbackKind) => {
+        const kind = inferKind(ctx) || fallbackKind;
+        if (!kind || perContextMap.size >= 16 && !perContextMap.has(ctx)) return null;
+        observedKinds.add(kind);
+        let bucket = perContextMap.get(ctx);
+        if (!bucket) {
+          bucket = { contextKind: kind, drawCalls: 0, clears: 0, buffersCreated: 0, texturesCreated: 0 };
+          perContextMap.set(ctx, bucket);
+        }
+        return bucket;
+      };
+
+      const buildSummary = () => ({
+        captureId: token,
+        active: state.active,
+        endReason: state.active ? "active" : endReason,
+        elapsedMs: Math.round((performance.now() - startedAt) * 100) / 100,
+        observedContexts: Array.from(observedKinds),
+        drawCalls,
+        attemptedDrawCalls,
+        instancedDraws,
+        indirectDraws,
+        computeDispatches,
+        clears,
+        buffersCreated,
+        texturesCreated,
+        programsOrPipelinesCreated,
+        contextLostEvents,
+        contextRestoredEvents,
+        framesRecorded: frames.length,
+        frames: frames.slice(-120),
+        perContext: Array.from(perContextMap.values()),
+      });
 
       addCleanup(() => {
-        if (rafId) {
+        if (rafId && typeof cancelAnimationFrame === "function") {
           cancelAnimationFrame(rafId);
           rafId = 0;
         }
+        if (!installSucceeded) return;
+        if (endReason === "active") endReason = "ttl_expired";
+        const frozen = buildSummary();
+        frozen.active = false;
+        window[${finalKeyLit}] = {
+          token,
+          canvasKinds,
+          lostCanvases,
+          summary: () => frozen,
+        };
       });
 
       if (typeof HTMLCanvasElement === "function" && HTMLCanvasElement.prototype) {
@@ -224,7 +300,7 @@ function buildGpuCaptureInstallExpr(token: string): string {
                   : null;
             if (!norm) return;
             canvasKinds.set(canvas, norm);
-            observedKinds.add(norm);
+            ctxBucket(ctx, norm);
             if (!trackedContextCanvases.has(canvas)) {
               trackedContextCanvases.add(canvas);
               addListener(canvas, "webglcontextlost", () => {
@@ -235,54 +311,85 @@ function buildGpuCaptureInstallExpr(token: string): string {
               addListener(canvas, "webglcontextrestored", () => {
                 if (!state.isActive()) return;
                 lostCanvases.delete(canvas);
+                contextRestoredEvents += 1;
               });
             }
           },
         });
       }
 
-      const hookProto = (Ctor, method, fn) => {
+      const hookDraw = (Ctor, method, opts = {}) => {
         if (typeof Ctor !== "function" || !Ctor.prototype) return;
         wrapMethod(Ctor.prototype, method, {
-          after() {
-            fn();
+          before() {
+            attemptedDrawCalls += 1;
+          },
+          after(ctx) {
+            drawCalls += 1;
+            frameDraws += 1;
+            if (opts.instanced) instancedDraws += 1;
+            if (opts.indirect) indirectDraws += 1;
+            if (opts.compute) computeDispatches += 1;
+            const b = ctxBucket(ctx, opts.fallbackKind || null);
+            if (b) b.drawCalls += 1;
+          },
+        });
+      };
+
+      const hookResource = (Ctor, method, field, fallbackKind) => {
+        if (typeof Ctor !== "function" || !Ctor.prototype) return;
+        wrapMethod(Ctor.prototype, method, {
+          after(ctx, _args, res) {
+            if (field === "clears") clears += 1;
+            else if (field === "buffersCreated") buffersCreated += 1;
+            else if (field === "texturesCreated") texturesCreated += 1;
+            else if (field === "programsOrPipelinesCreated") {
+              if (res && typeof res.then === "function") {
+                res.then(() => {
+                  if (state.isActive()) programsOrPipelinesCreated += 1;
+                }).catch(() => {});
+                return;
+              }
+              programsOrPipelinesCreated += 1;
+            }
+            const b = ctxBucket(ctx, fallbackKind);
+            if (b && field in b) b[field] += 1;
           },
         });
       };
 
       for (const Ctor of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
-        for (const m of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced"]) {
-          hookProto(Ctor, m, () => { drawCalls += 1; frameDraws += 1; });
-        }
-        hookProto(Ctor, "clear", () => { clears += 1; });
-        hookProto(Ctor, "createBuffer", () => { buffersCreated += 1; });
-        hookProto(Ctor, "createTexture", () => { texturesCreated += 1; });
-        hookProto(Ctor, "createProgram", () => { programsOrPipelinesCreated += 1; });
+        hookDraw(Ctor, "drawArrays");
+        hookDraw(Ctor, "drawElements");
+        hookDraw(Ctor, "drawRangeElements");
+        hookDraw(Ctor, "drawArraysInstanced", { instanced: true });
+        hookDraw(Ctor, "drawElementsInstanced", { instanced: true });
+        hookResource(Ctor, "clear", "clears");
+        hookResource(Ctor, "createBuffer", "buffersCreated");
+        hookResource(Ctor, "createTexture", "texturesCreated");
+        hookResource(Ctor, "createProgram", "programsOrPipelinesCreated");
       }
 
-      hookProto(window.CanvasRenderingContext2D, "drawImage", () => { drawCalls += 1; frameDraws += 1; });
-      hookProto(window.CanvasRenderingContext2D, "fillRect", () => { drawCalls += 1; frameDraws += 1; });
+      hookDraw(window.CanvasRenderingContext2D, "drawImage", { fallbackKind: "2d" });
+      hookDraw(window.CanvasRenderingContext2D, "fillRect", { fallbackKind: "2d" });
 
-      hookProto(window.GPUDevice, "createBuffer", () => { buffersCreated += 1; });
-      hookProto(window.GPUDevice, "createTexture", () => { texturesCreated += 1; });
-      hookProto(window.GPUDevice, "createRenderPipeline", () => { programsOrPipelinesCreated += 1; });
-      hookProto(window.GPURenderPassEncoder, "draw", () => { drawCalls += 1; frameDraws += 1; });
-      hookProto(window.GPURenderPassEncoder, "drawIndexed", () => { drawCalls += 1; frameDraws += 1; });
+      hookResource(window.GPUDevice, "createBuffer", "buffersCreated", "webgpu");
+      hookResource(window.GPUDevice, "createTexture", "texturesCreated", "webgpu");
+      hookResource(window.GPUDevice, "createRenderPipeline", "programsOrPipelinesCreated", "webgpu");
+      hookResource(window.GPUDevice, "createComputePipeline", "programsOrPipelinesCreated", "webgpu");
+      hookResource(window.GPUDevice, "createRenderPipelineAsync", "programsOrPipelinesCreated", "webgpu");
+      hookResource(window.GPUDevice, "createComputePipelineAsync", "programsOrPipelinesCreated", "webgpu");
+      hookDraw(window.GPURenderPassEncoder, "draw", { fallbackKind: "webgpu" });
+      hookDraw(window.GPURenderPassEncoder, "drawIndexed", { fallbackKind: "webgpu" });
+      hookDraw(window.GPURenderPassEncoder, "drawIndirect", { indirect: true, fallbackKind: "webgpu" });
+      hookDraw(window.GPURenderPassEncoder, "drawIndexedIndirect", { indirect: true, fallbackKind: "webgpu" });
+      hookDraw(window.GPUComputePassEncoder, "dispatchWorkgroups", { compute: true, fallbackKind: "webgpu" });
+      hookDraw(window.GPUComputePassEncoder, "dispatchWorkgroupsIndirect", { indirect: true, compute: true, fallbackKind: "webgpu" });
 
       state.canvasKinds = canvasKinds;
       state.lostCanvases = lostCanvases;
-      state.summary = () => ({
-        active: state.active,
-        observedContexts: Array.from(observedKinds),
-        drawCalls,
-        clears,
-        buffersCreated,
-        texturesCreated,
-        programsOrPipelinesCreated,
-        contextLostEvents,
-        framesRecorded: frames.length,
-        frames: frames.slice(-120),
-      });
+      state.setEndReason = (r) => { endReason = r; };
+      state.summary = buildSummary;
 
       const tick = (now) => {
         if (!state.isActive()) return;
@@ -294,12 +401,18 @@ function buildGpuCaptureInstallExpr(token: string): string {
           });
           frameDraws = 0;
           lastFrame = now;
-          rafId = requestAnimationFrame(tick);
+          if (typeof requestAnimationFrame === "function") {
+            rafId = requestAnimationFrame(tick);
+          }
         } else {
+          endReason = "frame_limit";
           state.uninstall(token);
         }
       };
-      rafId = requestAnimationFrame(tick);
+      if (typeof requestAnimationFrame === "function") {
+        rafId = requestAnimationFrame(tick);
+      }
+      installSucceeded = true;
     `,
   });
 }
@@ -326,6 +439,17 @@ function contextKind(v: unknown): GpuContextKind {
   return v === "2d" || v === "webgl" || v === "webgl2" || v === "webgpu"
     ? v
     : "unobserved";
+}
+
+function endReasonKind(v: unknown): GpuCaptureEndReason | undefined {
+  return v === "active" ||
+    v === "manual_stop" ||
+    v === "ttl_expired" ||
+    v === "frame_limit" ||
+    v === "navigation" ||
+    v === "unavailable"
+    ? v
+    : undefined;
 }
 
 function createToken(): string {
@@ -384,17 +508,60 @@ export function parseGpuSnapshot(
           };
         })
       : [];
+    const perContext: GpuContextStats[] | undefined = Array.isArray(
+      cap.perContext,
+    )
+      ? cap.perContext
+          .slice(0, 16)
+          .map((item) => {
+            const c = record(item);
+            const k = contextKind(c.contextKind);
+            if (k === "unobserved") return null;
+            return {
+              contextKind: k,
+              drawCalls: int(c.drawCalls),
+              clears: int(c.clears),
+              buffersCreated: int(c.buffersCreated),
+              texturesCreated: int(c.texturesCreated),
+            };
+          })
+          .filter((x): x is GpuContextStats => x !== null)
+      : undefined;
+    const reason = endReasonKind(cap.endReason);
     capture = {
+      ...(typeof cap.captureId === "string"
+        ? { captureId: cap.captureId.slice(0, 80) }
+        : {}),
       active: cap.active === true,
+      ...(reason ? { endReason: reason } : {}),
+      ...(typeof cap.elapsedMs === "number"
+        ? { elapsedMs: float(cap.elapsedMs, 3_600_000) }
+        : {}),
       observedContexts: [...new Set(observedContexts)],
       drawCalls: int(cap.drawCalls),
+      ...(typeof cap.attemptedDrawCalls === "number"
+        ? { attemptedDrawCalls: int(cap.attemptedDrawCalls) }
+        : {}),
+      ...(typeof cap.instancedDraws === "number"
+        ? { instancedDraws: int(cap.instancedDraws) }
+        : {}),
+      ...(typeof cap.indirectDraws === "number"
+        ? { indirectDraws: int(cap.indirectDraws) }
+        : {}),
+      ...(typeof cap.computeDispatches === "number"
+        ? { computeDispatches: int(cap.computeDispatches) }
+        : {}),
       clears: int(cap.clears),
       buffersCreated: int(cap.buffersCreated),
       texturesCreated: int(cap.texturesCreated),
       programsOrPipelinesCreated: int(cap.programsOrPipelinesCreated),
       contextLostEvents: int(cap.contextLostEvents),
+      ...(typeof cap.contextRestoredEvents === "number"
+        ? { contextRestoredEvents: int(cap.contextRestoredEvents) }
+        : {}),
       framesRecorded: int(cap.framesRecorded, MAX_CAPTURE_FRAMES),
       frames,
+      ...(perContext ? { perContext } : {}),
     };
   }
 
@@ -420,12 +587,47 @@ export function createGpuSession(
   let lastTiming: GpuTimingSample | null = null;
   let activeCaptureToken: string | null = null;
   let activeRafToken: string | null = null;
+  let pollTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function stopPoll() {
+    if (pollTimer !== null) {
+      scope.clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  function startPoll(token: string) {
+    stopPoll();
+    const poll = () => {
+      pollTimer = null;
+      if (activeCaptureToken !== token) return;
+      void evalInspectedWindow(GPU_READONLY_SCAN, { timeoutMs: 3000 })
+        .then((raw) => {
+          if (activeCaptureToken !== token) return;
+          const parsed = parseGpuSnapshot(raw, lastTiming);
+          if (!parsed) return;
+          onSnapshot(parsed);
+          if (parsed.capture?.active === true) {
+            pollTimer = scope.setTimeout(poll, 400);
+          } else {
+            activeCaptureToken = null;
+          }
+        })
+        .catch(() => {
+          if (activeCaptureToken === token) {
+            pollTimer = scope.setTimeout(poll, 600);
+          }
+        });
+    };
+    pollTimer = scope.setTimeout(poll, 400);
+  }
 
   function scheduleClear() {
     scope.setTimeout(clear, MAX_SESSION_MS);
   }
 
   function clear() {
+    stopPoll();
     scope.invalidate();
     lastTiming = null;
     const captureToken = activeCaptureToken ?? sessionToken;
@@ -436,6 +638,9 @@ export function createGpuSession(
       buildTransactionalUninstallExpression(GPU_CAPTURE_KEY, captureToken),
       { timeoutMs: 3000 },
     ).catch(() => {});
+    void evalInspectedWindow(buildClearFinalExpr(), { timeoutMs: 3000 }).catch(
+      () => {},
+    );
     void evalInspectedWindow(buildCancelRafTimingExpr(rafToken), {
       timeoutMs: 3000,
     }).catch(() => {});
@@ -531,8 +736,6 @@ export function createGpuSession(
       const token = createToken();
       onBusy(true);
       try {
-        // Wait for the page-side eval callback (bounded by timeoutMs) so a delayed
-        // install that finishes after clear/navigation is still rolled back by token.
         const res = record(
           await evalInspectedWindow(buildGpuCaptureInstallExpr(token), {
             timeoutMs: 5000,
@@ -549,6 +752,7 @@ export function createGpuSession(
         }
         if (res.ok === true) {
           activeCaptureToken = token;
+          startPoll(token);
         }
         const raw = await evalInspectedWindow(GPU_READONLY_SCAN, {
           timeoutMs: 5000,
@@ -575,9 +779,16 @@ export function createGpuSession(
     const op = scope.begin();
     return serialize(async () => {
       if (!op.isCurrent()) return;
+      stopPoll();
       const token = activeCaptureToken;
       onBusy(true);
       try {
+        if (token) {
+          await evalInspectedWindow(
+            `(() => { const h = window[${JSON.stringify(GPU_CAPTURE_KEY)}]; if (h?.token === ${JSON.stringify(token)} && h.setEndReason) h.setEndReason("manual_stop"); return true; })()`,
+            { timeoutMs: 3000 },
+          ).catch(() => {});
+        }
         const raw = await evalInspectedWindow(GPU_READONLY_SCAN, {
           timeoutMs: 5000,
           signal: op.signal,
@@ -591,7 +802,15 @@ export function createGpuSession(
         }
         if (!op.isCurrent()) return;
         const parsed = parseGpuSnapshot(raw, lastTiming);
-        if (parsed?.capture) parsed.capture.active = false;
+        if (parsed?.capture) {
+          parsed.capture.active = false;
+          if (
+            !parsed.capture.endReason ||
+            parsed.capture.endReason === "active"
+          ) {
+            parsed.capture.endReason = "manual_stop";
+          }
+        }
         onSnapshot(parsed);
       } catch {
       } finally {
