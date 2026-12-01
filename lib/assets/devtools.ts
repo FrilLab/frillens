@@ -1,5 +1,5 @@
 import type { Asset, AssetSource } from "../../types/asset";
-import type { ModelDetails } from "../../types/model";
+import type { ModelDetails, TextureMetadata } from "../../types/model";
 import { readLocalBlob } from "./blob-reader";
 import { classifyAssetMimeType } from "./classify";
 import { createAssetBlob } from "./content";
@@ -12,6 +12,7 @@ import {
   MAX_SESSION_MS,
   networkImage,
 } from "./resource";
+import { createTextureBlob, inspectTexture, isTextureFormat } from "./texture";
 
 type ReadImage = NonNullable<ReturnType<typeof networkImage>>["read"];
 
@@ -22,6 +23,7 @@ export interface InspectionSession {
   scan: () => void;
   read: (asset: Asset) => Promise<Blob>;
   modelDetails: (asset: Asset, blob: Blob) => Promise<ModelDetails>;
+  textureDetails: (asset: Asset, blob: Blob) => Promise<TextureMetadata>;
 }
 
 export function createInspectionSession(
@@ -31,12 +33,13 @@ export function createInspectionSession(
   let active = false;
   let generation = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let scanTimer: ReturnType<typeof setTimeout> | undefined;
   let timeOrigin: number | null = null;
   let nextId = 0;
   let scanning = false;
   let inlineBytes = 0;
   let localBytes = 0;
-  let localReading = false;
+  let localQueue: Promise<unknown> = Promise.resolve();
   const assets = new Map<number, Asset>();
   const urls = new Map<string, number>();
   const pending = new Map<string, AssetSource[]>();
@@ -55,7 +58,8 @@ export function createInspectionSession(
   function accept(entry: unknown) {
     if (!active || timeOrigin === null) return;
     const image = networkImage(entry);
-    if (!image || image.startedAt < timeOrigin) return;
+    // Allow 50ms sub-millisecond clock rounding between HAR ISO timestamps and performance.timeOrigin.
+    if (!image || image.startedAt < Math.floor(timeOrigin) - 50) return;
     const existingId = urls.get(image.url);
     const existing =
       existingId === undefined ? undefined : assets.get(existingId);
@@ -70,6 +74,7 @@ export function createInspectionSession(
       category: image.category,
       name: image.name,
       size: image.size,
+      ...(existing?.dimensions ? { dimensions: existing.dimensions } : {}),
       sources: existing ? mergeSources(existing, sources) : sources,
     };
     // Preserve an already readable response if a later duplicate has no body.
@@ -94,9 +99,17 @@ export function createInspectionSession(
     if (!active || timeOrigin === null || scanning) return;
     scanning = true;
     const revision = generation;
+    if (scanTimer !== undefined) clearTimeout(scanTimer);
+    scanTimer = setTimeout(() => {
+      if (generation === revision) scanning = false;
+    }, 10000);
     chrome.devtools.inspectedWindow.eval(
       DOM_SCAN,
       (result: unknown, exceptionInfo: unknown) => {
+        if (scanTimer !== undefined) {
+          clearTimeout(scanTimer);
+          scanTimer = undefined;
+        }
         if (!active || generation !== revision) return;
         scanning = false;
         if (exceptionInfo) return;
@@ -107,6 +120,9 @@ export function createInspectionSession(
           if (existing) {
             assets.set(existing.id, {
               ...existing,
+              ...(item.dimensions && !existing.dimensions
+                ? { dimensions: item.dimensions }
+                : {}),
               sources: mergeSources(existing, [item.source]),
             });
             continue;
@@ -125,6 +141,7 @@ export function createInspectionSession(
             id: ++nextId,
             name: item.name,
             size: null,
+            ...(item.dimensions ? { dimensions: item.dimensions } : {}),
             sources: [item.source],
           };
           urls.set(item.url, asset.id);
@@ -137,6 +154,9 @@ export function createInspectionSession(
           if (existing) {
             assets.set(existing.id, {
               ...existing,
+              ...(item.dimensions && !existing.dimensions
+                ? { dimensions: item.dimensions }
+                : {}),
               sources: mergeSources(existing, [item.source]),
             });
             continue;
@@ -158,6 +178,7 @@ export function createInspectionSession(
                 id,
                 name: `data-${id}.${classification.format}`,
                 size: blob.size,
+                ...(item.dimensions ? { dimensions: item.dimensions } : {}),
                 sources: ["data", item.source],
               });
               localReaders.set(id, () => Promise.resolve(blob));
@@ -171,6 +192,7 @@ export function createInspectionSession(
               format: "unknown",
               category: "image",
               size: null,
+              ...(item.dimensions ? { dimensions: item.dimensions } : {}),
               readable: true,
               sources: ["blob", item.source],
             });
@@ -217,6 +239,8 @@ export function createInspectionSession(
     timeOrigin = null;
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
+    if (scanTimer !== undefined) clearTimeout(scanTimer);
+    scanTimer = undefined;
     chrome.devtools.network.onRequestFinished.removeListener(onRequest);
     chrome.devtools.network.onNavigated.removeListener(stop);
     assets.clear();
@@ -257,7 +281,8 @@ export function createInspectionSession(
         timeOrigin = origin;
         chrome.devtools.network.getHAR((log) => {
           if (!active || generation !== revision) return;
-          for (const entry of log.entries.slice(-1000)) accept(entry);
+          const entries = Array.isArray(log?.entries) ? log.entries : [];
+          for (const entry of entries.slice(-1000)) accept(entry);
           publish();
           scan();
         });
@@ -268,16 +293,17 @@ export function createInspectionSession(
   async function read(asset: Asset): Promise<Blob> {
     const local = localReaders.get(asset.id);
     if (active && local) {
-      if (localReading) throw new Error("busy");
-      localReading = true;
       const current = generation;
-      try {
-        const blob = await local();
-        if (!active || generation !== current) throw new Error("unavailable");
-        return blob;
-      } finally {
-        localReading = false;
-      }
+      const task = localQueue
+        .catch(() => undefined)
+        .then(async () => {
+          if (!active || generation !== current) throw new Error("unavailable");
+          const blob = await local();
+          if (!active || generation !== current) throw new Error("unavailable");
+          return blob;
+        });
+      localQueue = task;
+      return task;
     }
     const reader = readers.get(asset.id);
     const revision = generation;
@@ -301,7 +327,9 @@ export function createInspectionSession(
             resolve(
               isModelFormat(asset.format)
                 ? createModelBlob(content, encoding, asset.format)
-                : createAssetBlob(content, encoding, asset.format),
+                : isTextureFormat(asset.format)
+                  ? createTextureBlob(content, encoding, asset.format)
+                  : createAssetBlob(content, encoding, asset.format),
             );
           } catch (error) {
             reject(error);
@@ -339,5 +367,22 @@ export function createInspectionSession(
     });
   }
 
-  return { start, stop, dispose: stop, scan, read, modelDetails };
+  async function textureDetails(
+    asset: Asset,
+    blob: Blob,
+  ): Promise<TextureMetadata> {
+    if (!isTextureFormat(asset.format)) throw new Error("not a texture");
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    return inspectTexture(bytes, asset.format);
+  }
+
+  return {
+    start,
+    stop,
+    dispose: stop,
+    scan,
+    read,
+    modelDetails,
+    textureDetails,
+  };
 }

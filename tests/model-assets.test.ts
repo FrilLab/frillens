@@ -1,32 +1,65 @@
 import { describe, expect, it } from "vitest";
 import { createModelBlob, inspectModel } from "../lib/assets/model";
+import { createTextureBlob, inspectTexture } from "../lib/assets/texture";
 
 const encode = (value: unknown) =>
   new TextEncoder().encode(JSON.stringify(value));
 
-describe("glTF metadata", () => {
+describe("glTF and texture metadata", () => {
   const model = {
-    asset: { version: "2.0" },
+    asset: { version: "2.0", generator: "FrilLens synthetic" },
+    buffers: [{ byteLength: 64, uri: "scene.bin?token=synthetic" }],
+    bufferViews: [{ buffer: 0, byteLength: 64 }],
+    accessors: [{ bufferView: 0, type: "VEC3", count: 3 }],
     meshes: [{}],
     images: [{ uri: "texture.png?private=synthetic" }],
     textures: [{ source: 0 }],
+    extensionsUsed: ["KHR_draco_mesh_compression"],
+    extensionsRequired: ["KHR_draco_mesh_compression"],
   };
-  it("inspects references without exposing query strings", () => {
-    expect(
-      inspectModel(encode(model), "gltf", () => "asset-texture.png"),
-    ).toMatchObject({
+
+  it("inspects buffers, accessors, extensions, and references without exposing query strings", () => {
+    const details = inspectModel(
+      encode(model),
+      "gltf",
+      () => "asset-texture.png",
+    );
+    expect(details).toMatchObject({
+      version: "2.0",
+      generator: "FrilLens synthetic",
       meshes: 1,
       textures: 1,
+      bufferViews: 1,
+      accessors: 1,
+      accessorTypes: ["VEC3"],
+      buffers: [
+        { index: 0, byteLength: 64, kind: "external", name: "scene.bin" },
+      ],
+      extensionsUsed: ["KHR_draco_mesh_compression"],
+      extensionsRequired: ["KHR_draco_mesh_compression"],
       references: [{ name: "texture.png", matchedAsset: "asset-texture.png" }],
     });
+    expect(details.notes.length).toBeGreaterThan(0);
   });
 
-  it("rejects wrong versions and indices", () => {
+  it("rejects wrong versions and out-of-range indices", () => {
     expect(() =>
       inspectModel(encode({ asset: { version: "1.0" } }), "gltf"),
     ).toThrow();
     expect(() =>
       inspectModel(encode({ ...model, textures: [{ source: 9 }] }), "gltf"),
+    ).toThrow();
+    expect(() =>
+      inspectModel(
+        encode({ ...model, bufferViews: [{ buffer: 5, byteLength: 10 }] }),
+        "gltf",
+      ),
+    ).toThrow();
+    expect(() =>
+      inspectModel(
+        encode({ ...model, accessors: [{ bufferView: 4, type: "VEC3" }] }),
+        "gltf",
+      ),
     ).toThrow();
   });
 
@@ -51,5 +84,47 @@ describe("glTF metadata", () => {
     expect(createModelBlob(JSON.stringify(model), "", "gltf").type).toBe(
       "model/gltf+json",
     );
+  });
+
+  it("parses KTX2 and Radiance HDR header metadata and rejects malformed files", () => {
+    const ktx2 = new Uint8Array(80);
+    ktx2.set(
+      [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a],
+      0,
+    );
+    const ktxView = new DataView(ktx2.buffer);
+    ktxView.setUint32(12, 37, true);
+    ktxView.setUint32(20, 512, true);
+    ktxView.setUint32(24, 256, true);
+    ktxView.setUint32(28, 1, true);
+    ktxView.setUint32(32, 1, true);
+    ktxView.setUint32(36, 1, true);
+    ktxView.setUint32(40, 4, true);
+    ktxView.setUint32(44, 2, true);
+    expect(inspectTexture(ktx2, "ktx2")).toEqual({
+      format: "ktx2",
+      width: 512,
+      height: 256,
+      depth: 1,
+      levels: 4,
+      layers: 1,
+      faces: 1,
+      encoding: "vkFormat:37 (Zstandard)",
+    });
+
+    const hdr = new TextEncoder().encode(
+      "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 128 +X 256\n\x00",
+    );
+    expect(inspectTexture(hdr, "hdr")).toMatchObject({
+      format: "hdr",
+      width: 256,
+      height: 128,
+      encoding: "32-bit_rle_rgbe",
+    });
+
+    expect(() => inspectTexture(new Uint8Array(10), "ktx2")).toThrow();
+    expect(() =>
+      createTextureBlob(btoa("not-an-hdr"), "base64", "hdr"),
+    ).toThrow();
   });
 });

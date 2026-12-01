@@ -1,0 +1,552 @@
+import type { Asset, AssetSource } from "../../types/asset";
+import { classifyAssetMimeType } from "./classify";
+import {
+  createAssetBlob,
+  decodeAssetBytes,
+  validatedImageBlob,
+} from "./content";
+import { MAX_INLINE_TOTAL, parseDomSnapshot } from "./dom";
+import {
+  dataImage,
+  imageFormat,
+  isLocalBlobUrl,
+  MAX_LOCAL_TOTAL,
+} from "./local";
+import { MAX_ASSET_BYTES, MAX_ASSETS } from "./resource";
+
+export interface PopupInspectionState {
+  assets: Asset[];
+  host: string;
+  supported: boolean;
+  scanned: boolean;
+  error: string | null;
+}
+
+export interface PopupSession {
+  inspect: () => Promise<void>;
+  clear: () => void;
+  dispose: () => void;
+  read: (asset: Asset) => Promise<Blob>;
+  getTabHost: () => Promise<{ host: string; supported: boolean }>;
+}
+
+// Executed inside the active tab via chrome.scripting.executeScript (explicit user action).
+function scanActiveDocument() {
+  const urls: {
+    url: string;
+    source: "dom" | "background";
+    dimensions?: { width: number; height: number };
+  }[] = [];
+  const svgs: string[] = [];
+  const seen = new Set<string>();
+  const urlIndex = new Map<string, number>();
+  let bytes = 0;
+  let localBytes = 0;
+
+  const add = (
+    value: string,
+    source: "dom" | "background",
+    width?: number,
+    height?: number,
+  ) => {
+    if (!value || value.length > 131072) return;
+    const dims =
+      typeof width === "number" &&
+      typeof height === "number" &&
+      width > 0 &&
+      height > 0
+        ? { width: Math.round(width), height: Math.round(height) }
+        : undefined;
+    if (value.startsWith("data:") || value.startsWith("blob:")) {
+      const key = `${source}:${value}`;
+      if (seen.has(key)) {
+        const idx = urlIndex.get(key);
+        const existing = idx !== undefined ? urls[idx] : undefined;
+        if (existing && dims && !existing.dimensions) {
+          existing.dimensions = dims;
+        }
+        return;
+      }
+      if (urls.length >= 200 || localBytes + value.length > 1048576) return;
+      seen.add(key);
+      localBytes += value.length;
+      urlIndex.set(key, urls.length);
+      urls.push(
+        dims
+          ? { url: value, source, dimensions: dims }
+          : { url: value, source },
+      );
+      return;
+    }
+    if (value.length > 8192) return;
+    try {
+      const url = new URL(value, document.baseURI);
+      if (
+        !["http:", "https:"].includes(url.protocol) ||
+        url.username ||
+        url.password
+      ) {
+        return;
+      }
+      url.hash = "";
+      const key = `${source}:${url.href}`;
+      if (seen.has(key)) {
+        const idx = urlIndex.get(key);
+        const existing = idx !== undefined ? urls[idx] : undefined;
+        if (existing && dims && !existing.dimensions) {
+          existing.dimensions = dims;
+        }
+        return;
+      }
+      if (urls.length >= 200) return;
+      seen.add(key);
+      urlIndex.set(key, urls.length);
+      urls.push(
+        dims
+          ? { url: url.href, source, dimensions: dims }
+          : { url: url.href, source },
+      );
+    } catch {}
+  };
+
+  const extractCssUrls = (value: string) => {
+    if (!value || value === "none" || value.length > 131072) return;
+    const pattern = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s)]+))\s*\)/gi;
+    for (const match of value.matchAll(pattern)) {
+      const url = match[1] ?? match[2] ?? match[3];
+      if (url && !url.includes("\\")) add(url, "background");
+    }
+  };
+
+  const backgrounds = (element: Element, pseudo: string | null) => {
+    const style = getComputedStyle(element, pseudo);
+    extractCssUrls(style.backgroundImage);
+    extractCssUrls(style.maskImage);
+    extractCssUrls(style.listStyleImage);
+  };
+
+  const root = document.documentElement;
+  if (!root) return { urls, svgs, origin: location.origin };
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+  let element: Node | null = walker.currentNode;
+  for (let i = 0; element && i < 3000; i++, element = walker.nextNode()) {
+    if (element instanceof HTMLImageElement) {
+      add(
+        element.currentSrc || element.src,
+        "dom",
+        element.complete ? element.naturalWidth : 0,
+        element.complete ? element.naturalHeight : 0,
+      );
+    }
+    if (element instanceof HTMLVideoElement) add(element.poster, "dom");
+    if (
+      element instanceof SVGSVGElement &&
+      !element.ownerSVGElement &&
+      svgs.length < 60 &&
+      bytes < 1048576
+    ) {
+      const code = new XMLSerializer().serializeToString(element);
+      if (code.length <= 65536) {
+        const size = new TextEncoder().encode(code).length;
+        if (size <= 65536 && bytes + size <= 1048576) {
+          svgs.push(code);
+          bytes += size;
+        }
+      }
+    }
+    if (element instanceof Element) {
+      backgrounds(element, null);
+      backgrounds(element, "::before");
+      backgrounds(element, "::after");
+    }
+  }
+  return { urls, svgs, origin: location.origin };
+}
+
+// Executed inside the active tab ONLY on explicit user selection/export.
+// Never sends credentials or reads cross-origin URLs.
+async function readSameOriginResource(targetUrl: string, maxBytes: number) {
+  try {
+    const parsed = new URL(targetUrl);
+    const isBlob = parsed.protocol === "blob:";
+    const allowedOrigin = isBlob
+      ? parsed.origin === location.origin
+      : ["http:", "https:"].includes(parsed.protocol) &&
+        parsed.origin === location.origin;
+    if (!allowedOrigin) return { failed: true };
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch(targetUrl, {
+        credentials: "omit",
+        cache: isBlob ? "default" : "force-cache",
+        signal: controller.signal,
+      });
+      if (!response.ok || !response.body) return { failed: true };
+      const mime = response.headers.get("content-type") || "";
+      if (!/^image\/(png|jpeg|webp|avif|gif|svg\+xml)(?:;|$)/i.test(mime)) {
+        return { failed: true };
+      }
+      const reader = response.body.getReader();
+      let size = 0;
+      const chunks: Uint8Array[] = [];
+      try {
+        while (true) {
+          const part = await reader.read();
+          if (part.done) break;
+          size += part.value.length;
+          if (size > maxBytes) return { failed: true };
+          chunks.push(part.value);
+        }
+      } finally {
+        await reader.cancel().catch(() => {});
+      }
+      let binary = "";
+      for (const chunk of chunks) {
+        for (let i = 0; i < chunk.length; i += 8192) {
+          binary += String.fromCharCode(...chunk.subarray(i, i + 8192));
+        }
+      }
+      return { mime, body: btoa(binary) };
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return { failed: true };
+  }
+}
+
+export function isInspectableTabUrl(rawUrl: string | undefined): {
+  supported: boolean;
+  host: string;
+  origin: string | null;
+} {
+  if (!rawUrl) return { supported: false, host: "", origin: null };
+  try {
+    const url = new URL(rawUrl);
+    if (!["http:", "https:"].includes(url.protocol)) {
+      return { supported: false, host: url.protocol, origin: null };
+    }
+    return { supported: true, host: url.host, origin: url.origin };
+  } catch {
+    return { supported: false, host: "", origin: null };
+  }
+}
+
+export function createPopupSession(
+  onChange: (state: PopupInspectionState) => void,
+): PopupSession {
+  let generation = 0;
+  let activeTabId: number | null = null;
+  let activeOrigin: string | null = null;
+  let nextId = 0;
+  const assets = new Map<number, Asset>();
+  const readers = new Map<number, () => Promise<Blob>>();
+  let state: PopupInspectionState = {
+    assets: [],
+    host: "",
+    supported: true,
+    scanned: false,
+    error: null,
+  };
+
+  function emit(next: Partial<PopupInspectionState>) {
+    state = { ...state, ...next };
+    onChange(state);
+  }
+
+  function clear() {
+    generation += 1;
+    assets.clear();
+    readers.clear();
+    nextId = 0;
+    emit({ assets: [], scanned: false, error: null });
+  }
+
+  function onTabUpdated(tabId: number, changeInfo: chrome.tabs.OnUpdatedInfo) {
+    if (
+      tabId === activeTabId &&
+      (changeInfo.url || changeInfo.status === "loading")
+    ) {
+      clear();
+    }
+  }
+
+  function onTabRemoved(tabId: number) {
+    if (tabId === activeTabId) {
+      activeTabId = null;
+      activeOrigin = null;
+      clear();
+    }
+  }
+
+  chrome.tabs.onUpdated.addListener(onTabUpdated);
+  chrome.tabs.onRemoved.addListener(onTabRemoved);
+
+  async function getTabHost() {
+    const [tab] = await chrome.tabs.query({
+      active: true,
+      currentWindow: true,
+    });
+    const check = isInspectableTabUrl(tab?.url);
+    activeTabId = tab?.id ?? null;
+    activeOrigin = check.origin;
+    emit({ host: check.host, supported: check.supported });
+    return { host: check.host, supported: check.supported };
+  }
+
+  async function inspect() {
+    const revision = ++generation;
+    assets.clear();
+    readers.clear();
+    nextId = 0;
+    const [tab] = await chrome.tabs.query({
+      active: true,
+      currentWindow: true,
+    });
+    if (revision !== generation) return;
+    const tabId = tab?.id;
+    const check = isInspectableTabUrl(tab?.url);
+    activeTabId = tabId ?? null;
+    activeOrigin = check.origin;
+    if (tabId === undefined || !check.supported || !check.origin) {
+      emit({
+        assets: [],
+        host: check.host,
+        supported: false,
+        scanned: true,
+        error: null,
+      });
+      return;
+    }
+
+    try {
+      const results = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: scanActiveDocument,
+      });
+      if (revision !== generation) return;
+      const rawResult = results[0]?.result as
+        | Record<string, unknown>
+        | undefined;
+      const snapshot = parseDomSnapshot(rawResult);
+      const urls = new Map<string, number>();
+      let inlineBytes = 0;
+      let localBytes = 0;
+
+      const mergeSources = (asset: Asset, sources: AssetSource[]) => [
+        ...new Set([...asset.sources, ...sources]),
+      ];
+
+      for (const item of snapshot.urls) {
+        if (!item.classification) continue;
+        const existingId = urls.get(item.url);
+        const existing =
+          existingId === undefined ? undefined : assets.get(existingId);
+        if (existing) {
+          assets.set(existing.id, {
+            ...existing,
+            ...(item.dimensions && !existing.dimensions
+              ? { dimensions: item.dimensions }
+              : {}),
+            sources: mergeSources(existing, [item.source]),
+          });
+          continue;
+        }
+        if (assets.size >= MAX_ASSETS) continue;
+        let sameOrigin = false;
+        try {
+          sameOrigin = new URL(item.url).origin === check.origin;
+        } catch {
+          sameOrigin = false;
+        }
+        const id = ++nextId;
+        const asset: Asset = {
+          ...item.classification,
+          id,
+          name: item.name,
+          size: null,
+          ...(item.dimensions ? { dimensions: item.dimensions } : {}),
+          readable: sameOrigin,
+          sources: [item.source],
+        };
+        urls.set(item.url, id);
+        assets.set(id, asset);
+        if (sameOrigin) {
+          const targetTabId = tabId;
+          const targetUrl = item.url;
+          readers.set(id, async () => {
+            if (generation !== revision || activeTabId !== targetTabId) {
+              throw new Error("unavailable");
+            }
+            const res = await chrome.scripting.executeScript({
+              target: { tabId: targetTabId },
+              func: readSameOriginResource,
+              args: [targetUrl, MAX_ASSET_BYTES],
+            });
+            if (generation !== revision) throw new Error("unavailable");
+            const data = res[0]?.result as
+              | { mime?: unknown; body?: unknown; failed?: unknown }
+              | undefined;
+            const fmt =
+              typeof data?.mime === "string" ? imageFormat(data.mime) : null;
+            if (!fmt || typeof data?.body !== "string") {
+              throw new Error("unavailable");
+            }
+            return validatedImageBlob(
+              decodeAssetBytes(data.body, "base64", fmt),
+              fmt,
+            );
+          });
+        }
+      }
+
+      for (const item of snapshot.locals) {
+        const existingId = urls.get(item.url);
+        const existing =
+          existingId === undefined ? undefined : assets.get(existingId);
+        if (existing) {
+          assets.set(existing.id, {
+            ...existing,
+            ...(item.dimensions && !existing.dimensions
+              ? { dimensions: item.dimensions }
+              : {}),
+            sources: mergeSources(existing, [item.source]),
+          });
+          continue;
+        }
+        if (
+          assets.size >= MAX_ASSETS ||
+          localBytes + item.url.length > MAX_LOCAL_TOTAL
+        ) {
+          continue;
+        }
+        const id = ++nextId;
+        if (item.url.startsWith("data:")) {
+          try {
+            const blob = dataImage(item.url);
+            const classification = classifyAssetMimeType(blob.type);
+            if (!classification) continue;
+            assets.set(id, {
+              ...classification,
+              id,
+              name: `data-${id}.${classification.format}`,
+              size: blob.size,
+              ...(item.dimensions ? { dimensions: item.dimensions } : {}),
+              readable: true,
+              sources: ["data", item.source],
+            });
+            readers.set(id, () => Promise.resolve(blob));
+          } catch {
+            continue;
+          }
+        } else if (isLocalBlobUrl(item.url)) {
+          let sameOrigin = false;
+          try {
+            sameOrigin = new URL(item.url).origin === check.origin;
+          } catch {
+            sameOrigin = false;
+          }
+          assets.set(id, {
+            id,
+            name: `blob-${id}`,
+            format: "unknown",
+            category: "image",
+            size: null,
+            ...(item.dimensions ? { dimensions: item.dimensions } : {}),
+            readable: sameOrigin,
+            sources: ["blob", item.source],
+          });
+          if (sameOrigin) {
+            const targetTabId = tabId;
+            const targetUrl = item.url;
+            readers.set(id, async () => {
+              if (generation !== revision || activeTabId !== targetTabId) {
+                throw new Error("unavailable");
+              }
+              const res = await chrome.scripting.executeScript({
+                target: { tabId: targetTabId },
+                func: readSameOriginResource,
+                args: [targetUrl, MAX_ASSET_BYTES],
+              });
+              if (generation !== revision) throw new Error("unavailable");
+              const data = res[0]?.result as
+                | { mime?: unknown; body?: unknown }
+                | undefined;
+              const fmt =
+                typeof data?.mime === "string" ? imageFormat(data.mime) : null;
+              if (!fmt || typeof data?.body !== "string") {
+                throw new Error("unavailable");
+              }
+              return validatedImageBlob(
+                decodeAssetBytes(data.body, "base64", fmt),
+                fmt,
+              );
+            });
+          }
+        }
+        urls.set(item.url, id);
+        localBytes += item.url.length;
+      }
+
+      const inlineSeen = new Set<string>();
+      for (const code of snapshot.svgs) {
+        if (assets.size >= MAX_ASSETS || inlineSeen.has(code)) continue;
+        const size = new TextEncoder().encode(code).length;
+        if (inlineBytes + size > MAX_INLINE_TOTAL) break;
+        let blob: Blob;
+        try {
+          blob = createAssetBlob(code, "", "svg");
+        } catch {
+          continue;
+        }
+        inlineSeen.add(code);
+        inlineBytes += size;
+        const id = ++nextId;
+        assets.set(id, {
+          id,
+          format: "svg",
+          category: "vector",
+          name: `inline-${id}.svg`,
+          size,
+          readable: true,
+          sources: ["inline"],
+        });
+        readers.set(id, () => Promise.resolve(blob));
+      }
+
+      emit({
+        assets: [...assets.values()],
+        host: check.host,
+        supported: true,
+        scanned: true,
+        error: null,
+      });
+    } catch {
+      if (revision === generation) {
+        emit({
+          assets: [],
+          host: check.host,
+          supported: true,
+          scanned: true,
+          error: "popupScanFailed",
+        });
+      }
+    }
+  }
+
+  async function read(asset: Asset): Promise<Blob> {
+    const reader = readers.get(asset.id);
+    if (!reader || !activeOrigin) throw new Error("unavailable");
+    return reader();
+  }
+
+  function dispose() {
+    clear();
+    chrome.tabs.onUpdated.removeListener(onTabUpdated);
+    chrome.tabs.onRemoved.removeListener(onTabRemoved);
+  }
+
+  return { inspect, clear, dispose, read, getTabHost };
+}

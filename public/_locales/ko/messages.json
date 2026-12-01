@@ -208,5 +208,110 @@
   },
   "popupNote": {
     "message": "이 팝업은 실행 안내입니다. 검사는 DevTools에서 이루어집니다. 네트워크 에셋이 없다면 DevTools를 연 상태에서 페이지를 새로고침하세요."
+  },
+  "batchHidden": {
+    "message": "$1개 숨김"
+  },
+  "copyCode": {
+    "message": "복사"
+  },
+  "copied": {
+    "message": "복사됨"
+  },
+  "exportCode": {
+    "message": "저장"
+  },
+  "modelVersion": {
+    "message": "glTF 버전"
+  },
+  "modelGenerator": {
+    "message": "생성기"
+  },
+  "modelBufferViews": {
+    "message": "버퍼 뷰"
+  },
+  "modelAccessors": {
+    "message": "접근자"
+  },
+  "modelAccessorTypes": {
+    "message": "접근자 형식"
+  },
+  "modelBuffers": {
+    "message": "버퍼"
+  },
+  "modelExtensions": {
+    "message": "확장"
+  },
+  "modelRequired": {
+    "message": "필수"
+  },
+  "noTextureReferences": {
+    "message": "선언된 이미지 참조가 없습니다."
+  },
+  "textureFormat": {
+    "message": "텍스처 형식"
+  },
+  "textureDimensions": {
+    "message": "해상도"
+  },
+  "textureDepth": {
+    "message": "깊이"
+  },
+  "textureLevels": {
+    "message": "밉 레벨"
+  },
+  "textureLayers": {
+    "message": "배열 레이어"
+  },
+  "textureFaces": {
+    "message": "면"
+  },
+  "textureEncoding": {
+    "message": "인코딩"
+  },
+  "textureNotice": {
+    "message": "텍스처 헤더 메타데이터만 표시하며 GPU 압축 해제를 수행하지 않습니다."
+  },
+  "popupQuickSubtitle": {
+    "message": "빠른 에셋 검사"
+  },
+  "popupInspectTab": {
+    "message": "탭 검사"
+  },
+  "popupUnsupportedPage": {
+    "message": "빠른 검사는 일반 HTTP 또는 HTTPS 페이지에서만 동작합니다."
+  },
+  "popupQuickHint": {
+    "message": "탭 검사를 눌러 현재 문서의 DOM 이미지, CSS 배경, 인라인 SVG, Data URL 및 동일 출처 Blob URL을 탐색하세요."
+  },
+  "popupScanFailed": {
+    "message": "활성 탭을 검사할 수 없습니다."
+  },
+  "metadataOnlyTag": {
+    "message": "메타데이터"
+  },
+  "popupCrossOriginUnavailable": {
+    "message": "빠른 모드에서는 교차 출처 에셋의 메타데이터만 표시됩니다. 기록된 네트워크 본문을 확인하려면 DevTools의 FrilLens를 여세요."
+  },
+  "popupDevtoolsHint": {
+    "message": "요소, 모션, 셰이더, GPU 및 전체 네트워크 검사는 Chrome DevTools → FrilLens에서 사용하세요."
+  },
+  "elementSelectionChanged": {
+    "message": "선택 변경됨"
+  },
+  "elementChildren": {
+    "message": "자식 $1개"
+  },
+  "elementShadowRoot": {
+    "message": "Shadow DOM 포함 (내부 미탐색)"
+  },
+  "reconstructedHtml": {
+    "message": "안전한 HTML/CSS 재구성"
+  },
+  "noMatchedRules": {
+    "message": "접근 가능한 일치 선언이 없습니다."
+  },
+  "inheritedCss": {
+    "message": "부모로부터 상속된 스타일"
   }
 }

@@ -12,17 +12,27 @@ export const DOM_SCAN = String.raw`(() => {
   const urls = [];
   const svgs = [];
   const seen = new Set();
+  const urlIndex = new Map();
   let bytes = 0;
   let localBytes = 0;
-  const add = (value, source) => {
-    if (!value || urls.length >= 200 || value.length > 131072) return;
+  const add = (value, source, width, height) => {
+    if (!value || value.length > 131072) return;
+    const dims =
+      typeof width === "number" && typeof height === "number" && width > 0 && height > 0
+        ? { width: Math.round(width), height: Math.round(height) }
+        : undefined;
     if (value.startsWith("data:") || value.startsWith("blob:")) {
-      if (localBytes + value.length > 1048576) return;
       const key = source + ":" + value;
-      if (seen.has(key)) return;
+      if (seen.has(key)) {
+        const idx = urlIndex.get(key);
+        if (idx !== undefined && dims && !urls[idx].dimensions) urls[idx].dimensions = dims;
+        return;
+      }
+      if (urls.length >= 200 || localBytes + value.length > 1048576) return;
       seen.add(key);
       localBytes += value.length;
-      urls.push({ url: value, source });
+      urlIndex.set(key, urls.length);
+      urls.push(dims ? { url: value, source, dimensions: dims } : { url: value, source });
       return;
     }
     if (value.length > 8192) return;
@@ -32,19 +42,30 @@ export const DOM_SCAN = String.raw`(() => {
           url.username || url.password) return;
       url.hash = "";
       const key = source + ":" + url.href;
-      if (seen.has(key)) return;
+      if (seen.has(key)) {
+        const idx = urlIndex.get(key);
+        if (idx !== undefined && dims && !urls[idx].dimensions) urls[idx].dimensions = dims;
+        return;
+      }
+      if (urls.length >= 200) return;
       seen.add(key);
-      urls.push({ url: url.href, source });
+      urlIndex.set(key, urls.length);
+      urls.push(dims ? { url: url.href, source, dimensions: dims } : { url: url.href, source });
     } catch {}
   };
-  const backgrounds = (element, pseudo) => {
-    const value = getComputedStyle(element, pseudo).backgroundImage;
-    if (!value || value.length > 131072) return;
+  const extractCssUrls = (value) => {
+    if (!value || value === "none" || value.length > 131072) return;
     const pattern = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s)]+))\s*\)/gi;
     for (const match of value.matchAll(pattern)) {
       const url = match[1] ?? match[2] ?? match[3];
       if (url && !url.includes("\\")) add(url, "background");
     }
+  };
+  const backgrounds = (element, pseudo) => {
+    const style = getComputedStyle(element, pseudo);
+    extractCssUrls(style.backgroundImage);
+    extractCssUrls(style.maskImage);
+    extractCssUrls(style.listStyleImage);
   };
   const root = document.documentElement;
   if (!root) return { urls, svgs };
@@ -52,7 +73,12 @@ export const DOM_SCAN = String.raw`(() => {
   let element = walker.currentNode;
   for (let i = 0; element && i < 3000; i++, element = walker.nextNode()) {
     if (element instanceof HTMLImageElement) {
-      add(element.currentSrc || element.src, "dom");
+      add(
+        element.currentSrc || element.src,
+        "dom",
+        element.complete ? element.naturalWidth : 0,
+        element.complete ? element.naturalHeight : 0,
+      );
     }
     if (element instanceof HTMLVideoElement) add(element.poster, "dom");
     if (element instanceof SVGSVGElement && !element.ownerSVGElement &&
@@ -80,6 +106,7 @@ export interface DomImage {
   source: "dom" | "background";
   classification: AssetClassification | null;
   name: string;
+  dimensions?: { width: number; height: number };
 }
 
 const extensions: Record<string, string> = {
@@ -91,6 +118,28 @@ const extensions: Record<string, string> = {
   gif: "image/gif",
   svg: "image/svg+xml",
 };
+
+function parseDimensions(
+  value: unknown,
+): { width: number; height: number } | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const { width, height } = value as Record<string, unknown>;
+  if (
+    typeof width === "number" &&
+    typeof height === "number" &&
+    Number.isSafeInteger(width) &&
+    Number.isSafeInteger(height) &&
+    width > 0 &&
+    height > 0 &&
+    width <= 65536 &&
+    height <= 65536
+  ) {
+    return { width, height };
+  }
+  return undefined;
+}
 
 export function parseDomImage(value: unknown): DomImage | null {
   if (typeof value !== "object" || value === null) return null;
@@ -120,11 +169,13 @@ export function parseDomImage(value: unknown): DomImage | null {
   const classification = classifyAssetMimeType(
     Object.hasOwn(extensions, extension) ? (extensions[extension] ?? "") : "",
   );
+  const dimensions = parseDimensions(item.dimensions);
   return {
     url: url.href,
     source: item.source,
     classification,
     name: classification ? assetFilename(url, classification.format) : "",
+    ...(dimensions ? { dimensions } : {}),
   };
 }
 
@@ -135,12 +186,16 @@ export function parseDomSnapshot(value: unknown) {
   const item = value as Record<string, unknown>;
   const urls: DomImage[] = [];
   const svgs: string[] = [];
-  const locals: { url: string; source: "dom" | "background" }[] = [];
+  const locals: {
+    url: string;
+    source: "dom" | "background";
+    dimensions?: { width: number; height: number };
+  }[] = [];
   let localBytes = 0;
   if (Array.isArray(item.urls)) {
     for (const raw of item.urls.slice(0, 200)) {
       if (typeof raw === "object" && raw !== null) {
-        const { url, source } = raw as Record<string, unknown>;
+        const { url, source, dimensions } = raw as Record<string, unknown>;
         if (
           typeof url === "string" &&
           (source === "dom" || source === "background") &&
@@ -148,7 +203,12 @@ export function parseDomSnapshot(value: unknown) {
             isLocalBlobUrl(url)) &&
           localBytes + url.length <= MAX_LOCAL_TOTAL
         ) {
-          locals.push({ url, source });
+          const parsedDims = parseDimensions(dimensions);
+          locals.push({
+            url,
+            source,
+            ...(parsedDims ? { dimensions: parsedDims } : {}),
+          });
           localBytes += url.length;
           continue;
         }

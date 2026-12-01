@@ -7,7 +7,12 @@ export const MAX_LOCAL_TOTAL = 1024 * 1024;
 
 export function imageFormat(mime: string): ImageFormat | null {
   const format = classifyAssetMimeType(mime)?.format;
-  return format && format !== "unknown" && format !== "glb" && format !== "gltf"
+  return format &&
+    format !== "unknown" &&
+    format !== "glb" &&
+    format !== "gltf" &&
+    format !== "ktx2" &&
+    format !== "hdr"
     ? format
     : null;
 }
