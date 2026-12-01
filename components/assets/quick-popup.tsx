@@ -231,7 +231,10 @@ export function QuickPopup() {
       instance.clear();
     }
     try {
-      const active = await requestQuickDetection(tabId, next ? "start" : "stop");
+      const active = await requestQuickDetection(
+        tabId,
+        next ? "start" : "stop",
+      );
       if (control !== controlRevision.current) return;
       setEnabled(active);
       setControlBusy(false);

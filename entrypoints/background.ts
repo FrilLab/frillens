@@ -23,7 +23,10 @@ export default defineBackground(() => {
     void (async () => {
       const tab = await chrome.tabs.get(message.tabId).catch(() => undefined);
       if (!tab?.active) return false;
-      return controller.request(message.tabId, message.action as DetectionAction);
+      return controller.request(
+        message.tabId,
+        message.action as DetectionAction,
+      );
     })().then(
       (enabled) => sendResponse({ enabled }),
       () => sendResponse({ enabled: false }),
