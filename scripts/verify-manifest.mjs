@@ -26,6 +26,11 @@ for (const key of [
 assert.equal(manifest.background, undefined, "Unexpected background script");
 assert.ok(existsSync(`${dir}/panel.html`));
 for (const locale of ["en", "ko", "ja"]) {
-  assert.ok(existsSync(`${dir}/_locales/${locale}/messages.json`));
+  const path = `${dir}/_locales/${locale}/messages.json`;
+  assert.ok(existsSync(path));
+  const messages = JSON.parse(readFileSync(path, "utf8"));
+  for (const key of Object.keys(messages)) {
+    assert.match(key, /^[a-zA-Z0-9_]+$/, `Invalid Chrome i18n key: ${key}`);
+  }
 }
 console.log("Manifest and locale verification passed.");

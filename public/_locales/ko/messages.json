@@ -413,10 +413,10 @@
   "shaderSource_network": {
     "message": "네트워크"
   },
-  "shaderSource_dom-script": {
+  "shaderSource_dom_script": {
     "message": "스크립트 태그"
   },
-  "shaderSource_runtime-hook": {
+  "shaderSource_runtime_hook": {
     "message": "런타임 훅"
   },
   "shaderConfidence_confirmed": {

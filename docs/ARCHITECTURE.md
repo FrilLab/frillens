@@ -49,10 +49,13 @@ Start performs a bounded snapshot after the network log is inspected. Scan DOM r
 
 ## Next inspector modules
 
-- `lib/assets/local.ts`, `blob-reader.ts`: data validation and selected observed same-origin Blob reading. The page-local job has bounded streaming, polling and cleanup; returned data is untrusted.
+- `lib/assets/local.ts`, `blob-reader.ts`, `popup.ts`: data validation, selected observed same-origin Blob reading, and Quick Mode popup `activeTab`/`scripting` adapter.
 - `lib/assets/zip.ts`, `export.ts`: flat stored ZIP, limits and safe export names; batch UI separate from single preview.
-- `lib/assets/model.ts`, `types/model.ts`: GLB/glTF metadata and recorded texture-reference matching, no renderer.
-- `lib/elements/inspect.ts`, `components/elements/`: explicit native Elements selection, visual CSS projection and read-only reconstruction.
+- `lib/assets/model.ts`, `texture.ts`, `types/model.ts`: GLB/glTF metadata (buffers, bufferViews, accessors, extensions, texture refs) and KTX2/HDR texture header metadata, no renderer.
+- `lib/elements/inspect.ts`, `components/elements/`: explicit native Elements selection, visual CSS, custom properties, inherited styles, and read-only HTML/CSS reconstruction.
+- `lib/motion/inspect.ts`, `components/motion/`: read-only CSS animation/transition and Web Animations API inspection with SVG timeline and cubic-bezier previews.
+- `lib/shaders/`, `components/shaders/`: GLSL/WGSL MIME/path-hinted network & `<script>` shader inspection plus explicit, reversible runtime hook.
+- `lib/gpu/`, `components/gpu/`: read-only canvas & API detection, rAF cadence timing, and explicit reversible draw/resource counter capture.
 - `scripts/asset-fixture.mjs`: synthetic loopback fixture. See `docs/ASSET_TESTING.md`.
 
-Asset and element views are mutually exclusive. Leaving a view clears its inspection data. No new browser permissions or dependencies.
+DevTools views clean up on navigation/stop/unmount and never call DevTools-only APIs from Popup. Permissions are strictly `activeTab` and `scripting` with zero host permissions or dependencies.

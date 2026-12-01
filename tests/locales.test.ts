@@ -15,7 +15,8 @@ describe("extension localization", () => {
   it.each(["en", "ko", "ja"])("has all nonempty messages for %s", (locale) => {
     const messages = readLocale(locale);
     expect(Object.keys(messages).sort()).toEqual(keys);
-    for (const value of Object.values(messages)) {
+    for (const [key, value] of Object.entries(messages)) {
+      expect(key).toMatch(/^[a-zA-Z0-9_]+$/);
       expect(value.message.trim()).not.toBe("");
     }
   });

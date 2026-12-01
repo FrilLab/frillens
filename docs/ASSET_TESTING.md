@@ -9,20 +9,33 @@ pnpm verify:manifest
 pnpm fixture
 ```
 
-Load `.output/chrome-mv3` as an unpacked extension in Chrome Developer mode. Open DevTools before navigating to http://127.0.0.1:4178. Select FrilLens. All fixture assets are synthetic; the fixture server binds to loopback only.
+Load `.output/chrome-mv3` as an unpacked extension in Chrome Developer mode. Open DevTools before navigating to `http://127.0.0.1:4178`. Select **FrilLens**. All fixture assets are synthetic; the fixture server binds to loopback only.
 
-## Acceptance checks (manual, not yet verified)
+## Acceptance checks (manual desktop Chrome required for HTTP fixture)
 
-- Toolbar: pin FrilLens, click its icon, and confirm the localized usage-guide popup opens. Verify the inspector is separate: close/reopen DevTools after installation, select FrilLens in the toolbar or overflow menu, and confirm the panel loads. The popup must not call DevTools APIs or request permissions.
+- Toolbar Quick Mode: pin FrilLens, click its icon on `http://127.0.0.1:4178`, click **Inspect tab**, and verify DOM images, CSS backgrounds, inline SVG, Data URLs, and same-origin Blob URLs load without calling DevTools APIs. Verify cross-origin resources (if any) stay metadata-only and non-HTTP pages show the unsupported message.
+- DevTools Registration: close/reopen DevTools after installation, select FrilLens in the toolbar or overflow menu, and confirm `panel.html` loads without console errors across all five views.
+- Asset Explorer: Start, list, search, and filter PNG/JPEG/WebP/AVIF/GIF, external and inline SVG; check duplicate URL and query-redacted names. Preview and download, compare bytes against fixture. Check GIF animation and actual dimensions. Unsupported SVG must not export.
+- DOM/CSS: `srcset`/`currentSrc`, `video poster`, multiple backgrounds and `::before`/`::after`. Click **Add dynamic images** and **Scan DOM**. Preserve log and navigate: inspection must stop and clear.
+- Data and Blob: base64 GIF, percent-encoded SVG, existing same-document Blob GIF; read only selected Blob, revoke it and confirm failure. No HTTP replay. Check unknown MIME, oversize, and active SVG rejection.
+- Batch ZIP: select three supported assets, **Prepare ZIP**, **Save ZIP**. Verify filenames are flat/unique and bytes preserved, failures reported. Cancel, change selection, switch views, or stop mid-preparation.
+- 3D Models & Textures: click **Load model, texture & shader metadata** after Start; select GLB/glTF/KTX2/HDR; verify counts, buffers, accessors, extensions, texture link to `fixture.png`, KTX2/HDR dimensions, and enabled **Download** for validated original files.
+- Element Inspector: select `#sample` in native Elements, return to FrilLens, click **Inspect selected**. Check computed CSS, `--accent` custom property, inherited parent styles, matched declarations, HTML/CSS reconstruction, and Copy/Save controls. Select the synthetic input and verify `SYNTHETIC_PRIVATE_INPUT` does not appear.
+- Motion Inspector: click **Scan document** and verify `pulse-box` `@keyframes`, WAAPI `#waapi` animation, and `#sample` transition, SVG timeline bar, and cubic-bezier curve.
+- Shader Inspector: Start, verify `/fixture.vert`, `/fixture.frag`, `/fixture.wgsl`, `<script type="x-shader/...">` tags, and optional **Enable runtime hook** -> **Render WebGL frame** -> **Collect runtime**. Verify hook uninstalls on Stop/navigation.
+- GPU Inspector: **Scan canvases** (`#gl-canvas` `120×80`), **Measure rAF cadence**, **Start capture** -> **Render WebGL frame** -> **Stop capture**, and **Export JSON**.
+- Verify permissions (`activeTab`, `scripting` only; zero host permissions), light/dark themes, and EN/KO/JA localization.
 
-- Start, list, search and filter: PNG/JPEG/WebP/AVIF/GIF, external and inline SVG; check duplicate URL and query-redacted names. Preview and download, compare bytes against fixture. Check GIF animation and actual dimensions. Unsupported SVG must not export.
-- DOM/CSS: srcset/currentSrc, video poster, multiple backgrounds and pseudo-element. Add dynamic image and rescan. Preserve log and navigate: inspection must stop and clear.
-- Data and Blob: base64 GIF, percent-encoded SVG, existing same-document Blob GIF; read only selected Blob, revoke it and confirm failure. No HTTP replay. Check unknown MIME, oversize and active SVG rejection.
-- Batch: select three supported assets, Prepare ZIP, Save ZIP. Verify filenames are flat/unique and bytes preserved, failures reported. Cancel, change selection, switch views or stop mid-preparation.
-- Models: click Load model metadata after Start; select GLB/glTF; verify counts and texture link to recorded fixture.png. No rendering or external dependency fetch. Download original validated model only.
-- Elements: select #sample in native Elements, return to FrilLens, select Element Inspector / Inspect selected. Check computed CSS, gradient, flex, matched declarations. Select the synthetic input and verify its value does not appear. Check SVG source, inaccessible stylesheet behavior, stop/navigation, keyboard, themes and three locales.
-- Check no new manifest permissions, no remote requests or persistent storage, bounded memory/time, stale result cleanup. Record Chrome version, OS, exact commit, expected/actual per case and screenshots where appropriate.
+## Observed Chrome 159 verification evidence (sandboxed environment)
 
-## Current evidence
-
-The prior PR #4 passed CI, not real Chrome. For this follow-up, local Chromium 144.0.7559.96 was present but launch attempts timed out; GitHub/npm DNS resolution was unavailable, so the actual WXT extension could not be installed or launched locally. This checklist and fixture are preparation, not browser test success. Keep #5 open until a real Chrome run is recorded.
+- **Browser & OS:** Google Chrome for Testing `159.0.8154.6` on macOS (`arm64`), tested against `.output/chrome-mv3`.
+- **Verified in Chrome 159:**
+  - Unpacked extension installation succeeded (caught and fixed invalid hyphenated Chrome i18n keys `shaderSource_dom-script` / `shaderSource_runtime-hook` -> underscore names, and added key-format enforcement to `tests/locales.test.ts` and `scripts/verify-manifest.mjs`).
+  - `devtools.html` loaded and registered the `FrilLens` DevTools panel.
+  - `panel.html` opened inside DevTools and switched cleanly across all 5 views (`Asset Explorer`, `Element Inspector`, `Motion Inspector`, `Shader Inspector`, `GPU Inspector`) with `0` runtime exceptions (`Panel runtime errors: []`).
+  - `popup.html` rendered cleanly in both light (`rgb(255, 255, 255)`) and dark (`rgb(23, 23, 23)`) color schemes and safely gated non-HTTP tabs.
+  - Reloading the inspected page triggered DevTools navigation cleanup (`Stopped`).
+- **Environment blocker (incomplete gate):**
+  - Chrome's sandboxed `NetworkService` inside this execution environment stalled on `http://127.0.0.1:4178/` (`NetworkDelegate::NotifyBeforeURLRequest` received no response, even though host `curl` reached `http://127.0.0.1:4178/`).
+  - Top-level `data:` URLs cannot be evaluated by `chrome.devtools.inspectedWindow.eval` without host permissions (`E_FAILED: Permission denied`).
+  - Therefore, live HTTP loopback inspection (`http://127.0.0.1:4178/`) in an unsandboxed desktop Chrome session remains required before final release sign-off. Keep #5 open until completed.

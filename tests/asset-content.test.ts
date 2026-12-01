@@ -1,11 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createAssetBlob,
   decodeAssetBytes,
   matchesRasterSignature,
+  validateStaticSvg,
 } from "../lib/assets/content";
 
 describe("asset response validation", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("preserves GIF bytes in a typed blob", async () => {
     const original = Uint8Array.from([71, 73, 70, 56, 57, 97, 0, 1]);
     const blob = createAssetBlob(
@@ -41,5 +46,100 @@ describe("asset response validation", () => {
     expect(
       matchesRasterSignature(new TextEncoder().encode("GIF87a"), "gif"),
     ).toBe(true);
+  });
+
+  it("rejects DTD, processing instructions, oversized, and malicious SVG markup", () => {
+    const enc = (s: string) => new TextEncoder().encode(s);
+    expect(
+      validateStaticSvg(
+        enc('<!DOCTYPE svg><svg xmlns="http://www.w3.org/2000/svg"/>'),
+      ),
+    ).toBe(false);
+    expect(
+      validateStaticSvg(
+        enc(
+          '<?xml version="1.0"?><?evil?><svg xmlns="http://www.w3.org/2000/svg"/>',
+        ),
+      ),
+    ).toBe(false);
+    expect(validateStaticSvg(new Uint8Array(512 * 1024 + 1))).toBe(false);
+
+    vi.stubGlobal(
+      "DOMParser",
+      class {
+        parseFromString(xml: string) {
+          const svgNs = "http://www.w3.org/2000/svg";
+          const root = {
+            localName: "svg",
+            namespaceURI: svgNs,
+            attributes: [{ name: "xmlns", localName: "xmlns", value: svgNs }],
+          };
+          const child = xml.includes("foreignObject")
+            ? {
+                localName: "foreignObject",
+                namespaceURI: svgNs,
+                attributes: [],
+              }
+            : xml.includes("javascript:")
+              ? {
+                  localName: "use",
+                  namespaceURI: svgNs,
+                  attributes: [
+                    { name: "href", localName: "href", value: "javascript:1" },
+                  ],
+                }
+              : xml.includes("https://")
+                ? {
+                    localName: "rect",
+                    namespaceURI: svgNs,
+                    attributes: [
+                      {
+                        name: "fill",
+                        localName: "fill",
+                        value: "url(https://evil.test/#a)",
+                      },
+                    ],
+                  }
+                : {
+                    localName: "rect",
+                    namespaceURI: svgNs,
+                    attributes: [
+                      { name: "fill", localName: "fill", value: "#1186ce" },
+                    ],
+                  };
+          return {
+            documentElement: root,
+            getElementsByTagName: () => [root, child],
+          };
+        }
+      },
+    );
+
+    expect(
+      validateStaticSvg(
+        enc(
+          '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="#1186ce"/></svg>',
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      validateStaticSvg(
+        enc('<svg xmlns="http://www.w3.org/2000/svg"><foreignObject/></svg>'),
+      ),
+    ).toBe(false);
+    expect(
+      validateStaticSvg(
+        enc(
+          '<svg xmlns="http://www.w3.org/2000/svg"><use href="javascript:1"/></svg>',
+        ),
+      ),
+    ).toBe(false);
+    expect(
+      validateStaticSvg(
+        enc(
+          '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="url(https://evil.test/#a)"/></svg>',
+        ),
+      ),
+    ).toBe(false);
   });
 });

@@ -413,10 +413,10 @@
   "shaderSource_network": {
     "message": "Network"
   },
-  "shaderSource_dom-script": {
+  "shaderSource_dom_script": {
     "message": "Script tag"
   },
-  "shaderSource_runtime-hook": {
+  "shaderSource_runtime_hook": {
     "message": "Runtime hook"
   },
   "shaderConfidence_confirmed": {

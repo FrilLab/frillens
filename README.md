@@ -17,7 +17,11 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-The toolbar icon opens a usage-guide popup, not the inspector itself. On the inspected website open Chrome DevTools (Cmd+Option+I on macOS, Ctrl+Shift+I on Windows/Linux) and select FrilLens, checking the overflow menu if hidden. Close and reopen DevTools after installing or reloading the extension. If necessary, load the unpacked build from `.output/chrome-mv3` in chrome://extensions (Developer mode).
+FrilLens provides two modes:
+- **Quick Mode (Toolbar Popup):** click the toolbar icon and press **Inspect tab** to inspect DOM images, CSS backgrounds, inline SVG, Data URLs, and same-origin Blob URLs on the active HTTP/HTTPS tab using `activeTab` and `scripting` (with `credentials: "omit"` for same-origin images; cross-origin resources remain metadata-only).
+- **Advanced Mode (Chrome DevTools):** open Chrome DevTools (`Cmd+Option+I` on macOS, `Ctrl+Shift+I` on Windows/Linux) and select **FrilLens** (checking the overflow menu if hidden) for full network response Asset Explorer, 3D/Texture metadata, Element Inspector, Motion Inspector, Shader Inspector, and GPU Inspector.
+
+If necessary, load the unpacked build from `.output/chrome-mv3` in `chrome://extensions` (Developer mode).
 
 ```sh
 pnpm lint
@@ -28,7 +32,7 @@ pnpm verify:manifest
 pnpm zip
 ```
 
-Built extension: `.output/chrome-mv3`. The extension requests no host or debugger permissions and performs no remote transmission.
+Built extension: `.output/chrome-mv3`. The extension uses only `activeTab` and `scripting` permissions (no host permissions, no `debugger`, no background scripts, no content scripts) and performs no remote transmission.
 
 ## Scope and privacy
 
@@ -49,11 +53,12 @@ DOM discovery checks up to 3,000 elements of the top document, img currentSrc/sr
 
 Design follows [FrilLab Design Principles](https://github.com/FrilLab/.github/blob/main/DESIGN.md): neutral light/dark surfaces, functional minimalism, shadcn/ui primitives and contextual controls.
 
-## Next inspector features (development)
+## Inspector Modules (v1.0 RC)
 
-- Data URL and observed same-document Blob image support, with bounded local reads and static SVG validation.
-- Multi-select and prepare/save ZIP (20 files, 25 MiB); no new ZIP dependency.
-- GLB/glTF structure and texture-reference metadata (no renderer or automatic external dependency loading).
-- Element Inspector: select an element in native Chrome Elements and explicitly inspect it in FrilLens. Reconstructed computed CSS and partial accessible matching declarations are shown as text, not original application source.
+- **Asset Explorer & Quick Mode:** Data URL and observed same-document Blob image support, bounded multi-select ZIP export (20 files / 25 MiB), natural dimensions, KTX2/HDR texture header metadata, and GLB/glTF structure (buffers, bufferViews, accessors, extensions, texture references; no renderer or external dependency fetch).
+- **Element Inspector:** explicit `$0` inspection via Chrome Elements, computed CSS, custom properties, parent inherited styles, partial accessible matching declarations, safe HTML/CSS reconstruction, copy/save controls, and validated static SVG source.
+- **Motion Inspector:** read-only CSS animations, transitions, `@keyframes`, Web Animations API timing, SVG timeline & cubic-bezier easing curve visualization, and reduced-motion status.
+- **Shader Inspector:** GLSL/WGSL inspection from recorded network responses, `<script>` shader tags, and an explicit, reversible, 2-minute runtime hook (`shaderSource` / `createShaderModule`). Plain-text display only; never executed.
+- **GPU Inspector:** read-only `<canvas>` & Canvas 2D / WebGL / WebGL2 / WebGPU capability inspection, measured main-thread rAF cadence, explicit reversible 15s opt-in draw/resource counter capture, and JSON diagnostic export.
 
-Run `pnpm fixture` for the [real Chrome test checklist](docs/ASSET_TESTING.md). These features require actual browser verification before release.
+Run `pnpm fixture` for the [real Chrome test checklist](docs/ASSET_TESTING.md).
