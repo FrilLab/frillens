@@ -33,6 +33,15 @@ describe("DOM asset metadata", () => {
     },
   );
 
+  it("retains supported local references separately", () => {
+    const url = "data:image/gif;base64,R0lGODlhAAE=";
+    expect(parseDomSnapshot({ urls: [{ url, source: "dom" }] })).toEqual({
+      urls: [],
+      svgs: [],
+      locals: [{ url, source: "dom" }],
+    });
+  });
+
   it("bounds untrusted snapshot strings", () => {
     expect(
       parseDomSnapshot({

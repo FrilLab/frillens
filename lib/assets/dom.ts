@@ -72,7 +72,7 @@ export const DOM_SCAN = String.raw`(() => {
       backgrounds(element, "::after");
     }
   }
-  return { urls, svgs, locals };
+  return { urls, svgs };
 })()`;
 
 export interface DomImage {
@@ -167,5 +167,5 @@ export function parseDomSnapshot(value: unknown) {
       total += size;
     }
   }
-  return { urls, svgs };
+  return { urls, svgs, locals };
 }
