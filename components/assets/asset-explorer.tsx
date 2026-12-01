@@ -244,7 +244,9 @@ export function AssetExplorer() {
               {!canReadAsset(selected) && (
                 <p className="text-sm text-muted">
                   {message(
-                    selected.size === null ? "bodyUnavailable" : "assetTooLarge",
+                    selected.size === null
+                      ? "bodyUnavailable"
+                      : "assetTooLarge",
                   )}
                 </p>
               )}
