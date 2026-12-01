@@ -53,3 +53,7 @@ Verify OFF clears all results, ON scans including ordinary CORS external images,
 ## SVG resolver regression fixture
 
 With the fixture open, scan in Popup and DevTools. Confirm `sprite-arrow-drop-down.svg` and `sprite-sprite-check.svg` show actual graphics even though the source only defines them. Select the visible cross-root `use` icon: confirm the referenced symbol is included in the reconstructed code, root computed color is applied, and no network fetch occurs. Copy/download the reconstructed SVG and open it independently; verify Original SVG still shows the captured source. Verify the missing reference and cyclic definition do not produce exportable variants. Check sharp SVG previews and contrast for dark/light icons. Repeat filter/refresh/stop to check cleanup. This is a manual browser acceptance test, not a claim that it has already run.
+
+## Computed SVG style QA
+
+Scan the synthetic progress-fixture in both Popup and DevTools. Confirm its CSS-only stroke, width, color and opacity are reflected in the reconstructed SVG and that the original source remains separate. With reduced motion off, verify the supported linear numeric opacity animation replays for at most 20 iterations in the image and exported SVG. With reduced motion on, confirm a static snapshot. Test local gradients, unsupported filters, malformed animation values and session cleanup. Actual Chrome acceptance must be recorded separately.

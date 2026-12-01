@@ -1,5 +1,6 @@
 import type { ImageFormat } from "../../types/asset";
 import { MAX_ASSET_BYTES } from "./resource";
+import { safeSvgAnimation } from "./svg-style";
 
 const MIME: Record<ImageFormat, string> = {
   png: "image/png",
@@ -95,6 +96,7 @@ const SVG_ELEMENTS = new Set([
   "mask",
   "pattern",
   "marker",
+  "animate",
 ]);
 const SVG_ATTRIBUTES = new Set([
   "xmlns",
@@ -252,12 +254,17 @@ export function validateStaticSvg(bytes: Uint8Array): boolean {
   }
   const elements = parsed.getElementsByTagName("*");
   if (elements.length > 5000) return false;
+  let animations = 0;
   for (const element of elements) {
     if (
       element.namespaceURI !== "http://www.w3.org/2000/svg" ||
       !SVG_ELEMENTS.has(element.localName)
     ) {
       return false;
+    }
+    if (element.localName === "animate") {
+      if (++animations > 12 || !safeSvgAnimation(element)) return false;
+      continue;
     }
     for (const attr of element.attributes) {
       if (!SVG_ATTRIBUTES.has(attr.name)) return false;

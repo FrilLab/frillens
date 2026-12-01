@@ -21,3 +21,5 @@ After an explicit scan, visible image cards load bounded local thumbnails with a
 ON starts same-origin and ordinary CORS external image previews in the current popup session; OFF clears session data and discards outstanding results. Already-started requests may finish or time out. No additional permission or credentials are used.
 
 Inline SVG inspection also records bounded root color/fill/stroke and measured bounds where available. Reconstructed variants and their original source remain temporary in-memory data subject to the existing combined inline budget. No external sprite references are fetched during resolution.
+
+Inline SVG snapshots may additionally include bounded descendant visual properties and limited numeric animation keyframes. They remain local and temporary; no stylesheet source, private page values, external resources or page execution is collected for this reconstruction.
