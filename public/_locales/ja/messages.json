@@ -8,7 +8,10 @@
   "panelDescription": {
     "message": "フロントエンド描画開発者ツール"
   },
-  "panelStatus": {
-    "message": "初期開発段階です。リソース検査機能はまだ利用できません。"
+  "assetExplorerTitle": {
+    "message": "アセットエクスプローラー"
+  },
+  "assetExplorerStatus": {
+    "message": "アセット検査は今後の機能です。現在はリソースを収集しません。"
   }
 }

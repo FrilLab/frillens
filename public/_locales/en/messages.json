@@ -8,7 +8,10 @@
   "panelDescription": {
     "message": "Frontend rendering developer tools"
   },
-  "panelStatus": {
-    "message": "Development scaffold. Resource inspection is not available yet."
+  "assetExplorerTitle": {
+    "message": "Asset Explorer"
+  },
+  "assetExplorerStatus": {
+    "message": "Asset inspection is planned. This panel does not collect resources yet."
   }
 }

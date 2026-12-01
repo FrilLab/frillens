@@ -8,7 +8,10 @@
   "panelDescription": {
     "message": "프론트엔드 렌더링 개발자 도구"
   },
-  "panelStatus": {
-    "message": "초기 개발 단계입니다. 리소스 검사 기능은 아직 제공되지 않습니다."
+  "assetExplorerTitle": {
+    "message": "에셋 탐색"
+  },
+  "assetExplorerStatus": {
+    "message": "에셋 검사 기능을 개발할 예정입니다. 현재 리소스를 수집하지 않습니다."
   }
 }
