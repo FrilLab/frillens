@@ -7,3 +7,5 @@ Use WXT, strict TypeScript, React, Tailwind CSS, Chrome i18n, Biome, Vitest and 
 The initial scaffold is a DevTools panel only. No host permissions, debugger, content scripts or capture by default. Future capabilities require explicit user initiation, minimal permissions, inspected-tab scope, bounded local data processing and safe text rendering. Never bypass access controls/DRM, collect credentials, execute captured code, or expose private data in logs or exports.
 
 Keep en/ko/ja message keys aligned. Run lint, typecheck, test, build, verify:manifest and zip. Pin Actions to full commit SHAs, follow the FrilLab Engineering Standard, and do not claim store approval or feature completion without evidence. Do not publish or merge without owner approval.
+
+See [roadmap](docs/ROADMAP.md) and [architecture](docs/ARCHITECTURE.md). Keep entrypoints thin, UI in components, pure feature logic in lib, and data contracts in types. Implement Asset Explorer first; add other feature directories only with actual functionality. Treat MIME classification as metadata, not validation or authorization.

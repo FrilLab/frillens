@@ -35,3 +35,5 @@ Built extension: `.output/chrome-mv3`. The scaffold requests no host or privileg
 Inspection must be explicitly initiated, limited to the inspected tab, and local by default. Do not collect credentials, bypass access controls/DRM, or redistribute resources without permission. Export is for authorized debugging only. No store approval or compatibility is claimed.
 
 See [Privacy](PRIVACY.md), [Security](SECURITY.md), [Contributing](CONTRIBUTING.md), [Changelog](CHANGELOG.md), and [MIT license](LICENSE). Related: [FrilCraft](https://github.com/FrilLab/frilcraft) and [Engineering Standard](https://github.com/FrilLab/Engineering-Standard).
+
+[Roadmap](docs/ROADMAP.md) · [Architecture](docs/ARCHITECTURE.md)

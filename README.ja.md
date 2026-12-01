@@ -9,3 +9,5 @@ DOM/CSS、画像、SVG、3D アセット、GLSL/WGSL、WebGL/WebGPU の解析は
 Node.js 22 (22.12 以上) と pnpm 12.21.0 を使用します。`pnpm install --frozen-lockfile` の後、`pnpm dev` を実行してください。検証とビルドについては [英語 README](README.md) を参照してください。
 
 [プライバシー](PRIVACY.md) · [セキュリティ](SECURITY.md) · [コントリビューション](CONTRIBUTING.md) · [MIT ライセンス](LICENSE)
+
+[ロードマップ](docs/ROADMAP.md) · [アーキテクチャ](docs/ARCHITECTURE.md)
