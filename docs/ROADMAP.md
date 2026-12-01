@@ -8,7 +8,9 @@ Single purpose: inspect and debug frontend rendering resources. This roadmap des
 
 - **0.1 — Asset Explorer (P0):** user-initiated inspection in the current DevTools tab; discover images (PNG/JPEG/WebP/AVIF/GIF), SVG and CSS background assets; classify, deduplicate, filter, preview, show available metadata and export authorized assets on request. Add 3D files, textures and font metadata as follow-up work.
 - **0.2 — Element Inspector:** select a page element, inspect DOM/SVG, computed CSS and accessible rules, variables, pseudo-elements, layout and inherited styles. Export a clearly labeled reconstruction rather than claiming original component source.
-- **0.3 — Motion Inspector:** CSS animations/transitions, keyframes, Web Animations API, easing and observable JS animation timing.
+- **0.3 — Motion Inspector:** CSS animations/transitions, duplicate/comma `@keyframes`, Web Animations API timing (`playbackRate`, scroll/view `timelineType`), easing curves, and observable animation matrix:
+  - Supported (read-only): declarative CSS `@keyframes` & transitions, Web Animations API (`Element.getAnimations()`), inline/resolved SVG animations.
+  - Intentionally unsupported without separate security review: arbitrary third-party runtime animation engines (GSAP timelines, custom `requestAnimationFrame` loops, Three.js `AnimationMixer`, Lottie internals), because automatic monkey-patching or private object traversal violates page non-mutation and strict isolation boundaries.
 - **0.4 — Shader Inspector:** GLSL/WGSL source and stage, uniform/binding metadata. Any execution preview requires a separate sandbox and security review.
 - **0.5 — GPU Inspector:** Canvas, WebGL/WebGL2 and WebGPU resource/command diagnostics, draw calls and performance; bounded, explicitly initiated frame recording/replay on authorized test pages.
 - **1.0 — Release:** stability, accessibility, en/ko/ja localization, optional FrilCraft integration, security and policy review, package verification and human-approved store submission.

@@ -64,7 +64,21 @@ Scan the 142×142 synthetic design with gradient, mask, multiply blend and bound
 
 A network URL ending in `wood.svg` must display and save as `wood.svg`, ignoring query strings. ZIP entries preserve safe original names and suffix only collisions (including case-insensitive collisions).
 
-## Automated Chromium & MV3 DevTools verification (`scripts/verify-svg-chromium.mjs`)
+## Automated Chromium & MV3 DevTools E2E suite (`scripts/verify-chromium-e2e.mjs`)
+
+Run after `pnpm build`:
+
+```sh
+pnpm test:e2e
+```
+
+The automated Chromium E2E harness (`scripts/verify-chromium-e2e.mjs`, using synthetic loopback fixtures from `scripts/fixtures/assets.mjs` and `scripts/asset-fixture.mjs`) verifies:
+
+- Direct Chromium pixel decode (`Image.decode()` + `<canvas>`) for 11 positive raster formats (RGB/RGBA/indexed/interlaced PNG, APNG, baseline & EXIF-rotated JPEG, lossy & animated WebP, AVIF, GIF), plus WebCodecs `ImageDecoder` multi-frame progression on APNG/WebP/GIF, WebGL1/WebGL2 shader compile/link/draw pixel output, explicit WebGPU feature detection, and adversarial SVG XSS/network-trap isolation.
+- Live unpacked `.output/chrome-mv3` DevTools extension:
+  - Asset Explorer SHA-256 original file fidelity (`fixture.png`, `wood.svg`), extensionless generic-MIME promotion (`extensionless-png` on `/network.html`), decompression bomb blocking (`bomb.png`), open Shadow DOM / `::marker` / `border-image-source` / same-origin `<iframe>` discovery (`/dom-coverage.html`), complete multi-file `fixture.gltf` package ZIP download containing exact `fixture.bin` and `textures/albedo.png` bytes, `fixture.glb` embedded PNG extraction, and `fixture.ktx2` `Validated payload` verification.
+  - Motion Inspector (`pulse-box`), Shader Inspector (inline + runtime-hook collection + clean hook teardown), GPU Inspector (live polling draw counters + clean hook teardown), and Popup light/dark rendering with `0` console/page errors.
+- Manual desktop Chrome interactive toolbar gesture (`#5`) remains noted separately because Chrome restricts programmatic `activeTab` popup grants without an interactive toolbar click.
 
 Run after `pnpm build`:
 
