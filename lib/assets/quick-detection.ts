@@ -1,0 +1,143 @@
+import { quickObserver } from "./quick-observer";
+
+export type DetectionAction = "status" | "start" | "stop";
+
+export function detectionOrigin(url: string | undefined): string | null {
+  try {
+    const parsed = new URL(url ?? "");
+    return ["http:", "https:"].includes(parsed.protocol) &&
+      !parsed.username &&
+      !parsed.password
+      ? parsed.origin
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function detectionKey(tabId: number): string {
+  return `quick-detection:${tabId}`;
+}
+
+// Only intent is stored in the trusted, browser-session storage area.
+export function createQuickDetectionController() {
+  const pending = new Map<number, Promise<unknown>>();
+
+  function queue<T>(tabId: number, job: () => Promise<T>): Promise<T> {
+    const previous = pending.get(tabId) ?? Promise.resolve();
+    const next = previous.catch(() => {}).then(job);
+    pending.set(tabId, next);
+    const cleanup = () => {
+      if (pending.get(tabId) === next) pending.delete(tabId);
+    };
+    void next.then(cleanup, cleanup);
+    return next;
+  }
+
+  async function savedOrigin(tabId: number): Promise<string | null> {
+    const key = detectionKey(tabId);
+    const result = await chrome.storage.session.get(key);
+    const value = result[key];
+    return typeof value === "string" && detectionOrigin(value) === value
+      ? value
+      : null;
+  }
+
+  async function remove(tabId: number) {
+    await chrome.storage.session.remove(detectionKey(tabId));
+  }
+
+  async function inject(
+    tabId: number,
+    origin: string,
+    action: "start" | "stop",
+  ) {
+    try {
+      const results = await chrome.scripting.executeScript({
+        target: { tabId },
+        world: "ISOLATED",
+        func: quickObserver,
+        args: [action, origin],
+      });
+      return results[0]?.result === true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function reconcile(tabId: number, action: DetectionAction) {
+    const previous = await savedOrigin(tabId);
+    const tab = await chrome.tabs.get(tabId).catch(() => undefined);
+    const origin = detectionOrigin(tab?.url);
+    if (action === "stop") {
+      await remove(tabId);
+      if (previous) await inject(tabId, previous, "stop");
+      return false;
+    }
+    if (!origin || (action === "start" && !tab?.active)) {
+      await remove(tabId);
+      if (previous) await inject(tabId, previous, "stop");
+      return false;
+    }
+    if (action === "status" && previous !== origin) {
+      if (previous) {
+        await remove(tabId);
+        await inject(tabId, previous, "stop");
+      }
+      return false;
+    }
+    if (previous && previous !== origin) {
+      await remove(tabId);
+      await inject(tabId, previous, "stop");
+    }
+    if (!(await inject(tabId, origin, "start"))) {
+      // Restricted pages and lost activeTab grants are not silently retried.
+      await remove(tabId);
+      return false;
+    }
+    await chrome.storage.session.set({ [detectionKey(tabId)]: origin });
+    return true;
+  }
+
+  return {
+    request(tabId: number, action: DetectionAction) {
+      return queue(tabId, () => reconcile(tabId, action));
+    },
+    updated(tabId: number, change: chrome.tabs.OnUpdatedInfo) {
+      if (change.status !== "complete" && !change.url) return Promise.resolve();
+      return queue(tabId, async () => {
+        if (!(await savedOrigin(tabId))) return;
+        // A new same-origin document can inherit the existing activeTab grant;
+        // cross-origin navigation must never acquire a new grant automatically.
+        if (change.status === "complete") {
+          await reconcile(tabId, "status");
+        } else {
+          const previous = await savedOrigin(tabId);
+          if (detectionOrigin(change.url) !== previous) {
+            await remove(tabId);
+            if (previous) await inject(tabId, previous, "stop");
+          }
+        }
+      });
+    },
+    removed(tabId: number) {
+      return queue(tabId, () => remove(tabId));
+    },
+  };
+}
+
+export async function requestQuickDetection(
+  tabId: number,
+  action: DetectionAction,
+): Promise<boolean> {
+  const result: unknown = await chrome.runtime.sendMessage({
+    type: "frillens-quick-detection",
+    tabId,
+    action,
+  });
+  return (
+    typeof result === "object" &&
+    result !== null &&
+    (result as { enabled?: unknown }).enabled === true
+  );
+}

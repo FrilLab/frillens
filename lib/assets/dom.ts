@@ -21,6 +21,7 @@ export function collectDocumentAssets(
     maxNodeStylesPerSvg: number;
     maxNodeStylesPerScan: number;
   },
+  includeObservedHistory = false,
 ) {
   const urls: {
     url: string;
@@ -318,6 +319,18 @@ export function collectDocumentAssets(
       backgrounds(element, null);
       backgrounds(element, "::before");
       backgrounds(element, "::after");
+    }
+  }
+  if (includeObservedHistory) {
+    const scope = globalThis as typeof globalThis & {
+      __frillensQuickObservationV1?: { urls: Set<string> };
+    };
+    const observed = scope.__frillensQuickObservationV1?.urls;
+    if (observed instanceof Set) {
+      for (const url of observed) {
+        if (urls.length >= 200) break;
+        if (typeof url === "string") add(url, "dom");
+      }
     }
   }
   return { urls, svgs, svgHints, origin: location.origin };

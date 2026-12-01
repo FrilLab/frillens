@@ -10,6 +10,7 @@ import {
   type PopupInspectionState,
   type PopupSession,
 } from "../../lib/assets/popup";
+import { requestQuickDetection } from "../../lib/assets/quick-detection";
 import { canReadAsset } from "../../lib/assets/resource";
 import { SVG_BUDGETS } from "../../lib/assets/svg/types";
 import { MAX_BATCH_FILES } from "../../lib/assets/zip";
@@ -55,6 +56,7 @@ export function QuickPopup() {
   });
   const [busy, setBusy] = useState(false);
   const [enabled, setEnabled] = useState(false);
+  const [controlBusy, setControlBusy] = useState(true);
   const [filter, setFilter] = useState<QuickFilter>("all");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -73,6 +75,8 @@ export function QuickPopup() {
   const previewUrl = useRef<string | null>(null);
   const revision = useRef(0);
   const scanRevision = useRef(0);
+  const controlRevision = useRef(0);
+  const tabIdRef = useRef<number | null>(null);
 
   function resetPreview() {
     revision.current += 1;
@@ -90,7 +94,9 @@ export function QuickPopup() {
   }
 
   useEffect(() => {
+    let disposed = false;
     const instance = createPopupSession((next) => {
+      if (disposed) return;
       setState(next);
       if (!next.scanned) {
         revision.current += 1;
@@ -109,8 +115,60 @@ export function QuickPopup() {
       }
     });
     session.current = instance;
-    void instance.getTabHost().catch(() => {});
+    async function sync() {
+      const current = ++controlRevision.current;
+      const scan = ++scanRevision.current;
+      setControlBusy(true);
+      setBusy(true);
+      try {
+        const [tab] = await chrome.tabs.query({
+          active: true,
+          currentWindow: true,
+        });
+        if (disposed || current !== controlRevision.current) return;
+        tabIdRef.current = tab?.id ?? null;
+        const host = await instance.getTabHost();
+        if (disposed || current !== controlRevision.current) return;
+        const active =
+          host.supported && tab?.id !== undefined
+            ? await requestQuickDetection(tab.id, "status")
+            : false;
+        if (disposed || current !== controlRevision.current) return;
+        setEnabled(active);
+        setControlBusy(false);
+        if (active && tab?.id !== undefined) {
+          await instance.inspect(true, tab.id);
+        }
+      } catch {
+        if (!disposed && current === controlRevision.current) setEnabled(false);
+      } finally {
+        if (!disposed && current === controlRevision.current) {
+          setControlBusy(false);
+        }
+        if (!disposed && scan === scanRevision.current) setBusy(false);
+      }
+    }
+
+    function updated(tabId: number, change: chrome.tabs.OnUpdatedInfo) {
+      if (tabIdRef.current !== tabId) return;
+      if (change.status === "loading" || change.url) {
+        controlRevision.current += 1;
+        scanRevision.current += 1;
+        setControlBusy(true);
+        instance.clear();
+      }
+      if (change.status === "complete" || (change.url && !change.status)) {
+        void sync();
+      }
+    }
+
+    chrome.tabs.onUpdated.addListener(updated);
+    void sync();
     return () => {
+      disposed = true;
+      controlRevision.current += 1;
+      scanRevision.current += 1;
+      chrome.tabs.onUpdated.removeListener(updated);
       if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
       previewUrl.current = null;
       instance.dispose();
@@ -131,28 +189,64 @@ export function QuickPopup() {
   );
 
   async function runInspect() {
-    if (!session.current) return;
+    const instance = session.current;
+    const tabId = tabIdRef.current;
+    if (!instance || tabId === null) return;
     const current = ++scanRevision.current;
+    const control = ++controlRevision.current;
     resetPreview();
     setBatchIds([]);
     setBusy(true);
+    setControlBusy(true);
     try {
-      await session.current.inspect(true);
+      const active = await requestQuickDetection(tabId, "status");
+      if (control !== controlRevision.current) return;
+      setEnabled(active);
+      setControlBusy(false);
+      if (active) await instance.inspect(true, tabId);
+      else instance.clear();
+    } catch {
+      if (control === controlRevision.current) {
+        setEnabled(false);
+        instance.clear();
+      }
     } finally {
+      if (control === controlRevision.current) setControlBusy(false);
       if (scanRevision.current === current) setBusy(false);
     }
   }
 
-  function toggleDetection(next: boolean) {
-    setEnabled(next);
-    if (next) {
-      void runInspect();
-    } else {
-      scanRevision.current += 1;
-      setBusy(false);
+  async function toggleDetection(next: boolean) {
+    const instance = session.current;
+    const tabId = tabIdRef.current;
+    if (!instance || tabId === null) return;
+    const control = ++controlRevision.current;
+    const scan = ++scanRevision.current;
+    setControlBusy(true);
+    setBusy(next);
+    if (!next) {
+      setEnabled(false);
       resetPreview();
       setBatchIds([]);
-      session.current?.clear();
+      instance.clear();
+    }
+    try {
+      const active = await requestQuickDetection(
+        tabId,
+        next ? "start" : "stop",
+      );
+      if (control !== controlRevision.current) return;
+      setEnabled(active);
+      setControlBusy(false);
+      if (active) await instance.inspect(true, tabId);
+    } catch {
+      if (control === controlRevision.current) {
+        setEnabled(false);
+        instance.clear();
+      }
+    } finally {
+      if (control === controlRevision.current) setControlBusy(false);
+      if (scan === scanRevision.current) setBusy(false);
     }
   }
 
@@ -251,7 +345,7 @@ export function QuickPopup() {
             className="size-7"
             aria-label={msg("popupRefresh")}
             title={msg("popupRefresh")}
-            disabled={!enabled || busy || !state.supported}
+            disabled={!enabled || busy || controlBusy || !state.supported}
             onClick={() => void runInspect()}
           >
             <RefreshCw
@@ -266,8 +360,8 @@ export function QuickPopup() {
           <Switch
             aria-label={msg("popupDetection")}
             checked={enabled}
-            disabled={!state.supported}
-            onCheckedChange={toggleDetection}
+            disabled={controlBusy || !state.supported}
+            onCheckedChange={(next) => void toggleDetection(next)}
           />
         </div>
       </header>

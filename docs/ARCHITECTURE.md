@@ -65,10 +65,14 @@ Popup and DevTools share `collectDocumentAssets` (`lib/assets/dom.ts`). Start pe
 - `lib/gpu/`, `components/gpu/`: read-only canvas & API detection, rAF cadence timing, and explicit reversible draw/resource counter capture.
 - `scripts/asset-fixture.mjs`: synthetic loopback fixture. See `docs/ASSET_TESTING.md`.
 
-DevTools views clean up on navigation/stop/unmount and never call DevTools-only APIs from Popup. Permissions are strictly `activeTab` and `scripting` with zero host permissions or dependencies.
+DevTools views clean up on navigation/stop/unmount and never call DevTools-only APIs from Popup. Permissions are `activeTab`, `scripting` and `storage` with zero host permissions.
 
 Quick Mode visual results use bounded lazy thumbnail jobs and update asset metadata after validated reads. External preview requests are initiated by the ON switch, scoped to the current scan and subject to normal CORS. The DevTools adapter still reads recorded response bodies without replaying requests.
 
 ## Shared SVG pipeline & limits
 
 Both Popup and DevTools use `lib/assets/svg/` (`parse.ts`, `styles.ts`, `animation.ts`, `security.ts`, `preview.ts`, `resolver.ts`, `export.ts`, `types.ts`), share per-session read caching, and clean up Blob URLs and stale state on refresh, filter changes, OFF/Stop, navigation, and disposal. See [security policy](../SECURITY.md) and [FrilLab DESIGN.md](https://github.com/FrilLab/.github/blob/main/DESIGN.md).
+
+## Tab-scoped Quick Mode
+
+`entrypoints/background.ts` registers event-driven tab/message listeners; `quick-detection.ts` serializes per-tab state transitions in trusted storage.session. `quick-observer.ts` is a self-contained isolated-world injection, storing bounded image URLs in document memory and cleaning timers/listeners/observers on OFF/pagehide/30-minute expiry. Popup opening restores intent, renews observation and merges historical image URLs into the current bounded DOM snapshot. No background body reads, no automatic cross-origin grants, no Shader/GPU instrumentation. Current inline SVG and CSS are read on demand via the existing pipeline. DevTools does not consume the Quick Mode URL history.

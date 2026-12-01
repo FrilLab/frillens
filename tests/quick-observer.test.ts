@@ -1,0 +1,70 @@
+import { JSDOM } from "jsdom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { quickObserver } from "../lib/assets/quick-observer";
+
+describe("isolated document URL observer", () => {
+  let dom: JSDOM;
+  const origin = "https://example.test";
+  const scope = globalThis as typeof globalThis & {
+    __frillensQuickObservationV1?: { urls: Set<string> };
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    dom = new JSDOM(
+      '<img src="/initial.png"><video poster="/poster.webp"></video>',
+      { url: origin },
+    );
+    for (const key of [
+      "window",
+      "document",
+      "location",
+      "NodeFilter",
+      "HTMLImageElement",
+      "HTMLVideoElement",
+      "MutationObserver",
+    ] as const) {
+      vi.stubGlobal(key, key === "window" ? dom.window : dom.window[key]);
+    }
+    vi.stubGlobal("PerformanceObserver", undefined);
+  });
+
+  afterEach(() => {
+    quickObserver("stop", origin);
+    dom.window.close();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("retains previously observed image URLs and stops without fetching", () => {
+    expect(quickObserver("start", origin)).toBe(true);
+    expect(scope.__frillensQuickObservationV1?.urls).toEqual(
+      new Set([`${origin}/initial.png`, `${origin}/poster.webp`]),
+    );
+    const img = document.createElement("img");
+    img.src = "/later.jpg";
+    document.body.append(img);
+    img.dispatchEvent(new dom.window.Event("load"));
+    img.remove();
+    expect(
+      scope.__frillensQuickObservationV1?.urls.has(`${origin}/later.jpg`),
+    ).toBe(true);
+    expect(quickObserver("start", origin)).toBe(true);
+    expect(quickObserver("stop", origin)).toBe(true);
+    expect(scope.__frillensQuickObservationV1).toBeUndefined();
+  });
+
+  it("does not observe a different origin and expires cleanly", () => {
+    expect(quickObserver("start", "https://other.test")).toBe(false);
+    expect(scope.__frillensQuickObservationV1).toBeUndefined();
+    expect(quickObserver("start", origin)).toBe(true);
+    vi.advanceTimersByTime(30 * 60 * 1000);
+    expect(scope.__frillensQuickObservationV1).toBeUndefined();
+  });
+
+  it("clears on pagehide", () => {
+    quickObserver("start", origin);
+    window.dispatchEvent(new dom.window.Event("pagehide"));
+    expect(scope.__frillensQuickObservationV1).toBeUndefined();
+  });
+});

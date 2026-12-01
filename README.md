@@ -32,7 +32,7 @@ pnpm verify:manifest
 pnpm zip
 ```
 
-Built extension: `.output/chrome-mv3`. The extension uses only `activeTab` and `scripting` permissions (no host permissions, no `debugger`, no background scripts, no content scripts) and performs no telemetry or upload of inspected data. Popup preview reads may issue bounded image requests as described below.
+Built extension: `.output/chrome-mv3`. The extension uses `activeTab`, `scripting` and `storage` (no host permissions, no `debugger`, no manifest content scripts; event-driven Quick Mode worker) and performs no telemetry or upload of inspected data. Popup preview reads may issue bounded image requests as described below.
 
 ## Scope and privacy
 
@@ -65,8 +65,10 @@ Run `pnpm fixture` for the [real Chrome test checklist](docs/ASSET_TESTING.md).
 
 ### Visual Quick Mode
 
-Open the toolbar popup and switch **ON**. Visible results display thumbnails; select one for its original preview, SVG source or download. Extensionless URLs remain candidates until actual content confirms the type. External previews also start with the explicit ON action; normal CORS still applies, so some images remain inaccessible. No new browser permissions are requested. Use DevTools for recorded responses and deeper analysis.
+Open the toolbar popup and switch **ON**. Visible results display thumbnails; select one for its original preview, SVG source or download. Extensionless URLs remain candidates until actual content confirms the type. External previews also start with the explicit ON action; normal CORS still applies, so some images remain inaccessible. Only browser-session tab/origin intent is stored. Use DevTools for recorded responses and deeper analysis.
 
 The selection checkbox selects visible readable assets (up to 20) or clears the selection. Changing the asset filter or search clears selection and detail preview. Click **Download** once to build and download the selected ZIP (up to 25 MiB).
 
 Inline SVG sprites are split into standalone icons where needed, and document-dependent references, computed styles, `currentColor`, CSS variables, and bounded linear WAAPI animations are reconstructed while keeping original captured markup separately inspectable. Ordinary standalone SVGs render natively without unnecessary reconstruction. External sprite URLs are never fetched automatically.
+
+Quick Mode ON survives closing the popup and same-origin reloads while the activeTab grant remains valid. A bounded isolated observer collects image URL metadata only, not response bodies, for a 30-minute document window. Reopen or Refresh to renew; OFF and cross-origin navigation stop detection. Current CSS backgrounds and inline SVG are rescanned on opening/Refresh. DevTools must be open when recorded response bodies are needed; missing bodies are not recovered by background detection.

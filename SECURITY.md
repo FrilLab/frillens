@@ -6,7 +6,7 @@ Use [private vulnerability reporting](https://github.com/FrilLab/frillens/securi
 
 ## Security boundary
 
-- No broad host access, debugger permission, content scripts or persistent background collection in Asset Explorer.
+- No broad host access, debugger permission, manifest content scripts or background response-body collection in Asset Explorer. Quick Mode opt-in is tab/origin scoped with an isolated-world bounded URL observer.
 - Inspection must be explicitly initiated, scoped to the inspected tab, bounded in size and duration, and stopped on navigation or close as applicable.
 - Treat inspected page data as untrusted. Render source as text; do not execute captured code or remote code in extension contexts.
 - Do not collect cookies, authorization headers, passwords, session tokens, private request bodies or unrelated browsing history.
@@ -26,7 +26,7 @@ See [PRIVACY.md](PRIVACY.md).
 
 ## DOM discovery controls
 
-- Fixed bundled read-only expression (`collectDocumentAssets`), no interpolation of page data or user code, no page event hooks, no persistent injection. The page context can be hostile; validate every returned field and bound result sizes before use.
+- Fixed bundled read-only expression (`collectDocumentAssets`), no interpolation of page data or user code, no page API monkey patches. Quick Mode may install the explicit opt-in isolated-world URL observer described below. The page context can be hostile; validate every returned field and bound result sizes before use.
 - Top document only, maximum 3,000 scanned elements, 200 URL candidates and 60 inline SVG candidates per scan. Inline SVGs are bounded to 256 KiB per item and 2 MiB per session, rendered via isolated Blob `<img>` and shown as plain text, never extension HTML.
 - No form values, cookies, credentials or whole-document HTML capture. DevTools performs no DOM/CSS URL replay or remote loading of previews. DOM URL references without an available recorded response are metadata only. No new host or debugger permissions.
 
@@ -38,13 +38,17 @@ See [PRIVACY.md](PRIVACY.md).
 - GLB/glTF: bounded structural metadata parsing, version/length/chunk/index/buffer checks, no renderer or external URI fetch. This is not complete glTF schema validation.
 - KTX2/HDR textures: header-only dimension/format parsing, bounded to 5 MiB; no GPU decompression.
 - Element inspector: fixed read-only expression, bounded allowlisted visual properties, custom properties, parent inherited styles, and matching declarations, no input values, text or URL-bearing styles. Code is rendered as text; no automatic execution or original source recovery.
-- Quick Mode popup: uses `activeTab` and `scripting` permissions only upon explicit user initiation on HTTP/HTTPS pages. Same-origin resources are read with `credentials: "omit"` after explicit scan or selection/export; external previews require the explicit ON action and ordinary CORS (see below).
+- Quick Mode popup: uses `activeTab` and `scripting` upon explicit user initiation on HTTP/HTTPS pages. Same-origin resources are read with `credentials: "omit"` after explicit scan or selection/export; external previews require the explicit ON action and ordinary CORS (see below).
 - Motion inspector: read-only CSS/WAAPI inspection via `getAnimations()` and accessible stylesheets; no page mutation.
 - Shader inspector: MIME/path-hinted network shaders and `<script>` shader tags parsed as bounded plain text (up to 256 KiB each / 2 MiB session); optional page-scoped runtime `shaderSource`/`createShaderModule` hook is off by default, explicitly initiated, 2-minute TTL, reversible, and uninstalled on stop/navigation.
 - GPU inspector: read-only canvas scan never creates rendering contexts; optional rAF timing measures main-thread cadence only; opt-in draw/resource counter capture is explicitly initiated, 15s / 120-frame cap, reversible, and uninstalled on stop/navigation without copying buffer/texture bytes.
 
 ## Visual Popup preview controls
 
-Thumbnail reads are user-initiated by ON and limited to visible items with two concurrent thumbnail jobs, the existing body-size limits, and reduced raster thumbnails. Original SVG is validated before rendering, never injected as markup. External image requests are a explicit session ON action, obey normal page CORS, omit credentials and referrers, reject redirects and are restricted to observed URLs from the inspected document. No permission changes. Actual browser verification of CORS, lifecycle and preview failure cases is required.
+Thumbnail reads are user-initiated by ON and limited to visible items with two concurrent thumbnail jobs, the existing body-size limits, and reduced raster thumbnails. Original SVG is validated before rendering, never injected as markup. External image requests are a explicit session ON action, obey normal page CORS, omit credentials and referrers, reject redirects and are restricted to observed URLs from the inspected document. The `storage` permission is used only for trusted session opt-in state. Actual browser verification of CORS, lifecycle and preview failure cases is required.
 
 SVG security policy uses locally bundled `dompurify` and `css-tree` alongside explicit checks for DTD/XXE, non-XML processing instructions, `<script>`, `on*` handlers, `<foreignObject>`, `xml:base`, unsafe namespaces, external `url(...)`/`href`/`@import`/`@font-face`, CSS escape sequences, unsafe `<animate>`/`<set>` targets or event timings, and reference cycles/expansion (`10,000` node expansion, `10,000` elements, `128` depth, `64` filters, `512` filter primitives, `1 MiB` embedded raster data). Non-reconstructed standalone SVGs preserve original bytes and safe leaf filenames when passing export policy.
+
+## Tab-scoped Quick Mode observation
+
+A user ON action grants current-tab access through activeTab; trusted storage.session retains only tab ID and approved origin, not asset URLs or bytes. The event-driven MV3 worker handles same-origin document completion, tab closure and origin changes, and accepts control messages only from its own Popup. No host permissions or webRequest. The isolated observer uses bounded DOM image/poster scans, image load events and image Resource Timing entries, retaining at most 200 HTTP(S) URLs / 512 KiB of URL characters per document. It never fetches or reads response bodies. OFF, pagehide and a 30-minute per-document expiry clear observers and URL memory; reopening/refreshing an enabled Popup renews an expired window. Cross-origin navigation or failed injection disables intent; no automatic grant acquisition. Current CSS and inline SVG are rescanned only in Popup. DevTools recorded-body policy and explicit Shader/GPU hooks are unchanged.

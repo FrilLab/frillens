@@ -1,0 +1,117 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createQuickDetectionController,
+  detectionKey,
+  detectionOrigin,
+} from "../lib/assets/quick-detection";
+
+describe("tab-scoped detection intent", () => {
+  const storage = new Map<string, unknown>();
+  const tabs = new Map<number, { url?: string; active: boolean }>();
+  const inject = vi.fn(async () => [{ result: true }]);
+
+  beforeEach(() => {
+    storage.clear();
+    tabs.clear();
+    tabs.set(1, { url: "https://example.test/first", active: true });
+    tabs.set(2, { url: "https://other.test/", active: true });
+    inject.mockReset();
+    inject.mockResolvedValue([{ result: true }]);
+    vi.stubGlobal("chrome", {
+      tabs: {
+        get: vi.fn(async (id: number) => tabs.get(id)),
+      },
+      storage: {
+        session: {
+          get: vi.fn(async (key: string) => ({ [key]: storage.get(key) })),
+          set: vi.fn(async (values: Record<string, unknown>) => {
+            for (const [key, value] of Object.entries(values)) {
+              storage.set(key, value);
+            }
+          }),
+          remove: vi.fn(async (key: string) => {
+            storage.delete(key);
+          }),
+        },
+      },
+      scripting: { executeScript: inject },
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("validates origins without retaining paths or query strings", () => {
+    expect(detectionOrigin("https://example.test/a?private=1")).toBe(
+      "https://example.test",
+    );
+    expect(detectionOrigin("chrome://settings")).toBeNull();
+    expect(detectionOrigin("https://user:secret@example.test/")).toBeNull();
+  });
+
+  it("restores ON after controller restart without enabling another tab", async () => {
+    const controller = createQuickDetectionController();
+    expect(await controller.request(1, "start")).toBe(true);
+    expect(storage.get(detectionKey(1))).toBe("https://example.test");
+    const restarted = createQuickDetectionController();
+    expect(await restarted.request(1, "status")).toBe(true);
+    expect(await restarted.request(2, "status")).toBe(false);
+    expect(inject).toHaveBeenCalledTimes(2);
+    expect(inject).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        target: { tabId: 1 },
+        world: "ISOLATED",
+        args: ["start", "https://example.test"],
+      }),
+    );
+  });
+
+  it("restarts on same-origin completion but clears on cross-origin navigation", async () => {
+    const controller = createQuickDetectionController();
+    await controller.request(1, "start");
+    tabs.set(1, { url: "https://example.test/second", active: false });
+    await controller.updated(1, { status: "complete" });
+    expect(inject).toHaveBeenCalledTimes(2);
+    tabs.set(1, { url: "https://other.test/", active: false });
+    await controller.updated(1, { status: "complete" });
+    expect(storage.has(detectionKey(1))).toBe(false);
+    expect(inject).toHaveBeenLastCalledWith(
+      expect.objectContaining({ args: ["stop", "https://example.test"] }),
+    );
+    expect(await controller.request(1, "status")).toBe(false);
+    expect(inject).toHaveBeenCalledTimes(3);
+  });
+
+  it("serializes delayed ON and OFF and never leaves enabled intent", async () => {
+    const controller = createQuickDetectionController();
+    let finish: (() => void) | undefined;
+    inject.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve([{ result: true }]);
+        }),
+    );
+    const start = controller.request(1, "start");
+    const stop = controller.request(1, "stop");
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    finish?.();
+    expect(await start).toBe(true);
+    expect(await stop).toBe(false);
+    expect(storage.has(detectionKey(1))).toBe(false);
+    expect(inject).toHaveBeenLastCalledWith(
+      expect.objectContaining({ args: ["stop", "https://example.test"] }),
+    );
+  });
+
+  it("clears intent on a failed grant and tab removal", async () => {
+    const controller = createQuickDetectionController();
+    await controller.request(1, "start");
+    inject.mockRejectedValueOnce(new Error("Cannot access contents"));
+    await controller.updated(1, { status: "complete" });
+    expect(storage.has(detectionKey(1))).toBe(false);
+    await controller.request(2, "start");
+    await controller.removed(2);
+    expect(storage.has(detectionKey(2))).toBe(false);
+  });
+});
