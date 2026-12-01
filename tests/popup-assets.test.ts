@@ -129,9 +129,7 @@ describe("Quick Mode popup session", () => {
     expect(current?.assets).toHaveLength(4);
 
     const sameOrigin = current?.assets.find((a) => a.name === "logo.png");
-    const crossOrigin = current?.assets.find(
-      (a) => a.name === "remote.png",
-    );
+    const crossOrigin = current?.assets.find((a) => a.name === "remote.png");
     const dataAsset = current?.assets.find((a) => a.sources.includes("data"));
     const inlineSvg = current?.assets.find((a) => a.sources.includes("inline"));
 

@@ -215,7 +215,10 @@ function applyNodeStyles(root: Element, nodes: SvgNodeStyle[]) {
   for (const node of nodes) {
     const element = elements[node.index];
     if (!element || element.localName !== node.tag) continue;
-    if (element.localName === "filter" || FILTER_PRIMITIVES.has(element.localName)) {
+    if (
+      element.localName === "filter" ||
+      FILTER_PRIMITIVES.has(element.localName)
+    ) {
       continue;
     }
     const values = node.values;

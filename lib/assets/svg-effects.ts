@@ -107,9 +107,7 @@ export function safeFilterAttribute(
     case "flood-opacity":
       return numbers(value, 0, 1, 1);
     case "flood-color":
-      return /^(?:#[0-9a-f]{3,8}|[a-z]+|rgba?\([0-9.,% /+-]+\))$/i.test(
-        value,
-      );
+      return /^(?:#[0-9a-f]{3,8}|[a-z]+|rgba?\([0-9.,% /+-]+\))$/i.test(value);
     case "type":
       return (
         tag === "feColorMatrix" &&
@@ -140,7 +138,9 @@ export function safeFilterElement(element: Element): boolean {
     if (
       !["svg", "defs", "g"].includes(element.parentElement?.localName ?? "") ||
       element.children.length > 24 ||
-      [...element.children].some((child) => !FILTER_PRIMITIVES.has(child.localName))
+      [...element.children].some(
+        (child) => !FILTER_PRIMITIVES.has(child.localName),
+      )
     ) {
       return false;
     }
@@ -152,7 +152,10 @@ export function safeFilterElement(element: Element): boolean {
   if (tag !== "filter" && tag !== "feMerge" && element.children.length) {
     return false;
   }
-  if (tag === "feMerge" && [...element.children].some((child) => child.localName !== "feMergeNode")) {
+  if (
+    tag === "feMerge" &&
+    [...element.children].some((child) => child.localName !== "feMergeNode")
+  ) {
     return false;
   }
   const filter = tag === "filter" ? element : element.closest("filter");
