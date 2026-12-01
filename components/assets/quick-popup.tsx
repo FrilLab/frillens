@@ -455,7 +455,7 @@ export function QuickPopup() {
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={!preview || previewError || !dimensions}
+                  disabled={!preview || !!previewError || !dimensions}
                   onClick={() => {
                     if (preview) {
                       saveBlobUrl(preview, downloadName || selected.name);
