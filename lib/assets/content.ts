@@ -70,8 +70,7 @@ export function matchesRasterSignature(
   }
 }
 
-// A deliberately narrow static SVG subset. Never inject captured markup into
-// the extension DOM. Unsupported SVGs stay visible as metadata only.
+// Static SVG presentation subset. Never inject captured markup into the DOM.
 const SVG_ELEMENTS = new Set([
   "svg",
   "g",

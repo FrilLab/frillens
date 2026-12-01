@@ -470,7 +470,6 @@ export function QuickPopup() {
           )}
         </>
       )}
-
     </main>
   );
 }
