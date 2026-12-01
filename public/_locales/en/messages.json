@@ -313,5 +313,71 @@
   },
   "inheritedCss": {
     "message": "Inherited parent styles"
+  },
+  "motionTitle": {
+    "message": "Motion Inspector"
+  },
+  "motionInspectSelected": {
+    "message": "Inspect $0"
+  },
+  "motionScanDocument": {
+    "message": "Scan document"
+  },
+  "motionHint": {
+    "message": "Inspect CSS animations, transitions, keyframes, and Web Animations API timing without mutating the page."
+  },
+  "motionUnavailable": {
+    "message": "No supported selected element or document animation data available."
+  },
+  "motionSummary": {
+    "message": "Animations: $1"
+  },
+  "motionTransitionCount": {
+    "message": "Transitions: $1"
+  },
+  "motionReducedOn": {
+    "message": "prefers-reduced-motion: reduce"
+  },
+  "motionReducedOff": {
+    "message": "prefers-reduced-motion: no-preference"
+  },
+  "motionEmpty": {
+    "message": "No active CSS/WAAPI animations or transitions found in this scope."
+  },
+  "motionTransitionsTitle": {
+    "message": "Declared CSS transitions"
+  },
+  "motionSelectAnimation": {
+    "message": "Select an animation to inspect timing and keyframes."
+  },
+  "motionEasingLabel": {
+    "message": "Timing function"
+  },
+  "motionDelay": {
+    "message": "Delay"
+  },
+  "motionDuration": {
+    "message": "Duration"
+  },
+  "motionIterations": {
+    "message": "Iterations"
+  },
+  "motionDirection": {
+    "message": "Direction"
+  },
+  "motionFillMode": {
+    "message": "Fill mode"
+  },
+  "motionCurrentTime": {
+    "message": "Current time"
+  },
+  "motionKeyframes": {
+    "message": "Keyframes"
+  },
+  "motionReconstructedCss": {
+    "message": "Reconstructed animation CSS"
+  },
+  "motionNotice": {
+    "message": "Read-only inspection of browser-native CSS/WAAPI animations. Imperative JS/GSAP loops and cross-origin @keyframes rules are outside scope."
   }
 }
