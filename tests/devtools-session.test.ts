@@ -1,3 +1,4 @@
+import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createInspectionSession } from "../lib/assets/devtools";
 import type { Asset } from "../types/asset";
@@ -10,6 +11,11 @@ describe("DevTools asset inspection session", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    const dom = new JSDOM("<!doctype html><html><body></body></html>");
+    vi.stubGlobal("window", dom.window);
+    vi.stubGlobal("document", dom.window.document);
+    vi.stubGlobal("DOMParser", dom.window.DOMParser);
+    vi.stubGlobal("XMLSerializer", dom.window.XMLSerializer);
     evalMock = vi.fn();
     harMock = vi.fn();
     vi.stubGlobal("chrome", {
@@ -113,6 +119,79 @@ describe("DevTools asset inspection session", () => {
     for (const fn of navListeners) fn();
     expect(active).toBe(false);
     expect(assets).toHaveLength(0);
+    session.dispose();
+  });
+
+  it("reads network SVGs with unknown HAR size, ambiguous MIME, BOM, and missing body diagnostics", async () => {
+    const timeOrigin = 1_700_000_000_000;
+    evalMock.mockImplementation(
+      (expr: string, cb: (r: unknown, e: unknown) => void) => {
+        if (expr.includes("timeOrigin")) {
+          cb({ timeOrigin }, undefined);
+        } else {
+          cb({ urls: [], svgs: [] }, undefined);
+        }
+      },
+    );
+    harMock.mockImplementation((cb: (log: { entries: unknown[] }) => void) => {
+      cb({
+        entries: [
+          {
+            request: {
+              method: "GET",
+              url: "https://example.test/wood.svg?fixture=1",
+            },
+            response: {
+              status: 200,
+              content: { mimeType: "text/plain" },
+            },
+            startedDateTime: new Date(timeOrigin).toISOString(),
+            getContent: (fn: (c: string, e: string) => void) =>
+              fn(
+                '\uFEFF<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#db963b"/></svg>',
+                "",
+              ),
+          },
+          {
+            request: {
+              method: "GET",
+              url: "https://example.test/evicted.svg",
+            },
+            response: {
+              status: 200,
+              content: { mimeType: "image/svg+xml" },
+            },
+            startedDateTime: new Date(timeOrigin).toISOString(),
+            getContent: (fn: (c: string, e: string) => void) => fn("", ""),
+          },
+        ],
+      });
+    });
+
+    let assets: Asset[] = [];
+    const session = createInspectionSession(
+      (list) => {
+        assets = list;
+      },
+      () => {},
+    );
+    session.start();
+    expect(assets).toHaveLength(2);
+    const wood = assets[0];
+    const evicted = assets[1];
+    expect(wood?.name).toBe("wood.svg");
+    expect(wood?.readable).toBe(true);
+    if (!wood || !evicted) throw new Error("missing expected assets");
+
+    const blob = await session.read(wood);
+    expect(blob.type).toBe("image/svg+xml");
+    // Cached read does not throw and updates size cleanly.
+    expect(assets[0]?.size).toBe(blob.size);
+    expect(assets[0]?.status).toBe("ready");
+
+    await expect(session.read(evicted)).rejects.toThrow("unavailable");
+    expect(assets[1]?.status).toBe("source_unavailable");
+    expect(assets[1]?.diagnostic?.stage).toBe("response_availability");
     session.dispose();
   });
 

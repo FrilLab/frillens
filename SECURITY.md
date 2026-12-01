@@ -17,16 +17,17 @@ See [PRIVACY.md](PRIVACY.md).
 
 ## Asset Explorer controls
 
-- Network bodies are accepted only for supported image MIME types from successful HTTP(S) GET requests, excluding partial responses and URLs containing embedded credentials. In DevTools, DOM URL-only candidates are metadata inferred from known image extensions and never fetched.
+- Network bodies are accepted for supported image MIME types (plus ambiguous `text/plain`, `application/xml`, `text/xml`, `application/octet-stream`, or empty MIME on `.svg` / sniffed image content) from successful HTTP(S) GET requests, excluding partial responses and URLs containing embedded credentials. In DevTools, DOM URL-only candidates remain metadata only and are never fetched.
 - Current-document time boundary, 200 resource maximum, 10-minute session, clear on stop/navigation, no network replay.
-- Read network response bodies only after selection; known size up to 5 MiB, post-read size and format-signature checks. Size limits are not proof of safe decoded dimensions.
-- Render previews with an image element and local object URL; never use captured HTML/SVG as extension markup. SVG preview/export accepts only a narrow static element/attribute subset, no DTD, scripts, external references or CSS; unsupported SVG remains metadata only.
-- Download only explicitly selected, validated and successfully decoded images. No URL query/fragment in file names. No authentication or DRM bypass.
+- Read network response bodies only after selection; known sizes up to 5 MiB (and unknown HAR sizes read up to 5 MiB post-read), with UTF-8/BOM decoding, raster signature checks, and XML/SVG parsing. Size limits are not proof of safe decoded dimensions (decoded pixel limit: 40 MP).
+- Render previews in an `<img>` element with a typed local Blob URL; never inject captured SVG/HTML via `innerHTML`, `dangerouslySetInnerHTML`, `iframe`, `object`, or `embed`.
+- Separate preview compatibility from standalone export security: SVG export policy is enforced via `DOMPurify` (SVG + SVG Filters profiles with explicit hooks), `css-tree` AST CSS validation, DTD/XXE/PI rejection, animation target/timing restrictions, reference cycle/expansion bounds, and visual equivalence verification (offering non-tainted `.png` fallback when sanitization alters appearance, or `Export restricted`).
+- Download only explicitly selected, validated, and export-policy-approved images. No URL query/fragment in file names. No authentication or DRM bypass.
 
 ## DOM discovery controls
 
-- Fixed bundled read-only DevTools expression, no interpolation of page data or user code, no page event hooks, no persistent injection. The page context can be hostile; validate every returned field and bound result sizes before use.
-- Top document only, maximum 3,000 scanned elements, 200 URL candidates and 60 inline SVG candidates per scan. Only validated static SVG is retained, with a 64 KiB per-item and 1 MiB session limit. SVG source is displayed as text, not HTML.
+- Fixed bundled read-only expression (`collectDocumentAssets`), no interpolation of page data or user code, no page event hooks, no persistent injection. The page context can be hostile; validate every returned field and bound result sizes before use.
+- Top document only, maximum 3,000 scanned elements, 200 URL candidates and 60 inline SVG candidates per scan. Inline SVGs are bounded to 256 KiB per item and 2 MiB per session, rendered via isolated Blob `<img>` and shown as plain text, never extension HTML.
 - No form values, cookies, credentials or whole-document HTML capture. DevTools performs no DOM/CSS URL replay or remote loading of previews. DOM URL references without an available recorded response are metadata only. No new host or debugger permissions.
 
 ## Additional inspector controls
@@ -46,10 +47,4 @@ See [PRIVACY.md](PRIVACY.md).
 
 Thumbnail reads are user-initiated by ON and limited to visible items with two concurrent thumbnail jobs, the existing body-size limits, and reduced raster thumbnails. Original SVG is validated before rendering, never injected as markup. External image requests are a explicit session ON action, obey normal page CORS, omit credentials and referrers, reject redirects and are restricted to observed URLs from the inspected document. No permission changes. Actual browser verification of CORS, lifecycle and preview failure cases is required.
 
-Static SVG validation accepts ordinary presentation attributes, comments, local patterns/markers and a bounded inline CSS declaration allowlist. Active SVG, external references, DTD and foreignObject remain prohibited. Popup ON explicitly starts ordinary CORS reads, OFF invalidates their results.
-
-Inline SVG resolution uses detached XML nodes only, validates both original and reconstructed markup, bounds results to 60 variants and 1 MiB combined source budget, rejects missing/ambiguous local IDs, cycles and excessive reference expansion. No external SVG fetch or execution is introduced. Root visual hints are validated as bounded colors and numeric bounds; unsupported active or complex markup remains excluded.
-
-Computed SVG presentation data is allowlisted, bounded and revalidated. Only local fragment URLs are accepted. The SVG validator permits a narrow finite numeric animate subset with fixed attributes and no event timing, href, URL animation, arbitrary CSS or code. Other active content remains prohibited. Capture respects reduced-motion preference and does not mutate the inspected page.
-
-The SVG validator accepts a bounded subset of local filter primitives and mask/blend properties. Filters have count, region, blur and primitive limits; external references, feImage, filter inheritance, event handlers and arbitrary CSS remain prohibited.
+SVG security policy uses locally bundled `dompurify` and `css-tree` alongside explicit checks for DTD/XXE, non-XML processing instructions, `<script>`, `on*` handlers, `<foreignObject>`, `xml:base`, unsafe namespaces, external `url(...)`/`href`/`@import`/`@font-face`, CSS escape sequences, unsafe `<animate>`/`<set>` targets or event timings, and reference cycles/expansion (`10,000` node expansion, `10,000` elements, `128` depth, `64` filters, `512` filter primitives, `1 MiB` embedded raster data). Non-reconstructed standalone SVGs preserve original bytes and safe leaf filenames when passing export policy.

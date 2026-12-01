@@ -4,7 +4,7 @@
 
 FrilLab의 프론트엔드 렌더링 리소스 검사 및 디버깅 도구입니다. 현재 WXT 기반 에셋 탐색기 초기 개발 단계이며 Chrome 웹 스토어에 배포되지 않았습니다.
 
-현재 DevTools 탭에 네트워크로 로드된 PNG, JPEG, WebP, AVIF, GIF, SVG와 DOM 이미지, CSS 배경 이미지 및 제한된 인라인 SVG를 검사합니다. DOM/CSS, 3D 에셋, GLSL/WGSL, WebGL/WebGPU는 후속 기능입니다. 별도 호스트 접근 권한이나 외부 전송은 없습니다.
+현재 DevTools 탭에 네트워크로 로드된 PNG, JPEG, WebP, AVIF, GIF, SVG와 DOM 이미지, CSS 배경 이미지 및 인라인 SVG(스프라이트·참조 재구성 및 `DOMPurify`·`css-tree` 기반 내보내기 보안 분리)를 검사합니다. 별도 호스트 접근 권한이나 외부 전송은 없습니다.
 
 Node.js 22 (22.12 이상), pnpm 12.21.0을 사용합니다. `pnpm install --frozen-lockfile` 후 `pnpm dev`로 실행하세요. 검사 명령 및 빌드 방법은 [영문 README](README.md)를 참조하세요.
 

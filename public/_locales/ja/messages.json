@@ -592,5 +592,26 @@
   },
   "svgResolvedSource": {
     "message": "再構成SVG（コピー・保存）"
+  },
+  "statusReady": {
+    "message": "準備完了"
+  },
+  "statusSourceUnavailable": {
+    "message": "ソースを取得できません"
+  },
+  "statusInvalidSvg": {
+    "message": "無効なSVG"
+  },
+  "statusRenderingFailed": {
+    "message": "レンダリング失敗"
+  },
+  "statusExportRestricted": {
+    "message": "エクスポート制限"
+  },
+  "statusSizeLimitExceeded": {
+    "message": "サイズ上限超過"
+  },
+  "svgAnimationReconstructedNote": {
+    "message": "再構成アニメーション"
   }
 }

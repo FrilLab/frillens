@@ -1,7 +1,23 @@
 import type { Asset } from "../../types/asset";
 import { imageFormat } from "./local";
 import { inspectModel, modelFormat } from "./model";
+import { resolveSvgExportArtifact } from "./svg/export";
+import { prepareSvgPipelineFromSource } from "./svg/preview";
+import { evaluateSvgExportPolicy } from "./svg/security";
+import {
+  SVG_BUDGETS,
+  type SvgExportMode,
+  type SvgPipelineResult,
+  SvgStageError,
+} from "./svg/types";
 import { inspectTexture, textureFormat } from "./texture";
+
+export interface PreparedExport {
+  blob: Blob;
+  filename: string;
+  mode?: SvgExportMode;
+  reason?: string;
+}
 
 export function exportName(asset: Asset, blob: Blob): string {
   const format =
@@ -27,7 +43,24 @@ export async function assertExportable(blob: Blob): Promise<void> {
     inspectTexture(new Uint8Array(await blob.arrayBuffer()), texture);
     return;
   }
-  if (!imageFormat(blob.type)) throw new Error("unsupported");
+  const format = imageFormat(blob.type);
+  if (!format) throw new Error("unsupported");
+  if (format === "svg") {
+    const text = await blob.text();
+    const decision = evaluateSvgExportPolicy(text);
+    if (!decision.allowed || decision.mode !== "original") {
+      // Sanitized/fallback SVGs must go through resolveSvgExportArtifact
+      // so unsafe raw SVG is never exported silently.
+      if (!decision.allowed) {
+        throw new SvgStageError(
+          "exportRestricted",
+          "export_preparation",
+          "export_restricted",
+          decision.reason ?? "export_restricted",
+        );
+      }
+    }
+  }
   const url = URL.createObjectURL(blob);
   try {
     const image = new Image();
@@ -36,13 +69,39 @@ export async function assertExportable(blob: Blob): Promise<void> {
     if (
       !image.naturalWidth ||
       !image.naturalHeight ||
-      image.naturalWidth * image.naturalHeight > 40_000_000
+      image.naturalWidth * image.naturalHeight > SVG_BUDGETS.maxDecodedPixels
     ) {
       throw new Error("invalid dimensions");
     }
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+export async function prepareAssetExport(
+  asset: Asset,
+  read: (asset: Asset) => Promise<Blob>,
+  inspectSvg?: (asset: Asset) => Promise<SvgPipelineResult | null>,
+): Promise<PreparedExport> {
+  const blob = await read(asset);
+  if (blob.type === "image/svg+xml" || asset.format === "svg") {
+    const pipeline =
+      (inspectSvg ? await inspectSvg(asset) : null) ??
+      prepareSvgPipelineFromSource(await blob.text());
+    const artifact = await resolveSvgExportArtifact(pipeline, asset.name);
+    await assertExportable(artifact.blob);
+    return {
+      blob: artifact.blob,
+      filename: artifact.filename,
+      mode: artifact.mode,
+      ...(artifact.reason ? { reason: artifact.reason } : {}),
+    };
+  }
+  await assertExportable(blob);
+  return {
+    blob,
+    filename: exportName(asset, blob),
+  };
 }
 
 export function saveBlobUrl(url: string, filename: string) {

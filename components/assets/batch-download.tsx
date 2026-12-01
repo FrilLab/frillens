@@ -1,7 +1,8 @@
 import { Download, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { batchSelection, buildBatchZip } from "../../lib/assets/batch";
-import { saveBlobUrl } from "../../lib/assets/export";
+import { assertExportable, saveBlobUrl } from "../../lib/assets/export";
+import type { SvgPipelineResult } from "../../lib/assets/svg/types";
 import { MAX_BATCH_FILES } from "../../lib/assets/zip";
 import type { Asset } from "../../types/asset";
 import { Button } from "../ui/button";
@@ -11,6 +12,7 @@ interface Props {
   visible: Asset[];
   onSelect: (ids: number[]) => void;
   read: (asset: Asset) => Promise<Blob>;
+  inspectSvg?: (asset: Asset) => Promise<SvgPipelineResult | null>;
   compact?: boolean;
 }
 
@@ -22,6 +24,7 @@ export function BatchDownload({
   visible,
   onSelect,
   read,
+  inspectSvg,
   compact = false,
 }: Props) {
   const [busy, setBusy] = useState(false);
@@ -70,6 +73,8 @@ export function BatchDownload({
         selected,
         read,
         () => current === revision.current,
+        assertExportable,
+        inspectSvg,
       );
       if (!result || current !== revision.current) return;
       if (result.zip) {

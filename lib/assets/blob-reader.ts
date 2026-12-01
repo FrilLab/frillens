@@ -1,6 +1,12 @@
-import { decodeAssetBytes, validatedImageBlob } from "./content";
+import {
+  decodeAssetBytes,
+  sniffImageFormat,
+  validatedImageBlob,
+} from "./content";
 import { DOM_SCAN } from "./dom";
 import { imageFormat, isLocalBlobUrl } from "./local";
+import { MAX_ASSET_BYTES } from "./resource";
+import { SvgStageError } from "./svg/types";
 
 // DevTools eval returns JSON, not promises. A short-lived page-local job is
 // polled only for a selected, observed, same-origin Blob URL.
@@ -39,7 +45,14 @@ export async function readLocalBlob(
         const response = await fetch(url, { credentials: "omit", signal: controller.signal });
         if (!response.ok || !response.body) throw new Error();
         const mime = response.headers.get("content-type") || "";
-        if (!/^image\/(png|jpeg|webp|avif|gif|svg\+xml)(?:;|$)/i.test(mime)) throw new Error();
+        const allowedMime =
+          mime === "" ||
+          /^image\/(?:png|jpeg|webp|avif|gif|svg\+xml|svg)(?:;|$)/i.test(mime) ||
+          /^(?:text\/plain|application\/xml|text\/xml|application\/octet-stream)(?:;|$)/i.test(mime);
+        if (!allowedMime) {
+          state.result = { failed: true, reason: "mime" };
+          return;
+        }
         const reader = response.body.getReader();
         let size = 0;
         const chunks = [];
@@ -48,7 +61,10 @@ export async function readLocalBlob(
             const part = await reader.read();
             if (part.done) break;
             size += part.value.length;
-            if (size > 5242880) throw new Error();
+            if (size > ${MAX_ASSET_BYTES}) {
+              state.result = { failed: true, reason: "oversize" };
+              return;
+            }
             chunks.push(part.value);
           }
         } finally { await reader.cancel().catch(() => {}); }
@@ -70,13 +86,47 @@ export async function readLocalBlob(
       const result = await evaluate(`window[${key}]?.result ?? null`);
       if (!valid()) throw new Error("unavailable");
       if (result !== null && typeof result === "object") {
-        const { mime, body } = result as Record<string, unknown>;
-        const format = typeof mime === "string" ? imageFormat(mime) : null;
-        if (!format || typeof body !== "string") throw new Error("unsupported");
-        return validatedImageBlob(
-          decodeAssetBytes(body, "base64", format),
-          format,
-        );
+        const { mime, body, reason } = result as Record<string, unknown>;
+        if (reason === "oversize") {
+          throw new SvgStageError(
+            "oversize",
+            "response_availability",
+            "size_limit_exceeded",
+            "blob_oversize",
+          );
+        }
+        if (reason === "mime") {
+          throw new SvgStageError(
+            "unsupported",
+            "mime_classification",
+            "invalid_svg",
+            "unsupported_blob_mime",
+          );
+        }
+        if (typeof body !== "string") throw new Error("unavailable");
+        const compact = body.replace(/\s+/g, "");
+        if (compact.length > Math.ceil(MAX_ASSET_BYTES / 3) * 4) {
+          throw new SvgStageError(
+            "oversize",
+            "decoding",
+            "size_limit_exceeded",
+            "base64_oversize",
+          );
+        }
+        const rawBinary = atob(compact);
+        const bytes = Uint8Array.from(rawBinary, (c) => c.charCodeAt(0));
+        const fmt =
+          (typeof mime === "string" ? imageFormat(mime) : null) ??
+          sniffImageFormat(bytes);
+        if (!fmt) {
+          throw new SvgStageError(
+            "unsupported",
+            "mime_classification",
+            "invalid_svg",
+            "unrecognized_blob_format",
+          );
+        }
+        return validatedImageBlob(decodeAssetBytes(body, "base64", fmt), fmt);
       }
       await new Promise((resolve) => setTimeout(resolve, 150));
     }

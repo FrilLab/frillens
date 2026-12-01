@@ -1,13 +1,24 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { JSDOM } from "jsdom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createAssetBlob,
+  createSvgPipeline,
   decodeAssetBytes,
   matchesRasterSignature,
-  safeSvgStyle,
-  validateStaticSvg,
+  sniffImageFormat,
 } from "../lib/assets/content";
+import { evaluateSvgExportPolicy } from "../lib/assets/svg/security";
+import { sanitizeSvgInlineStyle } from "../lib/assets/svg/styles";
 
 describe("asset response validation", () => {
+  beforeEach(() => {
+    const dom = new JSDOM("<!doctype html><html><body></body></html>");
+    vi.stubGlobal("window", dom.window);
+    vi.stubGlobal("document", dom.window.document);
+    vi.stubGlobal("DOMParser", dom.window.DOMParser);
+    vi.stubGlobal("XMLSerializer", dom.window.XMLSerializer);
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -31,7 +42,7 @@ describe("asset response validation", () => {
     expect(() => decodeAssetBytes("GIF89a", "", "gif")).toThrow();
   });
 
-  it("recognizes supported raster signatures", () => {
+  it("recognizes supported raster signatures and SVG sniffing", () => {
     expect(
       matchesRasterSignature(
         Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]),
@@ -47,115 +58,74 @@ describe("asset response validation", () => {
     expect(
       matchesRasterSignature(new TextEncoder().encode("GIF87a"), "gif"),
     ).toBe(true);
+    expect(
+      sniffImageFormat(
+        new TextEncoder().encode(
+          '\uFEFF<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>',
+        ),
+      ),
+    ).toBe("svg");
   });
 
-  it("accepts common static presentation styles and rejects external CSS", () => {
-    expect(safeSvgStyle("fill:#fff;stroke-width:2;opacity:0.5")).toBe(true);
-    expect(safeSvgStyle("fill:url(#gradient)")).toBe(true);
-    expect(safeSvgStyle("fill:url(https://example.test/a.svg)")).toBe(false);
-    expect(safeSvgStyle("background:red")).toBe(false);
-    expect(safeSvgStyle("fill:var(--private)")).toBe(false);
-    expect(safeSvgStyle("mask-type:luminance;mix-blend-mode:multiply")).toBe(
+  it("validates inline CSS via css-tree and rejects external or escaped CSS URLs", () => {
+    expect(
+      sanitizeSvgInlineStyle("fill:#fff;stroke-width:2;opacity:0.5").safe,
+    ).toBe(true);
+    expect(sanitizeSvgInlineStyle("fill:url(#gradient)").safe).toBe(true);
+    expect(
+      sanitizeSvgInlineStyle("fill:url(https://example.test/a.svg)").safe,
+    ).toBe(false);
+    expect(sanitizeSvgInlineStyle("fill:var(--accent, #1186ce)").safe).toBe(
       true,
     );
-    expect(safeSvgStyle("filter:url(#shadow)")).toBe(true);
-    expect(safeSvgStyle("filter:url(https://example.test/a.svg#shadow)")).toBe(
-      false,
-    );
+    expect(
+      sanitizeSvgInlineStyle("mask-type:luminance;mix-blend-mode:multiply")
+        .safe,
+    ).toBe(true);
+    expect(sanitizeSvgInlineStyle("filter:url(#shadow)").safe).toBe(true);
+    expect(
+      sanitizeSvgInlineStyle("filter:url(https://example.test/a.svg#shadow)")
+        .safe,
+    ).toBe(false);
+    expect(
+      sanitizeSvgInlineStyle("stroke:\\75\\72\\6c('https://evil.test/x')").safe,
+    ).toBe(false);
   });
 
-  it("rejects DTD, processing instructions, oversized, and malicious SVG markup", () => {
-    const enc = (s: string) => new TextEncoder().encode(s);
+  it("handles BOM and XML prolog while rejecting DTD, processing instructions, and unsafe markup", () => {
     expect(
-      validateStaticSvg(
-        enc('<!DOCTYPE svg><svg xmlns="http://www.w3.org/2000/svg"/>'),
-      ),
-    ).toBe(false);
-    expect(
-      validateStaticSvg(
-        enc(
-          '<?xml version="1.0"?><?evil?><svg xmlns="http://www.w3.org/2000/svg"/>',
-        ),
-      ),
-    ).toBe(false);
-    expect(validateStaticSvg(new Uint8Array(512 * 1024 + 1))).toBe(false);
+      createSvgPipeline(
+        '\uFEFF<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" aria-labelledby="t"><title id="t">Ok</title><rect fill="#1186ce" width="10" height="10"/></svg>',
+        "",
+      ).status,
+    ).toBe("ready");
 
-    vi.stubGlobal(
-      "DOMParser",
-      class {
-        parseFromString(xml: string) {
-          const svgNs = "http://www.w3.org/2000/svg";
-          const root = {
-            localName: "svg",
-            namespaceURI: svgNs,
-            attributes: [{ name: "xmlns", localName: "xmlns", value: svgNs }],
-          };
-          const child = xml.includes("foreignObject")
-            ? {
-                localName: "foreignObject",
-                namespaceURI: svgNs,
-                attributes: [],
-              }
-            : xml.includes("javascript:")
-              ? {
-                  localName: "use",
-                  namespaceURI: svgNs,
-                  attributes: [
-                    { name: "href", localName: "href", value: "javascript:1" },
-                  ],
-                }
-              : xml.includes("https://")
-                ? {
-                    localName: "rect",
-                    namespaceURI: svgNs,
-                    attributes: [
-                      {
-                        name: "fill",
-                        localName: "fill",
-                        value: "url(https://evil.test/#a)",
-                      },
-                    ],
-                  }
-                : {
-                    localName: "rect",
-                    namespaceURI: svgNs,
-                    attributes: [
-                      { name: "fill", localName: "fill", value: "#1186ce" },
-                    ],
-                  };
-          return {
-            documentElement: root,
-            getElementsByTagName: () => [root, child],
-          };
-        }
-      },
-    );
-
-    expect(
-      validateStaticSvg(
-        enc(
-          '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="#1186ce"/></svg>',
-        ),
+    expect(() =>
+      createSvgPipeline(
+        '<!DOCTYPE svg><svg xmlns="http://www.w3.org/2000/svg"/>',
+        "",
       ),
-    ).toBe(true);
-    expect(
-      validateStaticSvg(
-        enc('<svg xmlns="http://www.w3.org/2000/svg"><foreignObject/></svg>'),
+    ).toThrow();
+    expect(() =>
+      createSvgPipeline(
+        '<?xml version="1.0"?><?evil?><svg xmlns="http://www.w3.org/2000/svg"/>',
+        "",
       ),
+    ).toThrow();
+    expect(
+      evaluateSvgExportPolicy(
+        '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject width="10" height="10"/></svg>',
+      ).allowed,
     ).toBe(false);
     expect(
-      validateStaticSvg(
-        enc(
-          '<svg xmlns="http://www.w3.org/2000/svg"><use href="javascript:1"/></svg>',
-        ),
-      ),
-    ).toBe(false);
+      evaluateSvgExportPolicy(
+        '<svg xmlns="http://www.w3.org/2000/svg"><use href="javascript:1"/></svg>',
+      ).mode,
+    ).toBe("restricted");
     expect(
-      validateStaticSvg(
-        enc(
-          '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="url(https://evil.test/#a)"/></svg>',
-        ),
-      ),
-    ).toBe(false);
+      evaluateSvgExportPolicy(
+        '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="url(https://evil.test/#a)" width="10" height="10"/></svg>',
+      ).mode,
+    ).toBe("sanitized");
   });
 });

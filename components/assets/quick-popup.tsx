@@ -1,18 +1,27 @@
 import { Check, Copy, Download, RefreshCw, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { exportName, saveBlobUrl } from "../../lib/assets/export";
+import {
+  exportName,
+  prepareAssetExport,
+  saveBlobUrl,
+} from "../../lib/assets/export";
 import {
   createPopupSession,
   type PopupInspectionState,
   type PopupSession,
 } from "../../lib/assets/popup";
 import { canReadAsset } from "../../lib/assets/resource";
+import { SVG_BUDGETS } from "../../lib/assets/svg/types";
 import { MAX_BATCH_FILES } from "../../lib/assets/zip";
 import type { Asset, AssetCategory } from "../../types/asset";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
-import { AssetThumbnail, previewErrorKey } from "./asset-thumbnail";
+import {
+  AssetThumbnail,
+  previewErrorKey,
+  statusMessageKey,
+} from "./asset-thumbnail";
 import { BatchDownload } from "./batch-download";
 
 type QuickFilter = "all" | Exclude<AssetCategory, "model">;
@@ -58,6 +67,7 @@ export function QuickPopup() {
   const [dimensions, setDimensions] = useState("");
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
+  const [exportRestricted, setExportRestricted] = useState(false);
 
   const session = useRef<PopupSession | null>(null);
   const previewUrl = useRef<string | null>(null);
@@ -76,6 +86,7 @@ export function QuickPopup() {
     setDimensions("");
     setPreviewLoading(false);
     setPreviewError("");
+    setExportRestricted(false);
   }
 
   useEffect(() => {
@@ -94,6 +105,7 @@ export function QuickPopup() {
         setDimensions("");
         setPreviewLoading(false);
         setPreviewError("");
+        setExportRestricted(false);
       }
     });
     session.current = instance;
@@ -109,6 +121,12 @@ export function QuickPopup() {
   const readAsset = useCallback(
     (asset: Asset) =>
       session.current?.read(asset) ?? Promise.reject(new Error("unavailable")),
+    [],
+  );
+
+  const inspectSvg = useCallback(
+    (asset: Asset) =>
+      session.current?.inspectSvg(asset) ?? Promise.resolve(null),
     [],
   );
 
@@ -149,14 +167,24 @@ export function QuickPopup() {
     setDimensions("");
     setPreviewError("");
     setPreviewLoading(false);
+    setExportRestricted(false);
     if (!canReadAsset(asset) || !session.current) return;
 
     setPreviewLoading(true);
     try {
       const blob = await session.current.read(asset);
-      const code = blob.type === "image/svg+xml" ? await blob.text() : "";
+      const isSvg = blob.type === "image/svg+xml";
+      const svgInfo = isSvg ? await session.current.inspectSvg(asset) : null;
+      const code = svgInfo
+        ? (svgInfo.exportDecision.svgText ??
+          svgInfo.reconstructedSource ??
+          svgInfo.previewSource)
+        : isSvg
+          ? await blob.text()
+          : "";
       if (current !== revision.current) return;
       setSvgCode(code);
+      setExportRestricted(Boolean(svgInfo && !svgInfo.exportDecision.allowed));
       setDownloadName(exportName(asset, blob));
       const url = URL.createObjectURL(blob);
       previewUrl.current = url;
@@ -165,6 +193,25 @@ export function QuickPopup() {
       if (current === revision.current) setPreviewError(previewErrorKey(error));
     } finally {
       if (current === revision.current) setPreviewLoading(false);
+    }
+  }
+
+  async function downloadSelected() {
+    if (!selected || !preview || previewError || !dimensions) return;
+    try {
+      const prepared = await prepareAssetExport(
+        selected,
+        readAsset,
+        inspectSvg,
+      );
+      const url = URL.createObjectURL(prepared.blob);
+      try {
+        saveBlobUrl(url, prepared.filename || downloadName || selected.name);
+      } finally {
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+      }
+    } catch (error) {
+      setPreviewError(previewErrorKey(error));
     }
   }
 
@@ -306,6 +353,7 @@ export function QuickPopup() {
               visible={visible.filter(canReadAsset)}
               onSelect={setBatchIds}
               read={readAsset}
+              inspectSvg={inspectSvg}
               compact
             />
           )}
@@ -390,7 +438,11 @@ export function QuickPopup() {
 
               {!canReadAsset(selected) && (
                 <p className="text-xs text-muted">
-                  {msg("popupImageUnavailable")}
+                  {msg(
+                    selected.status && selected.status !== "ready"
+                      ? statusMessageKey(selected.status)
+                      : "statusSourceUnavailable",
+                  )}
                 </p>
               )}
 
@@ -413,14 +465,25 @@ export function QuickPopup() {
                   className={`max-h-36 w-full rounded-sm object-contain ${selected.format === "svg" ? "bg-[#a3a3a3]" : "bg-accent"}`}
                   onLoad={(event) => {
                     const img = event.currentTarget;
-                    if (img.naturalWidth * img.naturalHeight > 40_000_000) {
-                      setPreviewError("popupImageUnavailable");
+                    if (
+                      !img.naturalWidth ||
+                      !img.naturalHeight ||
+                      img.naturalWidth * img.naturalHeight >
+                        SVG_BUDGETS.maxDecodedPixels
+                    ) {
+                      setPreviewError("statusRenderingFailed");
                       return;
                     }
                     setDimensions(`${img.naturalWidth} × ${img.naturalHeight}`);
                   }}
-                  onError={() => setPreviewError("popupImageUnavailable")}
+                  onError={() => setPreviewError("statusRenderingFailed")}
                 />
+              )}
+
+              {import.meta.env.DEV && selected.diagnostic && (
+                <p className="font-mono text-[10px] text-muted">
+                  {selected.diagnostic.stage}: {selected.diagnostic.reason}
+                </p>
               )}
 
               {selected.svgOriginal && (
@@ -446,6 +509,9 @@ export function QuickPopup() {
                           ? "svgResolvedSource"
                           : "svgSource",
                       )}
+                      {selected.svgAnimationReconstructed
+                        ? ` · ${msg("svgAnimationReconstructedNote")}`
+                        : ""}
                     </span>
                     <Button
                       type="button"
@@ -484,12 +550,13 @@ export function QuickPopup() {
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={!preview || !!previewError || !dimensions}
-                  onClick={() => {
-                    if (preview) {
-                      saveBlobUrl(preview, downloadName || selected.name);
-                    }
-                  }}
+                  disabled={
+                    !preview ||
+                    !!previewError ||
+                    !dimensions ||
+                    exportRestricted
+                  }
+                  onClick={() => void downloadSelected()}
                 >
                   <Download size={13} aria-hidden="true" />
                   {msg("downloadAsset")}

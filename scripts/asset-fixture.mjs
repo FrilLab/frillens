@@ -105,6 +105,33 @@ const designSvg = `<svg width="142" height="142" viewBox="0 0 142 142" fill="non
 <feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
 </filter><linearGradient id="design-gold" x1="12" y1="6" x2="12" y2="124" gradientUnits="userSpaceOnUse"><stop stop-color="#F9C685"/><stop offset="1" stop-color="#DB963B"/></linearGradient></defs></svg>`;
 
+// Synthetic 135-element regression SVG: 7 filters, 50 filter primitives, multiple gradients, masks, and blend modes.
+const complexFilters = Array.from({ length: 7 }, (_, f) => {
+  const std = (f + 1) * 0.8;
+  return `<filter id="cf-${f}" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">` +
+    `<feFlood flood-color="#1186ce" flood-opacity="0.1" result="bg${f}"/>` +
+    `<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.8 0" result="a${f}"/>` +
+    `<feOffset dx="${f}" dy="${f + 1}" in="a${f}" result="o${f}"/>` +
+    `<feGaussianBlur stdDeviation="${std}" in="o${f}" result="b${f}"/>` +
+    `<feComposite in="b${f}" in2="SourceAlpha" operator="arithmetic" k2="-1" k3="1" result="c${f}"/>` +
+    `<feBlend mode="multiply" in="SourceGraphic" in2="c${f}" result="m${f}"/>` +
+    `<feDropShadow dx="1" dy="2" stdDeviation="1.5" flood-color="#000" flood-opacity="0.2"/>` +
+    `${f === 6 ? '<feMerge><feMergeNode in="bg6"/></feMerge>' : ""}` +
+    `</filter>`;
+}).join("");
+const complexShapes = Array.from({ length: 55 }, (_, i) => {
+  const x = (i % 11) * 10 + 9;
+  const y = Math.floor(i / 11) * 20 + 18;
+  const f = i % 7;
+  const g = i % 2 === 0 ? "cg-a" : "cg-b";
+  return `<circle cx="${x}" cy="${y}" r="6" fill="url(#${g})" filter="url(#cf-${f})" style="mix-blend-mode:multiply"/>`;
+}).join("");
+const complexRegressionSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" aria-labelledby="cr-title"><title id="cr-title">Synthetic 135-element filter regression</title><defs>${complexFilters}<linearGradient id="cg-a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f9c685"/><stop offset="1" stop-color="#db963b"/></linearGradient><radialGradient id="cg-b" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#1186ce"/><stop offset="1" stop-color="#0a4d78"/></radialGradient><mask id="cm-1" style="mask-type:luminance"><rect x="4" y="4" width="120" height="120" rx="16" fill="white"/></mask></defs><g mask="url(#cm-1)">${complexShapes}</g></svg>`;
+
+const embeddedRasterSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><rect width="48" height="48" rx="8" fill="#171717"/><image href="data:image/png;base64,${images["fixture.png"][1]}" x="8" y="8" width="32" height="32"/></svg>`;
+
+const animatedStandaloneSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40"><circle cx="20" cy="20" r="14" fill="none" stroke="#1186ce" stroke-width="4"><animate attributeName="opacity" values="1;0.3;1" dur="1200ms" repeatCount="indefinite"/></circle></svg>`;
+
 const page = `<!doctype html><html lang="en"><meta charset="utf-8">
 <title>FrilLens synthetic fixture</title>
 <style>
@@ -139,6 +166,9 @@ transition:transform 250ms cubic-bezier(0.2,0.8,0.2,1)}
 <svg viewBox="0 0 24 24"><use href="#missing-sprite"/></svg>
 ${designSvg}
 <img src="/wood.svg?fixture=1" alt="Synthetic design SVG">
+<img src="/frillens-regression-128.svg" alt="Synthetic 135-element regression SVG">
+<img src="/embedded-raster.svg" alt="SVG with embedded raster image">
+<img src="/animated-standalone.svg" alt="Animated standalone SVG">
 <svg class="progress-fixture" viewBox="0 0 56 56"><path class="progress-ring" fill="none" d="M28 8 A20 20 0 1 0 28.01 8"/></svg>
 <img src="data:image/gif;base64,${images["fixture.gif"][1]}">
 <img src="data:image/svg+xml,${encodeURIComponent(svg)}">
@@ -211,6 +241,15 @@ const server = createServer((request, response) => {
   } else if (path === "/wood.svg") {
     type = "image/svg+xml";
     body = Buffer.from(designSvg);
+  } else if (path === "/frillens-regression-128.svg") {
+    type = "image/svg+xml";
+    body = Buffer.from(complexRegressionSvg);
+  } else if (path === "/embedded-raster.svg") {
+    type = "image/svg+xml";
+    body = Buffer.from(embeddedRasterSvg);
+  } else if (path === "/animated-standalone.svg") {
+    type = "image/svg+xml";
+    body = Buffer.from(animatedStandaloneSvg);
   } else if (path === "/unsupported.svg") {
     type = "image/svg+xml";
     body = Buffer.from(

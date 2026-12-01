@@ -1,5 +1,6 @@
 import type { Asset } from "../../types/asset";
-import { assertExportable, exportName } from "./export";
+import { assertExportable, exportName, prepareAssetExport } from "./export";
+import type { SvgPipelineResult } from "./svg/types";
 import {
   createAssetZip,
   MAX_BATCH_BYTES,
@@ -21,6 +22,7 @@ export async function buildBatchZip(
   read: (asset: Asset) => Promise<Blob>,
   active: () => boolean,
   validate: (blob: Blob) => Promise<void> = assertExportable,
+  inspectSvg?: (asset: Asset) => Promise<SvgPipelineResult | null>,
 ): Promise<{ zip: Blob | null; count: number; failed: number } | null> {
   const entries: ZipEntry[] = [];
   let bytes = 0;
@@ -28,17 +30,33 @@ export async function buildBatchZip(
   for (const asset of selected.slice(0, MAX_BATCH_FILES)) {
     if (!active()) return null;
     try {
-      const blob = await read(asset);
+      let blob: Blob;
+      let filename: string;
+      if (
+        inspectSvg ||
+        (validate === assertExportable && asset.format === "svg")
+      ) {
+        const prepared = await prepareAssetExport(asset, read, inspectSvg);
+        blob = prepared.blob;
+        filename = prepared.filename;
+      } else {
+        blob = await read(asset);
+        if (!active()) return null;
+        if (bytes + blob.size > MAX_BATCH_BYTES) {
+          failed += 1;
+          continue;
+        }
+        await validate(blob);
+        filename = exportName(asset, blob);
+      }
       if (!active()) return null;
       if (bytes + blob.size > MAX_BATCH_BYTES) {
         failed += 1;
         continue;
       }
-      await validate(blob);
-      if (!active()) return null;
       const data = new Uint8Array(await blob.arrayBuffer());
       if (!active()) return null;
-      entries.push({ name: exportName(asset, blob), bytes: data });
+      entries.push({ name: filename, bytes: data });
       bytes += data.length;
     } catch {
       failed += 1;
