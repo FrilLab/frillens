@@ -13,7 +13,7 @@ Load `.output/chrome-mv3` as an unpacked extension in Chrome Developer mode. Ope
 
 ## Acceptance checks (manual desktop Chrome required for HTTP fixture)
 
-- Toolbar Quick Mode: pin FrilLens, click its icon on `http://127.0.0.1:4178`, click **Inspect tab**, and verify DOM images, CSS backgrounds, inline SVG, Data URLs, and same-origin Blob URLs load without calling DevTools APIs. Verify cross-origin resources (if any) stay metadata-only and non-HTTP pages show the unsupported message.
+- Toolbar Quick Mode: pin FrilLens, click its icon on `http://127.0.0.1:4178`, click **Scan images**, and verify DOM images, CSS backgrounds, inline SVG, Data URLs, and same-origin Blob URLs load without calling DevTools APIs. Verify cross-origin resources (if any) stay metadata-only until explicit external-preview opt-in and non-HTTP pages show the unsupported message.
 - DevTools Registration: close/reopen DevTools after installation, select FrilLens in the toolbar or overflow menu, and confirm `panel.html` loads without console errors across all five views.
 - Asset Explorer: Start, list, search, and filter PNG/JPEG/WebP/AVIF/GIF, external and inline SVG; check duplicate URL and query-redacted names. Preview and download, compare bytes against fixture. Check GIF animation and actual dimensions. Unsupported SVG must not export.
 - DOM/CSS: `srcset`/`currentSrc`, `video poster`, multiple backgrounds and `::before`/`::after`. Click **Add dynamic images** and **Scan DOM**. Preserve log and navigate: inspection must stop and clear.
@@ -39,3 +39,9 @@ Load `.output/chrome-mv3` as an unpacked extension in Chrome Developer mode. Ope
   - Chrome's sandboxed `NetworkService` inside this execution environment stalled on `http://127.0.0.1:4178/` (`NetworkDelegate::NotifyBeforeURLRequest` received no response, even though host `curl` reached `http://127.0.0.1:4178/`).
   - Top-level `data:` URLs cannot be evaluated by `chrome.devtools.inspectedWindow.eval` without host permissions (`E_FAILED: Permission denied`).
   - Therefore, live HTTP loopback inspection (`http://127.0.0.1:4178/`) in an unsandboxed desktop Chrome session remains required before final release sign-off. Keep #5 open until completed.
+
+## Visual Popup follow-up QA
+
+- Scan a page with at least 30 mixed images: each visible accessible card should show a thumbnail without selecting it. Scroll to load more; verify two-job concurrency, cleanup on rescan and close, no stale preview and no additional permission prompt.
+- Include extensionless URLs returning PNG/GIF/SVG, misleading filename extensions, same-origin Blob URLs and a cross-origin CDN with and without CORS. Verify type/size/filename update after validation, external metadata only until opt-in, credentials/referrer omission and redirects rejected.
+- Verify actual original GIF animation and bytes in details/export; thumbnails may be static. Check SVG security, keyboard, search, selection, ZIP and supported locales. Record browser evidence before closing #5.

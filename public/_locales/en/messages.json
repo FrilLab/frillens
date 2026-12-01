@@ -276,13 +276,13 @@
     "message": "Quick asset inspection"
   },
   "popupInspectTab": {
-    "message": "Inspect tab"
+    "message": "Scan images"
   },
   "popupUnsupportedPage": {
     "message": "Quick inspection works only on standard HTTP or HTTPS pages."
   },
   "popupQuickHint": {
-    "message": "Click Inspect tab to scan DOM images, CSS backgrounds, inline SVG, Data URLs, and same-origin Blob URLs."
+    "message": "Click Scan images to find images on this page. Visible previews are loaded locally, including limited unauthenticated same-origin requests. Select an image to inspect or save it."
   },
   "popupScanFailed": {
     "message": "Could not inspect the active tab."
@@ -291,7 +291,7 @@
     "message": "Metadata"
   },
   "popupCrossOriginUnavailable": {
-    "message": "Cross-origin asset metadata only in Quick Mode. Open FrilLens in DevTools to inspect recorded network responses."
+    "message": "External image. Enable external previews if permitted, or use DevTools for recorded network responses."
   },
   "popupDevtoolsHint": {
     "message": "Open Chrome DevTools → FrilLens for Element, Motion, Shader, GPU, and full recorded network inspection."
@@ -538,5 +538,23 @@
   },
   "gpuNotice": {
     "message": "Read-only scan never creates contexts or estimates GPU VRAM. Pre-existing contexts and OffscreenCanvas workers are outside capture scope."
+  },
+  "popupRefresh": {
+    "message": "Refresh"
+  },
+  "popupTypePending": {
+    "message": "Type pending"
+  },
+  "popupExternalBlocked": {
+    "message": "External image"
+  },
+  "popupExternalOptIn": {
+    "message": "Load external previews"
+  },
+  "popupHelp": {
+    "message": "Help / advanced inspection"
+  },
+  "popupExternalExplanation": {
+    "message": "External previews are opt-in. They use ordinary CORS requests without cookies, referrers or redirects; blocked responses remain unavailable. Open DevTools before loading the page for recorded network bodies."
   }
 }

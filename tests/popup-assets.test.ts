@@ -166,6 +166,58 @@ describe("Quick Mode popup session", () => {
     expect(tabRemovedListeners.size).toBe(0);
   });
 
+  it("keeps extensionless images and resolves their real format and size", async () => {
+    let current: PopupInspectionState | undefined;
+    executeMock.mockResolvedValueOnce([
+      {
+        result: {
+          urls: [{ url: "https://example.test/api/image/123", source: "dom" }],
+          svgs: [],
+        },
+      },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    await session.inspect();
+    const asset = current?.assets[0];
+    expect(asset?.format).toBe("unknown");
+    if (!asset) throw new Error("missing asset");
+    executeMock.mockResolvedValueOnce([
+      { result: { mime: "image/png", body: PNG_1X1 } },
+    ]);
+    await session.read(asset);
+    expect(current?.assets[0]).toMatchObject({
+      format: "png",
+      formatConfidence: "confirmed",
+      name: "asset-123.png",
+      size: expect.any(Number),
+    });
+    session.dispose();
+  });
+
+  it("allows external candidates only after opt-in", async () => {
+    let current: PopupInspectionState | undefined;
+    executeMock.mockResolvedValueOnce([
+      {
+        result: {
+          urls: [{ url: "https://cdn.other.test/image", source: "dom" }],
+          svgs: [],
+        },
+      },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    await session.inspect(true);
+    const asset = current?.assets[0];
+    expect(asset?.readable).toBe(true);
+    if (!asset) throw new Error("missing asset");
+    executeMock.mockResolvedValueOnce([{ result: { failed: true } }]);
+    await expect(session.read(asset)).rejects.toThrow("unavailable");
+    session.dispose();
+  });
+
   it("handles unsupported pages without invoking scripting", async () => {
     activeUrl = "chrome://settings";
     let current: PopupInspectionState | undefined;

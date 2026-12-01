@@ -276,13 +276,13 @@
     "message": "빠른 에셋 검사"
   },
   "popupInspectTab": {
-    "message": "탭 검사"
+    "message": "이미지 찾기"
   },
   "popupUnsupportedPage": {
     "message": "빠른 검사는 일반 HTTP 또는 HTTPS 페이지에서만 동작합니다."
   },
   "popupQuickHint": {
-    "message": "탭 검사를 눌러 현재 문서의 DOM 이미지, CSS 배경, 인라인 SVG, Data URL 및 동일 출처 Blob URL을 탐색하세요."
+    "message": "이미지 찾기를 누르면 현재 페이지의 이미지가 나타납니다. 화면에 보이는 미리보기는 로컬에서 처리하며 같은 출처의 이미지를 인증 정보 없이 다시 요청할 수 있습니다. 이미지를 선택해 확인하거나 저장하세요."
   },
   "popupScanFailed": {
     "message": "활성 탭을 검사할 수 없습니다."
@@ -291,7 +291,7 @@
     "message": "메타데이터"
   },
   "popupCrossOriginUnavailable": {
-    "message": "빠른 모드에서는 교차 출처 에셋의 메타데이터만 표시됩니다. 기록된 네트워크 본문을 확인하려면 DevTools의 FrilLens를 여세요."
+    "message": "외부 이미지입니다. 외부 이미지 미리보기를 선택하거나 DevTools에서 기록된 네트워크 응답을 확인하세요."
   },
   "popupDevtoolsHint": {
     "message": "요소, 모션, 셰이더, GPU 및 전체 네트워크 검사는 Chrome DevTools → FrilLens에서 사용하세요."
@@ -538,5 +538,23 @@
   },
   "gpuNotice": {
     "message": "읽기 전용 스캔은 새 컨텍스트를 생성하거나 GPU VRAM을 추정하지 않습니다. 캡처 이전 컨텍스트와 OffscreenCanvas 워커는 범위 밖입니다."
+  },
+  "popupRefresh": {
+    "message": "새로고침"
+  },
+  "popupTypePending": {
+    "message": "형식 확인 전"
+  },
+  "popupExternalBlocked": {
+    "message": "외부 이미지"
+  },
+  "popupExternalOptIn": {
+    "message": "외부 이미지 미리보기"
+  },
+  "popupHelp": {
+    "message": "사용법 / 고급 분석"
+  },
+  "popupExternalExplanation": {
+    "message": "외부 미리보기는 별도로 선택할 때만 요청합니다. 쿠키·Referer·리디렉션 없이 일반 CORS 정책을 따르며 차단되면 읽을 수 없습니다. 네트워크 응답은 페이지 로드 전에 DevTools를 열어 확인하세요."
   }
 }

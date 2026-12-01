@@ -276,13 +276,13 @@
     "message": "クイックアセット検査"
   },
   "popupInspectTab": {
-    "message": "タブを検査"
+    "message": "画像検索"
   },
   "popupUnsupportedPage": {
     "message": "クイック検査は通常のHTTPまたはHTTPSページでのみ動作します。"
   },
   "popupQuickHint": {
-    "message": "「タブを検査」を押してDOM画像、CSS背景、インラインSVG、Data URL、同一オリジンBlob URLを探索します。"
+    "message": "画像検索を押すと現在のページの画像が表示されます。表示範囲のプレビューはローカルで処理し、同一オリジン画像を認証情報なしで再取得する場合があります。画像を選択して確認・保存できます。"
   },
   "popupScanFailed": {
     "message": "アクティブなタブを検査できませんでした。"
@@ -291,7 +291,7 @@
     "message": "メタデータ"
   },
   "popupCrossOriginUnavailable": {
-    "message": "クイックモードではクロスオリジン素材のメタデータのみ表示されます。記録済みレスポンスはDevToolsのFrilLensをご利用ください。"
+    "message": "外部画像です。外部プレビューを選択するか、DevToolsで記録されたネットワーク応答を確認してください。"
   },
   "popupDevtoolsHint": {
     "message": "要素・モーション・シェーダー・GPU・完全なネットワーク検査は Chrome DevTools → FrilLens をご利用ください。"
@@ -538,5 +538,23 @@
   },
   "gpuNotice": {
     "message": "読み取り専用スキャンはコンテキスト生成やGPUメモリ推定を行いません。開始前のコンテキストやOffscreenCanvasワーカーは対象外です。"
+  },
+  "popupRefresh": {
+    "message": "更新"
+  },
+  "popupTypePending": {
+    "message": "形式未確認"
+  },
+  "popupExternalBlocked": {
+    "message": "外部画像"
+  },
+  "popupExternalOptIn": {
+    "message": "外部画像をプレビュー"
+  },
+  "popupHelp": {
+    "message": "使い方 / 詳細検査"
+  },
+  "popupExternalExplanation": {
+    "message": "外部プレビューは明示的に選択した場合のみ、Cookie・Referer・リダイレクトなしで通常のCORSに従います。ブロック時は取得できません。ネットワーク応答はページ読み込み前にDevToolsを開いて確認してください。"
   }
 }

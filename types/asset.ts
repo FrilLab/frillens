@@ -27,5 +27,6 @@ export interface Asset extends AssetClassification {
   size: number | null;
   dimensions?: { width: number; height: number };
   readable?: boolean;
+  formatConfidence?: "inferred" | "confirmed";
   sources: AssetSource[];
 }

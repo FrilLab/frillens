@@ -6,13 +6,14 @@ import {
   validatedImageBlob,
 } from "./content";
 import { MAX_INLINE_TOTAL, parseDomSnapshot } from "./dom";
+import { exportName } from "./export";
 import {
   dataImage,
   imageFormat,
   isLocalBlobUrl,
   MAX_LOCAL_TOTAL,
 } from "./local";
-import { MAX_ASSET_BYTES, MAX_ASSETS } from "./resource";
+import { assetFilename, MAX_ASSET_BYTES, MAX_ASSETS } from "./resource";
 
 export interface PopupInspectionState {
   assets: Asset[];
@@ -23,7 +24,7 @@ export interface PopupInspectionState {
 }
 
 export interface PopupSession {
-  inspect: () => Promise<void>;
+  inspect: (external?: boolean) => Promise<void>;
   clear: () => void;
   dispose: () => void;
   read: (asset: Asset) => Promise<Blob>;
@@ -163,16 +164,24 @@ function scanActiveDocument() {
   return { urls, svgs, origin: location.origin };
 }
 
-// Executed inside the active tab ONLY on explicit user selection/export.
-// Never sends credentials or reads cross-origin URLs.
-async function readSameOriginResource(targetUrl: string, maxBytes: number) {
+// Executed inside the scanned document for user-initiated previews or export.
+// External HTTP reads require separate opt-in and ordinary page CORS.
+async function readObservedResource(
+  targetUrl: string,
+  maxBytes: number,
+  expectedOrigin: string,
+  external: boolean,
+) {
   try {
     const parsed = new URL(targetUrl);
     const isBlob = parsed.protocol === "blob:";
+    if (location.origin !== expectedOrigin) return { failed: true };
     const allowedOrigin = isBlob
       ? parsed.origin === location.origin
       : ["http:", "https:"].includes(parsed.protocol) &&
-        parsed.origin === location.origin;
+        !parsed.username &&
+        !parsed.password &&
+        (parsed.origin === location.origin || external);
     if (!allowedOrigin) return { failed: true };
 
     const controller = new AbortController();
@@ -180,6 +189,9 @@ async function readSameOriginResource(targetUrl: string, maxBytes: number) {
     try {
       const response = await fetch(targetUrl, {
         credentials: "omit",
+        mode: "cors",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
         cache: isBlob ? "default" : "force-cache",
         signal: controller.signal,
       });
@@ -260,7 +272,6 @@ export function createPopupSession(
     generation += 1;
     assets.clear();
     readers.clear();
-    nextId = 0;
     emit({ assets: [], scanned: false, error: null });
   }
 
@@ -296,11 +307,9 @@ export function createPopupSession(
     return { host: check.host, supported: check.supported };
   }
 
-  async function inspect() {
-    const revision = ++generation;
-    assets.clear();
-    readers.clear();
-    nextId = 0;
+  async function inspect(external = false) {
+    clear();
+    const revision = generation;
     const [tab] = await chrome.tabs.query({
       active: true,
       currentWindow: true,
@@ -321,6 +330,7 @@ export function createPopupSession(
       return;
     }
 
+    const origin = check.origin;
     try {
       const results = await chrome.scripting.executeScript({
         target: { tabId },
@@ -330,6 +340,13 @@ export function createPopupSession(
       const rawResult = results[0]?.result as
         | Record<string, unknown>
         | undefined;
+      if (rawResult?.origin && rawResult.origin !== check.origin) {
+        throw new Error("unavailable");
+      }
+      const documentId = results[0]?.documentId;
+      const target = documentId
+        ? { tabId, documentIds: [documentId] }
+        : { tabId };
       const snapshot = parseDomSnapshot(rawResult);
       const urls = new Map<string, number>();
       let inlineBytes = 0;
@@ -340,7 +357,6 @@ export function createPopupSession(
       ];
 
       for (const item of snapshot.urls) {
-        if (!item.classification) continue;
         const existingId = urls.get(item.url);
         const existing =
           existingId === undefined ? undefined : assets.get(existingId);
@@ -363,17 +379,20 @@ export function createPopupSession(
         }
         const id = ++nextId;
         const asset: Asset = {
-          ...item.classification,
+          ...(item.classification ?? { format: "unknown", category: "image" }),
           id,
-          name: item.name,
+          name: item.name || assetFilename(new URL(item.url), "unknown"),
+          ...(item.classification
+            ? { formatConfidence: "inferred" as const }
+            : {}),
           size: null,
           ...(item.dimensions ? { dimensions: item.dimensions } : {}),
-          readable: sameOrigin,
+          readable: sameOrigin || external,
           sources: [item.source],
         };
         urls.set(item.url, id);
         assets.set(id, asset);
-        if (sameOrigin) {
+        if (sameOrigin || external) {
           const targetTabId = tabId;
           const targetUrl = item.url;
           readers.set(id, async () => {
@@ -381,9 +400,9 @@ export function createPopupSession(
               throw new Error("unavailable");
             }
             const res = await chrome.scripting.executeScript({
-              target: { tabId: targetTabId },
-              func: readSameOriginResource,
-              args: [targetUrl, MAX_ASSET_BYTES],
+              target,
+              func: readObservedResource,
+              args: [targetUrl, MAX_ASSET_BYTES, origin, external],
             });
             if (generation !== revision) throw new Error("unavailable");
             const data = res[0]?.result as
@@ -466,9 +485,9 @@ export function createPopupSession(
                 throw new Error("unavailable");
               }
               const res = await chrome.scripting.executeScript({
-                target: { tabId: targetTabId },
-                func: readSameOriginResource,
-                args: [targetUrl, MAX_ASSET_BYTES],
+                target,
+                func: readObservedResource,
+                args: [targetUrl, MAX_ASSET_BYTES, origin, false],
               });
               if (generation !== revision) throw new Error("unavailable");
               const data = res[0]?.result as
@@ -539,7 +558,29 @@ export function createPopupSession(
   async function read(asset: Asset): Promise<Blob> {
     const reader = readers.get(asset.id);
     if (!reader || !activeOrigin) throw new Error("unavailable");
-    return reader();
+    const revision = generation;
+    const blob = await reader();
+    if (revision !== generation) throw new Error("unavailable");
+    const current = assets.get(asset.id);
+    const classification = classifyAssetMimeType(blob.type);
+    if (current && classification) {
+      const updated: Asset = {
+        ...current,
+        ...classification,
+        formatConfidence: "confirmed",
+        name: exportName(current, blob),
+        size: blob.size,
+      };
+      if (
+        current.formatConfidence !== "confirmed" ||
+        current.format !== updated.format ||
+        current.size !== updated.size
+      ) {
+        assets.set(asset.id, updated);
+        emit({ assets: [...assets.values()] });
+      }
+    }
+    return blob;
   }
 
   function dispose() {
