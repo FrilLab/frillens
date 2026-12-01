@@ -218,6 +218,11 @@ export function AssetExplorer() {
                     <span className="text-xs text-muted">
                       {sizeLabel(asset.size)}
                     </span>
+                    <span className="text-xs text-muted">
+                      {asset.sources
+                        .map((source) => message(`source_${source}`))
+                        .join(" · ")}
+                    </span>
                   </button>
                 </li>
               ))}
@@ -237,9 +242,11 @@ export function AssetExplorer() {
                 </p>
               )}
               {!canReadAsset(selected) && (
-                <p className="text-sm text-muted">{message(
-                      selected.size === null ? "bodyUnavailable" : "assetTooLarge",
-                    )}</p>
+                <p className="text-sm text-muted">
+                  {message(
+                    selected.size === null ? "bodyUnavailable" : "assetTooLarge",
+                  )}
+                </p>
               )}
               {error && (
                 <p role="status" className="text-sm text-muted">

@@ -85,63 +85,67 @@ export function createInspectionSession(
     if (!active || timeOrigin === null || scanning) return;
     scanning = true;
     const revision = generation;
-    chrome.devtools.inspectedWindow.eval(DOM_SCAN, (result: unknown) => {
-      if (!active || generation !== revision) return;
-      scanning = false;
-      const snapshot = parseDomSnapshot(result);
-      for (const item of snapshot.urls) {
-        const id = urls.get(item.url);
-        const existing = id === undefined ? undefined : assets.get(id);
-        if (existing) {
-          assets.set(existing.id, {
-            ...existing,
-            sources: mergeSources(existing, [item.source]),
-          });
-          continue;
-        }
-        if (!item.classification) {
-          if (pending.size < MAX_ASSETS || pending.has(item.url)) {
-            pending.set(item.url, [
-              ...new Set([...(pending.get(item.url) ?? []), item.source]),
-            ]);
+    chrome.devtools.inspectedWindow.eval(
+      DOM_SCAN,
+      (result: unknown, exceptionInfo: unknown) => {
+        if (!active || generation !== revision) return;
+        scanning = false;
+        if (exceptionInfo) return;
+        const snapshot = parseDomSnapshot(result);
+        for (const item of snapshot.urls) {
+          const id = urls.get(item.url);
+          const existing = id === undefined ? undefined : assets.get(id);
+          if (existing) {
+            assets.set(existing.id, {
+              ...existing,
+              sources: mergeSources(existing, [item.source]),
+            });
+            continue;
           }
-          continue;
+          if (!item.classification) {
+            if (pending.size < MAX_ASSETS || pending.has(item.url)) {
+              pending.set(item.url, [
+                ...new Set([...(pending.get(item.url) ?? []), item.source]),
+              ]);
+            }
+            continue;
+          }
+          if (assets.size >= MAX_ASSETS) continue;
+          const asset: Asset = {
+            ...item.classification,
+            id: ++nextId,
+            name: item.name,
+            size: null,
+            sources: [item.source],
+          };
+          urls.set(item.url, asset.id);
+          assets.set(asset.id, asset);
         }
-        if (assets.size >= MAX_ASSETS) continue;
-        const asset: Asset = {
-          ...item.classification,
-          id: ++nextId,
-          name: item.name,
-          size: null,
-          sources: [item.source],
-        };
-        urls.set(item.url, asset.id);
-        assets.set(asset.id, asset);
-      }
-      for (const code of snapshot.svgs) {
-        if (assets.size >= MAX_ASSETS || inline.has(code)) continue;
-        const size = new TextEncoder().encode(code).length;
-        if (inlineBytes + size > MAX_INLINE_TOTAL) break;
-        try {
-          createAssetBlob(code, "", "svg");
-        } catch {
-          continue;
+        for (const code of snapshot.svgs) {
+          if (assets.size >= MAX_ASSETS || inline.has(code)) continue;
+          const size = new TextEncoder().encode(code).length;
+          if (inlineBytes + size > MAX_INLINE_TOTAL) break;
+          try {
+            createAssetBlob(code, "", "svg");
+          } catch {
+            continue;
+          }
+          inline.add(code);
+          inlineBytes += size;
+          const asset: Asset = {
+            id: ++nextId,
+            format: "svg",
+            category: "vector",
+            name: `inline-${nextId}.svg`,
+            size,
+            sources: ["inline"],
+          };
+          assets.set(asset.id, asset);
+          readers.set(asset.id, (callback) => callback(code, ""));
         }
-        inline.add(code);
-        inlineBytes += size;
-        const asset: Asset = {
-          id: ++nextId,
-          format: "svg",
-          category: "vector",
-          name: `inline-${nextId}.svg`,
-          size,
-          sources: ["inline"],
-        };
-        assets.set(asset.id, asset);
-        readers.set(asset.id, (callback) => callback(code, ""));
-      }
-      publish();
-    });
+        publish();
+      },
+    );
   }
 
   function stop() {
@@ -172,18 +176,23 @@ export function createInspectionSession(
     chrome.devtools.network.onNavigated.addListener(stop);
     timer = setTimeout(stop, MAX_SESSION_MS);
     chrome.devtools.inspectedWindow.eval(
-      "performance.timeOrigin",
-      (result: unknown) => {
+      "({ timeOrigin: performance.timeOrigin })",
+      (result: unknown, exceptionInfo: unknown) => {
         if (!active || generation !== revision) return;
+        const origin =
+          typeof result === "object" && result !== null
+            ? (result as Record<string, unknown>).timeOrigin
+            : undefined;
         if (
-          typeof result !== "number" ||
-          !Number.isFinite(result) ||
-          result <= 0
+          exceptionInfo ||
+          typeof origin !== "number" ||
+          !Number.isFinite(origin) ||
+          origin <= 0
         ) {
           stop();
           return;
         }
-        timeOrigin = result;
+        timeOrigin = origin;
         chrome.devtools.network.getHAR((log) => {
           if (!active || generation !== revision) return;
           for (const entry of log.entries.slice(-1000)) accept(entry);

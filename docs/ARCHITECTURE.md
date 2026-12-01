@@ -16,6 +16,7 @@ lib/
     classify.ts        MIME classification
     resource.ts        Bounded metadata projection
     content.ts         Body decoding and validation
+    dom.ts             Fixed DOM scan and untrusted result parsing
     devtools.ts        Tab-scoped inspection session
 types/
   asset.ts             Asset contract
@@ -26,9 +27,9 @@ docs/                  Roadmap and architecture
 
 ## Dependency direction
 
-Browser entrypoints → UI → inspection adapter and domain modules → types. The DevTools adapter owns the session, the bounded URL deduplication set and opaque response readers. UI receives only projected metadata. Body access occurs only on selection via DevTools getContent, without replaying HTTP requests. The preview uses local object URLs, revoked on selection changes and stop.
+Browser entrypoints → UI → inspection adapter and domain modules → types. The DevTools adapter owns the session, the bounded URL deduplication set and opaque response readers, bounded unmatched DOM references and validated static inline SVG. UI receives projected metadata and selected SVG source. Network body access occurs only on selection via DevTools getContent, without replaying HTTP requests. Inline SVG is collected using a fixed top-document expression and validated before retention. DOM URLs merge into network entries by normalized URL, or appear as extension-inferred metadata without a body. The preview uses local object URLs, revoked on selection changes and stop.
 
-Inspection is explicitly started, bounded to current-document requests (by document time origin), 200 unique URLs and ten minutes; navigation clears and stops it. Older network entries are excluded even if the Network log is preserved. Metadata from requests missing reliable time information is excluded.
+Inspection is explicitly started, bounded to current-document requests (by document time origin), 200 displayed assets, 200 extra unmatched references and ten minutes; navigation clears and stops it. Older network entries are excluded even if the Network log is preserved. Metadata from requests missing reliable time information is excluded.
 
 ## Asset handling
 
@@ -41,3 +42,7 @@ Future feature directories (lib/elements, lib/motion, lib/shaders, lib/gpu, lib/
 Follow [FrilLab DESIGN.md](https://github.com/FrilLab/.github/blob/main/DESIGN.md). Reuse FrilSub's shadcn/ui conventions and neutral semantic light/dark tokens; adapt dimensions to DevTools. Use a responsive resource grid, single contextual preview and no decorative containers or duplicate actions.
 
 See [roadmap](ROADMAP.md) and [security policy](../SECURITY.md).
+
+## DOM discovery
+
+Start performs a bounded snapshot after the network log is inspected. Scan DOM repeats it on demand for dynamic changes. The bundled expression reads img currentSrc/src, video poster and computed background-image including pseudo-elements, plus serialized top-level inline SVG. It scans up to 3,000 elements and returns up to 200 URL references and 60 inline candidates. Untrusted result fields are checked again in the extension. Only validated static SVG is retained (64 KiB each and 1 MiB per session). No external resource requests or source execution. Shadow DOM, iframe DOM, and advanced CSS URL syntax are not yet covered.
