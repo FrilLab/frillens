@@ -106,7 +106,7 @@ describe("DevTools asset inspection session", () => {
     session.start();
     expect(active).toBe(true);
     expect(assets).toHaveLength(1);
-    expect(assets[0]?.name).toBe("asset-hero.png");
+    expect(assets[0]?.name).toBe("hero.png");
     expect(assets[0]?.sources).toEqual(["network", "dom"]);
     expect(assets[0]?.dimensions).toEqual({ width: 120, height: 60 });
 

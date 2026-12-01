@@ -55,6 +55,13 @@ describe("asset response validation", () => {
     expect(safeSvgStyle("fill:url(https://example.test/a.svg)")).toBe(false);
     expect(safeSvgStyle("background:red")).toBe(false);
     expect(safeSvgStyle("fill:var(--private)")).toBe(false);
+    expect(safeSvgStyle("mask-type:luminance;mix-blend-mode:multiply")).toBe(
+      true,
+    );
+    expect(safeSvgStyle("filter:url(#shadow)")).toBe(true);
+    expect(safeSvgStyle("filter:url(https://example.test/a.svg#shadow)")).toBe(
+      false,
+    );
   });
 
   it("rejects DTD, processing instructions, oversized, and malicious SVG markup", () => {

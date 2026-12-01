@@ -1,3 +1,5 @@
+import { safeEffectProperty } from "./svg-effects";
+
 // Only visual presentation values, never arbitrary stylesheet source.
 export const SVG_VISUAL_PROPERTIES = [
   "color",
@@ -26,6 +28,10 @@ export const SVG_VISUAL_PROPERTIES = [
   "mask",
   "stop-color",
   "stop-opacity",
+  "filter",
+  "mask-type",
+  "mix-blend-mode",
+  "isolation",
 ] as const;
 
 const properties = new Set<string>(SVG_VISUAL_PROPERTIES);
@@ -154,7 +160,9 @@ export function parseSvgNodes(value: unknown): SvgNodeStyle[] {
     if (typeof raw.values === "object" && raw.values !== null) {
       for (const key of properties) {
         const v = safeVisualValue((raw.values as Record<string, unknown>)[key]);
-        if (v !== null) values[key] = v;
+        if (v !== null && safeEffectProperty(key, v) !== false) {
+          values[key] = v;
+        }
       }
     }
     const motion: SvgMotion[] = [];

@@ -1,4 +1,5 @@
 import { validateStaticSvg } from "./content";
+import { FILTER_PRIMITIVES } from "./svg-effects";
 import { parseSvgNodes, type SvgNodeStyle } from "./svg-style";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -214,6 +215,12 @@ function applyNodeStyles(root: Element, nodes: SvgNodeStyle[]) {
   for (const node of nodes) {
     const element = elements[node.index];
     if (!element || element.localName !== node.tag) continue;
+    if (
+      element.localName === "filter" ||
+      FILTER_PRIMITIVES.has(element.localName)
+    ) {
+      continue;
+    }
     const values = node.values;
     // Computed values override captured inline declarations of the same property.
     const style = (element.getAttribute("style") ?? "")
@@ -223,10 +230,18 @@ function applyNodeStyles(root: Element, nodes: SvgNodeStyle[]) {
         return key && !Object.hasOwn(values, key);
       })
       .join(";");
-    if (style) element.setAttribute("style", style);
-    else element.removeAttribute("style");
+    const declarations = style ? [style] : [];
     for (const [key, value] of Object.entries(values)) {
-      element.setAttribute(key, value);
+      if (["mix-blend-mode", "isolation", "mask-type"].includes(key)) {
+        declarations.push(`${key}:${value}`);
+      } else {
+        element.setAttribute(key, value);
+      }
+    }
+    if (declarations.length) {
+      element.setAttribute("style", declarations.join(";"));
+    } else {
+      element.removeAttribute("style");
     }
     for (const motion of node.motion ?? []) {
       const first = motion.values[0];

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  assetFilename,
   canReadAsset,
   MAX_ASSET_BYTES,
   networkImage,
@@ -20,10 +21,25 @@ describe("network image metadata", () => {
     expect(networkImage(entry)).toMatchObject({
       format: "gif",
       category: "animation",
-      name: "asset-picture.gif",
+      name: "picture.gif",
       size: 42,
       startedAt: Date.parse(entry.startedDateTime),
     });
+  });
+
+  it("preserves original file names and corrects mismatched extensions", () => {
+    expect(
+      assetFilename(new URL("https://example.test/wood.svg?v=1"), "svg"),
+    ).toBe("wood.svg");
+    expect(
+      assetFilename(new URL("https://example.test/photo.jpeg"), "jpeg"),
+    ).toBe("photo.jpeg");
+    expect(
+      assetFilename(new URL("https://example.test/image/123"), "png"),
+    ).toBe("123.png");
+    expect(
+      assetFilename(new URL("https://example.test/image.webp"), "png"),
+    ).toBe("image.png");
   });
 
   it.each(["POST", "PUT", "DELETE"])("rejects %s requests", (method) => {

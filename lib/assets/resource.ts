@@ -21,10 +21,19 @@ function record(value: unknown): Record<string, unknown> {
 
 export function assetFilename(url: URL, format: Asset["format"]): string {
   const last = url.pathname.split("/").pop() || "image";
-  const safe = last.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80);
-  const stem = safe.replace(/\.[^.]*$/, "").replace(/^\.+/, "") || "image";
-  if (format === "unknown") return `asset-${stem}`;
-  return `asset-${stem}.${format === "jpeg" ? "jpg" : format}`;
+  let decoded = last;
+  try {
+    decoded = decodeURIComponent(last);
+  } catch {}
+  const safe =
+    decoded.replace(/[^a-zA-Z0-9._-]/g, "_").replace(/^\.+/, "") || "image";
+  if (format === "unknown") return safe.slice(0, 100);
+  const extension = safe.match(/\.([^.]+)$/)?.[1]?.toLowerCase();
+  const matches =
+    extension === format || (format === "jpeg" && extension === "jpg");
+  if (matches && safe.length <= 100) return safe;
+  const stem = (safe.replace(/\.[^.]*$/, "") || "image").slice(0, 80);
+  return `${stem}.${format === "jpeg" ? "jpg" : format}`;
 }
 
 export function networkImage(value: unknown): NetworkImage | null {

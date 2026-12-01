@@ -51,3 +51,5 @@ Static SVG validation accepts ordinary presentation attributes, comments, local 
 Inline SVG resolution uses detached XML nodes only, validates both original and reconstructed markup, bounds results to 60 variants and 1 MiB combined source budget, rejects missing/ambiguous local IDs, cycles and excessive reference expansion. No external SVG fetch or execution is introduced. Root visual hints are validated as bounded colors and numeric bounds; unsupported active or complex markup remains excluded.
 
 Computed SVG presentation data is allowlisted, bounded and revalidated. Only local fragment URLs are accepted. The SVG validator permits a narrow finite numeric animate subset with fixed attributes and no event timing, href, URL animation, arbitrary CSS or code. Other active content remains prohibited. Capture respects reduced-motion preference and does not mutate the inspected page.
+
+The SVG validator accepts a bounded subset of local filter primitives and mask/blend properties. Filters have count, region, blur and primitive limits; external references, feImage, filter inheritance, event handlers and arbitrary CSS remain prohibited.

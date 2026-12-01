@@ -57,3 +57,9 @@ With the fixture open, scan in Popup and DevTools. Confirm `sprite-arrow-drop-do
 ## Computed SVG style QA
 
 Scan the synthetic progress-fixture in both Popup and DevTools. Confirm its CSS-only stroke, width, color and opacity are reflected in the reconstructed SVG and that the original source remains separate. With reduced motion off, verify the supported linear numeric opacity animation replays for at most 20 iterations in the image and exported SVG. With reduced motion on, confirm a static snapshot. Test local gradients, unsupported filters, malformed animation values and session cleanup. Actual Chrome acceptance must be recorded separately.
+
+## Design SVG regression
+
+Scan the 142×142 synthetic design with gradient, mask, multiply blend and bounded local shadow primitives in both views. Confirm the SVG renders; download and independently open it. External filter URLs, feImage, scripts, oversized regions and blur values must remain rejected. Actual Chrome QA remains required.
+
+A network URL ending in `wood.svg` must display and save as `wood.svg`, ignoring query strings. ZIP entries preserve safe original names and suffix only collisions (including case-insensitive collisions).
