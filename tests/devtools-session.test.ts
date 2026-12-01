@@ -5,9 +5,10 @@ import type { Asset } from "../types/asset";
 
 describe("DevTools asset inspection session", () => {
   const reqListeners = new Set<(entry: unknown) => void>();
-  const navListeners = new Set<() => void>();
+  const navListeners = new Set<(url: string) => void>();
   let evalMock: ReturnType<typeof vi.fn>;
   let harMock: ReturnType<typeof vi.fn>;
+  let resourcesMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -18,9 +19,10 @@ describe("DevTools asset inspection session", () => {
     vi.stubGlobal("XMLSerializer", dom.window.XMLSerializer);
     evalMock = vi.fn();
     harMock = vi.fn();
+    resourcesMock = vi.fn((cb: (resources: unknown[]) => void) => cb([]));
     vi.stubGlobal("chrome", {
       devtools: {
-        inspectedWindow: { eval: evalMock },
+        inspectedWindow: { eval: evalMock, getResources: resourcesMock },
         network: {
           getHAR: harMock,
           onRequestFinished: {
@@ -29,8 +31,8 @@ describe("DevTools asset inspection session", () => {
               reqListeners.delete(fn),
           },
           onNavigated: {
-            addListener: (fn: () => void) => navListeners.add(fn),
-            removeListener: (fn: () => void) => navListeners.delete(fn),
+            addListener: (fn: (url: string) => void) => navListeners.add(fn),
+            removeListener: (fn: (url: string) => void) => navListeners.delete(fn),
           },
         },
       },
@@ -52,7 +54,7 @@ describe("DevTools asset inspection session", () => {
     evalMock.mockImplementation(
       (expr: string, cb: (r: unknown, e: unknown) => void) => {
         if (expr.includes("timeOrigin")) {
-          cb({ timeOrigin }, undefined);
+          cb({ timeOrigin, origin: "https://example.test" }, undefined);
         } else {
           cb(
             {
@@ -116,7 +118,7 @@ describe("DevTools asset inspection session", () => {
     expect(assets[0]?.sources).toEqual(["network", "dom"]);
     expect(assets[0]?.dimensions).toEqual({ width: 120, height: 60 });
 
-    for (const fn of navListeners) fn();
+    for (const fn of [...navListeners]) fn("https://other.test/");
     expect(active).toBe(false);
     expect(assets).toHaveLength(0);
     session.dispose();
@@ -127,7 +129,7 @@ describe("DevTools asset inspection session", () => {
     evalMock.mockImplementation(
       (expr: string, cb: (r: unknown, e: unknown) => void) => {
         if (expr.includes("timeOrigin")) {
-          cb({ timeOrigin }, undefined);
+          cb({ timeOrigin, origin: "https://example.test" }, undefined);
         } else {
           cb({ urls: [], svgs: [] }, undefined);
         }
@@ -201,7 +203,7 @@ describe("DevTools asset inspection session", () => {
     evalMock.mockImplementation(
       (expr: string, cb: (r: unknown, e: unknown) => void) => {
         if (expr.includes("timeOrigin")) {
-          cb({ timeOrigin }, undefined);
+          cb({ timeOrigin, origin: "https://example.test" }, undefined);
         } else {
           scanCalls += 1;
           if (scanCalls === 2) {
@@ -225,6 +227,101 @@ describe("DevTools asset inspection session", () => {
     vi.advanceTimersByTime(10000);
     session.scan();
     expect(scanCalls).toBe(2);
+    session.dispose();
+  });
+
+  it("recovers an exact loaded cross-origin SVG when the HAR body is missing", async () => {
+    const timeOrigin = 1_700_000_000_000;
+    const url = "https://cdn.other.test/wood.svg?v=1";
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#db963b"/></svg>';
+    evalMock.mockImplementation(
+      (expr: string, cb: (r: unknown, e: unknown) => void) => {
+        cb(
+          expr.includes("timeOrigin")
+            ? { timeOrigin, origin: "https://example.test" }
+            : { urls: [], svgs: [] },
+          undefined,
+        );
+      },
+    );
+    harMock.mockImplementation((cb: (log: { entries: unknown[] }) => void) =>
+      cb({
+        entries: [
+          {
+            request: { method: "GET", url },
+            response: {
+              status: 200,
+              content: { mimeType: "image/svg+xml" },
+            },
+            startedDateTime: new Date(timeOrigin).toISOString(),
+            getContent: (fn: (c: string, e: string) => void) => fn("", ""),
+          },
+        ],
+      }),
+    );
+    const matchingRead = vi.fn((cb: (c: string, e: string) => void) =>
+      cb(svg, ""),
+    );
+    const unrelatedRead = vi.fn();
+    resourcesMock.mockImplementation((cb: (resources: unknown[]) => void) =>
+      cb([
+        { url: "https://cdn.other.test/wood.svg?v=2", getContent: unrelatedRead },
+        { url, getContent: matchingRead },
+      ]),
+    );
+    let assets: Asset[] = [];
+    const session = createInspectionSession(
+      (list) => {
+        assets = list;
+      },
+      () => {},
+    );
+    session.start();
+    const asset = assets[0];
+    if (!asset) throw new Error("missing asset");
+    expect((await session.read(asset)).type).toBe("image/svg+xml");
+    expect(assets[0]?.name).toBe("wood.svg");
+    expect(assets[0]?.status).toBe("ready");
+    expect(matchingRead).toHaveBeenCalledTimes(1);
+    expect(unrelatedRead).not.toHaveBeenCalled();
+    await session.read(asset);
+    expect(matchingRead).toHaveBeenCalledTimes(1);
+    session.dispose();
+  });
+
+  it("resumes on same-origin navigation but clears previous-document state", () => {
+    let timeOrigin = 1_700_000_000_000;
+    evalMock.mockImplementation(
+      (expr: string, cb: (r: unknown, e: unknown) => void) => {
+        cb(
+          expr.includes("timeOrigin")
+            ? { timeOrigin, origin: "https://example.test" }
+            : { urls: [], svgs: [] },
+          undefined,
+        );
+      },
+    );
+    harMock.mockImplementation((cb: (log: { entries: unknown[] }) => void) =>
+      cb({ entries: [] }),
+    );
+    let active = false;
+    const session = createInspectionSession(
+      () => {},
+      (flag) => {
+        active = flag;
+      },
+    );
+    session.start();
+    timeOrigin += 5000;
+    for (const fn of [...navListeners]) fn("https://example.test/reload");
+    expect(active).toBe(true);
+    expect(harMock).toHaveBeenCalledTimes(2);
+    expect(navListeners.size).toBe(1);
+    expect(reqListeners.size).toBe(1);
+    for (const fn of [...navListeners]) fn("https://other.test/");
+    expect(active).toBe(false);
+    expect(navListeners.size).toBe(0);
     session.dispose();
   });
 });

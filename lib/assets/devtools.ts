@@ -528,7 +528,7 @@ export function createInspectionSession(
     }
     const reader = readers.get(asset.id);
     const isCurrent = () => active && generation === revision;
-    if (!isCurrent() || !canReadAsset(asset)) {
+    if (!isCurrent() || !canReadAsset(assets.get(asset.id) ?? asset)) {
       throw responseUnavailable("missing_response_body");
     }
     const targetUrl = [...urls].find(([, id]) => id === asset.id)?.[0];
@@ -549,7 +549,12 @@ export function createInspectionSession(
         }
       }
     }
-    if (!body && targetUrl) {
+    if (
+      !body &&
+      targetUrl &&
+      !isModelFormat(asset.format) &&
+      !isTextureFormat(asset.format)
+    ) {
       const fallback = await findRecordedResource(targetUrl, isCurrent);
       body = await readRecordedBody(fallback, isCurrent);
     }

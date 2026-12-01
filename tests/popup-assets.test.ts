@@ -227,4 +227,39 @@ describe("Quick Mode popup session", () => {
     expect(executeMock).not.toHaveBeenCalled();
     session.dispose();
   });
+
+  it("preserves distinct resource failure diagnostics", async () => {
+    let current: PopupInspectionState | undefined;
+    executeMock.mockResolvedValueOnce([
+      {
+        result: {
+          urls: [
+            { url: "https://cdn.other.test/wood.svg", source: "dom" },
+            { url: "https://cdn.other.test/other.svg", source: "dom" },
+          ],
+          svgs: [],
+        },
+      },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    await session.inspect(true);
+    const first = current?.assets[0];
+    const second = current?.assets[1];
+    if (!first || !second) throw new Error("missing assets");
+    executeMock.mockResolvedValueOnce([
+      { result: { failed: true, reason: "fetch_failed_or_blocked" } },
+    ]);
+    await expect(session.read(first)).rejects.toThrow("unavailable");
+    expect(current?.assets[0]?.diagnostic?.reason).toBe(
+      "fetch_failed_or_blocked",
+    );
+    executeMock.mockResolvedValueOnce([
+      { result: { failed: true, reason: "http_status_403" } },
+    ]);
+    await expect(session.read(second)).rejects.toThrow("unavailable");
+    expect(current?.assets[1]?.diagnostic?.reason).toBe("http_status_403");
+    session.dispose();
+  });
 });

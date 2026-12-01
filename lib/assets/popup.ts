@@ -80,7 +80,9 @@ async function readObservedResource(
       if (!response.ok) {
         return { failed: true, reason: `http_status_${response.status}` };
       }
-      if (!response.body) return { failed: true, reason: "missing_response_body" };
+      if (!response.body) {
+        return { failed: true, reason: "missing_response_body" };
+      }
       const mime = response.headers.get("content-type") || "";
       const allowedMime =
         mime === "" ||
@@ -274,7 +276,13 @@ export function createPopupSession(
       const reason =
         typeof data.reason === "string" &&
         (/^http_status_[1-5]\\d{2}$/.test(data.reason) ||
-          ["document_changed", "origin_not_allowed", "request_timeout", "fetch_failed_or_blocked", "resource_read_failed"].includes(data.reason))
+          [
+            "document_changed",
+            "origin_not_allowed",
+            "request_timeout",
+            "fetch_failed_or_blocked",
+            "resource_read_failed",
+          ].includes(data.reason))
           ? data.reason
           : "missing_response_body";
       throw new SvgStageError(
