@@ -39,6 +39,6 @@ describe("DOM asset metadata", () => {
         urls: [{ url: "bad", source: "dom" }],
         svgs: ["<svg/>", "x".repeat(MAX_INLINE_BYTES + 1), 42],
       }),
-    ).toEqual({ urls: [], svgs: ["<svg/>"] });
+    ).toEqual({ urls: [], svgs: ["<svg/>"], locals: [] });
   });
 });

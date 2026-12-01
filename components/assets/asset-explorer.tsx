@@ -4,6 +4,7 @@ import {
   createInspectionSession,
   type InspectionSession,
 } from "../../lib/assets/devtools";
+import { imageFormat } from "../../lib/assets/local";
 import { canReadAsset, MAX_ASSETS } from "../../lib/assets/resource";
 import type { Asset, AssetCategory } from "../../types/asset";
 import { Button } from "../ui/button";
@@ -37,6 +38,7 @@ export function AssetExplorer() {
   const [selected, setSelected] = useState<Asset | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [svgCode, setSvgCode] = useState("");
+  const [downloadName, setDownloadName] = useState("");
   const [dimensions, setDimensions] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
@@ -81,9 +83,15 @@ export function AssetExplorer() {
     setLoading(true);
     try {
       const blob = await session.current.read(asset);
-      const code = asset.format === "svg" ? await blob.text() : "";
+      const code = blob.type === "image/svg+xml" ? await blob.text() : "";
       if (current !== revision.current) return;
       setSvgCode(code);
+      const format = imageFormat(blob.type);
+      setDownloadName(
+        asset.format === "unknown" && format
+          ? `${asset.name}.${format === "jpeg" ? "jpg" : format}`
+          : asset.name,
+      );
       const url = URL.createObjectURL(blob);
       previewUrl.current = url;
       setPreview(url);
@@ -98,7 +106,7 @@ export function AssetExplorer() {
     if (!selected || !preview || error || !dimensions) return;
     const link = document.createElement("a");
     link.href = preview;
-    link.download = selected.name;
+    link.download = downloadName || selected.name;
     document.body.append(link);
     link.click();
     link.remove();

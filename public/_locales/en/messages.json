@@ -97,5 +97,11 @@
   },
   "bodyUnavailable": {
     "message": "No recorded response body or known size. Open DevTools before loading the page."
+  },
+  "source_data": {
+    "message": "Data URL"
+  },
+  "source_blob": {
+    "message": "Blob URL"
   }
 }

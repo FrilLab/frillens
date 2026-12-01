@@ -88,6 +88,11 @@ export function networkImage(value: unknown): NetworkImage | null {
   };
 }
 
-export function canReadAsset(asset: Pick<Asset, "size">): boolean {
-  return asset.size !== null && asset.size > 0 && asset.size <= MAX_ASSET_BYTES;
+export function canReadAsset(
+  asset: Pick<Asset, "size"> & Partial<Pick<Asset, "readable">>,
+): boolean {
+  return (
+    asset.readable ??
+    (asset.size !== null && asset.size > 0 && asset.size <= MAX_ASSET_BYTES)
+  );
 }

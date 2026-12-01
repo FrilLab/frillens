@@ -97,5 +97,11 @@
   },
   "bodyUnavailable": {
     "message": "記録されたレスポンスまたはサイズ情報がありません。ページ読み込み前にDevToolsを開いてください。"
+  },
+  "source_data": {
+    "message": "Data URL"
+  },
+  "source_blob": {
+    "message": "Blob URL"
   }
 }

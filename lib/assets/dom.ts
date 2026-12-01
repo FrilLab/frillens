@@ -1,5 +1,6 @@
 import type { AssetClassification } from "../../types/asset";
 import { classifyAssetMimeType } from "./classify";
+import { isLocalBlobUrl, MAX_DATA_URL, MAX_LOCAL_TOTAL } from "./local";
 import { assetFilename } from "./resource";
 
 export const MAX_INLINE_BYTES = 64 * 1024;
@@ -12,8 +13,19 @@ export const DOM_SCAN = String.raw`(() => {
   const svgs = [];
   const seen = new Set();
   let bytes = 0;
+  let localBytes = 0;
   const add = (value, source) => {
-    if (!value || urls.length >= 200 || value.length > 8192) return;
+    if (!value || urls.length >= 200 || value.length > 131072) return;
+    if (value.startsWith("data:") || value.startsWith("blob:")) {
+      if (localBytes + value.length > 1048576) return;
+      const key = source + ":" + value;
+      if (seen.has(key)) return;
+      seen.add(key);
+      localBytes += value.length;
+      urls.push({ url: value, source });
+      return;
+    }
+    if (value.length > 8192) return;
     try {
       const url = new URL(value, document.baseURI);
       if (!["http:", "https:"].includes(url.protocol) ||
@@ -27,7 +39,7 @@ export const DOM_SCAN = String.raw`(() => {
   };
   const backgrounds = (element, pseudo) => {
     const value = getComputedStyle(element, pseudo).backgroundImage;
-    if (!value || value.length > 32768) return;
+    if (!value || value.length > 131072) return;
     const pattern = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s)]+))\s*\)/gi;
     for (const match of value.matchAll(pattern)) {
       const url = match[1] ?? match[2] ?? match[3];
@@ -60,7 +72,7 @@ export const DOM_SCAN = String.raw`(() => {
       backgrounds(element, "::after");
     }
   }
-  return { urls, svgs };
+  return { urls, svgs, locals };
 })()`;
 
 export interface DomImage {
@@ -118,13 +130,29 @@ export function parseDomImage(value: unknown): DomImage | null {
 
 export function parseDomSnapshot(value: unknown) {
   if (typeof value !== "object" || value === null) {
-    return { urls: [], svgs: [] };
+    return { urls: [], svgs: [], locals: [] };
   }
   const item = value as Record<string, unknown>;
   const urls: DomImage[] = [];
   const svgs: string[] = [];
+  const locals: { url: string; source: "dom" | "background" }[] = [];
+  let localBytes = 0;
   if (Array.isArray(item.urls)) {
     for (const raw of item.urls.slice(0, 200)) {
+      if (typeof raw === "object" && raw !== null) {
+        const { url, source } = raw as Record<string, unknown>;
+        if (
+          typeof url === "string" &&
+          (source === "dom" || source === "background") &&
+          ((url.startsWith("data:") && url.length <= MAX_DATA_URL) ||
+            isLocalBlobUrl(url)) &&
+          localBytes + url.length <= MAX_LOCAL_TOTAL
+        ) {
+          locals.push({ url, source });
+          localBytes += url.length;
+          continue;
+        }
+      }
       const parsed = parseDomImage(raw);
       if (parsed) urls.push(parsed);
     }
