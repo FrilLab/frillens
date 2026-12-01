@@ -14,6 +14,7 @@ import {
   MAX_LOCAL_TOTAL,
 } from "./local";
 import { assetFilename, MAX_ASSET_BYTES, MAX_ASSETS } from "./resource";
+import { resolveInlineSvgs } from "./svg-resolver";
 
 export interface PopupInspectionState {
   assets: Asset[];
@@ -39,6 +40,12 @@ function scanActiveDocument() {
     dimensions?: { width: number; height: number };
   }[] = [];
   const svgs: string[] = [];
+  const svgHints: {
+    color: string;
+    fill: string;
+    stroke: string;
+    bounds?: number[];
+  }[] = [];
   const seen = new Set<string>();
   const urlIndex = new Map<string, number>();
   let bytes = 0;
@@ -127,7 +134,7 @@ function scanActiveDocument() {
   };
 
   const root = document.documentElement;
-  if (!root) return { urls, svgs, origin: location.origin };
+  if (!root) return { urls, svgs, svgHints, origin: location.origin };
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
   let element: Node | null = walker.currentNode;
   for (let i = 0; element && i < 3000; i++, element = walker.nextNode()) {
@@ -151,6 +158,18 @@ function scanActiveDocument() {
         const size = new TextEncoder().encode(code).length;
         if (size <= 65536 && bytes + size <= 1048576) {
           svgs.push(code);
+          const style = getComputedStyle(element);
+          let bounds: number[] | undefined;
+          try {
+            const box = element.getBBox();
+            bounds = [box.x, box.y, box.width, box.height];
+          } catch {}
+          svgHints.push({
+            color: style.color,
+            fill: style.fill,
+            stroke: style.stroke,
+            ...(bounds ? { bounds } : {}),
+          });
           bytes += size;
         }
       }
@@ -522,10 +541,16 @@ export function createPopupSession(
       }
 
       const inlineSeen = new Set<string>();
-      for (const code of snapshot.svgs) {
+      for (const resolved of resolveInlineSvgs(
+        snapshot.svgs,
+        snapshot.svgHints,
+      )) {
+        const { code, original, name } = resolved;
         if (assets.size >= MAX_ASSETS || inlineSeen.has(code)) continue;
         const size = new TextEncoder().encode(code).length;
-        if (inlineBytes + size > MAX_INLINE_TOTAL) break;
+        const retained =
+          size + (original ? new TextEncoder().encode(original).length : 0);
+        if (inlineBytes + retained > MAX_INLINE_TOTAL) break;
         let blob: Blob;
         try {
           blob = createAssetBlob(code, "", "svg");
@@ -533,13 +558,14 @@ export function createPopupSession(
           continue;
         }
         inlineSeen.add(code);
-        inlineBytes += size;
+        inlineBytes += retained;
         const id = ++nextId;
         assets.set(id, {
           id,
           format: "svg",
           category: "vector",
-          name: `inline-${id}.svg`,
+          name: name ?? `inline-${id}.svg`,
+          ...(original ? { svgOriginal: original } : {}),
           size,
           readable: true,
           sources: ["inline"],

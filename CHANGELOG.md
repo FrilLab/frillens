@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Resolve inline SVG sprites and same-document references, preserve original source, and render crisp vector thumbnails in Popup and DevTools.
+
 - Initialize WXT Manifest V3 Chrome DevTools scaffold, localized in English, Korean and Japanese.
 - Add open-source documentation and CI/security checks.
 - Document the frontend inspector roadmap and split the panel into a dedicated UI shell and tested asset classification foundation. No resource capture yet.

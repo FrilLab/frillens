@@ -586,5 +586,11 @@
   },
   "batchDownloadFailed": {
     "message": "다운로드 실패"
+  },
+  "svgOriginalSource": {
+    "message": "원본 SVG"
+  },
+  "svgResolvedSource": {
+    "message": "재구성 SVG (복사 또는 저장)"
   }
 }

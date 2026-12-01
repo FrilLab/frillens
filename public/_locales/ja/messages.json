@@ -586,5 +586,11 @@
   },
   "batchDownloadFailed": {
     "message": "ダウンロード失敗"
+  },
+  "svgOriginalSource": {
+    "message": "元のSVG"
+  },
+  "svgResolvedSource": {
+    "message": "再構成SVG（コピー・保存）"
   }
 }

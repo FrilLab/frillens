@@ -114,6 +114,14 @@ transition:transform 250ms cubic-bezier(0.2,0.8,0.2,1)}
 <img src="/fixture.png?sample=1"><video poster="/fixture.webp"></video>
 <div id="background"></div>
 <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#ffcd49"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0"><defs>
+<g id="arrow-drop-down"><path d="M12,15.7L5.6,9.4l0.7-0.7l5.6,5.6l5.6-5.6l0.7,0.7L12,15.7z"/></g>
+<symbol id="sprite-check" viewBox="0 0 24 24"><path d="M4 12L9 17L20 6" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+<g id="sprite-cycle"><use href="#sprite-cycle"/></g>
+</defs></svg>
+<svg viewBox="0 0 24 24" style="color:#1186ce"><use href="#sprite-check" width="24" height="24"/></svg>
+<svg width="24" height="24" style="color:#ffcd49"><path fill="currentColor" d="M2 2h20v20H2z"/></svg>
+<svg viewBox="0 0 24 24"><use href="#missing-sprite"/></svg>
 <img src="data:image/gif;base64,${images["fixture.gif"][1]}">
 <img src="data:image/svg+xml,${encodeURIComponent(svg)}">
 <img src="/missing.png"><img src="/unsupported.svg">

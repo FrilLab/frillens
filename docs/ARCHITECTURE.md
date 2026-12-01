@@ -61,3 +61,7 @@ Start performs a bounded snapshot after the network log is inspected. Scan DOM r
 DevTools views clean up on navigation/stop/unmount and never call DevTools-only APIs from Popup. Permissions are strictly `activeTab` and `scripting` with zero host permissions or dependencies.
 
 Quick Mode visual results use bounded lazy thumbnail jobs and update asset metadata after validated reads. External preview requests are initiated by the ON switch, scoped to the current scan and subject to normal CORS. The DevTools adapter still reads recorded response bodies without replaying requests.
+
+## Inline SVG resolution
+
+`lib/assets/svg-resolver.ts` is shared by both inspection adapters. It accepts bounded static SVG snapshots and allowlisted root color/fill/stroke and bounds hints, resolves local and unambiguous same-document fragment references using collected SVG roots, and splits definition-only sprites into standalone SVG variants. It preserves the original captured markup separately from the validated reconstructed SVG used for copying and export. A 24×24 viewport is an icon fallback when dimensions, viewBox and suitable measured bounds are missing, not a recovered source value. SVG thumbnails use vector blobs rather than rasterizing tiny icons. Resolution rejects missing/ambiguous references, cycles and excessive expansion. External sprite URLs, arbitrary stylesheet rules, descendant computed style reconstruction and network-only sprite splitting are outside this slice. No additional permissions or dependencies.

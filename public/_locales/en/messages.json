@@ -586,5 +586,11 @@
   },
   "batchDownloadFailed": {
     "message": "Download failed"
+  },
+  "svgOriginalSource": {
+    "message": "Original SVG"
+  },
+  "svgResolvedSource": {
+    "message": "Resolved SVG (copy or download)"
   }
 }
