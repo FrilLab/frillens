@@ -4,11 +4,13 @@ import {
   createInspectionSession,
   type InspectionSession,
 } from "../../lib/assets/devtools";
-import { imageFormat } from "../../lib/assets/local";
+import { exportName, saveBlobUrl } from "../../lib/assets/export";
 import { canReadAsset, MAX_ASSETS } from "../../lib/assets/resource";
+import { MAX_BATCH_FILES } from "../../lib/assets/zip";
 import type { Asset, AssetCategory } from "../../types/asset";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { BatchDownload } from "./batch-download";
 
 type Filter = "all" | AssetCategory;
 const filters: { key: Filter; label: string }[] = [
@@ -36,6 +38,7 @@ export function AssetExplorer() {
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Asset | null>(null);
+  const [batchIds, setBatchIds] = useState<number[]>([]);
   const [preview, setPreview] = useState<string | null>(null);
   const [svgCode, setSvgCode] = useState("");
   const [downloadName, setDownloadName] = useState("");
@@ -54,6 +57,7 @@ export function AssetExplorer() {
         if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
         previewUrl.current = null;
         setSelected(null);
+        setBatchIds([]);
         setPreview(null);
         setSvgCode("");
         setDimensions("");
@@ -86,12 +90,7 @@ export function AssetExplorer() {
       const code = blob.type === "image/svg+xml" ? await blob.text() : "";
       if (current !== revision.current) return;
       setSvgCode(code);
-      const format = imageFormat(blob.type);
-      setDownloadName(
-        asset.format === "unknown" && format
-          ? `${asset.name}.${format === "jpeg" ? "jpg" : format}`
-          : asset.name,
-      );
+      setDownloadName(exportName(asset, blob));
       const url = URL.createObjectURL(blob);
       previewUrl.current = url;
       setPreview(url);
@@ -104,12 +103,7 @@ export function AssetExplorer() {
 
   function download() {
     if (!selected || !preview || error || !dimensions) return;
-    const link = document.createElement("a");
-    link.href = preview;
-    link.download = downloadName || selected.name;
-    document.body.append(link);
-    link.click();
-    link.remove();
+    saveBlobUrl(preview, downloadName || selected.name);
   }
 
   const visible = assets.filter(
@@ -194,6 +188,17 @@ export function AssetExplorer() {
         <span>{message("assetCount", String(visible.length))}</span>
         <span>{message(active ? "inspectionActive" : "inspectionIdle")}</span>
       </div>
+      {active && (
+        <BatchDownload
+          key={batchIds.join(",")}
+          selected={assets.filter((asset) => batchIds.includes(asset.id))}
+          visible={visible.filter(canReadAsset)}
+          onSelect={setBatchIds}
+          read={(asset) =>
+            session.current?.read(asset) ?? Promise.reject(new Error("unavailable"))
+          }
+        />
+      )}
       {assets.length >= MAX_ASSETS && (
         <p className="text-xs text-muted">{message("assetLimit")}</p>
       )}
@@ -206,7 +211,25 @@ export function AssetExplorer() {
           ) : (
             <ul className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2">
               {visible.map((asset) => (
-                <li key={asset.id} className="min-w-0">
+                <li key={asset.id} className="flex min-w-0 items-start gap-1">
+                  <input
+                    type="checkbox"
+                    className="mt-2 accent-[#1186ce]"
+                    aria-label={`${message("selectAsset")} ${asset.name}`}
+                    checked={batchIds.includes(asset.id)}
+                    disabled={
+                      !canReadAsset(asset) ||
+                      (batchIds.length >= MAX_BATCH_FILES && !batchIds.includes(asset.id))
+                    }
+                    onChange={(event) => {
+                      const checked = event.target.checked;
+                      setBatchIds((ids) =>
+                        checked
+                          ? [...ids, asset.id].slice(0, MAX_BATCH_FILES)
+                          : ids.filter((id) => id !== asset.id),
+                      );
+                    }}
+                  />
                   <button
                     type="button"
                     aria-pressed={selected?.id === asset.id}

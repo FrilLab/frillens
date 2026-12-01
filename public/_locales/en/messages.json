@@ -103,5 +103,32 @@
   },
   "source_blob": {
     "message": "Blob URL"
+  },
+  "batchSelected": {
+    "message": "Selected: $1"
+  },
+  "selectVisible": {
+    "message": "Select visible"
+  },
+  "clearSelection": {
+    "message": "Clear"
+  },
+  "cancelBatch": {
+    "message": "Cancel"
+  },
+  "prepareZip": {
+    "message": "Prepare ZIP"
+  },
+  "saveZip": {
+    "message": "Save ZIP"
+  },
+  "batchResult": {
+    "message": "Ready: $1; skipped or failed: $2"
+  },
+  "batchPreparing": {
+    "message": "Preparing ZIP…"
+  },
+  "batchLimit": {
+    "message": "Up to 20 files / 25 MiB. Save authorized assets only."
   }
 }

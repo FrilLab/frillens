@@ -103,5 +103,32 @@
   },
   "source_blob": {
     "message": "Blob URL"
+  },
+  "batchSelected": {
+    "message": "選択: $1"
+  },
+  "selectVisible": {
+    "message": "表示項目を選択"
+  },
+  "clearSelection": {
+    "message": "解除"
+  },
+  "cancelBatch": {
+    "message": "キャンセル"
+  },
+  "prepareZip": {
+    "message": "ZIPを準備"
+  },
+  "saveZip": {
+    "message": "ZIPを保存"
+  },
+  "batchResult": {
+    "message": "準備: $1件・除外/失敗: $2件"
+  },
+  "batchPreparing": {
+    "message": "ZIP準備中…"
+  },
+  "batchLimit": {
+    "message": "最大20件 / 25 MiB。使用許可のある素材のみ保存してください。"
   }
 }

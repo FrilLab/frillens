@@ -103,5 +103,32 @@
   },
   "source_blob": {
     "message": "Blob URL"
+  },
+  "batchSelected": {
+    "message": "선택: $1"
+  },
+  "selectVisible": {
+    "message": "표시 항목 선택"
+  },
+  "clearSelection": {
+    "message": "해제"
+  },
+  "cancelBatch": {
+    "message": "취소"
+  },
+  "prepareZip": {
+    "message": "ZIP 준비"
+  },
+  "saveZip": {
+    "message": "ZIP 저장"
+  },
+  "batchResult": {
+    "message": "준비: $1개 · 제외/실패: $2개"
+  },
+  "batchPreparing": {
+    "message": "ZIP 준비 중…"
+  },
+  "batchLimit": {
+    "message": "최대 20개 / 25 MiB. 사용 권한이 있는 에셋만 저장하세요."
   }
 }
