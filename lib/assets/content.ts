@@ -1,0 +1,213 @@
+import type { AssetFormat } from "../../types/asset";
+import { MAX_ASSET_BYTES } from "./resource";
+
+const MIME: Record<AssetFormat, string> = {
+  png: "image/png",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  avif: "image/avif",
+  gif: "image/gif",
+  svg: "image/svg+xml",
+};
+
+export function decodeAssetBytes(
+  content: string,
+  encoding: string,
+  format: AssetFormat,
+): Uint8Array<ArrayBuffer> {
+  if (encoding === "base64") {
+    if (content.length > Math.ceil(MAX_ASSET_BYTES / 3) * 4) {
+      throw new Error("oversize");
+    }
+    const binary = atob(content);
+    if (binary.length === 0 || binary.length > MAX_ASSET_BYTES) {
+      throw new Error("oversize");
+    }
+    return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  }
+  if (encoding !== "" || format !== "svg" || content.length > MAX_ASSET_BYTES) {
+    throw new Error("unsupported");
+  }
+  const bytes = new TextEncoder().encode(content);
+  if (bytes.length === 0 || bytes.length > MAX_ASSET_BYTES) {
+    throw new Error("oversize");
+  }
+  return bytes;
+}
+
+function ascii(bytes: Uint8Array, offset: number, length: number): string {
+  return String.fromCharCode(...bytes.subarray(offset, offset + length));
+}
+
+export function matchesRasterSignature(
+  bytes: Uint8Array,
+  format: Exclude<AssetFormat, "svg">,
+): boolean {
+  switch (format) {
+    case "png":
+      return [137, 80, 78, 71, 13, 10, 26, 10].every(
+        (value, index) => bytes[index] === value,
+      );
+    case "jpeg":
+      return bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+    case "gif":
+      return ["GIF87a", "GIF89a"].includes(ascii(bytes, 0, 6));
+    case "webp":
+      return ascii(bytes, 0, 4) === "RIFF" && ascii(bytes, 8, 4) === "WEBP";
+    case "avif": {
+      if (bytes.length < 16 || ascii(bytes, 4, 4) !== "ftyp") return false;
+      const end = Math.min(
+        bytes.length,
+        new DataView(bytes.buffer, bytes.byteOffset).getUint32(0),
+        256,
+      );
+      if (["avif", "avis"].includes(ascii(bytes, 8, 4))) return true;
+      for (let offset = 16; offset + 4 <= end; offset += 4) {
+        if (["avif", "avis"].includes(ascii(bytes, offset, 4))) return true;
+      }
+      return false;
+    }
+  }
+}
+
+// A deliberately narrow static SVG subset. Never inject captured markup into
+// the extension DOM. Unsupported SVGs stay visible as metadata only.
+const SVG_ELEMENTS = new Set([
+  "svg",
+  "g",
+  "defs",
+  "symbol",
+  "use",
+  "path",
+  "rect",
+  "circle",
+  "ellipse",
+  "line",
+  "polyline",
+  "polygon",
+  "text",
+  "tspan",
+  "title",
+  "desc",
+  "linearGradient",
+  "radialGradient",
+  "stop",
+  "clipPath",
+  "mask",
+]);
+const SVG_ATTRIBUTES = new Set([
+  "xmlns",
+  "xmlns:xlink",
+  "viewBox",
+  "width",
+  "height",
+  "x",
+  "y",
+  "x1",
+  "y1",
+  "x2",
+  "y2",
+  "cx",
+  "cy",
+  "r",
+  "rx",
+  "ry",
+  "d",
+  "points",
+  "transform",
+  "id",
+  "class",
+  "fill",
+  "fill-opacity",
+  "fill-rule",
+  "stroke",
+  "stroke-width",
+  "stroke-opacity",
+  "stroke-linecap",
+  "stroke-linejoin",
+  "stroke-dasharray",
+  "stroke-dashoffset",
+  "opacity",
+  "clip-path",
+  "clip-rule",
+  "mask",
+  "gradientUnits",
+  "gradientTransform",
+  "offset",
+  "stop-color",
+  "stop-opacity",
+  "spreadMethod",
+  "fx",
+  "fy",
+  "fr",
+  "preserveAspectRatio",
+  "font-family",
+  "font-size",
+  "font-weight",
+  "text-anchor",
+  "dominant-baseline",
+  "href",
+  "xlink:href",
+  "role",
+  "aria-label",
+  "aria-hidden",
+]);
+
+export function validateStaticSvg(bytes: Uint8Array): boolean {
+  if (bytes.length > 512 * 1024) return false;
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const xml = text.replace(/^\s*<\?xml\s+[^?]*\?>/i, "");
+  if (/<!|<\?/i.test(xml)) return false;
+  const parsed = new DOMParser().parseFromString(xml, "image/svg+xml");
+  const root = parsed.documentElement;
+  if (
+    root.localName !== "svg" ||
+    root.namespaceURI !== "http://www.w3.org/2000/svg"
+  ) {
+    return false;
+  }
+  const elements = parsed.getElementsByTagName("*");
+  if (elements.length > 5000) return false;
+  for (const element of elements) {
+    if (
+      element.namespaceURI !== "http://www.w3.org/2000/svg" ||
+      !SVG_ELEMENTS.has(element.localName)
+    ) {
+      return false;
+    }
+    for (const attr of element.attributes) {
+      if (!SVG_ATTRIBUTES.has(attr.name)) return false;
+      if (attr.name === "xmlns" && attr.value !== "http://www.w3.org/2000/svg")
+        return false;
+      if (
+        attr.name === "xmlns:xlink" &&
+        attr.value !== "http://www.w3.org/1999/xlink"
+      )
+        return false;
+      if (attr.localName === "href" && !/^#[\w.-]+$/.test(attr.value))
+        return false;
+      if (
+        /url\s*\(/i.test(attr.value) &&
+        !/^url\(\s*#[\w.-]+\s*\)$/.test(attr.value)
+      ) {
+        return false;
+      }
+      if (/\\|javascript\s*:|data\s*:/i.test(attr.value)) return false;
+    }
+  }
+  return true;
+}
+
+export function createAssetBlob(
+  content: string,
+  encoding: string,
+  format: AssetFormat,
+): Blob {
+  const bytes = decodeAssetBytes(content, encoding, format);
+  const valid =
+    format === "svg"
+      ? validateStaticSvg(bytes)
+      : matchesRasterSignature(bytes, format);
+  if (!valid) throw new Error("unsupported");
+  return new Blob([bytes], { type: MIME[format] });
+}

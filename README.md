@@ -4,9 +4,9 @@
 
 Frontend rendering resource inspector and developer tools by [FrilLab](https://github.com/FrilLab).
 
-**Status:** early development scaffold, not published on the Chrome Web Store.
+**Status:** early Asset Explorer development, not published on the Chrome Web Store.
 
-FrilLens has a single purpose: inspect and debug frontend rendering resources. Planned capabilities include DOM/CSS, images/SVG, 3D assets, GLSL/WGSL shaders, and WebGL/WebGPU diagnostics. None of these capture capabilities is implemented yet.
+FrilLens has a single purpose: inspect and debug frontend rendering resources. Asset Explorer inspects network-loaded PNG, JPEG, WebP, AVIF, GIF and SVG resources, DOM image references, computed CSS backgrounds and supported static inline SVG in the active DevTools tab. DOM/CSS, 3D assets, motion, GLSL/WGSL and GPU diagnostics are planned.
 
 ## Development
 
@@ -28,7 +28,7 @@ pnpm verify:manifest
 pnpm zip
 ```
 
-Built extension: `.output/chrome-mv3`. The scaffold requests no host or privileged browser permissions and performs no resource capture or remote transmission.
+Built extension: `.output/chrome-mv3`. The extension requests no host or debugger permissions and performs no remote transmission.
 
 ## Scope and privacy
 
@@ -37,3 +37,14 @@ Inspection must be explicitly initiated, limited to the inspected tab, and local
 See [Privacy](PRIVACY.md), [Security](SECURITY.md), [Contributing](CONTRIBUTING.md), [Changelog](CHANGELOG.md), and [MIT license](LICENSE). Related: [FrilCraft](https://github.com/FrilLab/frilcraft) and [Engineering Standard](https://github.com/FrilLab/Engineering-Standard).
 
 [Roadmap](docs/ROADMAP.md) · [Architecture](docs/ARCHITECTURE.md)
+
+## Asset Explorer
+
+1. Open Chrome DevTools before loading the inspected page (reload if needed).
+2. Select FrilLens and press Start. Search and filter the current document's image requests and DOM/CSS references. Use Scan DOM after dynamic changes.
+3. Select an asset to preview its cached DevTools response or validated inline SVG. SVG source is shown as selectable text; save authorized assets on request. No request is replayed.
+4. Stop to clear all session data. Navigation and a 10-minute timeout also stop inspection.
+
+DOM discovery checks up to 3,000 elements of the top document, img currentSrc/src, video poster and computed background-image (including ::before/::after). Known image extensions can appear as metadata without a recorded body; extensionless references are matched against network entries. Inline SVG is restricted to validated static markup, up to 64 KiB each and 1 MiB per session. Shadow DOM, iframe DOM, data/blob URLs, Canvas and GPU-generated images are not included. Preview is limited to known-size bodies up to 5 MiB and a conservative static SVG subset (512 KiB). A maximum of 200 displayed assets and 200 additional unmatched DOM URL references are retained in memory. Unknown, inaccessible, partial, oversized and unsupported resources cannot be exported. Asset names omit query strings. Chrome may not retain every response body.
+
+Design follows [FrilLab Design Principles](https://github.com/FrilLab/.github/blob/main/DESIGN.md): neutral light/dark surfaces, functional minimalism, shadcn/ui primitives and contextual controls.

@@ -12,6 +12,90 @@
     "message": "에셋 탐색"
   },
   "assetExplorerStatus": {
-    "message": "에셋 검사 기능을 개발할 예정입니다. 현재 리소스를 수집하지 않습니다."
+    "message": "검사가 중지되어 있습니다."
+  },
+  "startInspection": {
+    "message": "시작"
+  },
+  "stopInspection": {
+    "message": "중지"
+  },
+  "inspectionHint": {
+    "message": "현재 탭의 네트워크 이미지와 DOM/CSS 에셋을 검사합니다. 동적 변경 후 다시 검사하세요. 페이지 이동 또는 10분 후 중지됩니다."
+  },
+  "searchAssets": {
+    "message": "에셋 검색"
+  },
+  "filterAll": {
+    "message": "전체"
+  },
+  "filterImage": {
+    "message": "이미지"
+  },
+  "filterGif": {
+    "message": "GIF"
+  },
+  "filterSvg": {
+    "message": "SVG"
+  },
+  "assetCount": {
+    "message": "에셋: $1"
+  },
+  "inspectionActive": {
+    "message": "검사 중"
+  },
+  "inspectionIdle": {
+    "message": "중지됨"
+  },
+  "noAssets": {
+    "message": "지원하는 이미지가 없습니다. 페이지에서 이미지를 더 로드해 보세요."
+  },
+  "assetLimit": {
+    "message": "에셋 200개 제한에 도달했습니다."
+  },
+  "sizeUnknown": {
+    "message": "크기 알 수 없음"
+  },
+  "previewTitle": {
+    "message": "미리보기"
+  },
+  "selectAsset": {
+    "message": "에셋을 선택하세요."
+  },
+  "previewLoading": {
+    "message": "미리보기 로딩 중…"
+  },
+  "assetTooLarge": {
+    "message": "크기가 확인된 5MB 이하 파일만 미리 볼 수 있습니다."
+  },
+  "previewUnavailable": {
+    "message": "미리볼 수 없거나 지원하지 않는 이미지입니다."
+  },
+  "downloadAsset": {
+    "message": "다운로드"
+  },
+  "exportNotice": {
+    "message": "사용 권한이 있는 에셋만 저장하세요."
+  },
+  "rescan": {
+    "message": "DOM 다시 검사"
+  },
+  "source_network": {
+    "message": "네트워크"
+  },
+  "source_dom": {
+    "message": "DOM"
+  },
+  "source_background": {
+    "message": "CSS 배경"
+  },
+  "source_inline": {
+    "message": "인라인 SVG"
+  },
+  "svgSource": {
+    "message": "SVG 코드 (선택하여 복사)"
+  },
+  "bodyUnavailable": {
+    "message": "기록된 응답 본문 또는 파일 크기가 없습니다. 페이지 로드 전에 DevTools를 열어 주세요."
   }
 }
