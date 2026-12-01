@@ -123,7 +123,7 @@
     "message": "Save ZIP"
   },
   "batchResult": {
-    "message": "Ready: $1; skipped or failed: $2"
+    "message": "ZIP files: $1; skipped or failed: $2"
   },
   "batchPreparing": {
     "message": "Preparing ZIP…"
@@ -583,5 +583,8 @@
   },
   "popupImageUnavailable": {
     "message": "Image unavailable"
+  },
+  "batchDownloadFailed": {
+    "message": "Download failed"
   }
 }

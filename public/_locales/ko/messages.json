@@ -123,7 +123,7 @@
     "message": "ZIP 저장"
   },
   "batchResult": {
-    "message": "준비: $1개 · 제외/실패: $2개"
+    "message": "ZIP 파일: $1개 · 제외/실패: $2개"
   },
   "batchPreparing": {
     "message": "ZIP 준비 중…"
@@ -583,5 +583,8 @@
   },
   "popupImageUnavailable": {
     "message": "이미지 접근 불가"
+  },
+  "batchDownloadFailed": {
+    "message": "다운로드 실패"
   }
 }

@@ -1,15 +1,8 @@
+import { Download, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import {
-  assertExportable,
-  exportName,
-  saveBlobUrl,
-} from "../../lib/assets/export";
-import {
-  createAssetZip,
-  MAX_BATCH_BYTES,
-  MAX_BATCH_FILES,
-  type ZipEntry,
-} from "../../lib/assets/zip";
+import { batchSelection, buildBatchZip } from "../../lib/assets/batch";
+import { saveBlobUrl } from "../../lib/assets/export";
+import { MAX_BATCH_FILES } from "../../lib/assets/zip";
 import type { Asset } from "../../types/asset";
 import { Button } from "../ui/button";
 
@@ -33,149 +26,120 @@ export function BatchDownload({
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
-  const [ready, setReady] = useState<string | null>(null);
-  const url = useRef<string | null>(null);
   const revision = useRef(0);
   const selectionKey = selected.map((asset) => asset.id).join(",");
-  const visibleSelectedCount = selected.filter((asset) =>
-    visible.some((item) => item.id === asset.id),
+  const checkbox = useRef<HTMLInputElement | null>(null);
+  const { ids, all, partial } = batchSelection(
+    visible.map((asset) => asset.id),
+    selected.map((asset) => asset.id),
+  );
+  const hiddenCount = selected.filter(
+    (asset) => !visible.some((item) => item.id === asset.id),
   ).length;
-  const hiddenCount = Math.max(0, selected.length - visibleSelectedCount);
 
-  function clear() {
-    revision.current += 1;
-    if (url.current) URL.revokeObjectURL(url.current);
-    url.current = null;
-  }
+  useEffect(() => {
+    if (checkbox.current) checkbox.current.indeterminate = partial;
+  }, [partial]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset prepared ZIP whenever selected IDs change without unmounting focus.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: cancel pending work when selected IDs change.
   useEffect(() => {
     revision.current += 1;
-    if (url.current) URL.revokeObjectURL(url.current);
-    url.current = null;
     setBusy(false);
-    setReady(null);
     setStatus("");
   }, [selectionKey]);
 
   useEffect(() => {
     return () => {
       revision.current += 1;
-      if (url.current) URL.revokeObjectURL(url.current);
-      url.current = null;
     };
   }, []);
 
   function cancel() {
-    clear();
+    revision.current += 1;
     setBusy(false);
-    setReady(null);
     setStatus("");
   }
 
-  async function prepare() {
-    cancel();
-    const current = revision.current;
-    const entries: ZipEntry[] = [];
-    let bytes = 0;
-    let failed = 0;
+  async function download() {
+    if (busy || !selected.length) return;
+    const current = ++revision.current;
     setBusy(true);
-    for (const asset of selected.slice(0, MAX_BATCH_FILES)) {
-      if (current !== revision.current) return;
-      try {
-        const blob = await read(asset);
-        if (current !== revision.current) return;
-        if (bytes + blob.size > MAX_BATCH_BYTES) {
-          failed += 1;
-          continue;
+    setStatus("");
+    try {
+      const result = await buildBatchZip(
+        selected,
+        read,
+        () => current === revision.current,
+      );
+      if (!result || current !== revision.current) return;
+      if (result.zip) {
+        const url = URL.createObjectURL(result.zip);
+        try {
+          saveBlobUrl(url, "frillens-assets.zip");
+        } finally {
+          // Allow Chrome to consume the blob after the anchor click.
+          setTimeout(() => URL.revokeObjectURL(url), 30000);
         }
-        await assertExportable(blob);
-        if (current !== revision.current) return;
-        const data = new Uint8Array(await blob.arrayBuffer());
-        if (current !== revision.current) return;
-        entries.push({ name: exportName(asset, blob), bytes: data });
-        bytes += data.length;
-      } catch {
-        failed += 1;
       }
-    }
-    if (current !== revision.current) return;
-    setBusy(false);
-    setStatus(msg("batchResult", [String(entries.length), String(failed)]));
-    if (entries.length) {
-      const nextUrl = URL.createObjectURL(createAssetZip(entries));
-      url.current = nextUrl;
-      setReady(nextUrl);
+      if (result.failed || !result.zip) {
+        setStatus(
+          msg("batchResult", [String(result.count), String(result.failed)]),
+        );
+      }
+    } catch {
+      if (current === revision.current) setStatus(msg("batchDownloadFailed"));
+    } finally {
+      if (current === revision.current) setBusy(false);
     }
   }
 
   return (
     <div className="space-y-1 border-b border-border pb-2">
-      <div className="flex flex-wrap items-center gap-1">
-        <span className="mr-auto text-xs text-muted">
+      <div className="flex items-center gap-2">
+        <label className="mr-auto flex items-center gap-1.5 text-xs text-muted">
+          <input
+            ref={checkbox}
+            type="checkbox"
+            className="accent-[#1186ce]"
+            aria-label={msg("selectVisible")}
+            checked={all}
+            disabled={ids.length === 0 && selected.length === 0}
+            onChange={(event) => {
+              cancel();
+              onSelect(event.target.checked ? ids : []);
+            }}
+          />
           {msg("batchSelected", [String(selected.length)])}
           {hiddenCount > 0
             ? ` (${msg("batchHidden", [String(hiddenCount)])})`
             : ""}
-        </span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={busy}
-          onClick={() => {
-            cancel();
-            onSelect(
-              [
-                ...new Set([
-                  ...selected.map((asset) => asset.id),
-                  ...visible.map((asset) => asset.id),
-                ]),
-              ].slice(0, MAX_BATCH_FILES),
-            );
-          }}
-        >
-          {msg("selectVisible")}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            cancel();
-            onSelect([]);
-          }}
-        >
-          {msg("clearSelection")}
-        </Button>
-        {busy ? (
-          <Button type="button" size="sm" variant="outline" onClick={cancel}>
+        </label>
+        {busy && (
+          <Button type="button" size="sm" variant="ghost" onClick={cancel}>
             {msg("cancelBatch")}
           </Button>
-        ) : (
-          <Button
-            type="button"
-            size="sm"
-            disabled={selected.length === 0}
-            onClick={() => void prepare()}
-          >
-            {msg("prepareZip")}
-          </Button>
         )}
-        {ready && (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => saveBlobUrl(ready, "frillens-assets.zip")}
-          >
-            {msg("saveZip")}
-          </Button>
-        )}
+        <Button
+          type="button"
+          size="sm"
+          disabled={busy || selected.length === 0}
+          onClick={() => void download()}
+        >
+          {busy ? (
+            <LoaderCircle
+              size={13}
+              className="animate-spin"
+              aria-hidden="true"
+            />
+          ) : (
+            <Download size={13} aria-hidden="true" />
+          )}
+          {msg("downloadAsset")}
+        </Button>
       </div>
-      {(!compact || busy || status) && (
+      {(status || (!compact && busy) || visible.length > MAX_BATCH_FILES) && (
         <p role="status" className="text-xs text-muted">
-          {busy ? msg("batchPreparing") : status || msg("batchLimit")}
+          {status || (busy ? msg("batchPreparing") : msg("batchLimit"))}
         </p>
       )}
     </div>
