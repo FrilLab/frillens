@@ -1,12 +1,4 @@
-import {
-  Check,
-  Copy,
-  Download,
-  RefreshCw,
-  ScanLine,
-  Search,
-  Trash2,
-} from "lucide-react";
+import { Check, Copy, Download, RefreshCw, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { exportName, saveBlobUrl } from "../../lib/assets/export";
 import {
@@ -19,7 +11,8 @@ import { MAX_BATCH_FILES } from "../../lib/assets/zip";
 import type { Asset, AssetCategory } from "../../types/asset";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { AssetThumbnail } from "./asset-thumbnail";
+import { Switch } from "../ui/switch";
+import { AssetThumbnail, previewErrorKey } from "./asset-thumbnail";
 import { BatchDownload } from "./batch-download";
 
 type QuickFilter = "all" | Exclude<AssetCategory, "model">;
@@ -52,6 +45,7 @@ export function QuickPopup() {
     error: null,
   });
   const [busy, setBusy] = useState(false);
+  const [enabled, setEnabled] = useState(false);
   const [filter, setFilter] = useState<QuickFilter>("all");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -63,11 +57,12 @@ export function QuickPopup() {
   const [downloadName, setDownloadName] = useState("");
   const [dimensions, setDimensions] = useState("");
   const [previewLoading, setPreviewLoading] = useState(false);
-  const [previewError, setPreviewError] = useState(false);
+  const [previewError, setPreviewError] = useState("");
 
   const session = useRef<PopupSession | null>(null);
   const previewUrl = useRef<string | null>(null);
   const revision = useRef(0);
+  const scanRevision = useRef(0);
 
   function resetPreview() {
     revision.current += 1;
@@ -80,7 +75,7 @@ export function QuickPopup() {
     setDownloadName("");
     setDimensions("");
     setPreviewLoading(false);
-    setPreviewError(false);
+    setPreviewError("");
   }
 
   useEffect(() => {
@@ -98,7 +93,7 @@ export function QuickPopup() {
         setDownloadName("");
         setDimensions("");
         setPreviewLoading(false);
-        setPreviewError(false);
+        setPreviewError("");
       }
     });
     session.current = instance;
@@ -117,22 +112,30 @@ export function QuickPopup() {
     [],
   );
 
-  async function runInspect(includeExternal = false) {
-    if (!session.current || busy) return;
+  async function runInspect() {
+    if (!session.current) return;
+    const current = ++scanRevision.current;
     resetPreview();
     setBatchIds([]);
     setBusy(true);
     try {
-      await session.current.inspect(includeExternal);
+      await session.current.inspect(true);
     } finally {
-      setBusy(false);
+      if (scanRevision.current === current) setBusy(false);
     }
   }
 
-  function clearAll() {
-    resetPreview();
-    setBatchIds([]);
-    session.current?.clear();
+  function toggleDetection(next: boolean) {
+    setEnabled(next);
+    if (next) {
+      void runInspect();
+    } else {
+      scanRevision.current += 1;
+      setBusy(false);
+      resetPreview();
+      setBatchIds([]);
+      session.current?.clear();
+    }
   }
 
   async function selectAsset(asset: Asset) {
@@ -144,7 +147,7 @@ export function QuickPopup() {
     setSvgCode("");
     setSvgCopied(false);
     setDimensions("");
-    setPreviewError(false);
+    setPreviewError("");
     setPreviewLoading(false);
     if (!canReadAsset(asset) || !session.current) return;
 
@@ -158,8 +161,8 @@ export function QuickPopup() {
       const url = URL.createObjectURL(blob);
       previewUrl.current = url;
       setPreview(url);
-    } catch {
-      if (current === revision.current) setPreviewError(true);
+    } catch (error) {
+      if (current === revision.current) setPreviewError(previewErrorKey(error));
     } finally {
       if (current === revision.current) setPreviewLoading(false);
     }
@@ -193,31 +196,32 @@ export function QuickPopup() {
             {state.host || msg("popupQuickSubtitle")}
           </p>
         </div>
-        <div className="flex items-center gap-1">
-          {state.scanned && state.assets.length > 0 && (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              aria-label={msg("clearSelection")}
-              onClick={clearAll}
-            >
-              <Trash2 size={13} aria-hidden="true" />
-            </Button>
-          )}
+        <div className="flex items-center gap-2">
           <Button
             type="button"
-            size="sm"
-            disabled={busy || !state.supported}
+            size="icon"
+            variant="ghost"
+            className="size-7"
+            aria-label={msg("popupRefresh")}
+            title={msg("popupRefresh")}
+            disabled={!enabled || busy || !state.supported}
             onClick={() => void runInspect()}
           >
-            {state.scanned ? (
-              <RefreshCw size={13} aria-hidden="true" />
-            ) : (
-              <ScanLine size={13} aria-hidden="true" />
-            )}
-            {msg(state.scanned ? "popupRefresh" : "popupInspectTab")}
+            <RefreshCw
+              size={15}
+              aria-hidden="true"
+              className={busy ? "animate-spin" : ""}
+            />
           </Button>
+          <span className="text-xs text-muted">
+            {msg(enabled ? "popupOn" : "popupOff")}
+          </span>
+          <Switch
+            aria-label={msg("popupDetection")}
+            checked={enabled}
+            disabled={!state.supported}
+            onCheckedChange={toggleDetection}
+          />
         </div>
       </header>
 
@@ -225,10 +229,15 @@ export function QuickPopup() {
         <p className="py-4 text-xs text-muted">{msg("popupUnsupportedPage")}</p>
       )}
 
-      {state.supported && !state.scanned && (
-        <div className="space-y-1.5 py-2">
-          <p className="text-xs text-muted">{msg("popupQuickHint")}</p>
-        </div>
+      {state.supported && !enabled && (
+        <p className="py-6 text-center text-xs text-muted">
+          {msg("popupPaused")}
+        </p>
+      )}
+      {enabled && busy && (
+        <p role="status" className="py-4 text-center text-xs text-muted">
+          {msg("popupScanning")}
+        </p>
       )}
 
       {state.error && (
@@ -237,7 +246,7 @@ export function QuickPopup() {
         </p>
       )}
 
-      {state.supported && state.scanned && !state.error && (
+      {enabled && state.supported && state.scanned && !state.error && (
         <>
           <div className="flex items-center gap-1.5">
             <div className="relative flex-1">
@@ -280,24 +289,6 @@ export function QuickPopup() {
             ))}
           </div>
 
-          {state.assets.some(
-            (asset) => !canReadAsset(asset) && !asset.sources.includes("blob"),
-          ) && (
-            <div className="space-y-1">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() => void runInspect(true)}
-              >
-                {msg("popupExternalOptIn")}
-              </Button>
-              <p className="text-[11px] text-muted">
-                {msg("popupExternalExplanation")}
-              </p>
-            </div>
-          )}
           {state.assets.length > 0 && (
             <BatchDownload
               selected={state.assets.filter((asset) =>
@@ -306,6 +297,7 @@ export function QuickPopup() {
               visible={visible.filter(canReadAsset)}
               onSelect={setBatchIds}
               read={readAsset}
+              compact
             />
           )}
 
@@ -357,9 +349,8 @@ export function QuickPopup() {
                       </span>
                       <span className="w-full truncate text-[11px] text-muted">
                         {asset.format === "unknown"
-                          ? msg("popupTypePending")
+                          ? msg("filterImage")
                           : asset.format.toUpperCase()}
-                        {asset.formatConfidence === "inferred" ? " ?" : ""}
                         {asset.dimensions
                           ? ` · ${asset.dimensions.width}×${asset.dimensions.height}`
                           : ""}
@@ -390,7 +381,7 @@ export function QuickPopup() {
 
               {!canReadAsset(selected) && (
                 <p className="text-xs text-muted">
-                  {msg("popupCrossOriginUnavailable")}
+                  {msg("popupImageUnavailable")}
                 </p>
               )}
 
@@ -402,7 +393,7 @@ export function QuickPopup() {
 
               {previewError && (
                 <p role="status" className="text-xs text-muted">
-                  {msg("previewUnavailable")}
+                  {msg(previewError)}
                 </p>
               )}
 
@@ -414,12 +405,12 @@ export function QuickPopup() {
                   onLoad={(event) => {
                     const img = event.currentTarget;
                     if (img.naturalWidth * img.naturalHeight > 40_000_000) {
-                      setPreviewError(true);
+                      setPreviewError("popupImageUnavailable");
                       return;
                     }
                     setDimensions(`${img.naturalWidth} × ${img.naturalHeight}`);
                   }}
-                  onError={() => setPreviewError(true)}
+                  onError={() => setPreviewError("popupImageUnavailable")}
                 />
               )}
 
@@ -480,11 +471,6 @@ export function QuickPopup() {
         </>
       )}
 
-      <details className="border-t border-border pt-2 text-[11px] text-muted">
-        <summary className="cursor-pointer">{msg("popupHelp")}</summary>
-        <p className="mt-1">{msg("popupDevtoolsHint")}</p>
-        <p className="mt-1">{msg("popupExternalExplanation")}</p>
-      </details>
     </main>
   );
 }

@@ -56,6 +56,14 @@ async function thumbnail(blob: Blob): Promise<Blob> {
   }
 }
 
+export function previewErrorKey(error: unknown): string {
+  const reason = error instanceof Error ? error.message : "";
+  if (reason === "svgUnsupported") return "popupSvgUnsupported";
+  if (reason === "oversize") return "popupTooLarge";
+  if (reason === "unsupported") return "popupUnsupportedFormat";
+  return "popupImageUnavailable";
+}
+
 export function AssetThumbnail({
   asset,
   read,
@@ -65,7 +73,7 @@ export function AssetThumbnail({
 }) {
   const ref = useRef<HTMLSpanElement | null>(null);
   const [src, setSrc] = useState("");
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState("");
   const readable = asset.readable === true;
   const id = asset.id;
   const latest = useRef(asset);
@@ -88,8 +96,8 @@ export function AssetThumbnail({
           if (cancelled) return;
           url = URL.createObjectURL(small);
           setSrc(url);
-        } catch {
-          if (!cancelled) setFailed(true);
+        } catch (error) {
+          if (!cancelled) setFailed(previewErrorKey(error));
         }
       });
     });
@@ -103,10 +111,8 @@ export function AssetThumbnail({
   }, [id, readable, read]);
 
   const status = !readable
-    ? "popupExternalBlocked"
-    : failed
-      ? "previewUnavailable"
-      : "previewLoading";
+    ? "popupImageUnavailable"
+    : failed || "previewLoading";
   return (
     <span
       ref={ref}

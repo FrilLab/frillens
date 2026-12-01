@@ -556,5 +556,32 @@
   },
   "popupExternalExplanation": {
     "message": "外部プレビューは明示的に選択した場合のみ、Cookie・Referer・リダイレクトなしで通常のCORSに従います。ブロック時は取得できません。ネットワーク応答はページ読み込み前にDevToolsを開いて確認してください。"
+  },
+  "popupOn": {
+    "message": "ON"
+  },
+  "popupOff": {
+    "message": "OFF"
+  },
+  "popupDetection": {
+    "message": "画像検出"
+  },
+  "popupPaused": {
+    "message": "オンにすると画像を検索します。"
+  },
+  "popupScanning": {
+    "message": "検出中…"
+  },
+  "popupSvgUnsupported": {
+    "message": "未対応のSVG"
+  },
+  "popupTooLarge": {
+    "message": "サイズ超過"
+  },
+  "popupUnsupportedFormat": {
+    "message": "未対応形式"
+  },
+  "popupImageUnavailable": {
+    "message": "画像取得不可"
   }
 }
