@@ -55,14 +55,16 @@ async function readObservedResource(
   try {
     const parsed = new URL(targetUrl);
     const isBlob = parsed.protocol === "blob:";
-    if (location.origin !== expectedOrigin) return { failed: true };
+    if (location.origin !== expectedOrigin) {
+      return { failed: true, reason: "document_changed" };
+    }
     const allowedOrigin = isBlob
       ? parsed.origin === location.origin
       : ["http:", "https:"].includes(parsed.protocol) &&
         !parsed.username &&
         !parsed.password &&
         (parsed.origin === location.origin || external);
-    if (!allowedOrigin) return { failed: true };
+    if (!allowedOrigin) return { failed: true, reason: "origin_not_allowed" };
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
@@ -75,7 +77,12 @@ async function readObservedResource(
         cache: isBlob ? "default" : "force-cache",
         signal: controller.signal,
       });
-      if (!response.ok || !response.body) return { failed: true };
+      if (!response.ok) {
+        return { failed: true, reason: `http_status_${response.status}` };
+      }
+      if (!response.body) {
+        return { failed: true, reason: "missing_response_body" };
+      }
       const mime = response.headers.get("content-type") || "";
       const allowedMime =
         mime === "" ||
@@ -107,11 +114,18 @@ async function readObservedResource(
         }
       }
       return { mime, body: btoa(binary) };
+    } catch {
+      return {
+        failed: true,
+        reason: controller.signal.aborted
+          ? "request_timeout"
+          : "fetch_failed_or_blocked",
+      };
     } finally {
       clearTimeout(timer);
     }
   } catch {
-    return { failed: true };
+    return { failed: true, reason: "resource_read_failed" };
   }
 }
 
@@ -259,11 +273,23 @@ export function createPopupSession(
       );
     }
     if (typeof data?.body !== "string") {
+      const reason =
+        typeof data.reason === "string" &&
+        (/^http_status_[1-5]\d{2}$/.test(data.reason) ||
+          [
+            "document_changed",
+            "origin_not_allowed",
+            "request_timeout",
+            "fetch_failed_or_blocked",
+            "resource_read_failed",
+          ].includes(data.reason))
+          ? data.reason
+          : "missing_response_body";
       throw new SvgStageError(
         "unavailable",
         "response_availability",
         "source_unavailable",
-        "missing_response_body",
+        reason,
       );
     }
     const bytes = decodeBase64Body(data.body, MAX_ASSET_BYTES);
