@@ -12,6 +12,10 @@ Node.js 22 (22.12 이상), pnpm 12.21.0을 사용합니다. `pnpm install --froz
 
 [개발 로드맵](docs/ROADMAP.md) · [아키텍처](docs/ARCHITECTURE.md)
 
+## 실행 방법
+
+확장 프로그램 아이콘을 누르면 실행 안내 팝업이 열립니다. 실제 검사는 개발자 도구에서 진행합니다. 검사할 웹사이트에서 macOS는 Cmd+Option+I, Windows/Linux는 Ctrl+Shift+I를 눌러 DevTools를 열고 FrilLens 탭(숨겨져 있으면 더보기 메뉴)을 선택하세요. 확장 설치·새로고침 후에는 DevTools를 닫았다가 다시 여세요.
+
 ## 에셋 탐색
 
 페이지 로드 전에 Chrome DevTools를 열고 FrilLens 패널의 시작 버튼을 누릅니다. 검색·필터 후 에셋을 선택하면 저장된 응답 또는 검증된 인라인 SVG를 미리보고 다운로드할 수 있습니다. SVG 코드는 읽기 전용 텍스트로 제공됩니다. 동적 변경 후 DOM 다시 검사를 이용하세요. 네트워크 요청을 재실행하지 않습니다. 중지, 페이지 이동 또는 10분이 지나면 검사 데이터를 비웁니다.

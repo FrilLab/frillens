@@ -13,6 +13,8 @@ Load `.output/chrome-mv3` as an unpacked extension in Chrome Developer mode. Ope
 
 ## Acceptance checks (manual, not yet verified)
 
+- Toolbar: pin FrilLens, click its icon, and confirm the localized usage-guide popup opens. Verify the inspector is separate: close/reopen DevTools after installation, select FrilLens in the toolbar or overflow menu, and confirm the panel loads. The popup must not call DevTools APIs or request permissions.
+
 - Start, list, search and filter: PNG/JPEG/WebP/AVIF/GIF, external and inline SVG; check duplicate URL and query-redacted names. Preview and download, compare bytes against fixture. Check GIF animation and actual dimensions. Unsupported SVG must not export.
 - DOM/CSS: srcset/currentSrc, video poster, multiple backgrounds and pseudo-element. Add dynamic image and rescan. Preserve log and navigate: inspection must stop and clear.
 - Data and Blob: base64 GIF, percent-encoded SVG, existing same-document Blob GIF; read only selected Blob, revoke it and confirm failure. No HTTP replay. Check unknown MIME, oversize and active SVG rejection.

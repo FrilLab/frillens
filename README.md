@@ -17,7 +17,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open Chrome DevTools and select the FrilLens panel. If necessary, load the unpacked build from `.output/chrome-mv3` in chrome://extensions (Developer mode).
+The toolbar icon opens a usage-guide popup, not the inspector itself. On the inspected website open Chrome DevTools (Cmd+Option+I on macOS, Ctrl+Shift+I on Windows/Linux) and select FrilLens, checking the overflow menu if hidden. Close and reopen DevTools after installing or reloading the extension. If necessary, load the unpacked build from `.output/chrome-mv3` in chrome://extensions (Developer mode).
 
 ```sh
 pnpm lint

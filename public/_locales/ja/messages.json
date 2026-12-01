@@ -193,5 +193,20 @@
   },
   "elementNotice": {
     "message": "限定的な再構成であり、元のコンポーネントや完全なカスケードではありません。テキスト、入力値、URLを含むスタイルは除外します。"
+  },
+  "popupTitle": {
+    "message": "DevToolsでFrilLensを開く"
+  },
+  "popupStepOpen": {
+    "message": "検査するページで開発者ツールを開きます。"
+  },
+  "popupStepPanel": {
+    "message": "DevToolsのFrilLensタブを選択します。見つからない場合はオーバーフローメニューを確認してください。"
+  },
+  "popupStepStart": {
+    "message": "アセット検査で開始するか、Elementsで要素を選択してから要素インスペクターを使用してください。"
+  },
+  "popupNote": {
+    "message": "このポップアップは使用案内です。検査はDevToolsで実行されます。ネットワーク素材がない場合はDevToolsを開いたままページを再読み込みしてください。"
   }
 }

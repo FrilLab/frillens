@@ -11,5 +11,6 @@
 - Fix CI-reported Biome formatting and DevTools evaluation callback types.
 - Add initial Data/Blob image support, bounded multi-select ZIP export, GLB/glTF metadata and texture references, and selected-element CSS inspector.
 - Add synthetic loopback browser fixture and manual acceptance checklist.
+- Add a localized toolbar usage-guide popup and verify both popup and DevTools entrypoints in the built manifest.
 
 No release has been published.

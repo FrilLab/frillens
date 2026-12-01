@@ -6,6 +6,9 @@ const manifest = JSON.parse(readFileSync(`${dir}/manifest.json`, "utf8"));
 assert.equal(manifest.manifest_version, 3);
 assert.equal(manifest.default_locale, "en");
 assert.equal(manifest.devtools_page, "devtools.html");
+assert.equal(manifest.action?.default_popup, "popup.html");
+assert.ok(existsSync(`${dir}/popup.html`));
+assert.ok(existsSync(`${dir}/devtools.html`));
 for (const key of [
   "permissions",
   "optional_permissions",

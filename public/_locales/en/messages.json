@@ -193,5 +193,20 @@
   },
   "elementNotice": {
     "message": "This is a bounded reconstruction, not original component source or complete cascade. Text, input values and URL-bearing styles are excluded."
+  },
+  "popupTitle": {
+    "message": "Open FrilLens in DevTools"
+  },
+  "popupStepOpen": {
+    "message": "Open Developer Tools on the page you want to inspect."
+  },
+  "popupStepPanel": {
+    "message": "Choose FrilLens in the DevTools tabs (check the overflow menu if hidden)."
+  },
+  "popupStepStart": {
+    "message": "Click Start in Asset Explorer, or select an element in Elements before using Element Inspector."
+  },
+  "popupNote": {
+    "message": "This popup is a usage guide. Inspection runs inside DevTools; reload the inspected page with DevTools open if network assets are missing."
   }
 }

@@ -193,5 +193,20 @@
   },
   "elementNotice": {
     "message": "제한된 재구성 결과이며 원본 컴포넌트나 전체 캐스케이드가 아닙니다. 텍스트, 입력값 및 URL 스타일은 제외됩니다."
+  },
+  "popupTitle": {
+    "message": "DevTools에서 FrilLens 열기"
+  },
+  "popupStepOpen": {
+    "message": "검사하려는 웹페이지에서 개발자 도구를 엽니다."
+  },
+  "popupStepPanel": {
+    "message": "DevTools의 FrilLens 탭을 선택합니다. 보이지 않으면 더보기 메뉴를 확인하세요."
+  },
+  "popupStepStart": {
+    "message": "에셋 탐색에서 시작을 누르거나 Elements에서 요소를 선택한 뒤 요소 분석을 이용하세요."
+  },
+  "popupNote": {
+    "message": "이 팝업은 실행 안내입니다. 검사는 DevTools에서 이루어집니다. 네트워크 에셋이 없다면 DevTools를 연 상태에서 페이지를 새로고침하세요."
   }
 }
