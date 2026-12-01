@@ -556,5 +556,32 @@
   },
   "popupExternalExplanation": {
     "message": "External previews are opt-in. They use ordinary CORS requests without cookies, referrers or redirects; blocked responses remain unavailable. Open DevTools before loading the page for recorded network bodies."
+  },
+  "popupOn": {
+    "message": "ON"
+  },
+  "popupOff": {
+    "message": "OFF"
+  },
+  "popupDetection": {
+    "message": "Image detection"
+  },
+  "popupPaused": {
+    "message": "Turn on to find images."
+  },
+  "popupScanning": {
+    "message": "Scanning…"
+  },
+  "popupSvgUnsupported": {
+    "message": "Unsupported SVG"
+  },
+  "popupTooLarge": {
+    "message": "Too large"
+  },
+  "popupUnsupportedFormat": {
+    "message": "Unsupported format"
+  },
+  "popupImageUnavailable": {
+    "message": "Image unavailable"
   }
 }

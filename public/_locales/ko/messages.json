@@ -556,5 +556,32 @@
   },
   "popupExternalExplanation": {
     "message": "외부 미리보기는 별도로 선택할 때만 요청합니다. 쿠키·Referer·리디렉션 없이 일반 CORS 정책을 따르며 차단되면 읽을 수 없습니다. 네트워크 응답은 페이지 로드 전에 DevTools를 열어 확인하세요."
+  },
+  "popupOn": {
+    "message": "ON"
+  },
+  "popupOff": {
+    "message": "OFF"
+  },
+  "popupDetection": {
+    "message": "이미지 탐색"
+  },
+  "popupPaused": {
+    "message": "켜면 이미지를 찾습니다."
+  },
+  "popupScanning": {
+    "message": "탐색 중…"
+  },
+  "popupSvgUnsupported": {
+    "message": "지원하지 않는 SVG"
+  },
+  "popupTooLarge": {
+    "message": "크기 초과"
+  },
+  "popupUnsupportedFormat": {
+    "message": "지원하지 않는 형식"
+  },
+  "popupImageUnavailable": {
+    "message": "이미지 접근 불가"
   }
 }

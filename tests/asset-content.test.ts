@@ -3,6 +3,7 @@ import {
   createAssetBlob,
   decodeAssetBytes,
   matchesRasterSignature,
+  safeSvgStyle,
   validateStaticSvg,
 } from "../lib/assets/content";
 
@@ -46,6 +47,14 @@ describe("asset response validation", () => {
     expect(
       matchesRasterSignature(new TextEncoder().encode("GIF87a"), "gif"),
     ).toBe(true);
+  });
+
+  it("accepts common static presentation styles and rejects external CSS", () => {
+    expect(safeSvgStyle("fill:#fff;stroke-width:2;opacity:0.5")).toBe(true);
+    expect(safeSvgStyle("fill:url(#gradient)")).toBe(true);
+    expect(safeSvgStyle("fill:url(https://example.test/a.svg)")).toBe(false);
+    expect(safeSvgStyle("background:red")).toBe(false);
+    expect(safeSvgStyle("fill:var(--private)")).toBe(false);
   });
 
   it("rejects DTD, processing instructions, oversized, and malicious SVG markup", () => {

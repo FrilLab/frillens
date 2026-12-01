@@ -18,12 +18,19 @@ interface Props {
   visible: Asset[];
   onSelect: (ids: number[]) => void;
   read: (asset: Asset) => Promise<Blob>;
+  compact?: boolean;
 }
 
 const msg = (key: string, values?: string[]) =>
   chrome.i18n.getMessage(key, values);
 
-export function BatchDownload({ selected, visible, onSelect, read }: Props) {
+export function BatchDownload({
+  selected,
+  visible,
+  onSelect,
+  read,
+  compact = false,
+}: Props) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [ready, setReady] = useState<string | null>(null);
@@ -166,9 +173,11 @@ export function BatchDownload({ selected, visible, onSelect, read }: Props) {
           </Button>
         )}
       </div>
-      <p role="status" className="text-xs text-muted">
-        {busy ? msg("batchPreparing") : status || msg("batchLimit")}
-      </p>
+      {(!compact || busy || status) && (
+        <p role="status" className="text-xs text-muted">
+          {busy ? msg("batchPreparing") : status || msg("batchLimit")}
+        </p>
+      )}
     </div>
   );
 }
