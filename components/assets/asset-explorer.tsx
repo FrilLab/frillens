@@ -93,6 +93,23 @@ export function AssetExplorer() {
     };
   }, []);
 
+  function resetSelection() {
+    revision.current += 1;
+    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+    previewUrl.current = null;
+    setSelected(null);
+    setBatchIds([]);
+    setPreview(null);
+    setSvgCode("");
+    setSvgCopied(false);
+    setModel(null);
+    setTexture(null);
+    setDownloadName("");
+    setDimensions("");
+    setLoading(false);
+    setError(false);
+  }
+
   async function select(asset: Asset) {
     const current = ++revision.current;
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
@@ -203,7 +220,10 @@ export function AssetExplorer() {
             className="w-full pl-7"
             type="search"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              resetSelection();
+              setQuery(event.target.value);
+            }}
             aria-label={message("searchAssets")}
             placeholder={message("searchAssets")}
           />
@@ -221,7 +241,11 @@ export function AssetExplorer() {
                   : "text-muted"
               }
               aria-pressed={filter === item.key}
-              onClick={() => setFilter(item.key)}
+              onClick={() => {
+                if (filter === item.key) return;
+                resetSelection();
+                setFilter(item.key);
+              }}
             >
               {message(item.label)}
             </Button>

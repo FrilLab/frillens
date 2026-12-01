@@ -259,7 +259,11 @@ export function QuickPopup() {
                 className="h-7 w-full pl-7 text-xs"
                 type="search"
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => {
+                  resetPreview();
+                  setBatchIds([]);
+                  setQuery(event.target.value);
+                }}
                 aria-label={msg("searchAssets")}
                 placeholder={msg("searchAssets")}
               />
@@ -282,7 +286,12 @@ export function QuickPopup() {
                     : "text-muted"
                 }`}
                 aria-pressed={filter === item.key}
-                onClick={() => setFilter(item.key)}
+                onClick={() => {
+                  if (filter === item.key) return;
+                  resetPreview();
+                  setBatchIds([]);
+                  setFilter(item.key);
+                }}
               >
                 {msg(item.label)}
               </Button>

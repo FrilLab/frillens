@@ -66,3 +66,5 @@ Run `pnpm fixture` for the [real Chrome test checklist](docs/ASSET_TESTING.md).
 ### Visual Quick Mode
 
 Open the toolbar popup and switch **ON**. Visible results display thumbnails; select one for its original preview, SVG source or download. Extensionless URLs remain candidates until actual content confirms the type. External previews also start with the explicit ON action; normal CORS still applies, so some images remain inaccessible. No new browser permissions are requested. Use DevTools for recorded responses and deeper analysis.
+
+The selection checkbox selects visible readable assets (up to 20) or clears the selection. Changing the asset filter or search clears selection and detail preview. Click **Download** once to build and download the selected ZIP (up to 25 MiB).
