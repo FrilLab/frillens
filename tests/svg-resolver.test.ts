@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  measuredViewBox,
   parseSvgHint,
   resolveInlineSvgs,
   validViewBox,
@@ -30,6 +31,21 @@ describe("SVG resolver input boundaries", () => {
     expect(
       parseSvgHint({ color: "url(#x)", bounds: [0, 0, Infinity, 2] }),
     ).toEqual({});
+  });
+
+  it("pads measured bounds for the computed stroke", () => {
+    expect(
+      measuredViewBox({
+        bounds: [0, 0, 40, 40],
+        nodes: [
+          {
+            index: 1,
+            tag: "path",
+            values: { stroke: "#04aa6d", "stroke-width": "4px" },
+          },
+        ],
+      }),
+    ).toBe("-3 -3 46 46");
   });
 
   it("rejects DTD and oversized source before parsing", () => {

@@ -107,6 +107,9 @@ transition:transform 250ms cubic-bezier(0.2,0.8,0.2,1)}
 #background{width:100px;height:48px;background-image:url('/fixture.webp'),url('/fixture.png')}
 #background::before{content:"";display:block;width:24px;height:24px;background-image:url('/fixture.gif')}
 #grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.progress-fixture{width:56px;height:56px;color:#1186ce}
+.progress-fixture .progress-ring{stroke:currentColor;stroke-width:4;stroke-linecap:round;animation:fril-pulse 1200ms linear infinite}
+@keyframes fril-pulse{0%,100%{opacity:1}50%{opacity:.4}}
 </style><h1>Synthetic FrilLens fixture</h1>
 <div id="grid"><img src="/fixture.png"><img src="/fixture.png">
 <img src="/fixture.jpg"><img src="/fixture.avif"><img src="/fixture.gif">
@@ -122,6 +125,7 @@ transition:transform 250ms cubic-bezier(0.2,0.8,0.2,1)}
 <svg viewBox="0 0 24 24" style="color:#1186ce"><use href="#sprite-check" width="24" height="24"/></svg>
 <svg width="24" height="24" style="color:#ffcd49"><path fill="currentColor" d="M2 2h20v20H2z"/></svg>
 <svg viewBox="0 0 24 24"><use href="#missing-sprite"/></svg>
+<svg class="progress-fixture" viewBox="0 0 56 56"><path class="progress-ring" fill="none" d="M28 8 A20 20 0 1 0 28.01 8"/></svg>
 <img src="data:image/gif;base64,${images["fixture.gif"][1]}">
 <img src="data:image/svg+xml,${encodeURIComponent(svg)}">
 <img src="/missing.png"><img src="/unsupported.svg">

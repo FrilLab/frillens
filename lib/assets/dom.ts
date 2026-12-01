@@ -3,6 +3,7 @@ import { classifyAssetMimeType } from "./classify";
 import { isLocalBlobUrl, MAX_DATA_URL, MAX_LOCAL_TOTAL } from "./local";
 import { assetFilename } from "./resource";
 import { parseSvgHint, type SvgHint } from "./svg-resolver";
+import { SVG_VISUAL_PROPERTIES } from "./svg-style";
 
 export const MAX_INLINE_BYTES = 64 * 1024;
 export const MAX_INLINE_TOTAL = 1024 * 1024;
@@ -13,6 +14,8 @@ export const DOM_SCAN = String.raw`(() => {
   const urls = [];
   const svgs = [];
   const svgHints = [];
+  const svgProperties = ${JSON.stringify(SVG_VISUAL_PROPERTIES)};
+  let svgNodeBudget = 512;
   const seen = new Set();
   const urlIndex = new Map();
   let bytes = 0;
@@ -96,7 +99,61 @@ export const DOM_SCAN = String.raw`(() => {
             const box = element.getBBox();
             bounds = [box.x, box.y, box.width, box.height];
           } catch {}
-          svgHints.push({ color: style.color, fill: style.fill, stroke: style.stroke, bounds });
+          const nodes = [];
+          const elements = svgNodeBudget > 0 ? [element, ...Array.from(element.querySelectorAll("*")).slice(0, Math.min(127, svgNodeBudget - 1))] : [];
+          svgNodeBudget -= elements.length;
+          const index = new Map(elements.map((node, i) => [node, i]));
+          for (const [i, node] of elements.entries()) {
+            if (node.localName === "animate") continue;
+            if (node.closest("defs, symbol") && node.localName !== "stop") continue;
+            const values = {};
+            const computed = getComputedStyle(node);
+            for (const key of svgProperties) {
+              let value = computed.getPropertyValue(key).trim();
+              const match = /^url\(["']?([^"')]+)["']?\)$/.exec(value);
+              if (match) {
+                try {
+                  const url = new URL(match[1], document.baseURI);
+                  const here = new URL(location.href);
+                  here.hash = "";
+                  const hash = url.hash;
+                  url.hash = "";
+                  if (url.href === here.href && /^#[\w.-]+$/.test(hash)) value = "url(" + hash + ")";
+                } catch {}
+              }
+              if (value && value.length <= 160) values[key] = value;
+            }
+            nodes.push({ index: i, tag: node.localName, values, motion: [] });
+          }
+          if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            let count = 0;
+            for (const animation of element.getAnimations({ subtree: true }).slice(0, 24)) {
+              if (count >= 12 || animation.playState !== "running") continue;
+              const effect = animation.effect;
+              if (!(effect instanceof KeyframeEffect) || !effect.target || effect.pseudoElement) continue;
+              const targetIndex = index.get(effect.target);
+              const target = nodes.find((node) => node.index === targetIndex);
+              if (!target || target.motion.length >= 3) continue;
+              const timing = effect.getTiming();
+              if (timing.direction !== "normal" || timing.easing !== "linear" || timing.delay !== 0 || timing.iterationStart !== 0 || animation.playbackRate !== 1 ||
+                  typeof timing.duration !== "number" || timing.duration < 500 || timing.duration > 60000) continue;
+              const frames = effect.getKeyframes();
+              if (frames.length < 2 || frames.length > 12 || frames.some((frame) => frame.easing !== "linear" || frame.composite !== "auto" && frame.composite !== "replace")) continue;
+              for (const [property, key] of [["opacity","opacity"],["stroke-opacity","strokeOpacity"],["fill-opacity","fillOpacity"],["stroke-width","strokeWidth"],["stroke-dashoffset","strokeDashoffset"]]) {
+                if (count >= 12 || target.motion.length >= 3) break;
+                if (target.motion.some((m) => m.property === property)) continue;
+                const values = frames.map((frame) => frame[key]);
+                if (!values.every((v) => typeof v === "string" && v.length <= 24)) continue;
+                target.motion.push({
+                  property, values, times: frames.map((frame) => frame.computedOffset),
+                  duration: timing.duration,
+                  repeat: Math.min(20, Math.max(1, Math.floor(timing.iterations ?? 1))),
+                });
+                count++;
+              }
+            }
+          }
+          svgHints.push({ color: style.color, fill: style.fill, stroke: style.stroke, bounds, nodes });
           bytes += size;
         }
       }
@@ -228,17 +285,21 @@ export function parseDomSnapshot(value: unknown) {
   }
   let total = 0;
   const svgHints: SvgHint[] = [];
+  let remainingNodes = 512;
   if (Array.isArray(item.svgs)) {
     for (const [index, raw] of item.svgs.slice(0, 60).entries()) {
       if (typeof raw !== "string" || raw.length > MAX_INLINE_BYTES) continue;
       const size = new TextEncoder().encode(raw).length;
       if (size > MAX_INLINE_BYTES || total + size > MAX_INLINE_TOTAL) continue;
       svgs.push(raw);
-      svgHints.push(
-        parseSvgHint(
-          Array.isArray(item.svgHints) ? item.svgHints[index] : undefined,
-        ),
+      const hint = parseSvgHint(
+        Array.isArray(item.svgHints) ? item.svgHints[index] : undefined,
       );
+      if (hint.nodes) {
+        hint.nodes = hint.nodes.slice(0, remainingNodes);
+        remainingNodes -= hint.nodes.length;
+      }
+      svgHints.push(hint);
       total += size;
     }
   }

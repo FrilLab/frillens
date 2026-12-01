@@ -1,4 +1,5 @@
 import { validateStaticSvg } from "./content";
+import { parseSvgNodes, type SvgNodeStyle } from "./svg-style";
 
 const NS = "http://www.w3.org/2000/svg";
 const MAX_BYTES = 64 * 1024;
@@ -23,6 +24,7 @@ export interface SvgHint {
   fill?: string;
   stroke?: string;
   bounds?: [number, number, number, number];
+  nodes?: SvgNodeStyle[];
 }
 
 export interface ResolvedSvg {
@@ -60,6 +62,8 @@ export function parseSvgHint(value: unknown): SvgHint {
       hint.bounds = [x, y, w, h];
     }
   }
+  const nodes = parseSvgNodes(raw.nodes);
+  if (nodes.length) hint.nodes = nodes;
   return hint;
 }
 
@@ -192,6 +196,53 @@ function resolveReferences(
   }
 }
 
+export function measuredViewBox(hint: SvgHint): string | null {
+  if (!hint.bounds) return null;
+  const [x, y, w, h] = hint.bounds;
+  let stroke = 0;
+  for (const node of hint.nodes ?? []) {
+    if (node.values.stroke === "none") continue;
+    const width = Number.parseFloat(node.values["stroke-width"] ?? "0");
+    if (Number.isFinite(width)) stroke = Math.max(stroke, width);
+  }
+  const pad = Math.min(128, stroke / 2 + 1);
+  return validViewBox([x - pad, y - pad, w + pad * 2, h + pad * 2].join(" "));
+}
+
+function applyNodeStyles(root: Element, nodes: SvgNodeStyle[]) {
+  const elements = [root, ...root.querySelectorAll("*")];
+  for (const node of nodes) {
+    const element = elements[node.index];
+    if (!element || element.localName !== node.tag) continue;
+    const values = node.values;
+    // Computed values override captured inline declarations of the same property.
+    const style = (element.getAttribute("style") ?? "")
+      .split(";")
+      .filter((part) => {
+        const key = part.split(":", 1)[0]?.trim().toLowerCase() ?? "";
+        return key && !Object.hasOwn(values, key);
+      })
+      .join(";");
+    if (style) element.setAttribute("style", style);
+    else element.removeAttribute("style");
+    for (const [key, value] of Object.entries(values)) {
+      element.setAttribute(key, value);
+    }
+    for (const motion of node.motion ?? []) {
+      const first = motion.values[0];
+      if (first !== undefined) element.setAttribute(motion.property, first);
+      const animate = root.ownerDocument.createElementNS(NS, "animate");
+      animate.setAttribute("attributeName", motion.property);
+      animate.setAttribute("values", motion.values.join(";"));
+      animate.setAttribute("keyTimes", motion.times.join(";"));
+      animate.setAttribute("dur", `${motion.duration}ms`);
+      animate.setAttribute("repeatCount", String(motion.repeat));
+      animate.setAttribute("calcMode", "linear");
+      element.append(animate);
+    }
+  }
+}
+
 function applyViewport(root: Element, viewBox: string, hint: SvgHint) {
   root.setAttribute("viewBox", viewBox);
   const [, , w, h] = viewBox.split(" ");
@@ -257,6 +308,7 @@ export function resolveInlineSvgs(
       code,
       "image/svg+xml",
     ).documentElement;
+    applyNodeStyles(root, hint.nodes ?? []);
     const local = ids(root);
     for (const [id, value] of local) {
       global.set(id, global.has(id) ? null : value);
@@ -270,7 +322,7 @@ export function resolveInlineSvgs(
       const clone = root.cloneNode(true) as Element;
       applyViewport(
         clone,
-        viewport(root) ?? hint.bounds?.join(" ") ?? "0 0 24 24",
+        viewport(root) ?? measuredViewBox(hint) ?? "0 0 24 24",
         hint,
       );
       if (resolveReferences(clone, local, global)) {

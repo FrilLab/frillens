@@ -15,6 +15,7 @@ import {
 } from "./local";
 import { assetFilename, MAX_ASSET_BYTES, MAX_ASSETS } from "./resource";
 import { resolveInlineSvgs } from "./svg-resolver";
+import { SVG_VISUAL_PROPERTIES } from "./svg-style";
 
 export interface PopupInspectionState {
   assets: Asset[];
@@ -33,7 +34,7 @@ export interface PopupSession {
 }
 
 // Executed inside the active tab via chrome.scripting.executeScript (explicit user action).
-function scanActiveDocument() {
+function scanActiveDocument(svgProperties: readonly string[]) {
   const urls: {
     url: string;
     source: "dom" | "background";
@@ -45,11 +46,13 @@ function scanActiveDocument() {
     fill: string;
     stroke: string;
     bounds?: number[];
+    nodes?: unknown[];
   }[] = [];
   const seen = new Set<string>();
   const urlIndex = new Map<string, number>();
   let bytes = 0;
   let localBytes = 0;
+  let svgNodeBudget = 512;
 
   const add = (
     value: string,
@@ -164,11 +167,130 @@ function scanActiveDocument() {
             const box = element.getBBox();
             bounds = [box.x, box.y, box.width, box.height];
           } catch {}
+          const nodes: {
+            index: number;
+            tag: string;
+            values: Record<string, string>;
+            motion: {
+              property: string;
+              values: unknown[];
+              times: number[];
+              duration: number;
+              repeat: number;
+            }[];
+          }[] = [];
+          const elements =
+            svgNodeBudget > 0
+              ? [
+                  element,
+                  ...Array.from(element.querySelectorAll("*")).slice(
+                    0,
+                    Math.min(127, svgNodeBudget - 1),
+                  ),
+                ]
+              : [];
+          svgNodeBudget -= elements.length;
+          const index = new Map(elements.map((node, i) => [node, i]));
+          for (const [i, node] of elements.entries()) {
+            if (node.closest("defs, symbol") && node.localName !== "stop")
+              continue;
+            const values: Record<string, string> = {};
+            const computed = getComputedStyle(node);
+            for (const key of svgProperties) {
+              let value = computed.getPropertyValue(key).trim();
+              const match = /^url\(["']?([^"')]+)["']?\)$/.exec(value);
+              if (match) {
+                try {
+                  const url = new URL(match[1] ?? "", document.baseURI);
+                  const here = new URL(location.href);
+                  here.hash = "";
+                  const hash = url.hash;
+                  url.hash = "";
+                  if (url.href === here.href && /^#[\w.-]+$/.test(hash))
+                    value = `url(${hash})`;
+                } catch {}
+              }
+              if (value && value.length <= 160) values[key] = value;
+            }
+            nodes.push({ index: i, tag: node.localName, values, motion: [] });
+          }
+          if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            let count = 0;
+            for (const animation of element
+              .getAnimations({ subtree: true })
+              .slice(0, 24)) {
+              if (count >= 12 || animation.playState !== "running") continue;
+              const effect = animation.effect;
+              if (
+                !(effect instanceof KeyframeEffect) ||
+                !effect.target ||
+                effect.pseudoElement
+              )
+                continue;
+              const targetIndex = index.get(effect.target as Element);
+              const target = nodes.find((node) => node.index === targetIndex);
+              if (!target || target.motion.length >= 3) continue;
+              const timing = effect.getTiming();
+              if (
+                timing.direction !== "normal" ||
+                timing.easing !== "linear" ||
+                timing.delay !== 0 ||
+                timing.iterationStart !== 0 ||
+                animation.playbackRate !== 1 ||
+                typeof timing.duration !== "number" ||
+                timing.duration < 500 ||
+                timing.duration > 60000
+              )
+                continue;
+              const frames = effect.getKeyframes();
+              if (
+                frames.length < 2 ||
+                frames.length > 12 ||
+                frames.some(
+                  (frame) =>
+                    frame.easing !== "linear" ||
+                    (frame.composite !== "auto" &&
+                      frame.composite !== "replace"),
+                )
+              )
+                continue;
+              for (const [property, key] of [
+                ["opacity", "opacity"],
+                ["stroke-opacity", "strokeOpacity"],
+                ["fill-opacity", "fillOpacity"],
+                ["stroke-width", "strokeWidth"],
+                ["stroke-dashoffset", "strokeDashoffset"],
+              ] as const) {
+                if (count >= 12 || target.motion.length >= 3) break;
+                if (target.motion.some((m) => m.property === property))
+                  continue;
+                const values = frames.map(
+                  (frame) => (frame as unknown as Record<string, unknown>)[key],
+                );
+                if (
+                  !values.every((v) => typeof v === "string" && v.length <= 24)
+                )
+                  continue;
+                target.motion.push({
+                  property,
+                  values,
+                  times: frames.map((frame) => frame.computedOffset ?? -1),
+                  duration: timing.duration,
+                  repeat: Math.min(
+                    20,
+                    Math.max(1, Math.floor(timing.iterations ?? 1)),
+                  ),
+                });
+                count++;
+              }
+            }
+          }
           svgHints.push({
             color: style.color,
             fill: style.fill,
             stroke: style.stroke,
             ...(bounds ? { bounds } : {}),
+            nodes,
           });
           bytes += size;
         }
@@ -180,7 +302,7 @@ function scanActiveDocument() {
       backgrounds(element, "::after");
     }
   }
-  return { urls, svgs, origin: location.origin };
+  return { urls, svgs, svgHints, origin: location.origin };
 }
 
 // Executed inside the scanned document for user-initiated previews or export.
@@ -354,6 +476,7 @@ export function createPopupSession(
       const results = await chrome.scripting.executeScript({
         target: { tabId },
         func: scanActiveDocument,
+        args: [[...SVG_VISUAL_PROPERTIES]],
       });
       if (revision !== generation) return;
       const rawResult = results[0]?.result as
