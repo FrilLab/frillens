@@ -5,11 +5,21 @@ export const MAX_ASSETS = 200;
 export const MAX_ASSET_BYTES = 5 * 1024 * 1024;
 export const MAX_SESSION_MS = 10 * 60 * 1000;
 
+const AMBIGUOUS_SVG_MIMES = new Set([
+  "",
+  "text/plain",
+  "application/xml",
+  "text/xml",
+  "application/octet-stream",
+  "image/svg",
+]);
+
 export interface NetworkImage extends AssetClassification {
   url: string;
   name: string;
   size: number | null;
   startedAt: number;
+  formatConfidence?: "inferred" | "confirmed";
   read: (callback: (content: string, encoding: string) => void) => void;
 }
 
@@ -56,9 +66,6 @@ export function networkImage(value: unknown): NetworkImage | null {
     return null;
   }
 
-  const classification = classifyAssetMimeType(content.mimeType);
-  if (!classification) return null;
-
   let url: URL;
   try {
     url = new URL(request.url);
@@ -74,6 +81,20 @@ export function networkImage(value: unknown): NetworkImage | null {
   }
 
   url.hash = "";
+
+  const rawMime = content.mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  let classification = classifyAssetMimeType(content.mimeType);
+  let formatConfidence: "inferred" | "confirmed" = "confirmed";
+
+  if (!classification && AMBIGUOUS_SVG_MIMES.has(rawMime)) {
+    const ext = url.pathname.split(".").pop()?.toLowerCase();
+    if (ext === "svg" || rawMime === "image/svg") {
+      classification = { format: "svg", category: "vector" };
+      formatConfidence = "inferred";
+    }
+  }
+
+  if (!classification) return null;
 
   const size =
     typeof content.size === "number" &&
@@ -94,6 +115,7 @@ export function networkImage(value: unknown): NetworkImage | null {
     name: assetFilename(url, classification.format),
     size,
     startedAt,
+    formatConfidence,
     read: (entry.getContent as NetworkImage["read"]).bind(value),
   };
 }

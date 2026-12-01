@@ -1,11 +1,16 @@
 import type { Asset, AssetSource } from "../../types/asset";
 import { classifyAssetMimeType } from "./classify";
 import {
-  createAssetBlob,
-  decodeAssetBytes,
+  createSvgPipelineFromBytes,
+  sniffImageFormat,
   validatedImageBlob,
 } from "./content";
-import { MAX_INLINE_TOTAL, parseDomSnapshot } from "./dom";
+import {
+  collectDocumentAssets,
+  DOM_SCAN_LIMITS,
+  MAX_INLINE_TOTAL,
+  parseDomSnapshot,
+} from "./dom";
 import { exportName } from "./export";
 import {
   dataImage,
@@ -14,8 +19,13 @@ import {
   MAX_LOCAL_TOTAL,
 } from "./local";
 import { assetFilename, MAX_ASSET_BYTES, MAX_ASSETS } from "./resource";
-import { resolveInlineSvgs } from "./svg-resolver";
-import { SVG_VISUAL_PROPERTIES } from "./svg-style";
+import { resolveInlineSvgs } from "./svg/resolver";
+import { SVG_VISUAL_PROPERTIES } from "./svg/styles";
+import {
+  type SvgDiagnostic,
+  type SvgPipelineResult,
+  SvgStageError,
+} from "./svg/types";
 
 export interface PopupInspectionState {
   assets: Asset[];
@@ -30,279 +40,8 @@ export interface PopupSession {
   clear: () => void;
   dispose: () => void;
   read: (asset: Asset) => Promise<Blob>;
+  inspectSvg: (asset: Asset) => Promise<SvgPipelineResult | null>;
   getTabHost: () => Promise<{ host: string; supported: boolean }>;
-}
-
-// Executed inside the active tab via chrome.scripting.executeScript (explicit user action).
-function scanActiveDocument(svgProperties: readonly string[]) {
-  const urls: {
-    url: string;
-    source: "dom" | "background";
-    dimensions?: { width: number; height: number };
-  }[] = [];
-  const svgs: string[] = [];
-  const svgHints: {
-    color: string;
-    fill: string;
-    stroke: string;
-    bounds?: number[];
-    nodes?: unknown[];
-  }[] = [];
-  const seen = new Set<string>();
-  const urlIndex = new Map<string, number>();
-  let bytes = 0;
-  let localBytes = 0;
-  let svgNodeBudget = 512;
-
-  const add = (
-    value: string,
-    source: "dom" | "background",
-    width?: number,
-    height?: number,
-  ) => {
-    if (!value || value.length > 131072) return;
-    const dims =
-      typeof width === "number" &&
-      typeof height === "number" &&
-      width > 0 &&
-      height > 0
-        ? { width: Math.round(width), height: Math.round(height) }
-        : undefined;
-    if (value.startsWith("data:") || value.startsWith("blob:")) {
-      const key = `${source}:${value}`;
-      if (seen.has(key)) {
-        const idx = urlIndex.get(key);
-        const existing = idx !== undefined ? urls[idx] : undefined;
-        if (existing && dims && !existing.dimensions) {
-          existing.dimensions = dims;
-        }
-        return;
-      }
-      if (urls.length >= 200 || localBytes + value.length > 1048576) return;
-      seen.add(key);
-      localBytes += value.length;
-      urlIndex.set(key, urls.length);
-      urls.push(
-        dims
-          ? { url: value, source, dimensions: dims }
-          : { url: value, source },
-      );
-      return;
-    }
-    if (value.length > 8192) return;
-    try {
-      const url = new URL(value, document.baseURI);
-      if (
-        !["http:", "https:"].includes(url.protocol) ||
-        url.username ||
-        url.password
-      ) {
-        return;
-      }
-      url.hash = "";
-      const key = `${source}:${url.href}`;
-      if (seen.has(key)) {
-        const idx = urlIndex.get(key);
-        const existing = idx !== undefined ? urls[idx] : undefined;
-        if (existing && dims && !existing.dimensions) {
-          existing.dimensions = dims;
-        }
-        return;
-      }
-      if (urls.length >= 200) return;
-      seen.add(key);
-      urlIndex.set(key, urls.length);
-      urls.push(
-        dims
-          ? { url: url.href, source, dimensions: dims }
-          : { url: url.href, source },
-      );
-    } catch {}
-  };
-
-  const extractCssUrls = (value: string) => {
-    if (!value || value === "none" || value.length > 131072) return;
-    const pattern = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s)]+))\s*\)/gi;
-    for (const match of value.matchAll(pattern)) {
-      const url = match[1] ?? match[2] ?? match[3];
-      if (url && !url.includes("\\")) add(url, "background");
-    }
-  };
-
-  const backgrounds = (element: Element, pseudo: string | null) => {
-    const style = getComputedStyle(element, pseudo);
-    extractCssUrls(style.backgroundImage);
-    extractCssUrls(style.maskImage);
-    extractCssUrls(style.listStyleImage);
-  };
-
-  const root = document.documentElement;
-  if (!root) return { urls, svgs, svgHints, origin: location.origin };
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
-  let element: Node | null = walker.currentNode;
-  for (let i = 0; element && i < 3000; i++, element = walker.nextNode()) {
-    if (element instanceof HTMLImageElement) {
-      add(
-        element.currentSrc || element.src,
-        "dom",
-        element.complete ? element.naturalWidth : 0,
-        element.complete ? element.naturalHeight : 0,
-      );
-    }
-    if (element instanceof HTMLVideoElement) add(element.poster, "dom");
-    if (
-      element instanceof SVGSVGElement &&
-      !element.ownerSVGElement &&
-      svgs.length < 60 &&
-      bytes < 1048576
-    ) {
-      const code = new XMLSerializer().serializeToString(element);
-      if (code.length <= 65536) {
-        const size = new TextEncoder().encode(code).length;
-        if (size <= 65536 && bytes + size <= 1048576) {
-          svgs.push(code);
-          const style = getComputedStyle(element);
-          let bounds: number[] | undefined;
-          try {
-            const box = element.getBBox();
-            bounds = [box.x, box.y, box.width, box.height];
-          } catch {}
-          const nodes: {
-            index: number;
-            tag: string;
-            values: Record<string, string>;
-            motion: {
-              property: string;
-              values: unknown[];
-              times: number[];
-              duration: number;
-              repeat: number;
-            }[];
-          }[] = [];
-          const elements =
-            svgNodeBudget > 0
-              ? [
-                  element,
-                  ...Array.from(element.querySelectorAll("*")).slice(
-                    0,
-                    Math.min(127, svgNodeBudget - 1),
-                  ),
-                ]
-              : [];
-          svgNodeBudget -= elements.length;
-          const index = new Map(elements.map((node, i) => [node, i]));
-          for (const [i, node] of elements.entries()) {
-            if (node.closest("defs, symbol") && node.localName !== "stop")
-              continue;
-            const values: Record<string, string> = {};
-            const computed = getComputedStyle(node);
-            for (const key of svgProperties) {
-              let value = computed.getPropertyValue(key).trim();
-              const match = /^url\(["']?([^"')]+)["']?\)$/.exec(value);
-              if (match) {
-                try {
-                  const url = new URL(match[1] ?? "", document.baseURI);
-                  const here = new URL(location.href);
-                  here.hash = "";
-                  const hash = url.hash;
-                  url.hash = "";
-                  if (url.href === here.href && /^#[\w.-]+$/.test(hash))
-                    value = `url(${hash})`;
-                } catch {}
-              }
-              if (value && value.length <= 160) values[key] = value;
-            }
-            nodes.push({ index: i, tag: node.localName, values, motion: [] });
-          }
-          if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-            let count = 0;
-            for (const animation of element
-              .getAnimations({ subtree: true })
-              .slice(0, 24)) {
-              if (count >= 12 || animation.playState !== "running") continue;
-              const effect = animation.effect;
-              if (
-                !(effect instanceof KeyframeEffect) ||
-                !effect.target ||
-                effect.pseudoElement
-              )
-                continue;
-              const targetIndex = index.get(effect.target as Element);
-              const target = nodes.find((node) => node.index === targetIndex);
-              if (!target || target.motion.length >= 3) continue;
-              const timing = effect.getTiming();
-              if (
-                timing.direction !== "normal" ||
-                timing.easing !== "linear" ||
-                timing.delay !== 0 ||
-                timing.iterationStart !== 0 ||
-                animation.playbackRate !== 1 ||
-                typeof timing.duration !== "number" ||
-                timing.duration < 500 ||
-                timing.duration > 60000
-              )
-                continue;
-              const frames = effect.getKeyframes();
-              if (
-                frames.length < 2 ||
-                frames.length > 12 ||
-                frames.some(
-                  (frame) =>
-                    frame.easing !== "linear" ||
-                    (frame.composite !== "auto" &&
-                      frame.composite !== "replace"),
-                )
-              )
-                continue;
-              for (const [property, key] of [
-                ["opacity", "opacity"],
-                ["stroke-opacity", "strokeOpacity"],
-                ["fill-opacity", "fillOpacity"],
-                ["stroke-width", "strokeWidth"],
-                ["stroke-dashoffset", "strokeDashoffset"],
-              ] as const) {
-                if (count >= 12 || target.motion.length >= 3) break;
-                if (target.motion.some((m) => m.property === property))
-                  continue;
-                const values = frames.map(
-                  (frame) => (frame as unknown as Record<string, unknown>)[key],
-                );
-                if (
-                  !values.every((v) => typeof v === "string" && v.length <= 24)
-                )
-                  continue;
-                target.motion.push({
-                  property,
-                  values,
-                  times: frames.map((frame) => frame.computedOffset ?? -1),
-                  duration: timing.duration,
-                  repeat: Math.min(
-                    20,
-                    Math.max(1, Math.floor(timing.iterations ?? 1)),
-                  ),
-                });
-                count++;
-              }
-            }
-          }
-          svgHints.push({
-            color: style.color,
-            fill: style.fill,
-            stroke: style.stroke,
-            ...(bounds ? { bounds } : {}),
-            nodes,
-          });
-          bytes += size;
-        }
-      }
-    }
-    if (element instanceof Element) {
-      backgrounds(element, null);
-      backgrounds(element, "::before");
-      backgrounds(element, "::after");
-    }
-  }
-  return { urls, svgs, svgHints, origin: location.origin };
 }
 
 // Executed inside the scanned document for user-initiated previews or export.
@@ -338,7 +77,13 @@ async function readObservedResource(
       });
       if (!response.ok || !response.body) return { failed: true };
       const mime = response.headers.get("content-type") || "";
-      if (!/^image\/(png|jpeg|webp|avif|gif|svg\+xml)(?:;|$)/i.test(mime)) {
+      const allowedMime =
+        mime === "" ||
+        /^image\/(?:png|jpeg|webp|avif|gif|svg\+xml|svg)(?:;|$)/i.test(mime) ||
+        /^(?:text\/plain|application\/xml|text\/xml|application\/octet-stream)(?:;|$)/i.test(
+          mime,
+        );
+      if (!allowedMime) {
         return { failed: true, reason: "mime" };
       }
       const reader = response.body.getReader();
@@ -387,6 +132,39 @@ export function isInspectableTabUrl(rawUrl: string | undefined): {
   }
 }
 
+function decodeBase64Body(
+  body: string,
+  maxBytes: number,
+): Uint8Array<ArrayBuffer> {
+  const compact = body.replace(/\s+/g, "");
+  if (compact.length > Math.ceil(maxBytes / 3) * 4) {
+    throw new SvgStageError(
+      "oversize",
+      "decoding",
+      "size_limit_exceeded",
+      "base64_oversize",
+    );
+  }
+  const binary = atob(compact);
+  if (binary.length === 0) {
+    throw new SvgStageError(
+      "unavailable",
+      "response_availability",
+      "source_unavailable",
+      "empty_response",
+    );
+  }
+  if (binary.length > maxBytes) {
+    throw new SvgStageError(
+      "oversize",
+      "decoding",
+      "size_limit_exceeded",
+      "decoded_oversize",
+    );
+  }
+  return Uint8Array.from(binary, (c) => c.charCodeAt(0));
+}
+
 export function createPopupSession(
   onChange: (state: PopupInspectionState) => void,
 ): PopupSession {
@@ -395,7 +173,16 @@ export function createPopupSession(
   let activeOrigin: string | null = null;
   let nextId = 0;
   const assets = new Map<number, Asset>();
-  const readers = new Map<number, () => Promise<Blob>>();
+  const readers = new Map<
+    number,
+    () => Promise<{ blob: Blob; svg?: SvgPipelineResult }>
+  >();
+  const readCache = new Map<
+    number,
+    Promise<{ blob: Blob; svg?: SvgPipelineResult }>
+  >();
+  const svgPipelines = new Map<number, SvgPipelineResult>();
+
   let state: PopupInspectionState = {
     assets: [],
     host: "",
@@ -413,6 +200,8 @@ export function createPopupSession(
     generation += 1;
     assets.clear();
     readers.clear();
+    readCache.clear();
+    svgPipelines.clear();
     emit({ assets: [], scanned: false, error: null });
   }
 
@@ -448,6 +237,55 @@ export function createPopupSession(
     return { host: check.host, supported: check.supported };
   }
 
+  function processFetchedResult(data: {
+    mime?: unknown;
+    body?: unknown;
+    reason?: unknown;
+  }): { blob: Blob; svg?: SvgPipelineResult } {
+    if (data?.reason === "oversize") {
+      throw new SvgStageError(
+        "oversize",
+        "response_availability",
+        "size_limit_exceeded",
+        "response_oversize",
+      );
+    }
+    if (data?.reason === "mime") {
+      throw new SvgStageError(
+        "unsupported",
+        "mime_classification",
+        "invalid_svg",
+        "unsupported_mime",
+      );
+    }
+    if (typeof data?.body !== "string") {
+      throw new SvgStageError(
+        "unavailable",
+        "response_availability",
+        "source_unavailable",
+        "missing_response_body",
+      );
+    }
+    const bytes = decodeBase64Body(data.body, MAX_ASSET_BYTES);
+    const mimeFmt =
+      typeof data.mime === "string" ? imageFormat(data.mime) : null;
+    const sniffed = sniffImageFormat(bytes);
+    const fmt = mimeFmt ?? sniffed;
+    if (!fmt) {
+      throw new SvgStageError(
+        "unsupported",
+        "mime_classification",
+        "invalid_svg",
+        "unrecognized_image_format",
+      );
+    }
+    if (fmt === "svg") {
+      const svg = createSvgPipelineFromBytes(bytes, MAX_ASSET_BYTES);
+      return { blob: svg.previewBlob, svg };
+    }
+    return { blob: validatedImageBlob(bytes, fmt) };
+  }
+
   async function inspect(external = false) {
     clear();
     const revision = generation;
@@ -475,8 +313,8 @@ export function createPopupSession(
     try {
       const results = await chrome.scripting.executeScript({
         target: { tabId },
-        func: scanActiveDocument,
-        args: [[...SVG_VISUAL_PROPERTIES]],
+        func: collectDocumentAssets,
+        args: [[...SVG_VISUAL_PROPERTIES], DOM_SCAN_LIMITS],
       });
       if (revision !== generation) return;
       const rawResult = results[0]?.result as
@@ -550,21 +388,7 @@ export function createPopupSession(
             const data = res[0]?.result as
               | { mime?: unknown; body?: unknown; reason?: unknown }
               | undefined;
-            const fmt =
-              typeof data?.mime === "string" ? imageFormat(data.mime) : null;
-            if (!fmt || typeof data?.body !== "string") {
-              throw new Error(
-                data?.reason === "oversize"
-                  ? "oversize"
-                  : data?.reason === "mime"
-                    ? "unsupported"
-                    : "unavailable",
-              );
-            }
-            return validatedImageBlob(
-              decodeAssetBytes(data.body, "base64", fmt),
-              fmt,
-            );
+            return processFetchedResult(data ?? {});
           });
         }
       }
@@ -595,6 +419,14 @@ export function createPopupSession(
             const blob = dataImage(item.url);
             const classification = classifyAssetMimeType(blob.type);
             if (!classification) continue;
+            const svg =
+              classification.format === "svg"
+                ? createSvgPipelineFromBytes(
+                    new Uint8Array(await blob.arrayBuffer()),
+                    MAX_ASSET_BYTES,
+                  )
+                : undefined;
+            if (svg) svgPipelines.set(id, svg);
             assets.set(id, {
               ...classification,
               id,
@@ -602,9 +434,13 @@ export function createPopupSession(
               size: blob.size,
               ...(item.dimensions ? { dimensions: item.dimensions } : {}),
               readable: true,
+              ...(svg ? { status: svg.status } : {}),
+              ...(svg?.diagnostic ? { diagnostic: svg.diagnostic } : {}),
               sources: ["data", item.source],
             });
-            readers.set(id, () => Promise.resolve(blob));
+            readers.set(id, () =>
+              Promise.resolve(svg ? { blob, svg } : { blob }),
+            );
           } catch {
             continue;
           }
@@ -641,21 +477,7 @@ export function createPopupSession(
               const data = res[0]?.result as
                 | { mime?: unknown; body?: unknown; reason?: unknown }
                 | undefined;
-              const fmt =
-                typeof data?.mime === "string" ? imageFormat(data.mime) : null;
-              if (!fmt || typeof data?.body !== "string") {
-                throw new Error(
-                  data?.reason === "oversize"
-                    ? "oversize"
-                    : data?.reason === "mime"
-                      ? "unsupported"
-                      : "unavailable",
-                );
-              }
-              return validatedImageBlob(
-                decodeAssetBytes(data.body, "base64", fmt),
-                fmt,
-              );
+              return processFetchedResult(data ?? {});
             });
           }
         }
@@ -668,32 +490,109 @@ export function createPopupSession(
         snapshot.svgs,
         snapshot.svgHints,
       )) {
-        const { code, original, name } = resolved;
+        const {
+          code,
+          original,
+          name,
+          reconstructed,
+          hasReconstructedAnimation,
+          diagnostic: resolveDiagnostic,
+        } = resolved;
         if (assets.size >= MAX_ASSETS || inlineSeen.has(code)) continue;
         const size = new TextEncoder().encode(code).length;
         const retained =
           size + (original ? new TextEncoder().encode(original).length : 0);
         if (inlineBytes + retained > MAX_INLINE_TOTAL) break;
-        let blob: Blob;
-        try {
-          blob = createAssetBlob(code, "", "svg");
-        } catch {
+
+        if (resolveDiagnostic) {
+          inlineSeen.add(code);
+          inlineBytes += retained;
+          const id = ++nextId;
+          assets.set(id, {
+            id,
+            format: "svg",
+            category: "vector",
+            name: name ?? `inline-${id}.svg`,
+            ...(original ? { svgOriginal: original } : {}),
+            size,
+            readable: false,
+            status: resolveDiagnostic.status,
+            diagnostic: resolveDiagnostic,
+            sources: ["inline"],
+          });
           continue;
         }
+
+        let pipeline: SvgPipelineResult | undefined;
+        let failureDiag: SvgDiagnostic | undefined;
+        try {
+          pipeline = createSvgPipelineFromBytes(
+            new TextEncoder().encode(code),
+            MAX_ASSET_BYTES,
+          );
+          if (original) {
+            pipeline = {
+              ...pipeline,
+              originalSource: original,
+              reconstructedSource: code,
+              hasReconstructedAnimation: Boolean(hasReconstructedAnimation),
+            };
+          }
+        } catch (error) {
+          if (error instanceof SvgStageError) {
+            failureDiag = error.diagnostic;
+          } else {
+            failureDiag = {
+              stage: "security_validation",
+              status: "export_restricted",
+              reason: "svg_pipeline_failed",
+            };
+          }
+        }
+
         inlineSeen.add(code);
         inlineBytes += retained;
         const id = ++nextId;
+        if (!pipeline) {
+          assets.set(id, {
+            id,
+            format: "svg",
+            category: "vector",
+            name: name ?? `inline-${id}.svg`,
+            ...(original ? { svgOriginal: original } : {}),
+            size,
+            readable: false,
+            status: failureDiag?.status ?? "invalid_svg",
+            ...(failureDiag ? { diagnostic: failureDiag } : {}),
+            sources: ["inline"],
+          });
+          continue;
+        }
+
+        svgPipelines.set(id, pipeline);
         assets.set(id, {
           id,
           format: "svg",
           category: "vector",
           name: name ?? `inline-${id}.svg`,
           ...(original ? { svgOriginal: original } : {}),
+          ...(reconstructed ? { svgReconstructed: code } : {}),
+          ...(hasReconstructedAnimation
+            ? { svgAnimationReconstructed: true }
+            : {}),
           size,
           readable: true,
+          status: pipeline.status,
+          ...(pipeline.diagnostic ? { diagnostic: pipeline.diagnostic } : {}),
           sources: ["inline"],
         });
-        readers.set(id, () => Promise.resolve(blob));
+        const capturedPipeline = pipeline;
+        readers.set(id, () =>
+          Promise.resolve({
+            blob: capturedPipeline.previewBlob,
+            svg: capturedPipeline,
+          }),
+        );
       }
 
       emit({
@@ -716,12 +615,35 @@ export function createPopupSession(
     }
   }
 
-  async function read(asset: Asset): Promise<Blob> {
+  async function readEntry(
+    asset: Asset,
+  ): Promise<{ blob: Blob; svg?: SvgPipelineResult }> {
     const reader = readers.get(asset.id);
     if (!reader || !activeOrigin) throw new Error("unavailable");
     const revision = generation;
-    const blob = await reader();
+    let pending = readCache.get(asset.id);
+    if (!pending) {
+      pending = reader().catch((error) => {
+        if (revision === generation) {
+          readCache.delete(asset.id);
+          const current = assets.get(asset.id);
+          if (current && error instanceof SvgStageError) {
+            assets.set(asset.id, {
+              ...current,
+              status: error.diagnostic.status,
+              diagnostic: error.diagnostic,
+            });
+            emit({ assets: [...assets.values()] });
+          }
+        }
+        throw error;
+      });
+      readCache.set(asset.id, pending);
+    }
+    const result = await pending;
     if (revision !== generation) throw new Error("unavailable");
+    const { blob, svg } = result;
+    if (svg) svgPipelines.set(asset.id, svg);
     const current = assets.get(asset.id);
     const classification = classifyAssetMimeType(blob.type);
     if (current && classification) {
@@ -731,17 +653,32 @@ export function createPopupSession(
         formatConfidence: "confirmed",
         name: exportName(current, blob),
         size: blob.size,
+        ...(svg ? { status: svg.status } : { status: "ready" }),
+        ...(svg?.diagnostic ? { diagnostic: svg.diagnostic } : {}),
       };
       if (
         current.formatConfidence !== "confirmed" ||
         current.format !== updated.format ||
-        current.size !== updated.size
+        current.size !== updated.size ||
+        current.status !== updated.status
       ) {
         assets.set(asset.id, updated);
         emit({ assets: [...assets.values()] });
       }
     }
+    return result;
+  }
+
+  async function read(asset: Asset): Promise<Blob> {
+    const { blob } = await readEntry(asset);
     return blob;
+  }
+
+  async function inspectSvg(asset: Asset): Promise<SvgPipelineResult | null> {
+    const cached = svgPipelines.get(asset.id);
+    if (cached) return cached;
+    const { svg } = await readEntry(asset);
+    return svg ?? null;
   }
 
   function dispose() {
@@ -750,5 +687,5 @@ export function createPopupSession(
     chrome.tabs.onRemoved.removeListener(onTabRemoved);
   }
 
-  return { inspect, clear, dispose, read, getTabHost };
+  return { inspect, clear, dispose, read, inspectSvg, getTabHost };
 }

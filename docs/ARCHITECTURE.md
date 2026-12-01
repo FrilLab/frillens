@@ -14,10 +14,21 @@ components/
 lib/
   assets/
     classify.ts        MIME classification
-    resource.ts        Bounded metadata projection
-    content.ts         Body decoding and validation
-    dom.ts             Fixed DOM scan and untrusted result parsing
-    devtools.ts        Tab-scoped inspection session
+    signatures.ts      Raster signature & content-based SVG sniffing
+    resource.ts        Bounded metadata projection & filename preservation
+    content.ts         Body decoding and typed Blob validation
+    dom.ts             Shared top-document scan & untrusted result parsing
+    devtools.ts        Tab-scoped DevTools inspection session
+    popup.ts           Quick Mode activeTab/scripting inspection session
+    svg/
+      types.ts         SVG status, diagnostics, budgets & representation types
+      parse.ts         BOM/UTF-8 decoding, XML parsing & budget checks
+      styles.ts        css-tree stylesheet/style validation & computed style projection
+      animation.ts     Declarative animation validation & WAAPI reconstruction
+      security.ts      DOMPurify + css-tree export security policy
+      preview.ts       Isolated browser-native SVG preview pipeline
+      resolver.ts      Selective sprite/reference & style reconstruction
+      export.ts        Visual fidelity comparison & PNG fallback export
 types/
   asset.ts             Asset contract
 tests/                 Synthetic tests
@@ -33,19 +44,15 @@ Inspection is explicitly started, bounded to current-document requests (by docum
 
 ## Asset handling
 
-A MIME allowlist is metadata, not validation or authorization. Bodies are limited to known sizes and validated by encoding, actual byte length and file signature. SVG is limited to static elements/attributes, no scripts, DTD, external references or CSS. Only image elements display local object URLs. Captured code is never inserted as markup. Successful image decoding is required for download. Inaccessible bodies and unsupported formats remain metadata only.
+A MIME allowlist is metadata, not validation or authorization. Bodies are bounded (5 MiB network/blob; unknown HAR response sizes are read and checked post-read) and validated by encoding, actual byte length, and file signature or XML parsing. SVG preview compatibility, document-dependent reconstruction, and standalone export security are separated:
 
-Future feature directories (lib/elements, lib/motion, lib/shaders, lib/gpu, lib/exporters and corresponding UI) are added only when implementing their functionality.
-
-## Design
-
-Follow [FrilLab DESIGN.md](https://github.com/FrilLab/.github/blob/main/DESIGN.md). Reuse FrilSub's shadcn/ui conventions and neutral semantic light/dark tokens; adapt dimensions to DevTools. Use a responsive resource grid, single contextual preview and no decorative containers or duplicate actions.
-
-See [roadmap](ROADMAP.md) and [security policy](../SECURITY.md).
+- **Isolated preview:** Bounded, well-formed SVG documents (preserving standalone SVG bytes without unnecessary allowlist rejections or reconstruction) render via Chrome's native SVG image decoder inside an `<img>` element using a local Blob URL. Captured markup is never inserted via `innerHTML`, `dangerouslySetInnerHTML`, `iframe`, `object`, or `embed`.
+- **Selective reconstruction (`lib/assets/svg/resolver.ts`):** Used only when an inline SVG is a definition-only sprite library, references cross-root IDs, uses `currentColor`/`var(--...)`, lacks a valid viewport, or depends on external page CSS/WAAPI animations. Original captured markup is retained separately (`svgOriginal`). Failed reconstructions retain diagnostic state (`status`, `diagnostic`) rather than disappearing silently.
+- **Export security (`lib/assets/svg/security.ts`, `styles.ts`, `export.ts`):** Enforced independently using `DOMPurify` (SVG + SVG Filters profiles with strict hooks), `css-tree` AST validation (blocking `@import`, `@font-face`, external `url(...)`, CSS escapes, `expression()`), DTD/XXE/PI rejection, animation attribute/timing checks, and reference graph cycle/expansion bounds. Clean standalone SVGs export with original bytes and original filenames (e.g. `wood.svg`). When sanitization is required, isolated rendering is visually compared against sanitized rendering; if sanitization materially changes graphics, a non-tainted `.png` fallback is offered (never saving PNG data with an `.svg` filename), or export is restricted (`Export restricted`).
 
 ## DOM discovery
 
-Start performs a bounded snapshot after the network log is inspected. Scan DOM repeats it on demand for dynamic changes. The bundled expression reads img currentSrc/src, video poster and computed background-image including pseudo-elements, plus serialized top-level inline SVG. It scans up to 3,000 elements and returns up to 200 URL references and 60 inline candidates. Untrusted result fields are checked again in the extension. Only validated static SVG is retained (64 KiB each and 1 MiB per session). No external resource requests or source execution. Shadow DOM, iframe DOM, and advanced CSS URL syntax are not yet covered.
+Popup and DevTools share `collectDocumentAssets` (`lib/assets/dom.ts`). Start performs a bounded snapshot after the network log is inspected. Scan DOM repeats it on demand for dynamic changes. The bundled expression reads `img` `currentSrc`/`src`, `video` `poster`, computed `backgroundImage`/`maskImage`/`-webkit-mask-image`/`listStyleImage`/`borderImageSource` (including `::before`/`::after`), plus serialized top-level inline SVG. It scans up to 3,000 elements and returns up to 200 URL references and 60 inline candidates. Untrusted result fields are checked again in the extension (`256 KiB` per inline SVG, `2 MiB` per session, `256` node styles per SVG / `2048` per scan). No external resource requests or source execution. Shadow DOM and iframe DOM are not covered.
 
 ## Next inspector modules
 
@@ -62,8 +69,6 @@ DevTools views clean up on navigation/stop/unmount and never call DevTools-only 
 
 Quick Mode visual results use bounded lazy thumbnail jobs and update asset metadata after validated reads. External preview requests are initiated by the ON switch, scoped to the current scan and subject to normal CORS. The DevTools adapter still reads recorded response bodies without replaying requests.
 
-## Inline SVG resolution
+## Shared SVG pipeline & limits
 
-`lib/assets/svg-resolver.ts` is shared by both inspection adapters. It accepts bounded static SVG snapshots and allowlisted root color/fill/stroke and bounds hints, resolves local and unambiguous same-document fragment references using collected SVG roots, and splits definition-only sprites into standalone SVG variants. It preserves the original captured markup separately from the validated reconstructed SVG used for copying and export. A 24×24 viewport is an icon fallback when dimensions, viewBox and suitable measured bounds are missing, not a recovered source value. SVG thumbnails use vector blobs rather than rasterizing tiny icons. Resolution rejects missing/ambiguous references, cycles and excessive expansion. External sprite URLs, arbitrary stylesheet rules, descendant computed style reconstruction and network-only sprite splitting are outside this slice. No additional permissions or dependencies.
-
-Inline SVG resolution now includes bounded descendant computed presentation values (128 nodes per SVG, 512 per scan). Local fragment paint references are normalized; original markup remains separate. Limited running linear numeric Web Animations keyframes are translated to finite declarative SVG animate nodes (500–60000 ms, at most 20 iterations and 12 animations per SVG). This is a reconstruction, not original CSS or exact playback phase. Complex easing, transforms, filters, script-driven motion and inaccessible references remain outside this slice. No new permission or dependency.
+Both Popup and DevTools use `lib/assets/svg/` (`parse.ts`, `styles.ts`, `animation.ts`, `security.ts`, `preview.ts`, `resolver.ts`, `export.ts`, `types.ts`), share per-session read caching, and clean up Blob URLs and stale state on refresh, filter changes, OFF/Stop, navigation, and disposal. See [security policy](../SECURITY.md) and [FrilLab DESIGN.md](https://github.com/FrilLab/.github/blob/main/DESIGN.md).

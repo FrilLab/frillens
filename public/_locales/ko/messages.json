@@ -592,5 +592,26 @@
   },
   "svgResolvedSource": {
     "message": "재구성 SVG (복사 또는 저장)"
+  },
+  "statusReady": {
+    "message": "준비됨"
+  },
+  "statusSourceUnavailable": {
+    "message": "소스를 읽을 수 없음"
+  },
+  "statusInvalidSvg": {
+    "message": "유효하지 않은 SVG"
+  },
+  "statusRenderingFailed": {
+    "message": "렌더링 실패"
+  },
+  "statusExportRestricted": {
+    "message": "내보내기 제한됨"
+  },
+  "statusSizeLimitExceeded": {
+    "message": "크기 제한 초과"
+  },
+  "svgAnimationReconstructedNote": {
+    "message": "재구성 애니메이션"
   }
 }

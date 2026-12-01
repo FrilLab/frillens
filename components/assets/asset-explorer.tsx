@@ -12,8 +12,13 @@ import {
   createInspectionSession,
   type InspectionSession,
 } from "../../lib/assets/devtools";
-import { exportName, saveBlobUrl } from "../../lib/assets/export";
+import {
+  exportName,
+  prepareAssetExport,
+  saveBlobUrl,
+} from "../../lib/assets/export";
 import { canReadAsset, MAX_ASSETS } from "../../lib/assets/resource";
+import { SVG_BUDGETS } from "../../lib/assets/svg/types";
 import { isTextureFormat } from "../../lib/assets/texture";
 import { MAX_BATCH_FILES } from "../../lib/assets/zip";
 import type { Asset, AssetCategory } from "../../types/asset";
@@ -23,7 +28,11 @@ import type {
 } from "../../types/model";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { AssetThumbnail } from "./asset-thumbnail";
+import {
+  AssetThumbnail,
+  previewErrorKey,
+  statusMessageKey,
+} from "./asset-thumbnail";
 import { BatchDownload } from "./batch-download";
 import { ModelDetails, TextureDetails } from "./model-details";
 
@@ -53,7 +62,8 @@ export function AssetExplorer() {
   const [active, setActive] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<Asset | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const selected = assets.find((asset) => asset.id === selectedId) ?? null;
   const [batchIds, setBatchIds] = useState<number[]>([]);
   const [preview, setPreview] = useState<string | null>(null);
   const [svgCode, setSvgCode] = useState("");
@@ -63,7 +73,8 @@ export function AssetExplorer() {
   const [downloadName, setDownloadName] = useState("");
   const [dimensions, setDimensions] = useState("");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState("");
+  const [exportRestricted, setExportRestricted] = useState(false);
   const session = useRef<InspectionSession | null>(null);
   const previewUrl = useRef<string | null>(null);
   const revision = useRef(0);
@@ -75,7 +86,7 @@ export function AssetExplorer() {
         revision.current += 1;
         if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
         previewUrl.current = null;
-        setSelected(null);
+        setSelectedId(null);
         setBatchIds([]);
         setPreview(null);
         setSvgCode("");
@@ -84,7 +95,8 @@ export function AssetExplorer() {
         setTexture(null);
         setDimensions("");
         setLoading(false);
-        setError(false);
+        setError("");
+        setExportRestricted(false);
       }
     });
     session.current = instance;
@@ -100,11 +112,17 @@ export function AssetExplorer() {
     [],
   );
 
+  const inspectSvg = useCallback(
+    (asset: Asset) =>
+      session.current?.inspectSvg(asset) ?? Promise.resolve(null),
+    [],
+  );
+
   function resetSelection() {
     revision.current += 1;
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
     previewUrl.current = null;
-    setSelected(null);
+    setSelectedId(null);
     setBatchIds([]);
     setPreview(null);
     setSvgCode("");
@@ -114,29 +132,39 @@ export function AssetExplorer() {
     setDownloadName("");
     setDimensions("");
     setLoading(false);
-    setError(false);
+    setError("");
+    setExportRestricted(false);
   }
 
   async function select(asset: Asset) {
     const current = ++revision.current;
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
     previewUrl.current = null;
-    setSelected(asset);
+    setSelectedId(asset.id);
     setPreview(null);
     setSvgCode("");
     setSvgCopied(false);
     setModel(null);
     setTexture(null);
     setDimensions("");
-    setError(false);
+    setError("");
     setLoading(false);
+    setExportRestricted(false);
     if (!canReadAsset(asset) || !session.current) return;
 
     setLoading(true);
     try {
       const instance = session.current;
       const blob = await instance.read(asset);
-      const code = blob.type === "image/svg+xml" ? await blob.text() : "";
+      const isSvg = blob.type === "image/svg+xml";
+      const svgInfo = isSvg ? await instance.inspectSvg(asset) : null;
+      const code = svgInfo
+        ? (svgInfo.exportDecision.svgText ??
+          svgInfo.reconstructedSource ??
+          svgInfo.previewSource)
+        : isSvg
+          ? await blob.text()
+          : "";
       const details =
         asset.category === "model"
           ? await instance.modelDetails(asset, blob)
@@ -146,6 +174,7 @@ export function AssetExplorer() {
         : null;
       if (current !== revision.current) return;
       setSvgCode(code);
+      setExportRestricted(Boolean(svgInfo && !svgInfo.exportDecision.allowed));
       setModel(details);
       setTexture(texDetails);
       if (texDetails) {
@@ -155,17 +184,32 @@ export function AssetExplorer() {
       const url = URL.createObjectURL(blob);
       previewUrl.current = url;
       setPreview(url);
-    } catch {
-      if (current === revision.current) setError(true);
+    } catch (err) {
+      if (current === revision.current) setError(previewErrorKey(err));
     } finally {
       if (current === revision.current) setLoading(false);
     }
   }
 
-  function download() {
-    if (!selected || !preview || error || (!dimensions && !model && !texture))
+  async function download() {
+    if (!selected || !preview || error || (!dimensions && !model && !texture)) {
       return;
-    saveBlobUrl(preview, downloadName || selected.name);
+    }
+    try {
+      const prepared = await prepareAssetExport(
+        selected,
+        readAsset,
+        inspectSvg,
+      );
+      const url = URL.createObjectURL(prepared.blob);
+      try {
+        saveBlobUrl(url, prepared.filename || downloadName || selected.name);
+      } finally {
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+      }
+    } catch (err) {
+      setError(previewErrorKey(err));
+    }
   }
 
   async function copySvg() {
@@ -271,10 +315,8 @@ export function AssetExplorer() {
           selected={assets.filter((asset) => batchIds.includes(asset.id))}
           visible={visible.filter(canReadAsset)}
           onSelect={setBatchIds}
-          read={(asset) =>
-            session.current?.read(asset) ??
-            Promise.reject(new Error("unavailable"))
-          }
+          read={readAsset}
+          inspectSvg={inspectSvg}
         />
       )}
       {assets.length >= MAX_ASSETS && (
@@ -360,15 +402,17 @@ export function AssetExplorer() {
               {!canReadAsset(selected) && (
                 <p className="text-sm text-muted">
                   {message(
-                    selected.size === null
-                      ? "bodyUnavailable"
-                      : "assetTooLarge",
+                    selected.status && selected.status !== "ready"
+                      ? statusMessageKey(selected.status)
+                      : selected.size === null
+                        ? "bodyUnavailable"
+                        : "assetTooLarge",
                   )}
                 </p>
               )}
               {error && (
                 <p role="status" className="text-sm text-muted">
-                  {message("previewUnavailable")}
+                  {message(error)}
                 </p>
               )}
               {preview && !error && !model && !texture && (
@@ -378,16 +422,26 @@ export function AssetExplorer() {
                   className={`max-h-80 w-full rounded-sm object-contain ${selected.format === "svg" ? "bg-[#a3a3a3]" : "bg-accent"}`}
                   onLoad={(event) => {
                     const image = event.currentTarget;
-                    if (image.naturalWidth * image.naturalHeight > 40_000_000) {
-                      setError(true);
+                    if (
+                      !image.naturalWidth ||
+                      !image.naturalHeight ||
+                      image.naturalWidth * image.naturalHeight >
+                        SVG_BUDGETS.maxDecodedPixels
+                    ) {
+                      setError("statusRenderingFailed");
                       return;
                     }
                     setDimensions(
                       `${image.naturalWidth} × ${image.naturalHeight}`,
                     );
                   }}
-                  onError={() => setError(true)}
+                  onError={() => setError("statusRenderingFailed")}
                 />
+              )}
+              {import.meta.env.DEV && selected.diagnostic && (
+                <p className="font-mono text-[11px] text-muted">
+                  {selected.diagnostic.stage}: {selected.diagnostic.reason}
+                </p>
               )}
               {model && <ModelDetails details={model} />}
               {texture && <TextureDetails texture={texture} />}
@@ -398,9 +452,12 @@ export function AssetExplorer() {
                   size="sm"
                   variant="outline"
                   disabled={
-                    !preview || error || (!dimensions && !model && !texture)
+                    !preview ||
+                    !!error ||
+                    exportRestricted ||
+                    (!dimensions && !model && !texture)
                   }
-                  onClick={download}
+                  onClick={() => void download()}
                 >
                   <Download size={14} aria-hidden="true" />
                   {message("downloadAsset")}
@@ -409,7 +466,7 @@ export function AssetExplorer() {
               {selected.svgOriginal && (
                 <details className="space-y-1 text-xs text-muted">
                   <summary className="cursor-pointer">
-                    {message("svgOriginalSource")}
+                    {msgLabel("svgOriginalSource")}
                   </summary>
                   <textarea
                     readOnly
@@ -429,6 +486,9 @@ export function AssetExplorer() {
                           ? "svgResolvedSource"
                           : "svgSource",
                       )}
+                      {selected.svgAnimationReconstructed
+                        ? ` · ${message("svgAnimationReconstructedNote")}`
+                        : ""}
                     </label>
                     <Button
                       type="button"
@@ -460,4 +520,8 @@ export function AssetExplorer() {
       </div>
     </section>
   );
+}
+
+function msgLabel(key: string) {
+  return message(key);
 }

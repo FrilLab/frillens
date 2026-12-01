@@ -2,17 +2,29 @@ import type { Asset, AssetSource } from "../../types/asset";
 import type { ModelDetails, TextureMetadata } from "../../types/model";
 import { readLocalBlob } from "./blob-reader";
 import { classifyAssetMimeType } from "./classify";
-import { createAssetBlob } from "./content";
+import {
+  createAssetBlob,
+  createSvgPipeline,
+  createSvgPipelineFromBytes,
+  sniffImageFormat,
+} from "./content";
 import { DOM_SCAN, MAX_INLINE_TOTAL, parseDomSnapshot } from "./dom";
+import { exportName } from "./export";
 import { dataImage, MAX_LOCAL_TOTAL } from "./local";
 import { createModelBlob, inspectModel, isModelFormat } from "./model";
 import {
   canReadAsset,
+  MAX_ASSET_BYTES,
   MAX_ASSETS,
   MAX_SESSION_MS,
   networkImage,
 } from "./resource";
-import { resolveInlineSvgs } from "./svg-resolver";
+import { resolveInlineSvgs } from "./svg/resolver";
+import {
+  type SvgDiagnostic,
+  type SvgPipelineResult,
+  SvgStageError,
+} from "./svg/types";
 import { createTextureBlob, inspectTexture, isTextureFormat } from "./texture";
 
 type ReadImage = NonNullable<ReturnType<typeof networkImage>>["read"];
@@ -23,6 +35,7 @@ export interface InspectionSession {
   dispose: () => void;
   scan: () => void;
   read: (asset: Asset) => Promise<Blob>;
+  inspectSvg: (asset: Asset) => Promise<SvgPipelineResult | null>;
   modelDetails: (asset: Asset, blob: Blob) => Promise<ModelDetails>;
   textureDetails: (asset: Asset, blob: Blob) => Promise<TextureMetadata>;
 }
@@ -47,6 +60,8 @@ export function createInspectionSession(
   const inline = new Set<string>();
   const readers = new Map<number, ReadImage>();
   const localReaders = new Map<number, () => Promise<Blob>>();
+  const readCache = new Map<number, Promise<Blob>>();
+  const svgPipelines = new Map<number, SvgPipelineResult>();
 
   function publish() {
     onAssets([...assets.values()]);
@@ -69,12 +84,19 @@ export function createInspectionSession(
       "network",
       ...(pending.get(image.url) ?? []),
     ];
+    // Network HAR responses with unknown content.size are still readable up to MAX_ASSET_BYTES.
+    const readable =
+      image.size === null || (image.size > 0 && image.size <= MAX_ASSET_BYTES);
     const asset: Asset = {
       id: existing?.id ?? ++nextId,
       format: image.format,
       category: image.category,
       name: image.name,
       size: image.size,
+      readable,
+      ...(image.formatConfidence
+        ? { formatConfidence: image.formatConfidence }
+        : {}),
       ...(existing?.dimensions ? { dimensions: existing.dimensions } : {}),
       sources: existing ? mergeSources(existing, sources) : sources,
     };
@@ -88,7 +110,7 @@ export function createInspectionSession(
     }
     urls.set(image.url, asset.id);
     assets.set(asset.id, asset);
-    if (canReadAsset(asset)) readers.set(asset.id, image.read);
+    if (readable) readers.set(asset.id, image.read);
   }
 
   function onRequest(entry: unknown) {
@@ -179,10 +201,21 @@ export function createInspectionSession(
                 id,
                 name: `data-${id}.${classification.format}`,
                 size: blob.size,
+                readable: true,
                 ...(item.dimensions ? { dimensions: item.dimensions } : {}),
                 sources: ["data", item.source],
               });
-              localReaders.set(id, () => Promise.resolve(blob));
+              localReaders.set(id, async () => {
+                if (classification.format === "svg") {
+                  const pipeline = createSvgPipelineFromBytes(
+                    new Uint8Array(await blob.arrayBuffer()),
+                    MAX_ASSET_BYTES,
+                  );
+                  svgPipelines.set(id, pipeline);
+                  return pipeline.previewBlob;
+                }
+                return blob;
+              });
             } catch {
               continue;
             }
@@ -208,30 +241,99 @@ export function createInspectionSession(
           snapshot.svgs,
           snapshot.svgHints,
         )) {
-          const { code, original, name } = resolved;
+          const {
+            code,
+            original,
+            name,
+            reconstructed,
+            hasReconstructedAnimation,
+            diagnostic: resolveDiagnostic,
+          } = resolved;
           if (assets.size >= MAX_ASSETS || inline.has(code)) continue;
           const size = new TextEncoder().encode(code).length;
           const retained =
             size + (original ? new TextEncoder().encode(original).length : 0);
           if (inlineBytes + retained > MAX_INLINE_TOTAL) break;
-          try {
-            createAssetBlob(code, "", "svg");
-          } catch {
+
+          if (resolveDiagnostic) {
+            inline.add(code);
+            inlineBytes += retained;
+            const id = ++nextId;
+            assets.set(id, {
+              id,
+              format: "svg",
+              category: "vector",
+              name: name ?? `inline-${id}.svg`,
+              ...(original ? { svgOriginal: original } : {}),
+              size,
+              readable: false,
+              status: resolveDiagnostic.status,
+              diagnostic: resolveDiagnostic,
+              sources: ["inline"],
+            });
             continue;
           }
+
+          let pipeline: SvgPipelineResult | undefined;
+          let failureDiag: SvgDiagnostic | undefined;
+          try {
+            pipeline = createSvgPipeline(code, "", MAX_ASSET_BYTES);
+            if (original) {
+              pipeline = {
+                ...pipeline,
+                originalSource: original,
+                reconstructedSource: code,
+                hasReconstructedAnimation: Boolean(hasReconstructedAnimation),
+              };
+            }
+          } catch (error) {
+            failureDiag =
+              error instanceof SvgStageError
+                ? error.diagnostic
+                : {
+                    stage: "security_validation",
+                    status: "export_restricted",
+                    reason: "svg_pipeline_failed",
+                  };
+          }
+
           inline.add(code);
           inlineBytes += retained;
-          const asset: Asset = {
-            id: ++nextId,
+          const id = ++nextId;
+          if (!pipeline) {
+            assets.set(id, {
+              id,
+              format: "svg",
+              category: "vector",
+              name: name ?? `inline-${id}.svg`,
+              ...(original ? { svgOriginal: original } : {}),
+              size,
+              readable: false,
+              status: failureDiag?.status ?? "invalid_svg",
+              ...(failureDiag ? { diagnostic: failureDiag } : {}),
+              sources: ["inline"],
+            });
+            continue;
+          }
+
+          svgPipelines.set(id, pipeline);
+          assets.set(id, {
+            id,
             format: "svg",
             category: "vector",
-            name: name ?? `inline-${nextId}.svg`,
+            name: name ?? `inline-${id}.svg`,
             ...(original ? { svgOriginal: original } : {}),
+            ...(reconstructed ? { svgReconstructed: code } : {}),
+            ...(hasReconstructedAnimation
+              ? { svgAnimationReconstructed: true }
+              : {}),
             size,
+            readable: true,
+            status: pipeline.status,
+            ...(pipeline.diagnostic ? { diagnostic: pipeline.diagnostic } : {}),
             sources: ["inline"],
-          };
-          assets.set(asset.id, asset);
-          readers.set(asset.id, (callback) => callback(code, ""));
+          });
+          readers.set(id, (callback) => callback(code, ""));
         }
         publish();
       },
@@ -257,6 +359,8 @@ export function createInspectionSession(
     inline.clear();
     readers.clear();
     localReaders.clear();
+    readCache.clear();
+    svgPipelines.clear();
     onAssets([]);
     onActive(false);
   }
@@ -298,23 +402,73 @@ export function createInspectionSession(
     );
   }
 
-  async function read(asset: Asset): Promise<Blob> {
+  function updateAssetAfterRead(
+    asset: Asset,
+    blob: Blob,
+    svg?: SvgPipelineResult,
+  ) {
+    if (svg) svgPipelines.set(asset.id, svg);
+    const current = assets.get(asset.id);
+    const classification = classifyAssetMimeType(blob.type);
+    if (current && classification) {
+      const updated: Asset = {
+        ...current,
+        ...classification,
+        formatConfidence: "confirmed",
+        name: exportName(current, blob),
+        size: blob.size,
+        status: svg ? svg.status : "ready",
+        ...(svg?.diagnostic ? { diagnostic: svg.diagnostic } : {}),
+      };
+      if (
+        current.formatConfidence !== "confirmed" ||
+        current.format !== updated.format ||
+        current.size !== updated.size ||
+        current.status !== updated.status
+      ) {
+        assets.set(asset.id, updated);
+        publish();
+      }
+    }
+  }
+
+  function recordReadError(asset: Asset, error: unknown) {
+    const current = assets.get(asset.id);
+    if (current && error instanceof SvgStageError) {
+      assets.set(asset.id, {
+        ...current,
+        status: error.diagnostic.status,
+        diagnostic: error.diagnostic,
+      });
+      publish();
+    }
+  }
+
+  async function readUncached(asset: Asset, revision: number): Promise<Blob> {
     const local = localReaders.get(asset.id);
     if (active && local) {
-      const current = generation;
       const task = localQueue
         .catch(() => undefined)
         .then(async () => {
-          if (!active || generation !== current) throw new Error("unavailable");
+          if (!active || generation !== revision)
+            throw new Error("unavailable");
           const blob = await local();
-          if (!active || generation !== current) throw new Error("unavailable");
+          if (!active || generation !== revision)
+            throw new Error("unavailable");
+          let svg = svgPipelines.get(asset.id);
+          if (!svg && blob.type === "image/svg+xml") {
+            svg = createSvgPipelineFromBytes(
+              new Uint8Array(await blob.arrayBuffer()),
+              MAX_ASSET_BYTES,
+            );
+          }
+          updateAssetAfterRead(asset, blob, svg);
           return blob;
         });
       localQueue = task;
       return task;
     }
     const reader = readers.get(asset.id);
-    const revision = generation;
     if (!active || !reader) return Promise.reject(new Error("unavailable"));
     return new Promise((resolve, reject) => {
       let expired = false;
@@ -331,14 +485,53 @@ export function createInspectionSession(
             return;
           }
           try {
-            if (asset.format === "unknown") throw new Error("unsupported");
-            resolve(
-              isModelFormat(asset.format)
-                ? createModelBlob(content, encoding, asset.format)
-                : isTextureFormat(asset.format)
-                  ? createTextureBlob(content, encoding, asset.format)
-                  : createAssetBlob(content, encoding, asset.format),
-            );
+            if (!content) {
+              throw new SvgStageError(
+                "unavailable",
+                "response_availability",
+                "source_unavailable",
+                "missing_response_body",
+              );
+            }
+            if (isModelFormat(asset.format)) {
+              const blob = createModelBlob(content, encoding, asset.format);
+              updateAssetAfterRead(asset, blob);
+              resolve(blob);
+              return;
+            }
+            if (isTextureFormat(asset.format)) {
+              const blob = createTextureBlob(content, encoding, asset.format);
+              updateAssetAfterRead(asset, blob);
+              resolve(blob);
+              return;
+            }
+            let format = asset.format;
+            if (format === "unknown") {
+              if (encoding === "base64") {
+                const raw = atob(content.replace(/\s+/g, ""));
+                const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+                const sniffed = sniffImageFormat(bytes);
+                if (!sniffed) throw new Error("unsupported");
+                format = sniffed;
+              } else {
+                const bytes = new TextEncoder().encode(content);
+                const sniffed = sniffImageFormat(bytes);
+                if (!sniffed) throw new Error("unsupported");
+                format = sniffed;
+              }
+            }
+            if (format === "svg") {
+              const existingPipeline = svgPipelines.get(asset.id);
+              const pipeline =
+                existingPipeline ??
+                createSvgPipeline(content, encoding, MAX_ASSET_BYTES);
+              updateAssetAfterRead(asset, pipeline.previewBlob, pipeline);
+              resolve(pipeline.previewBlob);
+              return;
+            }
+            const blob = createAssetBlob(content, encoding, format);
+            updateAssetAfterRead(asset, blob);
+            resolve(blob);
           } catch (error) {
             reject(error);
           }
@@ -348,6 +541,40 @@ export function createInspectionSession(
         reject(error);
       }
     });
+  }
+
+  async function read(asset: Asset): Promise<Blob> {
+    if (!active) throw new Error("unavailable");
+    const revision = generation;
+    let pendingRead = readCache.get(asset.id);
+    if (!pendingRead) {
+      pendingRead = readUncached(asset, revision).catch((error) => {
+        if (active && generation === revision) {
+          readCache.delete(asset.id);
+          recordReadError(asset, error);
+        }
+        throw error;
+      });
+      readCache.set(asset.id, pendingRead);
+    }
+    return pendingRead;
+  }
+
+  async function inspectSvg(asset: Asset): Promise<SvgPipelineResult | null> {
+    const existing = svgPipelines.get(asset.id);
+    if (existing) return existing;
+    const blob = await read(asset);
+    const cached = svgPipelines.get(asset.id);
+    if (cached) return cached;
+    if (blob.type === "image/svg+xml") {
+      const pipeline = createSvgPipelineFromBytes(
+        new Uint8Array(await blob.arrayBuffer()),
+        MAX_ASSET_BYTES,
+      );
+      svgPipelines.set(asset.id, pipeline);
+      return pipeline;
+    }
+    return null;
   }
 
   async function modelDetails(asset: Asset, blob: Blob): Promise<ModelDetails> {
@@ -390,6 +617,7 @@ export function createInspectionSession(
     dispose: stop,
     scan,
     read,
+    inspectSvg,
     modelDetails,
     textureDetails,
   };

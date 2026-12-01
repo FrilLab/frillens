@@ -1,6 +1,11 @@
 import { Image as ImageIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { canReadAsset } from "../../lib/assets/resource";
+import {
+  SVG_BUDGETS,
+  SvgStageError,
+  type SvgStatus,
+} from "../../lib/assets/svg/types";
 import type { Asset } from "../../types/asset";
 
 // At most two full-size reads/decodes at once. Only a small, static
@@ -36,8 +41,13 @@ async function thumbnail(blob: Blob): Promise<Blob> {
     image.src = url;
     await image.decode();
     const { naturalWidth: width, naturalHeight: height } = image;
-    if (!width || !height || width * height > 40_000_000) {
-      throw new Error("dimensions");
+    if (!width || !height || width * height > SVG_BUDGETS.maxDecodedPixels) {
+      throw new SvgStageError(
+        "renderingFailed",
+        "thumbnail_generation",
+        "rendering_failed",
+        "invalid_decoded_dimensions",
+      );
     }
     if (blob.type === "image/svg+xml") return blob;
     const ratio = Math.min(1, 180 / width, 120 / height);
@@ -45,25 +55,75 @@ async function thumbnail(blob: Blob): Promise<Blob> {
     canvas.width = Math.max(1, Math.round(width * ratio));
     canvas.height = Math.max(1, Math.round(height * ratio));
     const context = canvas.getContext("2d");
-    if (!context) throw new Error("unavailable");
+    if (!context) {
+      throw new SvgStageError(
+        "renderingFailed",
+        "thumbnail_generation",
+        "rendering_failed",
+        "missing_canvas_context",
+      );
+    }
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
     return await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob((value) => {
         if (value) resolve(value);
-        else reject(new Error("unavailable"));
+        else {
+          reject(
+            new SvgStageError(
+              "renderingFailed",
+              "thumbnail_generation",
+              "rendering_failed",
+              "thumbnail_encode_failed",
+            ),
+          );
+        }
       }, "image/png");
     });
+  } catch (error) {
+    if (error instanceof SvgStageError) throw error;
+    throw new SvgStageError(
+      "renderingFailed",
+      "thumbnail_generation",
+      "rendering_failed",
+      "browser_image_decode_failed",
+    );
   } finally {
     URL.revokeObjectURL(url);
   }
 }
 
+export function statusMessageKey(status: SvgStatus): string {
+  switch (status) {
+    case "loading":
+      return "previewLoading";
+    case "ready":
+      return "statusReady";
+    case "source_unavailable":
+      return "statusSourceUnavailable";
+    case "invalid_svg":
+      return "statusInvalidSvg";
+    case "rendering_failed":
+      return "statusRenderingFailed";
+    case "export_restricted":
+      return "statusExportRestricted";
+    case "size_limit_exceeded":
+      return "statusSizeLimitExceeded";
+  }
+}
+
 export function previewErrorKey(error: unknown): string {
+  if (error instanceof SvgStageError) {
+    return statusMessageKey(error.diagnostic.status);
+  }
   const reason = error instanceof Error ? error.message : "";
-  if (reason === "svgUnsupported") return "popupSvgUnsupported";
-  if (reason === "oversize") return "popupTooLarge";
+  if (reason === "oversize") return "statusSizeLimitExceeded";
+  if (reason === "invalid_svg" || reason === "svgUnsupported") {
+    return "statusInvalidSvg";
+  }
+  if (reason === "renderingFailed") return "statusRenderingFailed";
+  if (reason === "exportRestricted") return "statusExportRestricted";
   if (reason === "unsupported") return "popupUnsupportedFormat";
-  return "popupImageUnavailable";
+  return "statusSourceUnavailable";
 }
 
 export function AssetThumbnail({
@@ -82,6 +142,8 @@ export function AssetThumbnail({
   latest.current = asset;
 
   useEffect(() => {
+    setSrc("");
+    setFailed("");
     if (!readable || !ref.current) return;
     let cancelled = false;
     let url = "";
@@ -112,9 +174,11 @@ export function AssetThumbnail({
     };
   }, [id, readable, read]);
 
-  const status = !readable
-    ? "popupImageUnavailable"
-    : failed || "previewLoading";
+  const assetStatusKey =
+    asset.status && asset.status !== "ready" && asset.status !== "loading"
+      ? statusMessageKey(asset.status)
+      : "statusSourceUnavailable";
+  const status = !readable ? assetStatusKey : failed || "previewLoading";
   return (
     <span
       ref={ref}

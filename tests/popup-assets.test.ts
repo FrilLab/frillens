@@ -1,3 +1,4 @@
+import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createPopupSession,
@@ -19,39 +20,11 @@ describe("Quick Mode popup session", () => {
   beforeEach(() => {
     activeUrl = "https://example.test/page?token=123";
     executeMock = vi.fn();
-    vi.stubGlobal(
-      "DOMParser",
-      class {
-        parseFromString(xml: string) {
-          const isScript = xml.includes("<script");
-          const svgNs = "http://www.w3.org/2000/svg";
-          const root = {
-            localName: "svg",
-            namespaceURI: svgNs,
-            attributes: [
-              { name: "xmlns", localName: "xmlns", value: svgNs },
-              { name: "width", localName: "width", value: "8" },
-              { name: "height", localName: "height", value: "8" },
-            ],
-          };
-          const child = isScript
-            ? { localName: "script", namespaceURI: svgNs, attributes: [] }
-            : {
-                localName: "rect",
-                namespaceURI: svgNs,
-                attributes: [
-                  { name: "width", localName: "width", value: "8" },
-                  { name: "height", localName: "height", value: "8" },
-                  { name: "fill", localName: "fill", value: "#1186ce" },
-                ],
-              };
-          return {
-            documentElement: root,
-            getElementsByTagName: () => [root, child],
-          };
-        }
-      },
-    );
+    const dom = new JSDOM("<!doctype html><html><body></body></html>");
+    vi.stubGlobal("window", dom.window);
+    vi.stubGlobal("document", dom.window.document);
+    vi.stubGlobal("DOMParser", dom.window.DOMParser);
+    vi.stubGlobal("XMLSerializer", dom.window.XMLSerializer);
     vi.stubGlobal("chrome", {
       tabs: {
         query: vi.fn(async () => [{ id: 42, url: activeUrl }]),
@@ -112,7 +85,7 @@ describe("Quick Mode popup session", () => {
           ],
           svgs: [
             SVG,
-            '<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>',
+            '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
           ],
         },
       },
@@ -126,18 +99,24 @@ describe("Quick Mode popup session", () => {
     expect(current?.supported).toBe(true);
     expect(current?.scanned).toBe(true);
     expect(current?.host).toBe("example.test");
-    expect(current?.assets).toHaveLength(4);
+    expect(current?.assets).toHaveLength(5);
 
     const sameOrigin = current?.assets.find((a) => a.name === "logo.png");
     const crossOrigin = current?.assets.find((a) => a.name === "remote.png");
     const dataAsset = current?.assets.find((a) => a.sources.includes("data"));
-    const inlineSvg = current?.assets.find((a) => a.sources.includes("inline"));
+    const readyInlineSvg = current?.assets.find(
+      (a) => a.sources.includes("inline") && a.status === "ready",
+    );
+    const restrictedInlineSvg = current?.assets.find(
+      (a) => a.sources.includes("inline") && a.status === "export_restricted",
+    );
 
     expect(sameOrigin?.readable).toBe(true);
     expect(sameOrigin?.dimensions).toEqual({ width: 64, height: 32 });
     expect(crossOrigin?.readable).toBe(false);
     expect(dataAsset?.readable).toBe(true);
-    expect(inlineSvg?.format).toBe("svg");
+    expect(readyInlineSvg?.format).toBe("svg");
+    expect(restrictedInlineSvg?.readable).toBe(false);
 
     if (!sameOrigin || !crossOrigin || !dataAsset) {
       throw new Error("missing expected assets");
@@ -164,12 +143,15 @@ describe("Quick Mode popup session", () => {
     expect(tabRemovedListeners.size).toBe(0);
   });
 
-  it("keeps extensionless images and resolves their real format and size", async () => {
+  it("keeps extensionless and text/plain SVG images and resolves their real format, filename, and size", async () => {
     let current: PopupInspectionState | undefined;
     executeMock.mockResolvedValueOnce([
       {
         result: {
-          urls: [{ url: "https://example.test/api/image/123", source: "dom" }],
+          urls: [
+            { url: "https://example.test/api/image/123", source: "dom" },
+            { url: "https://example.test/assets/wood.svg?v=2", source: "dom" },
+          ],
           svgs: [],
         },
       },
@@ -178,19 +160,37 @@ describe("Quick Mode popup session", () => {
       current = next;
     });
     await session.inspect();
-    const asset = current?.assets[0];
-    expect(asset?.format).toBe("unknown");
-    if (!asset) throw new Error("missing asset");
+    const extless = current?.assets[0];
+    const wood = current?.assets[1];
+    expect(extless?.format).toBe("unknown");
+    expect(wood?.name).toBe("wood.svg");
+    if (!extless || !wood) throw new Error("missing assets");
+
     executeMock.mockResolvedValueOnce([
       { result: { mime: "image/png", body: PNG_1X1 } },
     ]);
-    await session.read(asset);
+    await session.read(extless);
     expect(current?.assets[0]).toMatchObject({
       format: "png",
       formatConfidence: "confirmed",
       name: "123.png",
       size: expect.any(Number),
     });
+
+    executeMock.mockResolvedValueOnce([
+      {
+        result: {
+          mime: "text/plain; charset=utf-8",
+          body: Buffer.from(
+            `\uFEFF<?xml version="1.0"?>${SVG}`,
+            "utf8",
+          ).toString("base64"),
+        },
+      },
+    ]);
+    const woodBlob = await session.read(wood);
+    expect(woodBlob.type).toBe("image/svg+xml");
+    expect(current?.assets[1]?.name).toBe("wood.svg");
     session.dispose();
   });
 

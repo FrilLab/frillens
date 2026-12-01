@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Refactor the SVG rendering pipeline (`lib/assets/svg/`) to separate isolated browser-native preview, selective document-dependent reconstruction, and independent export security (`DOMPurify` + `css-tree` + visual fidelity check / PNG fallback), unify Popup and DevTools DOM/response handling, support unknown HAR sizes and ambiguous SVG MIMEs/BOM, and add real XML DOM & Chromium verification.
 - Resolve inline SVG sprites and same-document references, preserve original source, and render crisp vector thumbnails in Popup and DevTools.
 
 - Initialize WXT Manifest V3 Chrome DevTools scaffold, localized in English, Korean and Japanese.

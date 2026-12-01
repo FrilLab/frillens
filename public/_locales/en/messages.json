@@ -592,5 +592,26 @@
   },
   "svgResolvedSource": {
     "message": "Resolved SVG (copy or download)"
+  },
+  "statusReady": {
+    "message": "Ready"
+  },
+  "statusSourceUnavailable": {
+    "message": "Source unavailable"
+  },
+  "statusInvalidSvg": {
+    "message": "Invalid SVG"
+  },
+  "statusRenderingFailed": {
+    "message": "Rendering failed"
+  },
+  "statusExportRestricted": {
+    "message": "Export restricted"
+  },
+  "statusSizeLimitExceeded": {
+    "message": "Size limit exceeded"
+  },
+  "svgAnimationReconstructedNote": {
+    "message": "Reconstructed animation"
   }
 }

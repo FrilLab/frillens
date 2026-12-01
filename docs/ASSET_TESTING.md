@@ -63,3 +63,21 @@ Scan the synthetic progress-fixture in both Popup and DevTools. Confirm its CSS-
 Scan the 142×142 synthetic design with gradient, mask, multiply blend and bounded local shadow primitives in both views. Confirm the SVG renders; download and independently open it. External filter URLs, feImage, scripts, oversized regions and blur values must remain rejected. Actual Chrome QA remains required.
 
 A network URL ending in `wood.svg` must display and save as `wood.svg`, ignoring query strings. ZIP entries preserve safe original names and suffix only collisions (including case-insensitive collisions).
+
+## Automated Chromium & MV3 DevTools verification (`scripts/verify-svg-chromium.mjs`)
+
+Run after `pnpm build`:
+
+```sh
+node scripts/verify-svg-chromium.mjs
+```
+
+- **Environment verified:** macOS (`arm64`), Chrome/Chromium `159.0.8154.6`, unpacked `.output/chrome-mv3`.
+- **Verified in live Chrome DevTools + Chromium:**
+  - Direct Chromium `Image.decode()` + `<canvas>` pixel coverage verified for `fixture.svg` (24×24), `wood.svg` (142×142 circular gold design), `frillens-regression-128.svg` (synthetic 135-element / 7-filter / 50+ primitive SVG), `embedded-raster.svg` (48×48), `animated-standalone.svg` (40×40), and `frillab-mascot.svg` (112×150).
+  - Adversarial SVG isolation verified in Chromium (`window.__xssTriggered === false`, external trap HTTP server requests `=== 0`, `<foreignObject>` canvas taint detected).
+  - Unpacked MV3 DevTools `FrilLens` panel loaded on `http://127.0.0.1:4178/`, recorded HAR network responses and DOM assets, rendered sharp thumbnails with nontransparent pixels for all valid SVG fixtures (`wood.svg`, `frillens-regression-128.svg`, `embedded-raster.svg`, `animated-standalone.svg`, `fixture.svg`, `data-15.svg`, `sprite-arrow-drop-down.svg`, `sprite-sprite-check.svg`, `inline-20.svg` cross-root `<use>`, `inline-21.svg` `currentColor`, `inline-23.svg` 142×142 inline design, `inline-24.svg` CSS-dependent progress ring).
+  - `unsupported.svg` (`<foreignObject>`) gated as `Export restricted` and excluded from ZIP export; `inline-22.svg` (missing `#missing-sprite`) reported `Rendering failed`.
+  - Individual download preserved exact original `wood.svg` bytes and filename; one-click ZIP download produced `frillens-assets.zip` containing `wood.svg` and `frillens-regression-128.svg` without `unsupported.svg`.
+  - Filter switching reset selection, `Stop` cleared all results, all 5 DevTools views switched with `0` page/console errors, and `popup.html` rendered cleanly in light and dark themes with `0` console errors.
+  - Note: automated live `popup.html` ON click against an active HTTP tab remains gated by Chrome's user-gesture requirement for `activeTab` outside interactive toolbar click; Popup logic (`createPopupSession`) shares the identical DOM scanner (`collectDocumentAssets`) and SVG core (`lib/assets/svg/*`) verified in DevTools and unit tests.

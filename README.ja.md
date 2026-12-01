@@ -4,7 +4,7 @@
 
 FrilLab のフロントエンド描画リソース検査・デバッグツールです。現在は WXT ベースのアセット検査の初期開発段階で、Chrome ウェブストアには未公開です。
 
-DevTools のネットワーク画像（PNG、JPEG、WebP、AVIF、GIF、SVG）、DOM画像、CSS背景、対応する静的インラインSVGを検査します。DOM/CSS、3D アセット、GLSL/WGSL、WebGL/WebGPU は今後の機能です。ホスト権限の追加や外部送信はありません。
+DevTools のネットワーク画像（PNG、JPEG、WebP、AVIF、GIF、SVG）、DOM画像、CSS背景、インラインSVG（スプライト・参照の再構成および `DOMPurify`・`css-tree` によるエクスポートセキュリティ分離）を検査します。ホスト権限の追加や外部送信はありません。
 
 Node.js 22 (22.12 以上) と pnpm 12.21.0 を使用します。`pnpm install --frozen-lockfile` の後、`pnpm dev` を実行してください。検証とビルドについては [英語 README](README.md) を参照してください。
 
