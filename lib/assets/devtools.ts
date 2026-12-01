@@ -575,7 +575,7 @@ export function createInspectionSession(
     if (format === "unknown") {
       const bytes =
         encoding === "base64"
-          ? Uint8Array.from(atob(content.replace(/\\s+/g, "")), (c) =>
+          ? Uint8Array.from(atob(content.replace(/\s+/g, "")), (c) =>
               c.charCodeAt(0),
             )
           : new TextEncoder().encode(content);

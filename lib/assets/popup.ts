@@ -275,7 +275,7 @@ export function createPopupSession(
     if (typeof data?.body !== "string") {
       const reason =
         typeof data.reason === "string" &&
-        (/^http_status_[1-5]\\d{2}$/.test(data.reason) ||
+        (/^http_status_[1-5]\d{2}$/.test(data.reason) ||
           [
             "document_changed",
             "origin_not_allowed",
