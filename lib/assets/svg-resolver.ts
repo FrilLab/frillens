@@ -40,7 +40,9 @@ export function parseSvgHint(value: unknown): SvgHint {
     if (
       typeof color === "string" &&
       color.length <= 80 &&
-      /^(?:none|transparent|#[0-9a-f]{3,8}|rgba?\([0-9.,% /+-]+\))$/i.test(color)
+      /^(?:none|transparent|#[0-9a-f]{3,8}|rgba?\([0-9.,% /+-]+\))$/i.test(
+        color,
+      )
     ) {
       hint[key] = color;
     }
@@ -63,7 +65,10 @@ export function parseSvgHint(value: unknown): SvgHint {
 
 export function validViewBox(value: string | null): string | null {
   if (!value || value.length > 120) return null;
-  const parts = value.trim().split(/[\s,]+/).map(Number);
+  const parts = value
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
   const [x, y, w, h] = parts;
   if (
     parts.length !== 4 ||
@@ -294,7 +299,7 @@ export function resolveInlineSvgs(
         hint,
       );
       const use = root.ownerDocument.createElementNS(NS, "use");
-      use.setAttribute("href", "#" + id);
+      use.setAttribute("href", `#${id}`);
       if (target.localName === "symbol") {
         use.setAttribute("width", "100%");
         use.setAttribute("height", "100%");
@@ -304,7 +309,7 @@ export function resolveInlineSvgs(
         add(
           new XMLSerializer().serializeToString(clone),
           code,
-          "sprite-" + id.replace(/^\.+/, "").slice(0, 80) + ".svg",
+          `sprite-${id.replace(/^\.+/, "").slice(0, 80)}.svg`,
         );
       }
     }

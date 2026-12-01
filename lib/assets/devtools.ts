@@ -204,7 +204,10 @@ export function createInspectionSession(
           urls.set(item.url, id);
           localBytes += item.url.length;
         }
-        for (const resolved of resolveInlineSvgs(snapshot.svgs, snapshot.svgHints)) {
+        for (const resolved of resolveInlineSvgs(
+          snapshot.svgs,
+          snapshot.svgHints,
+        )) {
           const { code, original, name } = resolved;
           if (assets.size >= MAX_ASSETS || inline.has(code)) continue;
           const size = new TextEncoder().encode(code).length;

@@ -424,7 +424,11 @@ export function AssetExplorer() {
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-2">
                     <label htmlFor="svg-source" className="text-xs font-medium">
-                      {message(selected.svgOriginal ? "svgResolvedSource" : "svgSource")}
+                      {message(
+                        selected.svgOriginal
+                          ? "svgResolvedSource"
+                          : "svgSource",
+                      )}
                     </label>
                     <Button
                       type="button"

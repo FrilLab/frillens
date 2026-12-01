@@ -541,7 +541,10 @@ export function createPopupSession(
       }
 
       const inlineSeen = new Set<string>();
-      for (const resolved of resolveInlineSvgs(snapshot.svgs, snapshot.svgHints)) {
+      for (const resolved of resolveInlineSvgs(
+        snapshot.svgs,
+        snapshot.svgHints,
+      )) {
         const { code, original, name } = resolved;
         if (assets.size >= MAX_ASSETS || inlineSeen.has(code)) continue;
         const size = new TextEncoder().encode(code).length;

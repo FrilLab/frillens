@@ -441,7 +441,11 @@ export function QuickPopup() {
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] text-muted">
-                      {msg(selected.svgOriginal ? "svgResolvedSource" : "svgSource")}
+                      {msg(
+                        selected.svgOriginal
+                          ? "svgResolvedSource"
+                          : "svgSource",
+                      )}
                     </span>
                     <Button
                       type="button"
@@ -462,7 +466,9 @@ export function QuickPopup() {
                     readOnly
                     value={svgCode}
                     rows={4}
-                    aria-label={msg(selected.svgOriginal ? "svgResolvedSource" : "svgSource")}
+                    aria-label={msg(
+                      selected.svgOriginal ? "svgResolvedSource" : "svgSource",
+                    )}
                     className="w-full rounded-md border border-input bg-background p-1.5 font-mono text-[11px]"
                   />
                 </div>

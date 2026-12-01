@@ -46,7 +46,10 @@ describe("DOM asset metadata", () => {
     expect(
       parseDomSnapshot({
         svgs: [42, "<svg/>"],
-        svgHints: [{ color: "#000" }, { color: "#fff", bounds: [0, 0, 24, 24] }],
+        svgHints: [
+          { color: "#000" },
+          { color: "#fff", bounds: [0, 0, 24, 24] },
+        ],
       }),
     ).toMatchObject({
       svgs: ["<svg/>"],
