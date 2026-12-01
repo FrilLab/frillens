@@ -168,7 +168,7 @@ function scanActiveDocument() {
             color: style.color,
             fill: style.fill,
             stroke: style.stroke,
-            bounds,
+            ...(bounds ? { bounds } : {}),
           });
           bytes += size;
         }
