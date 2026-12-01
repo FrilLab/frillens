@@ -18,8 +18,12 @@ Data URL strings and validated image bytes are bounded and held in memory only. 
 
 After an explicit scan, visible image cards load bounded local thumbnails with at most two thumbnail jobs in progress. Same-origin HTTP reads may make an unauthenticated request. An explicit ON switch permits ordinary CORS-allowed requests for observed image URLs only; no credentials, referrers, redirects, additional permissions or bypass. Blocked responses remain unavailable. Thumbnails are temporary local object URLs, released on removal/close. Originals are still validated before download.
 
-ON starts same-origin and ordinary CORS external image previews in the current popup session; OFF clears session data and discards outstanding results. Already-started requests may finish or time out. No additional permission or credentials are used.
+ON starts same-origin and ordinary CORS external image previews for the approved tab. Closing the Popup releases previews but retains tab-scoped detection intent; OFF clears session data and discards outstanding results. Already-started requests may finish or time out. No host access or credentials are added.
 
 Inline SVG inspection also records bounded root color/fill/stroke and measured bounds where available. Reconstructed variants and their original source remain temporary in-memory data subject to the existing combined inline budget. No external sprite references are fetched during resolution.
 
 Inline SVG snapshots may additionally include bounded descendant visual properties and limited numeric animation keyframes. They remain local and temporary; no stylesheet source, private page values, external resources or page execution is collected for this reconstruction.
+
+## Tab-scoped detection
+
+The `storage` permission stores only the enabled tab ID and approved origin in browser-session storage (not persistent local storage). While enabled, a bounded isolated-world observer retains up to 200 image/poster HTTP(S) URL references, including image Resource Timing entries, in that document's memory for up to 30 minutes. No image body, cookie, request header, shader source or browsing history is collected by the background worker. The observer does not make requests. Popup reopening or Refresh can renew observation and read visible previews using the existing credentialless CORS policy. OFF, document exit, expiry and tab removal clear relevant state; cross-origin navigation requires a new ON action. CSS backgrounds and inline SVG are collected by the existing on-demand scan only. DevTools does not gain background network response access.

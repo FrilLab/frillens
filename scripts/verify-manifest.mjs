@@ -11,7 +11,7 @@ assert.ok(existsSync(`${dir}/popup.html`));
 assert.ok(existsSync(`${dir}/devtools.html`));
 assert.deepEqual(
   [...(manifest.permissions ?? [])].sort(),
-  ["activeTab", "scripting"],
+  ["activeTab", "scripting", "storage"],
   "Unexpected permissions",
 );
 for (const key of [
@@ -23,7 +23,9 @@ for (const key of [
 ]) {
   assert.equal(manifest[key]?.length ?? 0, 0, `Unexpected ${key}`);
 }
-assert.equal(manifest.background, undefined, "Unexpected background script");
+assert.equal(typeof manifest.background?.service_worker, "string");
+assert.ok(existsSync(`${dir}/${manifest.background.service_worker}`));
+assert.equal(manifest.background?.persistent, undefined);
 assert.ok(existsSync(`${dir}/panel.html`));
 for (const locale of ["en", "ko", "ja"]) {
   const path = `${dir}/_locales/${locale}/messages.json`;

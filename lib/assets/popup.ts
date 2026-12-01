@@ -36,7 +36,7 @@ export interface PopupInspectionState {
 }
 
 export interface PopupSession {
-  inspect: (external?: boolean) => Promise<void>;
+  inspect: (external?: boolean, expectedTabId?: number) => Promise<void>;
   clear: () => void;
   dispose: () => void;
   read: (asset: Asset) => Promise<Blob>;
@@ -286,7 +286,7 @@ export function createPopupSession(
     return { blob: validatedImageBlob(bytes, fmt) };
   }
 
-  async function inspect(external = false) {
+  async function inspect(external = false, expectedTabId?: number) {
     clear();
     const revision = generation;
     const [tab] = await chrome.tabs.query({
@@ -295,6 +295,7 @@ export function createPopupSession(
     });
     if (revision !== generation) return;
     const tabId = tab?.id;
+    if (expectedTabId !== undefined && expectedTabId !== tabId) return;
     const check = isInspectableTabUrl(tab?.url);
     activeTabId = tabId ?? null;
     activeOrigin = check.origin;
@@ -314,7 +315,7 @@ export function createPopupSession(
       const results = await chrome.scripting.executeScript({
         target: { tabId },
         func: collectDocumentAssets,
-        args: [[...SVG_VISUAL_PROPERTIES], DOM_SCAN_LIMITS],
+        args: [[...SVG_VISUAL_PROPERTIES], DOM_SCAN_LIMITS, external],
       });
       if (revision !== generation) return;
       const rawResult = results[0]?.result as
@@ -426,6 +427,7 @@ export function createPopupSession(
                     MAX_ASSET_BYTES,
                   )
                 : undefined;
+            if (revision !== generation) return;
             if (svg) svgPipelines.set(id, svg);
             assets.set(id, {
               ...classification,
@@ -595,6 +597,7 @@ export function createPopupSession(
         );
       }
 
+      if (revision !== generation) return;
       emit({
         assets: [...assets.values()],
         host: check.host,
