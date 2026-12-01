@@ -225,10 +225,95 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       const expectedWood = await (await fetch(`${primaryOrigin}/wood.svg`)).text();
       assert.equal(woodText, expectedWood, "wood.svg original bytes modified");
 
+      // 1b. Click #models on fixture page to load glTF + external .bin + nested texture + GLB + KTX2 + HDR
+      await panelFrame.getByRole("button", { name: /^All$/i }).evaluate((el) => el.click());
+      await dtPage.waitForTimeout(200);
+      await page.click("#models");
+      await dtPage.waitForTimeout(1000);
+
+      // Inspect fixture.gltf and download offline multi-file model package ZIP
+      await panelFrame.locator('button:has-text("fixture.gltf")').first().evaluate((el) => el.click());
+      await dtPage.waitForTimeout(700);
+      const gltfPanelText = await panelFrame.locator("section").textContent();
+      assert.ok(
+        gltfPanelText?.includes("Structural"),
+        `Expected Structural validation on complete fixture.gltf, got: ${gltfPanelText}`,
+      );
+      const pkgBtn = panelFrame.getByRole("button", { name: /Download package \(ZIP\)/i });
+      assert.equal(await pkgBtn.isDisabled(), false, "Complete fixture.gltf should enable package ZIP");
+      const [pkgDownload] = await Promise.all([
+        dtPage.waitForEvent("download"),
+        pkgBtn.evaluate((el) => el.click()),
+      ]);
+      const pkgBytes = readFileSync(await pkgDownload.path());
+      const pkgDv = new DataView(pkgBytes.buffer, pkgBytes.byteOffset, pkgBytes.byteLength);
+      assert.equal(pkgDv.getUint32(0, true), 0x04034b50, "Model package is not a valid ZIP");
+      const pkgText = pkgBytes.toString("latin1");
+      assert.ok(
+        pkgText.includes("fixture.bin") && pkgText.includes("textures/albedo.png"),
+        "Model package ZIP missing fixture.bin or textures/albedo.png",
+      );
+
+      // Inspect fixture.glb for embedded texture extraction
+      await panelFrame.locator('button:has-text("fixture.glb")').first().evaluate((el) => el.click());
+      await dtPage.waitForTimeout(500);
+      const glbPanelText = await panelFrame.locator("section").textContent();
+      assert.ok(
+        glbPanelText?.includes("Embedded textures") && glbPanelText?.includes("embedded-albedo.png"),
+        `Expected extracted embedded texture on fixture.glb, got: ${glbPanelText}`,
+      );
+
+      // Inspect fixture.ktx2 for Validated payload
+      await panelFrame.locator('button:has-text("fixture.ktx2")').first().evaluate((el) => el.click());
+      await dtPage.waitForTimeout(500);
+      const ktxPanelText = await panelFrame.locator("section").textContent();
+      assert.ok(
+        ktxPanelText?.includes("Validated payload"),
+        `Expected Validated payload on fixture.ktx2, got: ${ktxPanelText}`,
+      );
+
       // Stop clears results
       await panelFrame.getByRole("button", { name: /^Stop$/i }).evaluate((el) => el.click());
       await dtPage.waitForTimeout(300);
       assert.equal(await panelFrame.locator("ul li").count(), 0);
+
+      // 1c. Verify DOM coverage (open Shadow DOM + image-set + iframe) & Network edge cases (extensionless promotion + decompression bomb block)
+      await page.goto(`${primaryOrigin}/dom-coverage.html`, { waitUntil: "networkidle" });
+      await dtPage.waitForTimeout(400);
+      await panelFrame.getByRole("button", { name: /^Start$/i }).evaluate((el) => el.click());
+      await dtPage.waitForTimeout(1000);
+      const domCoverageList = await panelFrame.locator("ul").first().textContent();
+      assert.ok(
+        domCoverageList?.includes("rgb.png") &&
+          domCoverageList?.includes("indexed.png") &&
+          domCoverageList?.includes("fixture.gif") &&
+          domCoverageList?.includes("cors-ok.png"),
+        `Missing Shadow DOM, ::marker, iframe, or border-image assets on /dom-coverage.html: ${domCoverageList}`,
+      );
+      await panelFrame.getByRole("button", { name: /^Stop$/i }).evaluate((el) => el.click());
+      await dtPage.waitForTimeout(200);
+
+      await page.goto(`${primaryOrigin}/network.html`, { waitUntil: "networkidle" });
+      await dtPage.waitForTimeout(500);
+      await panelFrame.getByRole("button", { name: /^Start$/i }).evaluate((el) => el.click());
+      await dtPage.waitForTimeout(1000);
+      await panelFrame.locator('button:has-text("extensionless-png")').first().evaluate((el) => el.click());
+      await dtPage.waitForTimeout(400);
+      const extlessText = await panelFrame.locator("section").textContent();
+      assert.ok(extlessText?.includes("12 × 8"), `Extensionless PNG should preview 12 × 8, got: ${extlessText}`);
+      await panelFrame.locator('button:has-text("bomb.png")').first().evaluate((el) => el.click());
+      await dtPage.waitForTimeout(400);
+      const bombText = await panelFrame.locator("section").textContent();
+      assert.ok(
+        bombText?.toLowerCase().includes("limit") || bombText?.toLowerCase().includes("exceeded") || bombText?.toLowerCase().includes("failed"),
+        `Decompression bomb must be blocked cleanly, got: ${bombText}`,
+      );
+      await panelFrame.getByRole("button", { name: /^Stop$/i }).evaluate((el) => el.click());
+      await dtPage.waitForTimeout(200);
+
+      // Return to primary fixture page for Motion / Shader / GPU checks
+      await page.goto(`${primaryOrigin}/`, { waitUntil: "networkidle" });
+      await dtPage.waitForTimeout(400);
 
       // 2. Motion Inspector
       await panelFrame.getByRole("button", { name: /Motion Inspector/i }).first().evaluate((el) => el.click());
@@ -265,13 +350,15 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       const leakedShaderHook = await page.evaluate(() => Boolean(window.__frillens_shader_hook__));
       assert.equal(leakedShaderHook, false, "Shader hook leaked after Stop!");
 
-      // 4. GPU Inspector: Start capture, render WebGL frame, Stop capture, verify cleanup
+      // 4. GPU Inspector: Start capture, render WebGL frame, wait for live polling update, Stop capture, verify cleanup
       await panelFrame.getByRole("button", { name: /GPU Inspector/i }).first().evaluate((el) => el.click());
       await dtPage.waitForTimeout(200);
       await panelFrame.getByRole("button", { name: /Start capture/i }).evaluate((el) => el.click());
       await dtPage.waitForTimeout(300);
       await page.click("#draw");
-      await dtPage.waitForTimeout(200);
+      await dtPage.waitForTimeout(600);
+      const liveGpuText = await panelFrame.locator("section").textContent();
+      assert.ok(liveGpuText?.includes("Draw calls"), "Live GPU Inspector summary missing during polling");
       await panelFrame.getByRole("button", { name: /Stop capture/i }).evaluate((el) => el.click());
       await dtPage.waitForTimeout(300);
       const gpuText = await panelFrame.locator("section").textContent();
