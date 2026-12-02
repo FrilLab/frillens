@@ -739,5 +739,8 @@
   },
   "sidePanelTabAccess": {
     "message": "HTTP(S) 페이지에서 사용할 수 있습니다. 현재 탭에서 FrilLens 팝업을 열고 ON으로 전환하세요."
+  },
+  "closeAssetDetail": {
+    "message": "상세 정보 닫기"
   }
 }

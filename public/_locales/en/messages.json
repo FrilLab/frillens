@@ -739,5 +739,8 @@
   },
   "sidePanelTabAccess": {
     "message": "Quick inspection needs an HTTP(S) tab. Open the FrilLens toolbar popup on this tab and turn ON to grant access."
+  },
+  "closeAssetDetail": {
+    "message": "Close details"
   }
 }

@@ -6,6 +6,7 @@ import {
   PanelRight,
   RefreshCw,
   Search,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -513,14 +514,24 @@ export function QuickAssetExplorer({
       ? session.current?.previewSource(selected)
       : null;
   const displayPreview = preview || nativeSource;
+  const downloadLabel =
+    msg(
+      selected?.diagnostic?.stage === "sanitization"
+        ? "downloadSanitizedSvg"
+        : selected?.svgReconstructed
+          ? "downloadReconstructedSvg"
+          : "downloadAsset",
+    ) || msg("downloadAsset") || "Download";
+  const pngLabel = msg("downloadSvgPng") || "Save PNG snapshot";
+  const closeLabel = msg("closeAssetDetail") || "Close details";
   const canDownloadOriginal =
     selected && enabled && session.current?.canDownloadOriginal(selected);
 
   return (
     <main
-      className={`space-y-2.5 p-3 ${expanded ? "w-full min-w-0" : "w-[400px] max-h-[580px] overflow-y-auto"}`}
+      className={`p-3 ${selected ? "flex flex-col gap-2.5 overflow-hidden" : "space-y-2.5 overflow-y-auto"} ${expanded ? `w-full min-w-0 ${selected ? "h-dvh" : ""}` : `w-[400px] max-h-[580px] ${selected ? "h-[580px]" : ""}`}`}
     >
-      <header className="flex items-center justify-between gap-2 border-b border-border pb-2">
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border pb-2">
         <div className="min-w-0">
           <h1 className="text-sm font-semibold leading-tight">
             <span className="text-[#1186ce]">Fril</span>Lens
@@ -629,149 +640,151 @@ export function QuickAssetExplorer({
 
       {enabled && state.supported && state.scanned && !state.error && (
         <>
-          <div className="flex items-center gap-1.5">
-            <div className="relative flex-1">
-              <Search
-                className="pointer-events-none absolute top-2 left-2 text-muted"
-                size={13}
-                aria-hidden="true"
-              />
-              <Input
-                className="h-7 w-full pl-7 text-xs"
-                type="search"
-                value={query}
-                onChange={(event) => {
-                  resetPreview();
-                  setBatchIds([]);
-                  setQuery(event.target.value);
-                }}
-                aria-label={msg("searchAssets")}
-                placeholder={msg("searchAssets")}
-              />
+          <div className={selected ? "hidden" : "space-y-2.5"}>
+            <div className="flex items-center gap-1.5">
+              <div className="relative flex-1">
+                <Search
+                  className="pointer-events-none absolute top-2 left-2 text-muted"
+                  size={13}
+                  aria-hidden="true"
+                />
+                <Input
+                  className="h-7 w-full pl-7 text-xs"
+                  type="search"
+                  value={query}
+                  onChange={(event) => {
+                    resetPreview();
+                    setBatchIds([]);
+                    setQuery(event.target.value);
+                  }}
+                  aria-label={msg("searchAssets")}
+                  placeholder={msg("searchAssets")}
+                />
+              </div>
+              <span className="shrink-0 text-[11px] text-muted">
+                {msg("assetCount", String(visible.length))}
+              </span>
             </div>
-            <span className="shrink-0 text-[11px] text-muted">
-              {msg("assetCount", String(visible.length))}
-            </span>
-          </div>
 
-          <p className="text-[11px] text-muted">{msg("assetCoverageHint")}</p>
-          <div className="flex flex-wrap gap-1">
-            {filters.map((item) => (
-              <Button
-                key={item.key}
-                type="button"
-                size="sm"
-                variant={filter === item.key ? "outline" : "ghost"}
-                className={`h-6 px-2 text-xs ${
-                  filter === item.key
-                    ? "border-[#1186ce] text-foreground"
-                    : "text-muted"
-                }`}
-                aria-pressed={filter === item.key}
-                onClick={() => {
-                  if (filter === item.key) return;
-                  resetPreview();
-                  setBatchIds([]);
-                  setFilter(item.key);
-                }}
+            <p className="text-[11px] text-muted">{msg("assetCoverageHint")}</p>
+            <div className="flex flex-wrap gap-1">
+              {filters.map((item) => (
+                <Button
+                  key={item.key}
+                  type="button"
+                  size="sm"
+                  variant={filter === item.key ? "outline" : "ghost"}
+                  className={`h-6 px-2 text-xs ${
+                    filter === item.key
+                      ? "border-[#1186ce] text-foreground"
+                      : "text-muted"
+                  }`}
+                  aria-pressed={filter === item.key}
+                  onClick={() => {
+                    if (filter === item.key) return;
+                    resetPreview();
+                    setBatchIds([]);
+                    setFilter(item.key);
+                  }}
+                >
+                  {msg(item.label)}
+                </Button>
+              ))}
+            </div>
+
+            {state.assets.length > 0 && (
+              <BatchDownload
+                selected={state.assets.filter((asset) =>
+                  batchIds.includes(asset.id),
+                )}
+                visible={visible.filter(canReadAsset)}
+                onSelect={setBatchIds}
+                read={readAsset}
+                inspectSvg={inspectSvg}
+                compact
+              />
+            )}
+
+            {visible.length === 0 ? (
+              <p className="py-4 text-center text-xs text-muted">
+                {msg("noAssets")}
+              </p>
+            ) : (
+              <ul
+                className={`grid grid-cols-2 gap-2 ${expanded ? "sm:grid-cols-3" : "max-h-72 overflow-y-auto pr-0.5"}`}
               >
-                {msg(item.label)}
-              </Button>
-            ))}
-          </div>
-
-          {state.assets.length > 0 && (
-            <BatchDownload
-              selected={state.assets.filter((asset) =>
-                batchIds.includes(asset.id),
-              )}
-              visible={visible.filter(canReadAsset)}
-              onSelect={setBatchIds}
-              read={readAsset}
-              inspectSvg={inspectSvg}
-              compact
-            />
-          )}
-
-          {visible.length === 0 ? (
-            <p className="py-4 text-center text-xs text-muted">
-              {msg("noAssets")}
-            </p>
-          ) : (
-            <ul
-              className={`grid grid-cols-2 gap-2 ${expanded ? "sm:grid-cols-3" : "max-h-72 overflow-y-auto pr-0.5"}`}
-            >
-              {visible.map((asset) => {
-                const readable = canReadAsset(asset);
-                return (
-                  <li key={asset.id} className="relative min-w-0">
-                    <input
-                      type="checkbox"
-                      className="absolute top-2 left-2 z-10 accent-[#1186ce]"
-                      aria-label={`${msg("selectAsset")} ${asset.name}`}
-                      checked={batchIds.includes(asset.id)}
-                      disabled={
-                        !readable ||
-                        (batchIds.length >= MAX_BATCH_FILES &&
-                          !batchIds.includes(asset.id))
-                      }
-                      onChange={(event) => {
-                        const checked = event.target.checked;
-                        setBatchIds((ids) =>
-                          checked
-                            ? [...ids, asset.id].slice(0, MAX_BATCH_FILES)
-                            : ids.filter((id) => id !== asset.id),
-                        );
-                      }}
-                    />
-                    <button
-                      type="button"
-                      aria-pressed={selected?.id === asset.id}
-                      onClick={() => void selectAsset(asset)}
-                      className={`flex w-full min-w-0 flex-col gap-1 rounded-md border p-1.5 text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                        selected?.id === asset.id
-                          ? "border-[#1186ce] bg-accent"
-                          : "border-border hover:bg-accent"
-                      }`}
-                    >
-                      <QuickAssetThumbnail
-                        asset={asset}
-                        read={readThumbnail}
-                        source={
-                          enabled
-                            ? asset.category === "video"
-                              ? null
-                              : (session.current?.previewSource(asset) ?? null)
-                            : null
+                {visible.map((asset) => {
+                  const readable = canReadAsset(asset);
+                  return (
+                    <li key={asset.id} className="relative min-w-0">
+                      <input
+                        type="checkbox"
+                        className="absolute top-2 left-2 z-10 accent-[#1186ce]"
+                        aria-label={`${msg("selectAsset")} ${asset.name}`}
+                        checked={batchIds.includes(asset.id)}
+                        disabled={
+                          !readable ||
+                          (batchIds.length >= MAX_BATCH_FILES &&
+                            !batchIds.includes(asset.id))
                         }
+                        onChange={(event) => {
+                          const checked = event.target.checked;
+                          setBatchIds((ids) =>
+                            checked
+                              ? [...ids, asset.id].slice(0, MAX_BATCH_FILES)
+                              : ids.filter((id) => id !== asset.id),
+                          );
+                        }}
                       />
-                      <span
-                        className="w-full truncate font-medium"
-                        title={asset.name}
+                      <button
+                        type="button"
+                        aria-pressed={selected?.id === asset.id}
+                        onClick={() => void selectAsset(asset)}
+                        className={`flex w-full min-w-0 flex-col gap-1 rounded-md border p-1.5 text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          selected?.id === asset.id
+                            ? "border-[#1186ce] bg-accent"
+                            : "border-border hover:bg-accent"
+                        }`}
                       >
-                        {asset.name}
-                      </span>
-                      <span className="w-full truncate text-[11px] text-muted">
-                        {asset.format === "unknown"
-                          ? msg("filterImage")
-                          : asset.format.toUpperCase()}
-                        {asset.dimensions
-                          ? ` · ${asset.dimensions.width}×${asset.dimensions.height}`
-                          : ""}
-                        {asset.size !== null
-                          ? ` · ${sizeLabel(asset.size)}`
-                          : ""}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+                        <QuickAssetThumbnail
+                          asset={asset}
+                          read={readThumbnail}
+                          source={
+                            enabled
+                              ? asset.category === "video"
+                                ? null
+                                : (session.current?.previewSource(asset) ?? null)
+                              : null
+                          }
+                        />
+                        <span
+                          className="w-full truncate font-medium"
+                          title={asset.name}
+                        >
+                          {asset.name}
+                        </span>
+                        <span className="w-full truncate text-[11px] text-muted">
+                          {asset.format === "unknown"
+                            ? msg("filterImage")
+                            : asset.format.toUpperCase()}
+                          {asset.dimensions
+                            ? ` · ${asset.dimensions.width}×${asset.dimensions.height}`
+                            : ""}
+                          {asset.size !== null
+                            ? ` · ${sizeLabel(asset.size)}`
+                            : ""}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
 
           {selected && (
-            <div className="space-y-2 border-t border-border pt-2">
-              <div className="flex items-center justify-between gap-2 text-xs">
+            <section className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
+              <div className="flex shrink-0 items-center justify-between gap-2 text-xs">
                 <span className="truncate font-medium" title={selected.name}>
                   {selected.name}
                 </span>
@@ -781,229 +794,247 @@ export function QuickAssetExplorer({
                     ? `${selected.size !== null ? " · " : ""}${dimensions}`
                     : ""}
                 </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 shrink-0"
+                  aria-label={closeLabel}
+                  title={closeLabel}
+                  onClick={resetPreview}
+                >
+                  <X size={15} aria-hidden="true" />
+                </Button>
               </div>
 
-              {selected.mediaStatus && (
-                <p className="text-xs text-muted">
-                  {msg(`media_${selected.mediaStatus}`)}
-                </p>
-              )}
-              {!canReadAsset(selected) && (
-                <p className="text-xs text-muted">
-                  {msg(
-                    selected.status && selected.status !== "ready"
-                      ? statusMessageKey(selected.status)
-                      : "statusSourceUnavailable",
-                  )}
-                </p>
-              )}
-
-              {previewLoading && (
-                <p role="status" className="text-xs text-muted">
-                  {msg("previewLoading")}
-                </p>
-              )}
-
-              {previewError && (
-                <p role="status" className="text-xs text-muted">
-                  {msg(previewError)}
-                </p>
-              )}
-
-              {selected.diagnostic?.reason === "fetch_failed_or_blocked" &&
-                session.current?.permissionOrigin(selected) && (
-                  <div className="space-y-1">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={permissionBusy || !enabled}
-                      onClick={() => void allowSelectedHost()}
-                    >
-                      {msg("popupAllowImageHost")}
-                    </Button>
-                    <p className="break-all text-[11px] text-muted">
-                      {session.current.permissionOrigin(selected)}
-                    </p>
-                    {permissionDenied && (
-                      <p role="status" className="text-xs text-muted">
-                        {msg("popupHostPermissionDenied")}
-                      </p>
+              <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-0.5">
+                {selected.mediaStatus && (
+                  <p className="text-xs text-muted">
+                    {msg(`media_${selected.mediaStatus}`)}
+                  </p>
+                )}
+                {!canReadAsset(selected) && (
+                  <p className="text-xs text-muted">
+                    {msg(
+                      selected.status && selected.status !== "ready"
+                        ? statusMessageKey(selected.status)
+                        : "statusSourceUnavailable",
                     )}
+                  </p>
+                )}
+
+                {previewLoading && (
+                  <p role="status" className="text-xs text-muted">
+                    {msg("previewLoading")}
+                  </p>
+                )}
+
+                {previewError && (
+                  <p role="status" className="text-xs text-muted">
+                    {msg(previewError)}
+                  </p>
+                )}
+
+                {selected.diagnostic?.reason === "fetch_failed_or_blocked" &&
+                  session.current?.permissionOrigin(selected) && (
+                    <div className="space-y-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={permissionBusy || !enabled}
+                        onClick={() => void allowSelectedHost()}
+                      >
+                        {msg("popupAllowImageHost")}
+                      </Button>
+                      <p className="break-all text-[11px] text-muted">
+                        {session.current.permissionOrigin(selected)}
+                      </p>
+                      {permissionDenied && (
+                        <p role="status" className="text-xs text-muted">
+                          {msg("popupHostPermissionDenied")}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                {displayPreview && selected.category === "video" && (
+                  <VideoPreview
+                    key={displayPreview}
+                    src={displayPreview}
+                    onDimensions={setDimensions}
+                    onError={() => {
+                      if (!preview) setNativeFailed(true);
+                      setPreviewError("statusRenderingFailed");
+                    }}
+                  />
+                )}
+                {displayPreview && selected.category !== "video" && (
+                  <img
+                    key={displayPreview}
+                    src={displayPreview}
+                    referrerPolicy="no-referrer"
+                    alt={msg("previewTitle")}
+                    className={`max-h-36 w-full rounded-sm object-contain ${selected.format === "svg" ? "bg-[#a3a3a3]" : "bg-accent"}`}
+                    onLoad={(event) => {
+                      const img = event.currentTarget;
+                      if (
+                        !img.naturalWidth ||
+                        !img.naturalHeight ||
+                        img.naturalWidth * img.naturalHeight >
+                          SVG_BUDGETS.maxDecodedPixels
+                      ) {
+                        if (!preview) setNativeFailed(true);
+                        else setPreviewError("statusRenderingFailed");
+                        return;
+                      }
+                      setDimensions(`${img.naturalWidth} × ${img.naturalHeight}`);
+                    }}
+                    onError={() => {
+                      if (!preview) setNativeFailed(true);
+                      else setPreviewError("statusRenderingFailed");
+                    }}
+                  />
+                )}
+
+                {import.meta.env.DEV && (
+                  <AssetDiagnostics
+                    asset={selected}
+                    preview={
+                      nativeFailed || previewError === "statusRenderingFailed"
+                        ? "failed"
+                        : dimensions
+                          ? "rendered"
+                          : displayPreview
+                            ? "loading"
+                            : "unavailable"
+                    }
+                    download={downloadStatus}
+                  />
+                )}
+
+                {selected.svgOriginal && (
+                  <details className="space-y-1 text-xs text-muted">
+                    <summary className="cursor-pointer">
+                      {msg("svgOriginalSource")}
+                    </summary>
+                    <textarea
+                      readOnly
+                      value={selected.svgOriginal}
+                      rows={4}
+                      aria-label={msg("svgOriginalSource")}
+                      className="w-full rounded-md border border-input bg-background p-2 font-mono text-xs"
+                    />
+                  </details>
+                )}
+                {svgCode && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] text-muted">
+                        {msg(
+                          selected.svgOriginal
+                            ? "svgResolvedSource"
+                            : "svgSource",
+                        )}
+                        {selected.svgAnimationReconstructed
+                          ? ` · ${msg("svgAnimationReconstructedNote")}`
+                          : ""}
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-1.5 text-xs"
+                        onClick={() => void copySvg()}
+                      >
+                        {svgCopied ? (
+                          <Check size={12} aria-hidden="true" />
+                        ) : (
+                          <Copy size={12} aria-hidden="true" />
+                        )}
+                        {msg(svgCopied ? "copied" : "copyCode")}
+                      </Button>
+                    </div>
+                    <textarea
+                      readOnly
+                      value={svgCode}
+                      rows={4}
+                      aria-label={msg(
+                        selected.svgOriginal ? "svgResolvedSource" : "svgSource",
+                      )}
+                      className="w-full rounded-md border border-input bg-background p-1.5 font-mono text-[11px]"
+                    />
                   </div>
                 )}
 
-              {displayPreview && selected.category === "video" && (
-                <VideoPreview
-                  key={displayPreview}
-                  src={displayPreview}
-                  onDimensions={setDimensions}
-                  onError={() => {
-                    if (!preview) setNativeFailed(true);
-                    setPreviewError("statusRenderingFailed");
-                  }}
-                />
-              )}
-              {displayPreview && selected.category !== "video" && (
-                <img
-                  key={displayPreview}
-                  src={displayPreview}
-                  referrerPolicy="no-referrer"
-                  alt={msg("previewTitle")}
-                  className={`max-h-36 w-full rounded-sm object-contain ${selected.format === "svg" ? "bg-[#a3a3a3]" : "bg-accent"}`}
-                  onLoad={(event) => {
-                    const img = event.currentTarget;
-                    if (
-                      !img.naturalWidth ||
-                      !img.naturalHeight ||
-                      img.naturalWidth * img.naturalHeight >
-                        SVG_BUDGETS.maxDecodedPixels
-                    ) {
-                      if (!preview) setNativeFailed(true);
-                      else setPreviewError("statusRenderingFailed");
-                      return;
-                    }
-                    setDimensions(`${img.naturalWidth} × ${img.naturalHeight}`);
-                  }}
-                  onError={() => {
-                    if (!preview) setNativeFailed(true);
-                    else setPreviewError("statusRenderingFailed");
-                  }}
-                />
-              )}
+                {canDownloadOriginal && (
+                  <p className="text-[11px] text-muted">
+                    {msg("popupOriginalDownloadNote")}
+                  </p>
+                )}
+              </div>
 
-              {import.meta.env.DEV && (
-                <AssetDiagnostics
-                  asset={selected}
-                  preview={
-                    nativeFailed || previewError === "statusRenderingFailed"
-                      ? "failed"
-                      : dimensions
-                        ? "rendered"
-                        : displayPreview
-                          ? "loading"
-                          : "unavailable"
-                  }
-                  download={downloadStatus}
-                />
-              )}
-
-              {selected.svgOriginal && (
-                <details className="space-y-1 text-xs text-muted">
-                  <summary className="cursor-pointer">
-                    {msg("svgOriginalSource")}
-                  </summary>
-                  <textarea
-                    readOnly
-                    value={selected.svgOriginal}
-                    rows={4}
-                    aria-label={msg("svgOriginalSource")}
-                    className="w-full rounded-md border border-input bg-background p-2 font-mono text-xs"
-                  />
-                </details>
-              )}
-              {svgCode && (
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] text-muted">
-                      {msg(
-                        selected.svgOriginal
-                          ? "svgResolvedSource"
-                          : "svgSource",
-                      )}
-                      {selected.svgAnimationReconstructed
-                        ? ` · ${msg("svgAnimationReconstructedNote")}`
-                        : ""}
-                    </span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 px-1.5 text-xs"
-                      onClick={() => void copySvg()}
-                    >
-                      {svgCopied ? (
-                        <Check size={12} aria-hidden="true" />
-                      ) : (
-                        <Copy size={12} aria-hidden="true" />
-                      )}
-                      {msg(svgCopied ? "copied" : "copyCode")}
-                    </Button>
-                  </div>
-                  <textarea
-                    readOnly
-                    value={svgCode}
-                    rows={4}
-                    aria-label={msg(
-                      selected.svgOriginal ? "svgResolvedSource" : "svgSource",
-                    )}
-                    className="w-full rounded-md border border-input bg-background p-1.5 font-mono text-[11px]"
-                  />
-                </div>
-              )}
-
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] text-muted">
+              <footer className="shrink-0 space-y-1.5 border-t border-border pt-2">
+                <span className="block break-words text-[11px] text-muted">
                   {selected.sources
                     .map((source) => msg(`source_${source}`))
                     .join(" · ")}
                 </span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={
-                    !canReadAsset(selected) || downloadBusy || exportRestricted
-                  }
-                  onClick={() => void downloadSelected()}
-                >
-                  <Download size={13} aria-hidden="true" />
-                  {msg(
-                    selected.diagnostic?.stage === "sanitization"
-                      ? "downloadSanitizedSvg"
-                      : selected.svgReconstructed
-                        ? "downloadReconstructedSvg"
-                        : "downloadAsset",
-                  )}
-                </Button>
-                {preview &&
-                  !exportRestricted &&
-                  selected.format === "svg" &&
-                  (selected.diagnostic?.stage === "sanitization" ||
-                    selected.svgReconstructed) && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void downloadSelected("png")}
-                    >
-                      {msg("downloadSvgPng")}
-                    </Button>
-                  )}
-              </div>
-              {canDownloadOriginal && (
-                <div className="space-y-1">
+                <div className="flex flex-wrap items-center justify-end gap-1.5">
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={downloadBusy}
-                    onClick={() => void downloadOriginal()}
+                    className="h-auto min-h-7 whitespace-normal"
+                    disabled={
+                      !canReadAsset(selected) || downloadBusy || exportRestricted
+                    }
+                    onClick={() => void downloadSelected()}
+                    aria-label={downloadLabel}
+                    title={downloadLabel}
                   >
-                    <Download size={13} aria-hidden="true" />
-                    {msg("popupDownloadOriginal")}
+                    <Download size={13} className="shrink-0" aria-hidden="true" />
+                    {downloadLabel}
                   </Button>
-                  <p className="text-[11px] text-muted">
-                    {msg("popupOriginalDownloadNote")}
-                  </p>
+                  {preview &&
+                    !exportRestricted &&
+                    selected.format === "svg" &&
+                    (selected.diagnostic?.stage === "sanitization" ||
+                      selected.svgReconstructed) && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-auto min-h-7 whitespace-normal"
+                        disabled={downloadBusy}
+                        aria-label={pngLabel}
+                        title={pngLabel}
+                        onClick={() => void downloadSelected("png")}
+                      >
+                        {pngLabel}
+                      </Button>
+                    )}
+                  {canDownloadOriginal && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-auto min-h-7 whitespace-normal"
+                      disabled={downloadBusy}
+                      onClick={() => void downloadOriginal()}
+                    >
+                      <Download size={13} className="shrink-0" aria-hidden="true" />
+                      {msg("popupDownloadOriginal") || "Download original (unverified)"}
+                    </Button>
+                  )}
                 </div>
-              )}
-              {downloadStatus && (
-                <p role="status" className="text-xs text-muted">
-                  {msg(downloadStatus)}
-                </p>
-              )}
-            </div>
+                {downloadStatus && (
+                  <p role="status" className="text-xs text-muted">
+                    {msg(downloadStatus)}
+                  </p>
+                )}
+              </footer>
+            </section>
           )}
         </>
       )}

@@ -151,3 +151,7 @@ Chrome also reported **Original download completed** for all three live URLs in 
 5. Repeat the toolbar and optional-host procedure on `https://www.w3schools.com/` using the three actual URLs in the table. With DevTools closed, verify native preview, permission denial, extension-context acquisition after granting, native download completion in Chrome, validated individual export and ZIP. Revoke the grant and confirm a credentialless read is required again.
 
 The automated harness does not exercise the trusted toolbar click or Chrome's interactive extension-permission prompt. Record those outcomes separately before marking interactive acceptance complete.
+
+### Quick Mode detail layout
+
+On desktop Chrome at the default UI zoom, open Quick Mode with detection ON and scroll the asset grid. Select an inline SVG. Verify the detail replaces the grid without increasing the 400px-wide, maximum 580px-high compact popup; the close button and download controls remain visible while scrolling long SVG source text. Close details and verify the list scroll position, filter, search and checked assets remain intact. Repeat with a raster image, a reconstructed SVG offering PNG, and a cross-origin asset offering an unverified original. Verify every displayed download action has a nonempty label and does not overlap in en/ko/ja. Repeat in a narrow Side Panel, then switch tabs or turn detection OFF during a source read and verify stale details do not reappear. SVG source remains read-only; no permission or export policy changes are intended.

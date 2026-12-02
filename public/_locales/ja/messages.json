@@ -739,5 +739,8 @@
   },
   "sidePanelTabAccess": {
     "message": "HTTP(S) ページで使用できます。このタブで FrilLens のポップアップを開き、ON にしてください。"
+  },
+  "closeAssetDetail": {
+    "message": "詳細を閉じる"
   }
 }
