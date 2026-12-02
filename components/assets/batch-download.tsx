@@ -48,6 +48,13 @@ export function BatchDownload({
     (asset) => !visible.some((item) => item.id === asset.id),
   ).length;
 
+  const skipped = new Map<string, { failure: BatchFailure; count: number }>();
+  for (const failure of failures) {
+    const key = JSON.stringify([failure.name, failure.reason]);
+    const previous = skipped.get(key);
+    skipped.set(key, { failure, count: (previous?.count ?? 0) + 1 });
+  }
+
   useEffect(() => {
     if (checkbox.current) checkbox.current.indeterminate = partial;
   }, [partial]);
@@ -162,9 +169,18 @@ export function BatchDownload({
         <details className="text-xs text-muted">
           <summary>{msg("batchSkippedFiles")}</summary>
           <ul>
-            {failures.map(({ id, name, status }) => (
-              <li key={id} className="break-all">
-                {name} · {msg(statusMessageKey(status))}
+            {[...skipped].map(([key, { failure, count }]) => (
+              <li key={key} className="break-all">
+                {failure.name}
+                {count > 1 ? ` (×${count})` : ""} ·{" "}
+                {msg(
+                  statusMessageKey(
+                    failure.status ??
+                      (failure.reason === "signature_mismatch"
+                        ? "invalid_svg"
+                        : "source_unavailable"),
+                  ),
+                )}
               </li>
             ))}
           </ul>

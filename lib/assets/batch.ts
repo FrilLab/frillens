@@ -13,9 +13,8 @@ import {
 } from "./zip";
 
 export interface BatchFailure {
-  id: number;
   name: string;
-  status: SvgStatus;
+  status?: SvgStatus;
   reason: string;
 }
 
@@ -45,7 +44,6 @@ export async function buildBatchZip(
   let failed = Math.max(0, selected.length - MAX_BATCH_FILES);
   for (const extra of selected.slice(MAX_BATCH_FILES)) {
     onFailure?.({
-      id: extra.id,
       name: extra.name,
       status: "size_limit_exceeded",
       reason: "batch_limit_exceeded",
@@ -69,7 +67,6 @@ export async function buildBatchZip(
         if (bytes + blob.size > MAX_BATCH_BYTES) {
           failed += 1;
           onFailure?.({
-            id: asset.id,
             name: asset.name,
             status: "size_limit_exceeded",
             reason: "batch_bytes_exceeded",
@@ -83,7 +80,6 @@ export async function buildBatchZip(
       if (bytes + blob.size > MAX_BATCH_BYTES) {
         failed += 1;
         onFailure?.({
-          id: asset.id,
           name: asset.name,
           status: "size_limit_exceeded",
           reason: "batch_bytes_exceeded",
@@ -99,10 +95,13 @@ export async function buildBatchZip(
       const diagnostic =
         error instanceof SvgStageError ? error.diagnostic : null;
       onFailure?.({
-        id: asset.id,
         name: asset.name,
-        status: diagnostic?.status ?? "source_unavailable",
-        reason: diagnostic?.reason ?? "export_failed",
+        ...(diagnostic ? { status: diagnostic.status } : {}),
+        reason:
+          diagnostic?.reason ??
+          (error instanceof Error && /^[a-z0-9_]{1,48}$/.test(error.message)
+            ? error.message
+            : "export_failed"),
       });
     }
   }
