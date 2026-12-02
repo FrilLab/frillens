@@ -262,4 +262,43 @@ describe("Quick Mode popup session", () => {
     expect(current?.assets[1]?.diagnostic?.reason).toBe("http_status_403");
     session.dispose();
   });
+
+  it("prefers recorded DevTools bodies and includes network-only images", async () => {
+    let current: PopupInspectionState | undefined;
+    const url = "https://cdn.other.test/wood.svg?v=1";
+    const network = "https://cdn.other.test/network.png";
+    const timeOrigin = 1700000000000;
+    const sendMessage = vi.fn(async (message: { request: { action: string; url?: string } }) => {
+      if (message.request.action === "list") return [url, network];
+      if (message.request.url === url) {
+        return { mime: "image/svg+xml", body: Buffer.from(SVG).toString("base64") };
+      }
+      return { mime: "image/png", body: PNG_1X1 };
+    });
+    Object.assign(chrome, { runtime: { sendMessage } });
+    executeMock.mockResolvedValueOnce([
+      {
+        result: {
+          urls: [{ url, source: "dom" }],
+          svgs: [],
+          origin: "https://example.test",
+          timeOrigin,
+        },
+      },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    await session.inspect(true);
+    const wood = current?.assets.find((asset) => asset.name === "wood.svg");
+    const png = current?.assets.find((asset) => asset.name === "network.png");
+    if (!wood || !png) throw new Error("missing recorded candidates");
+    expect(wood.sources).toEqual(["dom", "network"]);
+    expect(png.sources).toEqual(["network"]);
+    expect((await session.read(wood)).type).toBe("image/svg+xml");
+    expect((await session.read(png)).type).toBe("image/png");
+    expect(executeMock).toHaveBeenCalledTimes(1);
+    expect(session.permissionOrigin(png)).toBeNull();
+    session.dispose();
+  });
 });

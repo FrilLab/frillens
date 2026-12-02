@@ -1,5 +1,8 @@
 import { provideRecordedResource } from "../../lib/assets/quick-recorded";
-import { BRIDGE_PORT, parseResourceRequest } from "../../lib/runtime/resource-bridge";
+import {
+  BRIDGE_PORT,
+  parseResourceRequest,
+} from "../../lib/runtime/resource-bridge";
 
 chrome.devtools.panels.create(
   chrome.i18n.getMessage("extensionName"),
@@ -9,7 +12,10 @@ chrome.devtools.panels.create(
 
 function connectResources() {
   const port = chrome.runtime.connect({ name: BRIDGE_PORT });
-  port.postMessage({ type: "hello", tabId: chrome.devtools.inspectedWindow.tabId });
+  port.postMessage({
+    type: "hello",
+    tabId: chrome.devtools.inspectedWindow.tabId,
+  });
   port.onMessage.addListener((value: unknown) => {
     if (typeof value !== "object" || value === null) return;
     const message = value as Record<string, unknown>;

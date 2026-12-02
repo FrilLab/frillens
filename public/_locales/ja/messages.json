@@ -685,5 +685,11 @@
   },
   "popupReloadFailed": {
     "message": "現在のタブを再読み込みできませんでした。"
+  },
+  "popupAllowImageHost": {
+    "message": "画像ホストへのアクセスを許可"
+  },
+  "popupHostPermissionDenied": {
+    "message": "ホストへのアクセスは許可されませんでした。"
   }
 }

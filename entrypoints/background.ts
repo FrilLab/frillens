@@ -17,7 +17,9 @@ export default defineBackground(() => {
       sender.url === chrome.runtime.getURL("popup.html") &&
       message?.type === BRIDGE_MESSAGE
     ) {
-      void broker.request(message.request).then(sendResponse, () => sendResponse(null));
+      void broker.request(message.request).then(sendResponse, () =>
+        sendResponse(null),
+      );
       return true;
     }
     if (

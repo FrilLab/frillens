@@ -1,6 +1,7 @@
 import { detectionKey } from "../assets/quick-detection";
 import {
   BRIDGE_PORT,
+  httpUrl,
   parseResourceBody,
   parseResourceList,
   parseResourceRequest,
@@ -65,7 +66,7 @@ export function createResourceBroker() {
     if (
       !tab?.active ||
       !tab.url ||
-      new URL(tab.url).origin !== parsed.origin ||
+      httpUrl(tab.url)?.origin !== parsed.origin ||
       intent[key] !== parsed.origin ||
       ports.get(parsed.tabId) !== port ||
       pending.size >= 4
@@ -92,7 +93,7 @@ export function createResourceBroker() {
     if (
       !current?.active ||
       !current.url ||
-      new URL(current.url).origin !== parsed.origin ||
+      httpUrl(current.url)?.origin !== parsed.origin ||
       saved[key] !== parsed.origin ||
       ports.get(parsed.tabId) !== port
     ) {

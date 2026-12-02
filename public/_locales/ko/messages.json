@@ -685,5 +685,11 @@
   },
   "popupReloadFailed": {
     "message": "현재 탭을 새로고침하지 못했습니다."
+  },
+  "popupAllowImageHost": {
+    "message": "이미지 호스트 접근 허용"
+  },
+  "popupHostPermissionDenied": {
+    "message": "호스트 접근 권한이 승인되지 않았습니다."
   }
 }

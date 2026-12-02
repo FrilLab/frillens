@@ -489,9 +489,10 @@ export function createPopupSession(
         };
         urls.set(item.url, id);
         assets.set(id, asset);
-        const permission = !sameOrigin && external && observed.has(item.url)
-          ? hostPermissionPattern(item.url)
-          : null;
+        const permission =
+          !sameOrigin && external && observed.has(item.url)
+            ? hostPermissionPattern(item.url)
+            : null;
         if (permission) permissionOrigins.set(id, permission);
         if (sameOrigin || external) {
           const targetTabId = tabId;
@@ -539,7 +540,8 @@ export function createPopupSession(
             if (
               permission &&
               data?.reason === "fetch_failed_or_blocked" &&
-              await chrome.permissions.contains({ origins: [permission] })
+              typeof chrome.permissions?.contains === "function" &&
+              (await chrome.permissions.contains({ origins: [permission] }))
             ) {
               const [currentTab] = await chrome.tabs.query({
                 active: true,

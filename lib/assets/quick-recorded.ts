@@ -36,10 +36,7 @@ async function currentDocument(request: ResourceRequest) {
   });
   if (typeof value !== "object" || value === null) return false;
   const info = value as Record<string, unknown>;
-  return (
-    info.origin === request.origin &&
-    info.timeOrigin === request.timeOrigin
-  );
+  return info.origin === request.origin && info.timeOrigin === request.timeOrigin;
 }
 
 // Read the browser's existing records, never issue a network request here.
@@ -57,7 +54,7 @@ export async function provideRecordedResource(request: ResourceRequest) {
         image &&
         image.startedAt >= Math.floor(request.timeOrigin) - 50 &&
         imageFormat(
-          image.format === "svg" ? "image/svg+xml" : "image/" + image.format,
+          image.format === "svg" ? "image/svg+xml" : `image/${image.format}`,
         ) &&
         (image.size === null || image.size <= MAX_ASSET_BYTES),
     )
@@ -84,7 +81,12 @@ export async function provideRecordedResource(request: ResourceRequest) {
       try {
         body = await readRecordedBody(match.read, () => valid);
       } catch (error) {
-        if (!(error instanceof SvgStageError) || error.diagnostic.status !== "source_unavailable") throw error;
+        if (
+          !(error instanceof SvgStageError) ||
+          error.diagnostic.status !== "source_unavailable"
+        ) {
+          throw error;
+        }
         // Missing HAR body: use the exact current-page resource if available.
       }
     }
@@ -111,7 +113,7 @@ export async function provideRecordedResource(request: ResourceRequest) {
       match?.format === "svg"
         ? "image/svg+xml"
         : match
-          ? "image/" + match.format
+          ? `image/${match.format}`
           : "";
     return { body: encoded, mime };
   } catch {

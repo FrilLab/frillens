@@ -685,5 +685,11 @@
   },
   "popupReloadFailed": {
     "message": "Could not reload the current tab."
+  },
+  "popupAllowImageHost": {
+    "message": "Allow image host"
+  },
+  "popupHostPermissionDenied": {
+    "message": "Host access was not granted."
   }
 }
