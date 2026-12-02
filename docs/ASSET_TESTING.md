@@ -159,3 +159,7 @@ On desktop Chrome at the default UI zoom, open Quick Mode with detection ON and 
 ### Compact asset metadata and selection summary
 
 Verify each Quick Mode tile displays format, intrinsic dimensions in px, and bytes (B/KiB/MiB). Native thumbnail decoding fills missing dimensions without fetching source bytes. Existing resource timing body size is advisory; missing or withheld size stays unknown until a validated read. Select assets and verify the count uses the visible eligible selection capacity (maximum 20), with known byte subtotal plus an unknown marker if needed. The compact limit disclosure moves to the selection tooltip; 20-file and 25 MiB ZIP limits remain enforced. Test cross-origin timing restrictions and switching tabs.
+
+### Flexible SVG source detail
+
+At the compact popup's 400 × 580 px detail size, select a reconstructed inline SVG. With Original SVG collapsed, the resolved read-only textarea fills the remaining space. Expand Original SVG and verify both source areas share the available height and scroll independently; collapse it and verify the resolved area expands again. Select another asset and confirm the original panel starts collapsed. Verify the source label and download actions share a single footer row, including Data URL · DOM, PNG snapshot, and unverified original actions. Repeat at narrow Side Panel widths and in en/ko/ja; long labels may wrap within their own controls without clipping or hiding the security disclosure. No source or export policy changes.
