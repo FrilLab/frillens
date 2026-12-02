@@ -11,7 +11,7 @@ assert.ok(existsSync(`${dir}/popup.html`));
 assert.ok(existsSync(`${dir}/devtools.html`));
 assert.deepEqual(
   [...(manifest.permissions ?? [])].sort(),
-  ["activeTab", "scripting", "storage"],
+  ["activeTab", "downloads", "scripting", "storage"],
   "Unexpected permissions",
 );
 assert.deepEqual(

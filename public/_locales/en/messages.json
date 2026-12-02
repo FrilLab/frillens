@@ -691,5 +691,17 @@
   },
   "popupHostPermissionDenied": {
     "message": "Host access was not granted."
+  },
+  "popupDownloadOriginal": {
+    "message": "Download original (unverified)"
+  },
+  "popupOriginalDownloadNote": {
+    "message": "Browser downloads the URL directly; it may send cookies or follow redirects. The saved file is not validated. Do not open untrusted SVG files."
+  },
+  "popupOriginalDownloadStarted": {
+    "message": "Browser download requested. Check Chrome Downloads for completion."
+  },
+  "popupOriginalDownloadFailed": {
+    "message": "Could not start the original download."
   }
 }

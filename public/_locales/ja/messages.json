@@ -691,5 +691,17 @@
   },
   "popupHostPermissionDenied": {
     "message": "ホストへのアクセスは許可されませんでした。"
+  },
+  "popupDownloadOriginal": {
+    "message": "元ファイルをダウンロード（未検証）"
+  },
+  "popupOriginalDownloadNote": {
+    "message": "ブラウザが URL を直接ダウンロードし、Cookie の送信やリダイレクトが発生する場合があります。保存ファイルは未検証です。信頼できない SVG は開かないでください。"
+  },
+  "popupOriginalDownloadStarted": {
+    "message": "ブラウザにダウンロードを要求しました。Chrome のダウンロードで完了を確認してください。"
+  },
+  "popupOriginalDownloadFailed": {
+    "message": "元ファイルのダウンロードを開始できませんでした。"
   }
 }

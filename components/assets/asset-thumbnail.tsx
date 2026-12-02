@@ -213,3 +213,44 @@ export function AssetThumbnail({
     </span>
   );
 }
+
+/** Native image-only preview; a failed URL falls back to validated bytes. */
+export function QuickAssetThumbnail({
+  asset,
+  read,
+  source,
+}: {
+  asset: Asset;
+  read: (asset: Asset) => Promise<Blob>;
+  source: string | null;
+}) {
+  const [failedSource, setFailedSource] = useState<string | null>(null);
+  if (!source || failedSource === source) {
+    return <AssetThumbnail asset={asset} read={read} />;
+  }
+  return (
+    <span
+      className={`flex aspect-[3/2] w-full items-center justify-center overflow-hidden rounded-sm ${asset.format === "svg" ? "bg-[#a3a3a3]" : "bg-accent"}`}
+    >
+      <img
+        src={source}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        className="h-full w-full object-contain"
+        onLoad={(event) => {
+          const { naturalWidth, naturalHeight } = event.currentTarget;
+          if (
+            !naturalWidth ||
+            !naturalHeight ||
+            naturalWidth * naturalHeight > SVG_BUDGETS.maxDecodedPixels
+          ) {
+            setFailedSource(source);
+          }
+        }}
+        onError={() => setFailedSource(source)}
+      />
+    </span>
+  );
+}

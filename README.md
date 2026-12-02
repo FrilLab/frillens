@@ -77,3 +77,5 @@ Quick Mode ON survives closing the popup and same-origin reloads while the activ
 The Quick Mode refresh icon offers rescan, page reload and cache-bypassing reload. The terminal icon indicates whether the FrilLens DevTools page responds for the current tab and provides the browser shortcut when not detected. Chrome DevTools must be opened manually. No extra permissions or Side Panel.
 
 Quick Mode prefers recorded image responses from an already open Chrome DevTools window via a local tab-scoped bridge. A selected observed external DOM image blocked by page CORS may request optional host access; after approval the extension can attempt a bounded credentialless read. Permissions can be removed in Chrome extension settings. No debugger or Side Panel, no required host permissions, no automatic DevTools opening.
+
+Quick Mode native image previews do not require readable source bytes. Explicit Download original (unverified) asks Chrome to save a discovered HTTP(S) image URL independently of CORS; browser cookies/redirects may apply. Validated downloads and ZIP still use bounded image/SVG validation. No Side Panel or required host access.

@@ -2,6 +2,7 @@ import type { Asset, AssetSource } from "../../types/asset";
 import { SessionResourceBudget } from "../runtime/budget";
 import {
   hostPermissionPattern,
+  httpUrl,
   parseResourceBody,
   parseResourceList,
   requestRecordedResource,
@@ -31,7 +32,12 @@ import {
   isLocalBlobUrl,
   MAX_LOCAL_TOTAL,
 } from "./local";
-import { assetFilename, MAX_ASSET_BYTES, MAX_ASSETS } from "./resource";
+import {
+  assetFilename,
+  MAX_ASSET_BYTES,
+  MAX_ASSETS,
+  sanitizeLeafFilename,
+} from "./resource";
 import { resolveInlineSvgs } from "./svg/resolver";
 import { SVG_VISUAL_PROPERTIES } from "./svg/styles";
 import {
@@ -56,6 +62,9 @@ export interface PopupSession {
   inspectSvg: (asset: Asset) => Promise<SvgPipelineResult | null>;
   getTabHost: () => Promise<{ host: string; supported: boolean }>;
   permissionOrigin: (asset: Asset) => string | null;
+  previewSource: (asset: Asset) => string | null;
+  canDownloadOriginal: (asset: Asset) => boolean;
+  downloadOriginal: (asset: Asset) => Promise<number>;
   budgetSnapshot?: () => ReturnType<SessionResourceBudget["snapshot"]>;
 }
 
@@ -246,6 +255,7 @@ export function createPopupSession(
   >();
   const svgPipelines = new Map<number, SvgPipelineResult>();
   const permissionOrigins = new Map<number, string>();
+  const observedHttp = new Map<number, { url: string; dom: boolean }>();
 
   let state: PopupInspectionState = {
     assets: [],
@@ -269,6 +279,7 @@ export function createPopupSession(
     readCache.clear();
     svgPipelines.clear();
     permissionOrigins.clear();
+    observedHttp.clear();
     emit({ assets: [], scanned: false, error: null });
   }
 
@@ -487,6 +498,12 @@ export function createPopupSession(
         };
         urls.set(item.url, id);
         assets.set(id, asset);
+        if (external && (observed.has(item.url) || recordedUrls.has(item.url))) {
+          observedHttp.set(id, {
+            url: item.url,
+            dom: observed.has(item.url),
+          });
+        }
         const permission =
           !sameOrigin && external && observed.has(item.url)
             ? hostPermissionPattern(item.url)
@@ -943,6 +960,64 @@ export function createPopupSession(
     return svg ?? null;
   }
 
+  function previewSource(asset: Asset): string | null {
+    const entry = observedHttp.get(asset.id);
+    // Network-only records are not replayed automatically for thumbnails.
+    return entry?.dom && assets.has(asset.id) ? entry.url : null;
+  }
+
+  function canDownloadOriginal(asset: Asset): boolean {
+    const current = assets.get(asset.id);
+    return Boolean(
+      current &&
+        observedHttp.has(asset.id) &&
+        ![
+          "invalid_svg",
+          "export_restricted",
+          "size_limit_exceeded",
+        ].includes(current.status ?? ""),
+    );
+  }
+
+  async function downloadOriginal(asset: Asset): Promise<number> {
+    const entry = observedHttp.get(asset.id);
+    const current = assets.get(asset.id);
+    const tabId = activeTabId;
+    const origin = activeOrigin;
+    const op = scope.begin();
+    if (!entry || !current || !canDownloadOriginal(asset)) {
+      throw new Error("unavailable");
+    }
+    const url = httpUrl(entry.url);
+    const [tab] = await chrome.tabs.query({
+      active: true,
+      currentWindow: true,
+    });
+    if (
+      !op.isCurrent() ||
+      tabId === null ||
+      tab?.id !== tabId ||
+      !origin ||
+      isInspectableTabUrl(tab.url).origin !== origin ||
+      observedHttp.get(asset.id) !== entry ||
+      !canDownloadOriginal(asset) ||
+      !url
+    ) {
+      throw new Error("unavailable");
+    }
+    // Explicit raw download, not a validated export. Chrome controls cookies,
+    // redirects and download safety. Never supply custom headers or open files.
+    const filename = sanitizeLeafFilename(url.pathname.split("/").pop() ?? "");
+    return chrome.downloads.download({
+      url: url.href,
+      ...(/\.(?:png|apng|jpe?g|webp|avif|gif|svg)$/i.test(filename)
+        ? { filename }
+        : {}),
+      conflictAction: "uniquify",
+      saveAs: true,
+    });
+  }
+
   function dispose() {
     clear();
     scope.dispose();
@@ -958,6 +1033,9 @@ export function createPopupSession(
     inspectSvg,
     getTabHost,
     permissionOrigin: (asset) => permissionOrigins.get(asset.id) ?? null,
+    previewSource,
+    canDownloadOriginal,
+    downloadOriginal,
     budgetSnapshot: () => budget.snapshot(),
   };
 }
