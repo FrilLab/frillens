@@ -104,3 +104,8 @@ export async function requestRecordedResource(
     return null;
   }
 }
+
+export function hostPermissionPattern(value: string): string | null {
+  const url = httpUrl(value);
+  return url ? `${url.protocol}//${url.hostname}/*` : null;
+}

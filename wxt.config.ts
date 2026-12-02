@@ -10,6 +10,7 @@ export default defineConfig({
     default_locale: "en",
     version: "0.1.0",
     permissions: ["activeTab", "scripting", "storage"],
+    optional_host_permissions: ["http://*/*", "https://*/*"],
     icons: {
       16: "/icon/16.png",
       32: "/icon/32.png",

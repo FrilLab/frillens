@@ -1,16 +1,5 @@
 import { provideRecordedResource } from "../../lib/assets/quick-recorded";
 import { BRIDGE_PORT, parseResourceRequest } from "../../lib/runtime/resource-bridge";
-import { devtoolsStatusReply } from "../../lib/runtime/tab-controls";
-
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  const reply = devtoolsStatusReply(
-    message,
-    sender,
-    chrome.devtools.inspectedWindow.tabId,
-  );
-  if (reply) sendResponse(reply);
-  return false;
-});
 
 chrome.devtools.panels.create(
   chrome.i18n.getMessage("extensionName"),

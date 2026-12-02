@@ -87,6 +87,8 @@ export function QuickPopup() {
   const [dimensions, setDimensions] = useState("");
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
+  const [permissionBusy, setPermissionBusy] = useState(false);
+  const [permissionDenied, setPermissionDenied] = useState(false);
   const [exportRestricted, setExportRestricted] = useState(false);
 
   const session = useRef<PopupSession | null>(null);
@@ -110,6 +112,7 @@ export function QuickPopup() {
     setDimensions("");
     setPreviewLoading(false);
     setPreviewError("");
+    setPermissionDenied(false);
     setExportRestricted(false);
   }
 
@@ -349,6 +352,24 @@ export function QuickPopup() {
       if (current === revision.current) setPreviewError(previewErrorKey(error));
     } finally {
       if (current === revision.current) setPreviewLoading(false);
+    }
+  }
+
+  async function allowSelectedHost() {
+    const instance = session.current;
+    const origin = selected && instance?.permissionOrigin(selected);
+    if (!origin || permissionBusy || !enabled) return;
+    setPermissionBusy(true);
+    setPermissionDenied(false);
+    try {
+      // Called directly from a user gesture, before any asynchronous work.
+      const granted = await chrome.permissions.request({ origins: [origin] });
+      if (granted && session.current === instance) await runInspect();
+      else if (!granted) setPermissionDenied(true);
+    } catch {
+      setPermissionDenied(true);
+    } finally {
+      setPermissionBusy(false);
     }
   }
 
@@ -686,6 +707,29 @@ export function QuickPopup() {
                   {msg(previewError)}
                 </p>
               )}
+
+              {selected.diagnostic?.reason === "fetch_failed_or_blocked" &&
+                session.current?.permissionOrigin(selected) && (
+                  <div className="space-y-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={permissionBusy || !enabled}
+                      onClick={() => void allowSelectedHost()}
+                    >
+                      {msg("popupAllowImageHost")}
+                    </Button>
+                    <p className="break-all text-[11px] text-muted">
+                      {session.current.permissionOrigin(selected)}
+                    </p>
+                    {permissionDenied && (
+                      <p role="status" className="text-xs text-muted">
+                        {msg("popupHostPermissionDenied")}
+                      </p>
+                    )}
+                  </div>
+                )}
 
               {preview && !previewError && (
                 <img

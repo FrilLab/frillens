@@ -1,6 +1,12 @@
 import type { Asset, AssetSource } from "../../types/asset";
 import { SessionResourceBudget } from "../runtime/budget";
 import {
+  hostPermissionPattern,
+  parseResourceBody,
+  parseResourceList,
+  requestRecordedResource,
+} from "../runtime/resource-bridge";
+import {
   createOperationScope,
   SessionOperationError,
 } from "../runtime/session";
@@ -15,6 +21,7 @@ import {
   collectDocumentAssets,
   DOM_SCAN_LIMITS,
   MAX_INLINE_TOTAL,
+  parseDomImage,
   parseDomSnapshot,
 } from "./dom";
 import { exportName } from "./export";
@@ -48,6 +55,7 @@ export interface PopupSession {
   read: (asset: Asset) => Promise<Blob>;
   inspectSvg: (asset: Asset) => Promise<SvgPipelineResult | null>;
   getTabHost: () => Promise<{ host: string; supported: boolean }>;
+  permissionOrigin: (asset: Asset) => string | null;
   budgetSnapshot?: () => ReturnType<SessionResourceBudget["snapshot"]>;
 }
 
@@ -237,6 +245,7 @@ export function createPopupSession(
     Promise<{ blob: Blob; svg?: SvgPipelineResult }>
   >();
   const svgPipelines = new Map<number, SvgPipelineResult>();
+  const permissionOrigins = new Map<number, string>();
 
   let state: PopupInspectionState = {
     assets: [],
@@ -259,6 +268,7 @@ export function createPopupSession(
     readers.clear();
     readCache.clear();
     svgPipelines.clear();
+    permissionOrigins.clear();
     emit({ assets: [], scanned: false, error: null });
   }
 
@@ -403,6 +413,34 @@ export function createPopupSession(
         ? { tabId, documentIds: [documentId] }
         : { tabId };
       const snapshot = parseDomSnapshot(rawResult);
+      const timeOrigin =
+        typeof rawResult?.timeOrigin === "number" &&
+        Number.isFinite(rawResult.timeOrigin) &&
+        rawResult.timeOrigin > 0
+          ? rawResult.timeOrigin
+          : null;
+      const bridge =
+        external && timeOrigin !== null
+          ? { tabId, origin, timeOrigin }
+          : null;
+      const recordedUrls = new Set<string>();
+      if (bridge) {
+        try {
+          const list = await executeScriptWithTimeout(
+            requestRecordedResource({ ...bridge, action: "list" }),
+            10000,
+            op.signal,
+          );
+          for (const url of parseResourceList(list)) recordedUrls.add(url);
+        } catch {}
+        if (!op.isCurrent()) return;
+      }
+      const observed = new Set(snapshot.urls.map((item) => item.url));
+      for (const url of recordedUrls) {
+        if (observed.has(url) || snapshot.urls.length >= MAX_ASSETS) continue;
+        const item = parseDomImage({ url, source: "dom" });
+        if (item) snapshot.urls.push(item);
+      }
       const urls = new Map<string, number>();
       let inlineBytes = 0;
       let localBytes = 0;
@@ -412,7 +450,10 @@ export function createPopupSession(
       ];
 
       for (const item of snapshot.urls) {
-        const itemSources: AssetSource[] = item.sources ?? [item.source];
+        const itemSources: AssetSource[] = observed.has(item.url)
+          ? [...(item.sources ?? [item.source])]
+          : [];
+        if (recordedUrls.has(item.url)) itemSources.push("network");
         const existingId = urls.get(item.url);
         const existing =
           existingId === undefined ? undefined : assets.get(existingId);
@@ -448,6 +489,10 @@ export function createPopupSession(
         };
         urls.set(item.url, id);
         assets.set(id, asset);
+        const permission = !sameOrigin && external && observed.has(item.url)
+          ? hostPermissionPattern(item.url)
+          : null;
+        if (permission) permissionOrigins.set(id, permission);
         if (sameOrigin || external) {
           const targetTabId = tabId;
           const targetDocId = documentId;
@@ -459,6 +504,24 @@ export function createPopupSession(
               activeDocumentId !== targetDocId
             ) {
               throw new Error("unavailable");
+            }
+            if (bridge) {
+              const recorded = await executeScriptWithTimeout(
+                requestRecordedResource({
+                  ...bridge,
+                  action: "read",
+                  url: targetUrl,
+                }),
+                29000,
+                op.signal,
+              ).catch(() => null);
+              if (!op.isCurrent()) throw new Error("unavailable");
+              const body = parseResourceBody(recorded);
+              if (body) return processFetchedResult(body);
+            }
+            // Network-only candidates must not trigger a new request.
+            if (!observed.has(targetUrl)) {
+              return processFetchedResult({});
             }
             const res = await executeScriptWithTimeout(
               chrome.scripting.executeScript({
@@ -473,6 +536,37 @@ export function createPopupSession(
             const data = res[0]?.result as
               | { mime?: unknown; body?: unknown; reason?: unknown }
               | undefined;
+            if (
+              permission &&
+              data?.reason === "fetch_failed_or_blocked" &&
+              await chrome.permissions.contains({ origins: [permission] })
+            ) {
+              const [currentTab] = await chrome.tabs.query({
+                active: true,
+                currentWindow: true,
+              });
+              if (
+                !op.isCurrent() ||
+                currentTab?.id !== targetTabId ||
+                isInspectableTabUrl(currentTab.url).origin !== origin
+              ) {
+                throw new Error("unavailable");
+              }
+              // This call runs in the extension page, not the content world.
+              // The host grant is checked for the exact observed URL above.
+              const fetched = await executeScriptWithTimeout(
+                readObservedResource(
+                  targetUrl,
+                  MAX_ASSET_BYTES,
+                  location.origin,
+                  true,
+                ),
+                10000,
+                op.signal,
+              );
+              if (!op.isCurrent()) throw new Error("unavailable");
+              return processFetchedResult(fetched);
+            }
             return processFetchedResult(data ?? {});
           });
         }
@@ -863,6 +957,7 @@ export function createPopupSession(
     read,
     inspectSvg,
     getTabHost,
+    permissionOrigin: (asset) => permissionOrigins.get(asset.id) ?? null,
     budgetSnapshot: () => budget.snapshot(),
   };
 }

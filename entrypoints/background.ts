@@ -20,6 +20,19 @@ export default defineBackground(() => {
       void broker.request(message.request).then(sendResponse, () => sendResponse(null));
       return true;
     }
+    if (
+      sender.id === chrome.runtime.id &&
+      sender.url === chrome.runtime.getURL("popup.html") &&
+      message?.type === "frillens-devtools-status" &&
+      Number.isSafeInteger(message.tabId) &&
+      message.tabId >= 0
+    ) {
+      sendResponse({
+        connected: broker.connected(message.tabId),
+        tabId: message.tabId,
+      });
+      return false;
+    }
     // Only the extension's own popup may change detection intent.
     if (
       sender.id !== chrome.runtime.id ||

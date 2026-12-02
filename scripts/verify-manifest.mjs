@@ -14,10 +14,14 @@ assert.deepEqual(
   ["activeTab", "scripting", "storage"],
   "Unexpected permissions",
 );
+assert.deepEqual(
+  [...(manifest.optional_host_permissions ?? [])].sort(),
+  ["http://*/*", "https://*/*"],
+  "Unexpected optional host permission patterns",
+);
 for (const key of [
   "optional_permissions",
   "host_permissions",
-  "optional_host_permissions",
   "content_scripts",
   "web_accessible_resources",
 ]) {

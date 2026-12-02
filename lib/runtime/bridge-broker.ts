@@ -110,5 +110,10 @@ export function createResourceBroker() {
     }
   }
 
-  return { connect, request, invalidate };
+  return {
+    connect,
+    request,
+    invalidate,
+    connected: (tabId: number) => ports.has(tabId),
+  };
 }

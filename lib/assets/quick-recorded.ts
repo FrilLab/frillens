@@ -7,6 +7,7 @@ import {
 import { imageFormat } from "./local";
 import { findRecordedResource, readRecordedBody } from "./recorded-resource";
 import { MAX_ASSET_BYTES, networkImage } from "./resource";
+import { SvgStageError } from "./svg/types";
 
 function bounded<T>(
   work: (resolve: (value: T) => void) => void,
@@ -82,7 +83,8 @@ export async function provideRecordedResource(request: ResourceRequest) {
     if (match) {
       try {
         body = await readRecordedBody(match.read, () => valid);
-      } catch {
+      } catch (error) {
+        if (!(error instanceof SvgStageError) || error.diagnostic.status !== "source_unavailable") throw error;
         // Missing HAR body: use the exact current-page resource if available.
       }
     }
