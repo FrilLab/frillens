@@ -349,4 +349,21 @@ describe("Quick Mode popup session", () => {
     expect(download).toHaveBeenCalledTimes(1);
     session.dispose();
   });
+  it("does not adopt a different tab during an asynchronous host lookup", async () => {
+    let current: PopupInspectionState | undefined;
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    await expect(session.getTabHost(43)).resolves.toEqual({
+      host: "",
+      supported: false,
+    });
+    expect(current).toBeUndefined();
+    await expect(session.getTabHost(42)).resolves.toEqual({
+      host: "example.test",
+      supported: true,
+    });
+    expect(current?.host).toBe("example.test");
+    session.dispose();
+  });
 });

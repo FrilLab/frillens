@@ -294,7 +294,7 @@
     "message": "外部画像です。外部プレビューを選択するか、DevToolsで記録されたネットワーク応答を確認してください。"
   },
   "popupDevtoolsHint": {
-    "message": "Chrome DevTools を開く: macOS ⌘⌥I / Windows・Linux Ctrl+Shift+I。FrilLens を選択してください。"
+    "message": "$1 で Chrome DevTools を開き、FrilLens を選択してください。"
   },
   "elementSelectionChanged": {
     "message": "選択変更あり"
@@ -703,5 +703,20 @@
   },
   "popupOriginalDownloadFailed": {
     "message": "元ファイルのダウンロードを開始できませんでした。"
+  },
+  "popupOpenSidePanel": {
+    "message": "サイドパネルを開く"
+  },
+  "popupDevtoolsHelp": {
+    "message": "高度な分析"
+  },
+  "popupDevtoolsMenuHint": {
+    "message": "Chrome メニューから DevTools を開き、FrilLens を選択してください。"
+  },
+  "popupSidePanelFailed": {
+    "message": "サイドパネルを開けませんでした。"
+  },
+  "sidePanelTabAccess": {
+    "message": "HTTP(S) ページで使用できます。このタブで FrilLens のポップアップを開き、ON にしてください。"
   }
 }

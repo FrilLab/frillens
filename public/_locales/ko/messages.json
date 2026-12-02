@@ -294,7 +294,7 @@
     "message": "외부 이미지입니다. 외부 이미지 미리보기를 선택하거나 DevTools에서 기록된 네트워크 응답을 확인하세요."
   },
   "popupDevtoolsHint": {
-    "message": "Chrome 개발자 도구 열기: macOS ⌘⌥I / Windows·Linux Ctrl+Shift+I. FrilLens 탭을 선택하세요."
+    "message": "$1로 개발자 도구를 열고 FrilLens 탭을 선택하세요."
   },
   "elementSelectionChanged": {
     "message": "선택 변경됨"
@@ -703,5 +703,20 @@
   },
   "popupOriginalDownloadFailed": {
     "message": "원본 다운로드를 시작하지 못했습니다."
+  },
+  "popupOpenSidePanel": {
+    "message": "사이드 패널 열기"
+  },
+  "popupDevtoolsHelp": {
+    "message": "고급 분석"
+  },
+  "popupDevtoolsMenuHint": {
+    "message": "Chrome 메뉴에서 개발자 도구를 열고 FrilLens 탭을 선택하세요."
+  },
+  "popupSidePanelFailed": {
+    "message": "사이드 패널을 열지 못했습니다."
+  },
+  "sidePanelTabAccess": {
+    "message": "HTTP(S) 페이지에서 사용할 수 있습니다. 현재 탭에서 FrilLens 팝업을 열고 ON으로 전환하세요."
   }
 }
