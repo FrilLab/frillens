@@ -33,7 +33,7 @@ pnpm zip
 pnpm test:e2e
 ```
 
-Built extension: `.output/chrome-mv3`. The extension uses `activeTab`, `scripting` and `storage` (no host permissions, no `debugger`, no manifest content scripts; event-driven Quick Mode worker) and performs no telemetry or upload of inspected data. Popup preview reads may issue bounded image requests as described below.
+Built extension: `.output/chrome-mv3`. The extension uses `activeTab`, `downloads`, `scripting`, `sidePanel` and `storage` (optional HTTP(S) host access only; no `debugger` or manifest content scripts) and performs no telemetry or upload of inspected data. Popup preview reads may issue bounded image requests as described below.
 
 ## Scope and privacy
 
@@ -74,8 +74,10 @@ Inline SVG sprites are split into standalone icons where needed, and document-de
 
 Quick Mode ON survives closing the popup and same-origin reloads while the activeTab grant remains valid. A bounded isolated observer collects image URL metadata only, not response bodies, for a 30-minute document window. Reopen or Refresh to renew; OFF and cross-origin navigation stop detection. Current CSS backgrounds and inline SVG are rescanned on opening/Refresh. DevTools should be open before the page loads. Asset Explorer retains ON on same-origin reload within the original ten-minute session; cross-origin navigation stops it. If an observed image HAR body is missing, it tries an exact URL match in the inspected page resource list via getResources/getContent, without replaying network requests. Missing or ambiguous resources remain unavailable. Popup background URL observation cannot itself recover response bodies.
 
-The Quick Mode refresh icon offers rescan, page reload and cache-bypassing reload. The terminal icon indicates whether the FrilLens DevTools page responds for the current tab and provides the browser shortcut when not detected. Chrome DevTools must be opened manually. No extra permissions or Side Panel.
+The Quick Mode refresh icon offers rescan, page reload and cache-bypassing reload. The panel icon opens the shared Quick Mode in the browser side panel (Chrome 116+). The question-mark tooltip uses the OS-specific DevTools shortcut. Chrome DevTools must be opened manually.
 
-Quick Mode prefers recorded image responses from an already open Chrome DevTools window via a local tab-scoped bridge. A selected observed external DOM image blocked by page CORS may request optional host access; after approval the extension can attempt a bounded credentialless read. Permissions can be removed in Chrome extension settings. No debugger or Side Panel, no required host permissions, no automatic DevTools opening.
+Quick Mode prefers recorded image responses from an already open Chrome DevTools window via a local tab-scoped bridge. A selected observed external DOM image blocked by page CORS may request optional host access; after approval the extension can attempt a bounded credentialless read. Permissions can be removed in Chrome extension settings. No debugger or required host permissions, no automatic DevTools opening.
 
-Quick Mode native image previews do not require readable source bytes. Explicit Download original (unverified) asks Chrome to save a discovered HTTP(S) image URL independently of CORS; browser cookies/redirects may apply. Validated downloads and ZIP still use bounded image/SVG validation. No Side Panel or required host access.
+Quick Mode native image previews do not require readable source bytes. Explicit Download original (unverified) asks Chrome to save a discovered HTTP(S) image URL independently of CORS; browser cookies/redirects may apply. Validated downloads and ZIP still use bounded image/SVG validation. No required host access.
+
+Popup and Side Panel reuse the same Quick Mode component and tab/origin detection intent; each view owns its temporary read cache. The Side Panel follows the active tab in its browser window, clears stale results on tab changes and restores only existing opt-in. For a new tab without an activeTab grant, open the toolbar popup and turn ON first. No automatic grant or cross-origin activation.

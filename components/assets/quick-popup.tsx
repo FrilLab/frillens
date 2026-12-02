@@ -1,10 +1,11 @@
 import {
   Check,
+  CircleHelp,
   Copy,
   Download,
+  PanelRight,
   RefreshCw,
   Search,
-  Terminal,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -17,14 +18,18 @@ import {
   type PopupInspectionState,
   type PopupSession,
 } from "../../lib/assets/popup";
-import { requestQuickDetection } from "../../lib/assets/quick-detection";
+import {
+  detectionKey,
+  requestQuickDetection,
+} from "../../lib/assets/quick-detection";
 import { canReadAsset } from "../../lib/assets/resource";
 import { SVG_BUDGETS } from "../../lib/assets/svg/types";
 import { MAX_BATCH_FILES } from "../../lib/assets/zip";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
 import { createTrackedTimers } from "../../lib/runtime/session";
 import {
-  queryDevtoolsStatus,
+  devtoolsShortcut,
+  openQuickSidePanel,
   reloadCurrentTab,
 } from "../../lib/runtime/tab-controls";
 import type { Asset, AssetCategory } from "../../types/asset";
@@ -59,7 +64,12 @@ function sizeLabel(size: number | null) {
   }).format(size / 1024);
 }
 
-export function QuickPopup() {
+export function QuickAssetExplorer({
+  layout = "compact",
+}: {
+  layout?: "compact" | "expanded";
+}) {
+  const expanded = layout === "expanded";
   const [state, setState] = useState<PopupInspectionState>({
     assets: [],
     host: "",
@@ -71,8 +81,8 @@ export function QuickPopup() {
   const [enabled, setEnabled] = useState(false);
   const [controlBusy, setControlBusy] = useState(true);
   const [refreshOpen, setRefreshOpen] = useState(false);
-  const [devtoolsHelp, setDevtoolsHelp] = useState(false);
-  const [devtoolsConnected, setDevtoolsConnected] = useState(false);
+  const [shortcut, setShortcut] = useState<string | null>(null);
+  const [sidePanelError, setSidePanelError] = useState(false);
   const [reloadBusy, setReloadBusy] = useState(false);
   const [reloadError, setReloadError] = useState(false);
   const [filter, setFilter] = useState<QuickFilter>("all");
@@ -100,6 +110,7 @@ export function QuickPopup() {
   const scanRevision = useRef(0);
   const controlRevision = useRef(0);
   const tabIdRef = useRef<number | null>(null);
+  const windowIdRef = useRef<number | null>(null);
   const timersRef = useRef(createTrackedTimers());
   const urlsRef = useRef(new ObjectUrlRegistry());
 
@@ -147,26 +158,20 @@ export function QuickPopup() {
       }
     });
     session.current = instance;
-    let checkingConnection = false;
-    async function checkConnection() {
-      const tabId = tabIdRef.current;
-      if (checkingConnection || disposed || tabId === null) return;
-      checkingConnection = true;
-      try {
-        const connected = await queryDevtoolsStatus(tabId);
-        if (!disposed && tabIdRef.current === tabId) {
-          setDevtoolsConnected(connected);
-        }
-      } finally {
-        checkingConnection = false;
-      }
-    }
+    void chrome.runtime
+      .getPlatformInfo()
+      .then(({ os }) => {
+        if (!disposed) setShortcut(devtoolsShortcut(os));
+      })
+      .catch(() => {});
 
     async function sync() {
       const current = ++controlRevision.current;
       const scan = ++scanRevision.current;
       setControlBusy(true);
       setBusy(true);
+      setSidePanelError(false);
+      instance.clear();
       try {
         const [tab] = await chrome.tabs.query({
           active: true,
@@ -174,9 +179,8 @@ export function QuickPopup() {
         });
         if (disposed || current !== controlRevision.current) return;
         tabIdRef.current = tab?.id ?? null;
-        setDevtoolsConnected(false);
-        void checkConnection();
-        const host = await instance.getTabHost();
+        windowIdRef.current = tab?.windowId ?? null;
+        const host = await instance.getTabHost(tab?.id);
         if (disposed || current !== controlRevision.current) return;
         const active =
           host.supported && tab?.id !== undefined
@@ -211,15 +215,57 @@ export function QuickPopup() {
       }
     }
 
+    function activated(info: { tabId: number; windowId: number }) {
+      if (
+        windowIdRef.current !== null &&
+        info.windowId !== windowIdRef.current
+      ) {
+        return;
+      }
+      if (tabIdRef.current === info.tabId) return;
+      tabIdRef.current = info.tabId;
+      setEnabled(false);
+      void sync();
+    }
+
+    function removed(tabId: number) {
+      if (tabIdRef.current !== tabId) return;
+      tabIdRef.current = null;
+      setEnabled(false);
+      void sync();
+    }
+
+    function replaced(_added: number, removedId: number) {
+      removed(removedId);
+    }
+
+    function detectionChanged(
+      changes: Record<string, chrome.storage.StorageChange>,
+      area: string,
+    ) {
+      const tabId = tabIdRef.current;
+      if (area !== "session" || tabId === null) return;
+      const change = changes[detectionKey(tabId)];
+      if (!change || change.oldValue === change.newValue) return;
+      if (!change.newValue) setEnabled(false);
+      void sync();
+    }
+
     chrome.tabs.onUpdated.addListener(updated);
+    chrome.tabs.onActivated.addListener(activated);
+    chrome.tabs.onRemoved.addListener(removed);
+    chrome.tabs.onReplaced.addListener(replaced);
+    chrome.storage.onChanged.addListener(detectionChanged);
     void sync();
-    const connectionTimer = setInterval(() => void checkConnection(), 2000);
     return () => {
-      clearInterval(connectionTimer);
       disposed = true;
       controlRevision.current += 1;
       scanRevision.current += 1;
       chrome.tabs.onUpdated.removeListener(updated);
+      chrome.tabs.onActivated.removeListener(activated);
+      chrome.tabs.onRemoved.removeListener(removed);
+      chrome.tabs.onReplaced.removeListener(replaced);
+      chrome.storage.onChanged.removeListener(detectionChanged);
       urls.revoke(previewUrl.current);
       previewUrl.current = null;
       instance.dispose();
@@ -269,6 +315,14 @@ export function QuickPopup() {
       if (control === controlRevision.current) setControlBusy(false);
       if (scanRevision.current === current) setBusy(false);
     }
+  }
+
+  function openSidePanel() {
+    const windowId = windowIdRef.current;
+    if (windowId === null) return;
+    setSidePanelError(false);
+    // Preserve the user gesture; do not await a tab query here.
+    void openQuickSidePanel(windowId).catch(() => setSidePanelError(true));
   }
 
   async function reloadPage(bypassCache: boolean) {
@@ -455,7 +509,9 @@ export function QuickPopup() {
     selected && enabled && session.current?.canDownloadOriginal(selected);
 
   return (
-    <main className="w-[400px] max-h-[580px] overflow-y-auto space-y-2.5 p-3">
+    <main
+      className={`space-y-2.5 p-3 ${expanded ? "w-full min-w-0" : "w-[400px] max-h-[580px] overflow-y-auto"}`}
+    >
       <header className="flex items-center justify-between gap-2 border-b border-border pb-2">
         <div className="min-w-0">
           <h1 className="text-sm font-semibold leading-tight">
@@ -484,27 +540,41 @@ export function QuickPopup() {
               className={busy ? "animate-spin" : ""}
             />
           </Button>
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            className={`size-7 ${devtoolsConnected ? "text-[#1186ce]" : "text-muted"}`}
-            aria-label={msg(
-              devtoolsConnected
-                ? "popupDevtoolsConnected"
-                : "popupDevtoolsHint",
-            )}
-            title={msg(
-              devtoolsConnected
-                ? "popupDevtoolsConnected"
-                : "popupDevtoolsHint",
-            )}
-            aria-expanded={devtoolsHelp}
-            aria-controls="quick-devtools-help"
-            onClick={() => setDevtoolsHelp(!devtoolsHelp)}
-          >
-            <Terminal size={15} aria-hidden="true" />
-          </Button>
+          {!expanded && typeof chrome.sidePanel?.open === "function" && (
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="size-7"
+              aria-label={msg("popupOpenSidePanel")}
+              title={msg("popupOpenSidePanel")}
+              disabled={controlBusy || windowIdRef.current === null}
+              onClick={openSidePanel}
+            >
+              <PanelRight size={15} aria-hidden="true" />
+            </Button>
+          )}
+          <span className="group relative inline-flex">
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="size-7 text-muted"
+              aria-label={msg("popupDevtoolsHelp")}
+              aria-describedby="quick-devtools-help"
+            >
+              <CircleHelp size={15} aria-hidden="true" />
+            </Button>
+            <span
+              id="quick-devtools-help"
+              role="tooltip"
+              className="pointer-events-none absolute top-full right-0 z-30 hidden w-48 rounded-md border border-border bg-background p-2 text-xs text-foreground shadow-sm group-hover:block group-focus-within:block"
+            >
+              {shortcut
+                ? msg("popupDevtoolsHint", shortcut)
+                : msg("popupDevtoolsMenuHint")}
+            </span>
+          </span>
           <span className="text-xs text-muted">
             {msg(enabled ? "popupOn" : "popupOff")}
           </span>
@@ -554,11 +624,9 @@ export function QuickPopup() {
           </Button>
         </div>
       )}
-      {devtoolsHelp && (
-        <p id="quick-devtools-help" className="text-xs text-muted">
-          {msg(
-            devtoolsConnected ? "popupDevtoolsConnected" : "popupDevtoolsHint",
-          )}
+      {sidePanelError && (
+        <p role="status" className="text-xs text-muted">
+          {msg("popupSidePanelFailed")}
         </p>
       )}
       {reloadError && (
@@ -568,7 +636,9 @@ export function QuickPopup() {
       )}
 
       {!state.supported && (
-        <p className="py-4 text-xs text-muted">{msg("popupUnsupportedPage")}</p>
+        <p className="py-4 text-xs text-muted">
+          {msg(expanded ? "sidePanelTabAccess" : "popupUnsupportedPage")}
+        </p>
       )}
 
       {state.supported && !enabled && (
@@ -658,7 +728,9 @@ export function QuickPopup() {
               {msg("noAssets")}
             </p>
           ) : (
-            <ul className="grid max-h-72 grid-cols-2 gap-2 overflow-y-auto pr-0.5">
+            <ul
+              className={`grid grid-cols-2 gap-2 ${expanded ? "sm:grid-cols-3" : "max-h-72 overflow-y-auto pr-0.5"}`}
+            >
               {visible.map((asset) => {
                 const readable = canReadAsset(asset);
                 return (
