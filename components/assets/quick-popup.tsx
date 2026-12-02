@@ -279,7 +279,13 @@ export function QuickAssetExplorer({
       if (!disposed && tabIdRef.current !== null) void sync();
     }
     function permissionsAdded() {
-      if (!disposed && !activationPending.current) void sync();
+      if (
+        !disposed &&
+        !activationPending.current &&
+        tabOriginRef.current === null
+      ) {
+        void sync();
+      }
     }
     chrome.permissions?.onAdded?.addListener(permissionsAdded);
     chrome.permissions?.onRemoved?.addListener(permissionsRemoved);
@@ -398,7 +404,9 @@ export function QuickAssetExplorer({
           tabOriginRef.current,
           () =>
             control === controlRevision.current && session.current === instance,
-        );
+        ).finally(() => {
+          activationPending.current = false;
+        });
         if (control !== controlRevision.current) return;
         if (access.status !== "ready") {
           if (access.status !== "stale") {
@@ -437,7 +445,6 @@ export function QuickAssetExplorer({
         instance.clear();
       }
     } finally {
-      activationPending.current = false;
       if (control === controlRevision.current) setControlBusy(false);
       if (scan === scanRevision.current) setBusy(false);
     }

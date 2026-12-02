@@ -63,6 +63,10 @@ export default defineBackground(() => {
     return true;
   });
 
+  chrome.permissions.onRemoved.addListener(() => {
+    void controller.permissionsRemoved().catch(() => {});
+  });
+
   chrome.tabs.onUpdated.addListener((tabId, change) => {
     if (change.status === "loading" || change.url) broker.invalidate(tabId);
     void controller.updated(tabId, change).catch(() => {});

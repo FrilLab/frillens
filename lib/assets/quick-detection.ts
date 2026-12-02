@@ -138,6 +138,19 @@ export function createQuickDetectionController() {
     removed(tabId: number) {
       return queue(tabId, () => remove(tabId));
     },
+    async permissionsRemoved() {
+      const values = await chrome.storage.session.get(null);
+      const tabIds = Object.keys(values).flatMap((key) => {
+        const match = /^quick-detection:(\\d+)$/.exec(key);
+        const id = match ? Number(match[1]) : NaN;
+        return Number.isSafeInteger(id) && id >= 0 ? [id] : [];
+      });
+      await Promise.all(
+        tabIds.map((tabId) =>
+          queue(tabId, () => reconcile(tabId, "status")),
+        ),
+      );
+    },
   };
 }
 
