@@ -1,4 +1,4 @@
-import { Check, Copy, Download, RefreshCw, Search } from "lucide-react";
+import { Check, Copy, Download, RefreshCw, Search, Terminal } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   exportName,
@@ -16,6 +16,10 @@ import { SVG_BUDGETS } from "../../lib/assets/svg/types";
 import { MAX_BATCH_FILES } from "../../lib/assets/zip";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
 import { createTrackedTimers } from "../../lib/runtime/session";
+import {
+  queryDevtoolsStatus,
+  reloadCurrentTab,
+} from "../../lib/runtime/tab-controls";
 import type { Asset, AssetCategory } from "../../types/asset";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -59,6 +63,11 @@ export function QuickPopup() {
   const [busy, setBusy] = useState(false);
   const [enabled, setEnabled] = useState(false);
   const [controlBusy, setControlBusy] = useState(true);
+  const [refreshOpen, setRefreshOpen] = useState(false);
+  const [devtoolsHelp, setDevtoolsHelp] = useState(false);
+  const [devtoolsConnected, setDevtoolsConnected] = useState(false);
+  const [reloadBusy, setReloadBusy] = useState(false);
+  const [reloadError, setReloadError] = useState(false);
   const [filter, setFilter] = useState<QuickFilter>("all");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -121,6 +130,21 @@ export function QuickPopup() {
       }
     });
     session.current = instance;
+    let checkingConnection = false;
+    async function checkConnection() {
+      const tabId = tabIdRef.current;
+      if (checkingConnection || disposed || tabId === null) return;
+      checkingConnection = true;
+      try {
+        const connected = await queryDevtoolsStatus(tabId);
+        if (!disposed && tabIdRef.current === tabId) {
+          setDevtoolsConnected(connected);
+        }
+      } finally {
+        checkingConnection = false;
+      }
+    }
+
     async function sync() {
       const current = ++controlRevision.current;
       const scan = ++scanRevision.current;
@@ -133,6 +157,8 @@ export function QuickPopup() {
         });
         if (disposed || current !== controlRevision.current) return;
         tabIdRef.current = tab?.id ?? null;
+        setDevtoolsConnected(false);
+        void checkConnection();
         const host = await instance.getTabHost();
         if (disposed || current !== controlRevision.current) return;
         const active =
@@ -170,7 +196,9 @@ export function QuickPopup() {
 
     chrome.tabs.onUpdated.addListener(updated);
     void sync();
+    const connectionTimer = setInterval(() => void checkConnection(), 2000);
     return () => {
+      clearInterval(connectionTimer);
       disposed = true;
       controlRevision.current += 1;
       scanRevision.current += 1;
@@ -197,6 +225,8 @@ export function QuickPopup() {
   );
 
   async function runInspect() {
+    setRefreshOpen(false);
+    setReloadError(false);
     const instance = session.current;
     const tabId = tabIdRef.current;
     if (!instance || tabId === null) return;
@@ -221,6 +251,23 @@ export function QuickPopup() {
     } finally {
       if (control === controlRevision.current) setControlBusy(false);
       if (scanRevision.current === current) setBusy(false);
+    }
+  }
+
+  async function reloadPage(bypassCache: boolean) {
+    const tabId = tabIdRef.current;
+    if (tabId === null || reloadBusy) return;
+    setRefreshOpen(false);
+    setReloadError(false);
+    setReloadBusy(true);
+    try {
+      if (!(await reloadCurrentTab(tabId, bypassCache))) {
+        setReloadError(true);
+      }
+    } catch {
+      setReloadError(true);
+    } finally {
+      setReloadBusy(false);
     }
   }
 
@@ -353,14 +400,33 @@ export function QuickPopup() {
             className="size-7"
             aria-label={msg("popupRefresh")}
             title={msg("popupRefresh")}
-            disabled={!enabled || busy || controlBusy || !state.supported}
-            onClick={() => void runInspect()}
+            disabled={controlBusy || reloadBusy || !state.supported}
+            aria-expanded={refreshOpen}
+            aria-controls="quick-refresh-options"
+            onClick={() => setRefreshOpen(!refreshOpen)}
           >
             <RefreshCw
               size={15}
               aria-hidden="true"
               className={busy ? "animate-spin" : ""}
             />
+          </Button>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className={`size-7 ${devtoolsConnected ? "text-[#1186ce]" : "text-muted"}`}
+            aria-label={msg(
+              devtoolsConnected ? "popupDevtoolsConnected" : "popupDevtoolsHint",
+            )}
+            title={msg(
+              devtoolsConnected ? "popupDevtoolsConnected" : "popupDevtoolsHint",
+            )}
+            aria-expanded={devtoolsHelp}
+            aria-controls="quick-devtools-help"
+            onClick={() => setDevtoolsHelp(!devtoolsHelp)}
+          >
+            <Terminal size={15} aria-hidden="true" />
           </Button>
           <span className="text-xs text-muted">
             {msg(enabled ? "popupOn" : "popupOff")}
@@ -373,6 +439,56 @@ export function QuickPopup() {
           />
         </div>
       </header>
+
+      {refreshOpen && (
+        <div
+          id="quick-refresh-options"
+          className="flex flex-col gap-1 rounded-md border border-border p-1"
+        >
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="justify-start text-xs"
+            disabled={!enabled || busy || controlBusy}
+            onClick={() => void runInspect()}
+          >
+            {msg("popupRescanAssets")}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="justify-start text-xs"
+            disabled={controlBusy || reloadBusy || !state.supported}
+            onClick={() => void reloadPage(false)}
+          >
+            {msg("popupReloadPage")}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="justify-start text-xs"
+            disabled={controlBusy || reloadBusy || !state.supported}
+            onClick={() => void reloadPage(true)}
+          >
+            {msg("popupReloadNoCache")}
+          </Button>
+        </div>
+      )}
+      {devtoolsHelp && (
+        <p id="quick-devtools-help" className="text-xs text-muted">
+          {msg(
+            devtoolsConnected ? "popupDevtoolsConnected" : "popupDevtoolsHint",
+          )}
+        </p>
+      )}
+      {reloadError && (
+        <p role="status" className="text-xs text-muted">
+          {msg("popupReloadFailed")}
+        </p>
+      )}
 
       {!state.supported && (
         <p className="py-4 text-xs text-muted">{msg("popupUnsupportedPage")}</p>

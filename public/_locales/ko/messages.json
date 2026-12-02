@@ -294,7 +294,7 @@
     "message": "외부 이미지입니다. 외부 이미지 미리보기를 선택하거나 DevTools에서 기록된 네트워크 응답을 확인하세요."
   },
   "popupDevtoolsHint": {
-    "message": "요소, 모션, 셰이더, GPU 및 전체 네트워크 검사는 Chrome DevTools → FrilLens에서 사용하세요."
+    "message": "Chrome 개발자 도구 열기: macOS ⌘⌥I / Windows·Linux Ctrl+Shift+I. FrilLens 탭을 선택하세요."
   },
   "elementSelectionChanged": {
     "message": "선택 변경됨"
@@ -670,5 +670,20 @@
   },
   "textureValidation_unsupported_compression": {
     "message": "미지원 압축"
+  },
+  "popupRescanAssets": {
+    "message": "에셋 다시 탐색"
+  },
+  "popupReloadPage": {
+    "message": "페이지 새로고침"
+  },
+  "popupReloadNoCache": {
+    "message": "캐시 없이 새로고침"
+  },
+  "popupDevtoolsConnected": {
+    "message": "FrilLens DevTools 연결됨"
+  },
+  "popupReloadFailed": {
+    "message": "현재 탭을 새로고침하지 못했습니다."
   }
 }
