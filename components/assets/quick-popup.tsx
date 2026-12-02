@@ -883,9 +883,7 @@ export function QuickPopup() {
                   size="sm"
                   variant="outline"
                   disabled={
-                    !canReadAsset(selected) ||
-                    downloadBusy ||
-                    exportRestricted
+                    !canReadAsset(selected) || downloadBusy || exportRestricted
                   }
                   onClick={() => void downloadSelected()}
                 >

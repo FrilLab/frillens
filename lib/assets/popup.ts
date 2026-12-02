@@ -498,7 +498,10 @@ export function createPopupSession(
         };
         urls.set(item.url, id);
         assets.set(id, asset);
-        if (external && (observed.has(item.url) || recordedUrls.has(item.url))) {
+        if (
+          external &&
+          (observed.has(item.url) || recordedUrls.has(item.url))
+        ) {
           observedHttp.set(id, {
             url: item.url,
             dom: observed.has(item.url),
@@ -971,11 +974,9 @@ export function createPopupSession(
     return Boolean(
       current &&
         observedHttp.has(asset.id) &&
-        ![
-          "invalid_svg",
-          "export_restricted",
-          "size_limit_exceeded",
-        ].includes(current.status ?? ""),
+        !["invalid_svg", "export_restricted", "size_limit_exceeded"].includes(
+          current.status ?? "",
+        ),
     );
   }
 
