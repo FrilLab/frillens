@@ -19,7 +19,7 @@ Node.js 22 (22.12 以上) と pnpm 12.21.0 を使用します。`pnpm install --
 
 ## インスペクター機能
 
-アセット検査（Data/Blob、最大20件・25 MiB ZIP保存、GLB/glTF構造・KTX2/HDRテクスチャメタデータ）、要素インスペクター（計算済みCSS、CSS変数、継承スタイル、安全なHTML/CSS再構成とコピー/保存）、モーションインスペクター（CSS/WAAPIタイムラインとイージング曲線）、シェーダーインスペクター（GLSL/WGSLおよび明示的・復元可能なランタイムフック）、GPUインスペクター（Canvas 2D/WebGL/WebGL2/WebGPU読み取り専用スキャン、rAF計測、明示的ドローカウンターキャプチャ）を提供します。ホスト権限は不要で、モデル描画や元コンポーネントの復元は行いません。`pnpm fixture` と [ブラウザ検証手順](docs/ASSET_TESTING.md) をご利用ください。
+アセット検査（Data/Blob、最大20件・25 MiB ZIPおよび検証済みglTFオフラインパッケージZIP、16 MiB GLB/glTF構造検証・埋め込みテクスチャ抽出、KTX2/HDRペイロード検証、オープンShadow DOM・同一オリジンiframe走査）、要素インスペクター（拡張CSS、CSS変数、継承スタイル、安全なHTML/CSS再構成とコピー/保存）、モーションインスペクター（CSS/WAAPIタイムラインとイージング曲線、GSAP/rAF非対応を明記）、シェーダーインスペクター（GLSL ES/WGSLおよびトランザクション型ランタイムフック）、GPUインスペクター（Canvas 2D/WebGL/WebGL2/WebGPU読み取り専用スキャン、rAF計測、リアルタイムドロー/コンピュートカウンター取得）を提供します。ホスト権限は不要で、モデル描画や元コンポーネントの復元は行いません。`pnpm fixture` や `pnpm test:e2e` と [ブラウザ検証手順](docs/ASSET_TESTING.md) をご利用ください。
 
 ### クイック画像検査
 

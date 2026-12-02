@@ -1,5 +1,8 @@
 import type { AssetFormat, TextureFormat } from "../../types/asset";
-import type { TextureMetadata } from "../../types/model";
+import type {
+  TextureMetadata,
+  TextureValidationStatus,
+} from "../../types/model";
 import { MAX_ASSET_BYTES } from "./resource";
 
 const KTX2_MAGIC = [
@@ -13,6 +16,8 @@ const KTX2_SUPERCOMPRESSION: Record<number, string> = {
   3: "ZLIB",
 };
 
+const MAX_TEXTURE_PIXELS = 40_000_000;
+
 export function isTextureFormat(format: AssetFormat): format is TextureFormat {
   return format === "ktx2" || format === "hdr";
 }
@@ -22,6 +27,99 @@ export function textureFormat(mime: string): TextureFormat | null {
   if (clean === "image/ktx2") return "ktx2";
   if (clean === "image/vnd.radiance") return "hdr";
   return null;
+}
+
+export function sniffTextureFormat(bytes: Uint8Array): TextureFormat | null {
+  if (
+    bytes.length >= 12 &&
+    KTX2_MAGIC.every((byte, idx) => bytes[idx] === byte)
+  ) {
+    return "ktx2";
+  }
+  if (bytes.length >= 10) {
+    const head = new TextDecoder("ascii", { fatal: false }).decode(
+      bytes.subarray(0, 16),
+    );
+    if (head.startsWith("#?RADIANCE") || head.startsWith("#?RGBE")) {
+      return "hdr";
+    }
+  }
+  return null;
+}
+
+function validateHdrScanlines(
+  bytes: Uint8Array,
+  startOffset: number,
+  width: number,
+  height: number,
+): TextureValidationStatus {
+  if (
+    startOffset >= bytes.length ||
+    (bytes.length - startOffset === 1 && bytes[startOffset] === 0)
+  ) {
+    return "header_only";
+  }
+  if (width * height > MAX_TEXTURE_PIXELS) {
+    throw new Error("invalid HDR dimensions");
+  }
+  let pos = startOffset;
+  for (let y = 0; y < height; y++) {
+    if (pos + 4 > bytes.length) {
+      return "truncated";
+    }
+    const b0 = bytes[pos] ?? 0;
+    const b1 = bytes[pos + 1] ?? 0;
+    const b2 = bytes[pos + 2] ?? 0;
+    const b3 = bytes[pos + 3] ?? 0;
+    // Adaptive RLE marker for scanlines 8 <= width <= 32767
+    if (
+      b0 === 2 &&
+      b1 === 2 &&
+      width >= 8 &&
+      width <= 32767 &&
+      (b2 & 0x80) === 0
+    ) {
+      const scanlineWidth = (b2 << 8) | b3;
+      if (scanlineWidth !== width) {
+        throw new Error("invalid HDR scanline width");
+      }
+      pos += 4;
+      for (let channel = 0; channel < 4; channel++) {
+        let written = 0;
+        while (written < width) {
+          if (pos >= bytes.length) return "truncated";
+          const code = bytes[pos++] ?? 0;
+          if (code === 0 || code === 128) {
+            throw new Error("invalid HDR RLE packet");
+          }
+          if (code > 128) {
+            const runLen = code - 128;
+            if (written + runLen > width) {
+              throw new Error("HDR RLE run overflow");
+            }
+            if (pos >= bytes.length) return "truncated";
+            pos += 1;
+            written += runLen;
+          } else {
+            if (written + code > width) {
+              throw new Error("HDR RLE literal overflow");
+            }
+            if (pos + code > bytes.length) return "truncated";
+            pos += code;
+            written += code;
+          }
+        }
+      }
+    } else {
+      // Uncompressed RGBE: 4 bytes per pixel
+      const needed = width * 4;
+      if (pos + needed > bytes.length) {
+        return "truncated";
+      }
+      pos += needed;
+    }
+  }
+  return "validated_payload";
 }
 
 export function inspectTexture(
@@ -45,11 +143,84 @@ export function inspectTexture(
     const faces = view.getUint32(36, true);
     const levels = view.getUint32(40, true);
     const compression = view.getUint32(44, true);
-    if (width === 0 || height === 0 || width > 65536 || height > 65536) {
+    const dfdOffset = view.getUint32(48, true);
+    const dfdLength = view.getUint32(52, true);
+    const kvdOffset = view.getUint32(56, true);
+    const kvdLength = view.getUint32(60, true);
+    const sgdOffset = view.getBigUint64(64, true);
+    const sgdLength = view.getBigUint64(72, true);
+
+    if (
+      width === 0 ||
+      height === 0 ||
+      width > 65536 ||
+      height > 65536 ||
+      depth > 4096 ||
+      layers > 2048 ||
+      levels > 32 ||
+      (faces !== 0 && faces !== 1 && faces !== 6)
+    ) {
       throw new Error("invalid KTX2 dimensions");
     }
     const scheme =
       KTX2_SUPERCOMPRESSION[compression] ?? `scheme-${compression}`;
+    const knownCompression = Object.hasOwn(KTX2_SUPERCOMPRESSION, compression);
+    const warnings: string[] = [];
+    let validationStatus: TextureValidationStatus = "validated_payload";
+
+    if (
+      bytes.length === 80 &&
+      dfdLength === 0 &&
+      kvdLength === 0 &&
+      sgdLength === 0n
+    ) {
+      validationStatus = "header_only";
+      warnings.push("header_only_payload");
+    } else {
+      const effectiveLevels = Math.max(1, levels);
+      const levelIndexEnd = 80 + effectiveLevels * 24;
+      if (bytes.length < levelIndexEnd) {
+        throw new Error("truncated KTX2 level index");
+      }
+      const totalBig = BigInt(bytes.length);
+      const minDataStart = BigInt(levelIndexEnd);
+      const checkRange = (off: bigint, len: bigint, label: string) => {
+        if (len === 0n) return;
+        if (off < minDataStart || off > totalBig || len > totalBig - off) {
+          throw new Error(`invalid KTX2 ${label} range`);
+        }
+      };
+      checkRange(BigInt(dfdOffset), BigInt(dfdLength), "DFD");
+      checkRange(BigInt(kvdOffset), BigInt(kvdLength), "KVD");
+      checkRange(sgdOffset, sgdLength, "SGD");
+      if (dfdLength >= 4) {
+        const dfdSize = view.getUint32(dfdOffset, true);
+        if (dfdSize !== dfdLength) {
+          throw new Error("invalid KTX2 DFD totalSize");
+        }
+      }
+      for (let level = 0; level < effectiveLevels; level++) {
+        const entryOffset = 80 + level * 24;
+        const levelOffset = view.getBigUint64(entryOffset, true);
+        const levelLength = view.getBigUint64(entryOffset + 8, true);
+        const uncompressedLength = view.getBigUint64(entryOffset + 16, true);
+        if (levelLength > 0n) {
+          checkRange(levelOffset, levelLength, "level");
+        }
+        if (
+          compression === 0 &&
+          uncompressedLength > 0n &&
+          levelLength !== uncompressedLength
+        ) {
+          throw new Error("inconsistent uncompressed KTX2 level size");
+        }
+      }
+      if (!knownCompression) {
+        validationStatus = "unsupported_compression";
+        warnings.push("unsupported_supercompression");
+      }
+    }
+
     return {
       format: "ktx2",
       width,
@@ -59,6 +230,8 @@ export function inspectTexture(
       layers: Math.max(1, layers),
       faces: Math.max(1, faces),
       encoding: `vkFormat:${vkFormat} (${scheme})`,
+      validationStatus,
+      ...(warnings.length ? { warnings } : {}),
     };
   }
 
@@ -72,8 +245,22 @@ export function inspectTexture(
   let encoding = "radiance";
   let width = 0;
   let height = 0;
-  for (const line of lines.slice(1, 64)) {
-    const trimmed = line.trim();
+  let orientation = "";
+  let payloadOffset = -1;
+  let consumedBytes = 0;
+  for (let i = 0; i < lines.length && i < 64; i++) {
+    const rawLine = lines[i] ?? "";
+    const trimmed = rawLine.trim();
+    // Compute exact byte offset of end-of-line in ASCII header
+    const lineEnd = consumedBytes + rawLine.length;
+    const sepLen =
+      bytes[lineEnd] === 0x0d && bytes[lineEnd + 1] === 0x0a
+        ? 2
+        : bytes[lineEnd] === 0x0a
+          ? 1
+          : 0;
+    consumedBytes = lineEnd + sepLen;
+    if (i === 0) continue;
     if (trimmed.startsWith("FORMAT=")) {
       const val = trimmed
         .slice(7)
@@ -82,14 +269,29 @@ export function inspectTexture(
       if (val) encoding = val.slice(0, 64);
       continue;
     }
-    const res = /^[-+]Y\s+(\d+)\s+[-+]X\s+(\d+)$/.exec(trimmed);
+    const res = /^([-+][XY])\s+(\d+)\s+([-+][XY])\s+(\d+)$/.exec(trimmed);
     if (res) {
-      height = Number.parseInt(res[1] ?? "0", 10);
-      width = Number.parseInt(res[2] ?? "0", 10);
+      const axis1 = res[1] ?? "";
+      const val1 = Number.parseInt(res[2] ?? "0", 10);
+      const axis2 = res[3] ?? "";
+      const val2 = Number.parseInt(res[4] ?? "0", 10);
+      if (axis1[1] === axis2[1]) {
+        throw new Error("invalid HDR resolution axes");
+      }
+      if (axis1.endsWith("Y")) {
+        height = val1;
+        width = val2;
+      } else {
+        width = val1;
+        height = val2;
+      }
+      orientation = `${axis1} ${axis2}`;
+      payloadOffset = consumedBytes;
       break;
     }
   }
   if (
+    payloadOffset < 0 ||
     !Number.isSafeInteger(width) ||
     !Number.isSafeInteger(height) ||
     width <= 0 ||
@@ -98,6 +300,18 @@ export function inspectTexture(
     height > 65536
   ) {
     throw new Error("invalid HDR dimensions");
+  }
+  const validationStatus = validateHdrScanlines(
+    bytes,
+    payloadOffset,
+    width,
+    height,
+  );
+  const warnings: string[] = [];
+  if (validationStatus === "header_only") {
+    warnings.push("header_only_payload");
+  } else if (validationStatus === "truncated") {
+    warnings.push("truncated_pixel_payload");
   }
   return {
     format: "hdr",
@@ -108,6 +322,9 @@ export function inspectTexture(
     layers: 1,
     faces: 1,
     encoding,
+    validationStatus,
+    orientation,
+    ...(warnings.length ? { warnings } : {}),
   };
 }
 

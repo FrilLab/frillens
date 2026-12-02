@@ -1,10 +1,16 @@
 import type { Asset, AssetSource } from "../../types/asset";
+import { SessionResourceBudget } from "../runtime/budget";
+import {
+  createOperationScope,
+  SessionOperationError,
+} from "../runtime/session";
 import { classifyAssetMimeType } from "./classify";
 import {
   createSvgPipelineFromBytes,
   sniffImageFormat,
   validatedImageBlob,
 } from "./content";
+import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
 import {
   collectDocumentAssets,
   DOM_SCAN_LIMITS,
@@ -42,6 +48,37 @@ export interface PopupSession {
   read: (asset: Asset) => Promise<Blob>;
   inspectSvg: (asset: Asset) => Promise<SvgPipelineResult | null>;
   getTabHost: () => Promise<{ host: string; supported: boolean }>;
+  budgetSnapshot?: () => ReturnType<SessionResourceBudget["snapshot"]>;
+}
+
+function executeScriptWithTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  signal: AbortSignal,
+): Promise<T> {
+  if (signal.aborted) {
+    return Promise.reject(new SessionOperationError("cancelled"));
+  }
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const finish = (cb: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      cb();
+    };
+    const onAbort = () =>
+      finish(() => reject(new SessionOperationError("cancelled")));
+    const timer = setTimeout(() => {
+      finish(() => reject(new SessionOperationError("timeout")));
+    }, timeoutMs);
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (val) => finish(() => resolve(val)),
+      (err) => finish(() => reject(err)),
+    );
+  });
 }
 
 // Executed inside the scanned document for user-initiated previews or export.
@@ -182,10 +219,14 @@ function decodeBase64Body(
 export function createPopupSession(
   onChange: (state: PopupInspectionState) => void,
 ): PopupSession {
-  let generation = 0;
   let activeTabId: number | null = null;
   let activeOrigin: string | null = null;
+  let activeDocumentId: string | null = null;
   let nextId = 0;
+
+  const scope = createOperationScope();
+  const budget = new SessionResourceBudget();
+
   const assets = new Map<number, Asset>();
   const readers = new Map<
     number,
@@ -211,7 +252,9 @@ export function createPopupSession(
   }
 
   function clear() {
-    generation += 1;
+    scope.invalidate();
+    activeDocumentId = null;
+    budget.clear();
     assets.clear();
     readers.clear();
     readCache.clear();
@@ -314,12 +357,12 @@ export function createPopupSession(
 
   async function inspect(external = false, expectedTabId?: number) {
     clear();
-    const revision = generation;
+    const op = scope.begin();
     const [tab] = await chrome.tabs.query({
       active: true,
       currentWindow: true,
     });
-    if (revision !== generation) return;
+    if (!op.isCurrent()) return;
     const tabId = tab?.id;
     if (expectedTabId !== undefined && expectedTabId !== tabId) return;
     const check = isInspectableTabUrl(tab?.url);
@@ -338,19 +381,24 @@ export function createPopupSession(
 
     const origin = check.origin;
     try {
-      const results = await chrome.scripting.executeScript({
-        target: { tabId },
-        func: collectDocumentAssets,
-        args: [[...SVG_VISUAL_PROPERTIES], DOM_SCAN_LIMITS, external],
-      });
-      if (revision !== generation) return;
+      const results = await executeScriptWithTimeout(
+        chrome.scripting.executeScript({
+          target: { tabId },
+          func: collectDocumentAssets,
+          args: [[...SVG_VISUAL_PROPERTIES], DOM_SCAN_LIMITS, external],
+        }),
+        10000,
+        op.signal,
+      );
+      if (!op.isCurrent()) return;
       const rawResult = results[0]?.result as
         | Record<string, unknown>
         | undefined;
       if (rawResult?.origin && rawResult.origin !== check.origin) {
         throw new Error("unavailable");
       }
-      const documentId = results[0]?.documentId;
+      const documentId = results[0]?.documentId ?? null;
+      activeDocumentId = documentId;
       const target = documentId
         ? { tabId, documentIds: [documentId] }
         : { tabId };
@@ -364,6 +412,7 @@ export function createPopupSession(
       ];
 
       for (const item of snapshot.urls) {
+        const itemSources: AssetSource[] = item.sources ?? [item.source];
         const existingId = urls.get(item.url);
         const existing =
           existingId === undefined ? undefined : assets.get(existingId);
@@ -373,7 +422,7 @@ export function createPopupSession(
             ...(item.dimensions && !existing.dimensions
               ? { dimensions: item.dimensions }
               : {}),
-            sources: mergeSources(existing, [item.source]),
+            sources: mergeSources(existing, itemSources),
           });
           continue;
         }
@@ -395,23 +444,32 @@ export function createPopupSession(
           size: null,
           ...(item.dimensions ? { dimensions: item.dimensions } : {}),
           readable: sameOrigin || external,
-          sources: [item.source],
+          sources: itemSources,
         };
         urls.set(item.url, id);
         assets.set(id, asset);
         if (sameOrigin || external) {
           const targetTabId = tabId;
+          const targetDocId = documentId;
           const targetUrl = item.url;
           readers.set(id, async () => {
-            if (generation !== revision || activeTabId !== targetTabId) {
+            if (
+              !op.isCurrent() ||
+              activeTabId !== targetTabId ||
+              activeDocumentId !== targetDocId
+            ) {
               throw new Error("unavailable");
             }
-            const res = await chrome.scripting.executeScript({
-              target,
-              func: readObservedResource,
-              args: [targetUrl, MAX_ASSET_BYTES, origin, external],
-            });
-            if (generation !== revision) throw new Error("unavailable");
+            const res = await executeScriptWithTimeout(
+              chrome.scripting.executeScript({
+                target,
+                func: readObservedResource,
+                args: [targetUrl, MAX_ASSET_BYTES, origin, external],
+              }),
+              10000,
+              op.signal,
+            );
+            if (!op.isCurrent()) throw new Error("unavailable");
             const data = res[0]?.result as
               | { mime?: unknown; body?: unknown; reason?: unknown }
               | undefined;
@@ -453,7 +511,7 @@ export function createPopupSession(
                     MAX_ASSET_BYTES,
                   )
                 : undefined;
-            if (revision !== generation) return;
+            if (!op.isCurrent()) return;
             if (svg) svgPipelines.set(id, svg);
             assets.set(id, {
               ...classification,
@@ -491,17 +549,26 @@ export function createPopupSession(
           });
           if (sameOrigin) {
             const targetTabId = tabId;
+            const targetDocId = documentId;
             const targetUrl = item.url;
             readers.set(id, async () => {
-              if (generation !== revision || activeTabId !== targetTabId) {
+              if (
+                !op.isCurrent() ||
+                activeTabId !== targetTabId ||
+                activeDocumentId !== targetDocId
+              ) {
                 throw new Error("unavailable");
               }
-              const res = await chrome.scripting.executeScript({
-                target,
-                func: readObservedResource,
-                args: [targetUrl, MAX_ASSET_BYTES, origin, false],
-              });
-              if (generation !== revision) throw new Error("unavailable");
+              const res = await executeScriptWithTimeout(
+                chrome.scripting.executeScript({
+                  target,
+                  func: readObservedResource,
+                  args: [targetUrl, MAX_ASSET_BYTES, origin, false],
+                }),
+                10000,
+                op.signal,
+              );
+              if (!op.isCurrent()) throw new Error("unavailable");
               const data = res[0]?.result as
                 | { mime?: unknown; body?: unknown; reason?: unknown }
                 | undefined;
@@ -623,7 +690,7 @@ export function createPopupSession(
         );
       }
 
-      if (revision !== generation) return;
+      if (!op.isCurrent()) return;
       emit({
         assets: [...assets.values()],
         host: check.host,
@@ -632,7 +699,7 @@ export function createPopupSession(
         error: null,
       });
     } catch {
-      if (revision === generation) {
+      if (op.isCurrent()) {
         emit({
           assets: [],
           host: check.host,
@@ -649,36 +716,106 @@ export function createPopupSession(
   ): Promise<{ blob: Blob; svg?: SvgPipelineResult }> {
     const reader = readers.get(asset.id);
     if (!reader || !activeOrigin) throw new Error("unavailable");
-    const revision = generation;
+    const op = scope.begin();
     let pending = readCache.get(asset.id);
-    if (!pending) {
-      pending = reader().catch((error) => {
-        if (revision === generation) {
-          readCache.delete(asset.id);
-          const current = assets.get(asset.id);
-          if (current && error instanceof SvgStageError) {
-            assets.set(asset.id, {
-              ...current,
-              status: error.diagnostic.status,
-              diagnostic: error.diagnostic,
-            });
-            emit({ assets: [...assets.values()] });
+    if (pending) {
+      budget.touch(`popup:${asset.id}`);
+    } else {
+      const reservation = budget.reserveRead(
+        `popup:${asset.id}`,
+        asset.size ?? MAX_ASSET_BYTES,
+      );
+      if (!reservation) {
+        throw new SvgStageError(
+          "oversize",
+          "decoding",
+          "size_limit_exceeded",
+          "session_budget_exceeded",
+        );
+      }
+      pending = reader()
+        .then((result) => {
+          const derivedBytes = result.svg
+            ? result.svg.previewBlob.size +
+              (result.svg.exportDecision.svgText?.length ?? 0) +
+              (result.svg.reconstructedSource?.length ?? 0)
+            : 0;
+          const ok = budget.commit(
+            `popup:${asset.id}`,
+            result.blob.size + derivedBytes,
+            "original",
+            {
+              onEvict: () => {
+                readCache.delete(asset.id);
+                svgPipelines.delete(asset.id);
+              },
+            },
+          );
+          if (!ok) {
+            throw new SvgStageError(
+              "oversize",
+              "decoding",
+              "size_limit_exceeded",
+              "session_budget_exceeded",
+            );
           }
-        }
-        throw error;
-      });
+          return result;
+        })
+        .catch((error) => {
+          if (op.isCurrent()) {
+            readCache.delete(asset.id);
+            const current = assets.get(asset.id);
+            if (current && error instanceof SvgStageError) {
+              assets.set(asset.id, {
+                ...current,
+                status: error.diagnostic.status,
+                diagnostic: error.diagnostic,
+              });
+              emit({ assets: [...assets.values()] });
+            }
+          }
+          throw error;
+        })
+        .finally(() => {
+          reservation.release();
+        });
       readCache.set(asset.id, pending);
     }
     const result = await pending;
-    if (revision !== generation) throw new Error("unavailable");
+    if (!op.isCurrent()) throw new Error("unavailable");
     const { blob, svg } = result;
     if (svg) svgPipelines.set(asset.id, svg);
     const current = assets.get(asset.id);
     const classification = classifyAssetMimeType(blob.type);
     if (current && classification) {
+      let rasterInfo: RasterHeaderInfo | null = null;
+      if (
+        classification.format !== "svg" &&
+        classification.format !== "unknown" &&
+        classification.format !== "glb" &&
+        classification.format !== "gltf" &&
+        classification.format !== "ktx2" &&
+        classification.format !== "hdr"
+      ) {
+        rasterInfo = parseRasterDimensions(
+          new Uint8Array(await blob.arrayBuffer()),
+          classification.format,
+        );
+      }
+      if (!op.isCurrent()) throw new Error("unavailable");
+      const animated = rasterInfo?.animated ?? current.animated;
+      const category =
+        animated === true ? "animation" : classification.category;
+      const dimensions =
+        rasterInfo && rasterInfo.width > 0 && rasterInfo.height > 0
+          ? { width: rasterInfo.width, height: rasterInfo.height }
+          : current.dimensions;
       const updated: Asset = {
         ...current,
         ...classification,
+        category,
+        ...(animated !== undefined ? { animated } : {}),
+        ...(dimensions ? { dimensions } : {}),
         formatConfidence: "confirmed",
         name: exportName(current, blob),
         size: blob.size,
@@ -688,8 +825,10 @@ export function createPopupSession(
       if (
         current.formatConfidence !== "confirmed" ||
         current.format !== updated.format ||
+        current.category !== updated.category ||
         current.size !== updated.size ||
-        current.status !== updated.status
+        current.status !== updated.status ||
+        !current.dimensions !== !updated.dimensions
       ) {
         assets.set(asset.id, updated);
         emit({ assets: [...assets.values()] });
@@ -712,9 +851,18 @@ export function createPopupSession(
 
   function dispose() {
     clear();
+    scope.dispose();
     chrome.tabs.onUpdated.removeListener(onTabUpdated);
     chrome.tabs.onRemoved.removeListener(onTabRemoved);
   }
 
-  return { inspect, clear, dispose, read, inspectSvg, getTabHost };
+  return {
+    inspect,
+    clear,
+    dispose,
+    read,
+    inspectSvg,
+    getTabHost,
+    budgetSnapshot: () => budget.snapshot(),
+  };
 }

@@ -1,4 +1,5 @@
-import { createAssetBlob } from "../assets/content";
+import { createSvgPipeline } from "../assets/content";
+import type { SvgStatus } from "../assets/svg/types";
 
 export const ELEMENT_PROPERTIES = [
   "display",
@@ -15,6 +16,9 @@ export const ELEMENT_PROPERTIES = [
   "min-height",
   "max-width",
   "max-height",
+  "aspect-ratio",
+  "object-fit",
+  "object-position",
   "margin-top",
   "margin-right",
   "margin-bottom",
@@ -41,6 +45,10 @@ export const ELEMENT_PROPERTIES = [
   "border-left-style",
   "border-left-color",
   "border-radius",
+  "outline-width",
+  "outline-style",
+  "outline-color",
+  "outline-offset",
   "box-shadow",
   "font-family",
   "font-size",
@@ -52,11 +60,26 @@ export const ELEMENT_PROPERTIES = [
   "text-transform",
   "text-decoration-line",
   "opacity",
+  "visibility",
   "overflow",
+  "mix-blend-mode",
+  "filter",
+  "backdrop-filter",
+  "clip-path",
+  "mask-mode",
+  "mask-repeat",
+  "mask-position",
+  "mask-size",
   "flex-direction",
   "flex-wrap",
+  "flex-grow",
+  "flex-shrink",
+  "flex-basis",
   "justify-content",
   "align-items",
+  "align-self",
+  "justify-self",
+  "order",
   "gap",
   "grid-template-columns",
   "grid-template-rows",
@@ -66,6 +89,7 @@ export const ELEMENT_PROPERTIES = [
   "align-content",
   "justify-items",
   "transform",
+  "transform-origin",
 ] as const;
 
 export const INHERITED_PROPERTIES = [
@@ -94,11 +118,27 @@ export const ELEMENT_SCAN = String.raw`(() => {
     if (!t || t.length > max || /url\s*\(|attr\s*\(|data:|javascript:|\\/i.test(t)) return "";
     return t;
   };
-  const project = (style, list = props) => {
+  const project = (style, list = props, collectImportant = false) => {
     const values = {};
+    const important = [];
     for (const name of list) {
       const value = safeVal(style.getPropertyValue(name));
-      if (value) values[name] = value;
+      if (value) {
+        values[name] = value;
+        if (collectImportant && style.getPropertyPriority(name) === "important") {
+          important.push(name);
+        }
+      }
+    }
+    return collectImportant ? { values, important } : values;
+  };
+  const projectPseudo = (pseudo) => {
+    const cs = getComputedStyle(element, pseudo);
+    const values = project(cs);
+    const content = String(cs.getPropertyValue("content") || "").trim();
+    if (content && content !== "none" && content !== "normal") {
+      // Synthetic placeholder content only; never copy page text or URLs.
+      values.content = '""';
     }
     return values;
   };
@@ -133,33 +173,61 @@ export const ELEMENT_SCAN = String.raw`(() => {
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 120);
-  // Only active top-level rules and active media/supports groups.
-  const visit = (list, depth) => {
-    if (depth > 5) return;
+  const cleanCtx = (ctx) =>
+    String(ctx || "").replace(/[\r\n{}<>]/g, " ").trim().slice(0, 100);
+
+  const visit = (list, depth, contextStack) => {
+    if (depth > 6) return;
     for (const rule of list) {
-      if (++visited > 2000 || rules.length >= 30) return;
+      if (++visited > 2000 || rules.length >= 40) return;
       if (rule instanceof CSSStyleRule) {
         try {
           if (element.matches(rule.selectorText)) {
             collectCustomFromStyle(rule.style);
-            const decls = project(rule.style);
+            const { values: decls, important } = project(rule.style, props, true);
             if (Object.keys(decls).length > 0) {
-              rules.push({ selector: cleanSelector(rule.selectorText), declarations: decls });
+              const ctx = contextStack.filter(Boolean).join(" / ");
+              rules.push({
+                selector: cleanSelector(rule.selectorText),
+                declarations: decls,
+                ...(important.length > 0 ? { important } : {}),
+                ...(ctx ? { context: ctx } : {}),
+              });
             }
           }
         } catch {}
+        if (rule.cssRules && rule.cssRules.length > 0) {
+          visit(rule.cssRules, depth + 1, [...contextStack, cleanCtx(rule.selectorText)]);
+        }
+      } else if (typeof CSSImportRule !== "undefined" && rule instanceof CSSImportRule) {
+        try {
+          if (rule.styleSheet && rule.styleSheet.cssRules) {
+            visit(rule.styleSheet.cssRules, depth + 1, [...contextStack, "@import"]);
+          }
+        } catch {
+          inaccessible += 1;
+        }
       } else if (rule instanceof CSSMediaRule && matchMedia(rule.conditionText).matches) {
-        visit(rule.cssRules, depth + 1);
+        visit(rule.cssRules, depth + 1, [...contextStack, cleanCtx("@media " + rule.conditionText)]);
       } else if (rule instanceof CSSSupportsRule && CSS.supports(rule.conditionText)) {
-        visit(rule.cssRules, depth + 1);
+        visit(rule.cssRules, depth + 1, [...contextStack, cleanCtx("@supports " + rule.conditionText)]);
+      } else if (typeof CSSLayerBlockRule !== "undefined" && rule instanceof CSSLayerBlockRule) {
+        const layerLabel = rule.name ? "@layer " + rule.name : "@layer";
+        visit(rule.cssRules, depth + 1, [...contextStack, cleanCtx(layerLabel)]);
+      } else if (typeof CSSContainerRule !== "undefined" && rule instanceof CSSContainerRule) {
+        visit(rule.cssRules, depth + 1, [...contextStack, cleanCtx("@container " + (rule.conditionText || ""))]);
+      } else if ("cssRules" in rule && rule.cssRules) {
+        try {
+          visit(rule.cssRules, depth + 1, contextStack);
+        } catch {}
       }
     }
   };
   for (const sheet of Array.from(document.styleSheets).slice(0, 100)) {
-    if (visited > 2000 || rules.length >= 30) break;
+    if (visited > 2000 || rules.length >= 40) break;
     try {
       if (!sheet.disabled && (!sheet.media.mediaText || matchMedia(sheet.media.mediaText).matches)) {
-        visit(sheet.cssRules, 0);
+        visit(sheet.cssRules, 0, []);
       }
     } catch { inaccessible += 1; }
   }
@@ -185,8 +253,8 @@ export const ELEMENT_SCAN = String.raw`(() => {
     width: rect.width,
     height: rect.height,
     styles: project(getComputedStyle(element)),
-    before: project(getComputedStyle(element, "::before")),
-    after: project(getComputedStyle(element, "::after")),
+    before: projectPseudo("::before"),
+    after: projectPseudo("::after"),
     inherited,
     customProperties: customProps,
     rules,
@@ -200,6 +268,8 @@ export type StyleMap = Record<string, string>;
 export interface MatchedRule {
   selector: string;
   declarations: StyleMap;
+  important?: string[];
+  context?: string;
 }
 
 export interface ElementDetails {
@@ -219,6 +289,8 @@ export interface ElementDetails {
   rules: MatchedRule[];
   inaccessible: number;
   svg: string;
+  svgStatus?: SvgStatus;
+  svgExportAllowed?: boolean;
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -252,6 +324,15 @@ function styleMap(
   return result;
 }
 
+function pseudoStyleMap(value: unknown): StyleMap {
+  const result = styleMap(value);
+  const rawContent = record(value).content;
+  if (rawContent === '""') {
+    result.content = '""';
+  }
+  return result;
+}
+
 function customPropertyMap(value: unknown): StyleMap {
   const input = record(value);
   const result: StyleMap = {};
@@ -269,7 +350,7 @@ function customPropertyMap(value: unknown): StyleMap {
 function parseRules(value: unknown): MatchedRule[] {
   if (!Array.isArray(value)) return [];
   const rules: MatchedRule[] = [];
-  for (const raw of value.slice(0, 30)) {
+  for (const raw of value.slice(0, 40)) {
     const obj = record(raw);
     if ("declarations" in obj) {
       const selectorRaw =
@@ -281,10 +362,26 @@ function parseRules(value: unknown): MatchedRule[] {
           : "";
       const declarations = styleMap(obj.declarations);
       if (Object.keys(declarations).length > 0) {
-        rules.push({ selector: selectorRaw || "matched", declarations });
+        const important = Array.isArray(obj.important)
+          ? obj.important.filter(
+              (p): p is string => typeof p === "string" && p in declarations,
+            )
+          : undefined;
+        const context =
+          typeof obj.context === "string"
+            ? obj.context
+                .replace(/[\r\n{}<>]/g, " ")
+                .trim()
+                .slice(0, 120)
+            : "";
+        rules.push({
+          selector: selectorRaw || "matched",
+          declarations,
+          ...(important && important.length > 0 ? { important } : {}),
+          ...(context ? { context } : {}),
+        });
       }
     } else {
-      // Backwards-compatible shape where a rule was passed as a flat StyleMap.
       const declarations = styleMap(obj);
       if (Object.keys(declarations).length > 0) {
         rules.push({ selector: "matched", declarations });
@@ -321,14 +418,21 @@ export function parseElementDetails(value: unknown): ElementDetails | null {
     return null;
   }
   let svg = "";
+  let svgStatus: SvgStatus | undefined;
+  let svgExportAllowed: boolean | undefined;
   if (typeof input.svg === "string" && input.svg.length <= 65536) {
     try {
       if (new TextEncoder().encode(input.svg).length <= 65536) {
-        createAssetBlob(input.svg, "", "svg");
-        svg = input.svg;
+        const pipeline = createSvgPipeline(input.svg, "", 65536);
+        svgStatus = pipeline.status;
+        svgExportAllowed = pipeline.exportDecision.allowed;
+        if (pipeline.exportDecision.allowed) {
+          svg = pipeline.exportDecision.svgText ?? pipeline.previewSource;
+        }
       }
     } catch {
-      // Unsupported or active SVG is not exported.
+      svgStatus = "export_restricted";
+      svgExportAllowed = false;
     }
   }
   const role =
@@ -352,17 +456,21 @@ export function parseElementDetails(value: unknown): ElementDetails | null {
     width: dimension(input.width),
     height: dimension(input.height),
     styles: styleMap(input.styles),
-    before: styleMap(input.before),
-    after: styleMap(input.after),
+    before: pseudoStyleMap(input.before),
+    after: pseudoStyleMap(input.after),
     inherited: styleMap(input.inherited, inheritedProperties),
     customProperties: customPropertyMap(input.customProperties),
     rules: parseRules(input.rules),
     inaccessible: Math.min(100, Math.trunc(dimension(input.inaccessible))),
     svg,
+    ...(svgStatus ? { svgStatus } : {}),
+    ...(svgExportAllowed !== undefined ? { svgExportAllowed } : {}),
   };
 }
 
 export function reconstructCss(details: ElementDetails): string {
+  const targetSelector =
+    details.tag === "svg" ? ".inspected-element, svg" : ".inspected-element";
   function block(selector: string, styles: StyleMap) {
     return [
       `${selector} {`,
@@ -374,27 +482,36 @@ export function reconstructCss(details: ElementDetails): string {
   if (Object.keys(details.customProperties).length > 0) {
     blocks.push(block(":root", details.customProperties));
   }
-  blocks.push(block(".inspected-element", details.styles));
+  blocks.push(block(targetSelector, details.styles));
   if (Object.keys(details.before).length > 0) {
-    blocks.push(block(".inspected-element::before", details.before));
+    blocks.push(block(`${targetSelector}::before`, details.before));
   }
   if (Object.keys(details.after).length > 0) {
-    blocks.push(block(".inspected-element::after", details.after));
+    blocks.push(block(`${targetSelector}::after`, details.after));
   }
   return blocks.join("\n\n");
 }
 
 export function formatMatchedRules(details: ElementDetails): string {
-  return details.rules
-    .map((rule, index) =>
-      [
-        `/* Rule ${index + 1}: ${rule.selector} */`,
-        ...Object.entries(rule.declarations).map(
-          ([key, value]) => `${key}: ${value};`,
-        ),
-      ].join("\n"),
-    )
-    .join("\n\n");
+  const lines = details.rules.map((rule, index) => {
+    const imp = new Set(rule.important ?? []);
+    const header = rule.context
+      ? `/* Rule ${index + 1} (${rule.context}): ${rule.selector} */`
+      : `/* Rule ${index + 1}: ${rule.selector} */`;
+    return [
+      header,
+      ...Object.entries(rule.declarations).map(
+        ([key, value]) =>
+          `${key}: ${value}${imp.has(key) ? " !important" : ""};`,
+      ),
+    ].join("\n");
+  });
+  if (details.inaccessible > 0) {
+    lines.push(
+      `/* Partial cascade: ${details.inaccessible} cross-origin or inaccessible stylesheet(s) omitted */`,
+    );
+  }
+  return lines.join("\n\n");
 }
 
 export function formatInheritedStyles(details: ElementDetails): string {

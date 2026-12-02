@@ -1,16 +1,33 @@
 import type {
   GpuCanvasInfo,
   GpuCapabilities,
+  GpuCaptureEndReason,
   GpuCaptureSummary,
   GpuContextKind,
+  GpuContextStats,
   GpuFrameSample,
   GpuSnapshot,
   GpuTimingSample,
 } from "../../types/gpu";
 import { MAX_SESSION_MS } from "../assets/resource";
+import {
+  buildTransactionalInstallExpression,
+  buildTransactionalUninstallExpression,
+} from "../runtime/instrumentation";
+import {
+  createAsyncSerializer,
+  createOperationScope,
+  evalInspectedWindow,
+  sleepWithSignal,
+} from "../runtime/session";
 
 const MAX_CANVASES = 50;
 const MAX_CAPTURE_FRAMES = 120;
+const GPU_CAPTURE_KEY = "__frillens_gpu_capture__";
+const GPU_FINAL_KEY = "__frillens_gpu_final__";
+const RAF_TIMING_KEY = "__frillens_raf_timing__";
+const GPU_CAPTURE_TTL_MS = 15_000;
+const RAF_TIMING_TTL_MS = 3_000;
 
 export const GPU_READONLY_SCAN = `(() => {
   const capabilities = {
@@ -19,9 +36,10 @@ export const GPU_READONLY_SCAN = `(() => {
     webgl2: typeof WebGL2RenderingContext === "function",
     webgpu: typeof navigator !== "undefined" && "gpu" in navigator,
   };
-  const cap = window["__frillens_gpu_capture__"];
-  const observedMap = cap?.canvasKinds;
-  const lostSet = cap?.lostCanvases;
+  const cap = window[${JSON.stringify(GPU_CAPTURE_KEY)}];
+  const fin = window[${JSON.stringify(GPU_FINAL_KEY)}];
+  const observedMap = cap?.canvasKinds || fin?.canvasKinds;
+  const lostSet = cap?.lostCanvases || fin?.lostCanvases;
   const canvases = [];
   const list = Array.from(document.querySelectorAll("canvas")).slice(0, 50);
   for (let i = 0; i < list.length; i++) {
@@ -37,185 +55,367 @@ export const GPU_READONLY_SCAN = `(() => {
       contextLost: Boolean(lostSet?.has(el)),
     });
   }
+  const capture = cap?.summary
+    ? cap.summary()
+    : (fin?.summary ? fin.summary() : null);
   return {
     capabilities,
     canvases,
-    capture: cap?.summary ? cap.summary() : null,
+    capture,
   };
 })()`;
 
-const START_RAF_TIMING = `(() => {
-  const key = "__frillens_raf_timing__";
-  if (window[key]?.running) return { ok: true };
-  const state = { running: true, done: false, result: null, rafId: 0 };
-  window[key] = state;
+function buildStartRafTimingExpr(token: string): string {
+  const keyLit = JSON.stringify(RAF_TIMING_KEY);
+  const tokenLit = JSON.stringify(token);
+  return `(() => {
+  const key = ${keyLit};
+  const token = ${tokenLit};
+  const existing = window[key];
+  if (existing && typeof existing.cancel === "function") {
+    existing.cancel();
+  }
   const deltas = [];
   let last = performance.now();
   const start = last;
+  let disposed = false;
+  let ttlTimer = 0;
+
+  const state = {
+    token,
+    running: true,
+    done: false,
+    result: null,
+    rafId: 0,
+    cancel(expectedToken) {
+      if (expectedToken && expectedToken !== token) return false;
+      if (disposed) return true;
+      disposed = true;
+      state.running = false;
+      if (state.rafId) {
+        cancelAnimationFrame(state.rafId);
+        state.rafId = 0;
+      }
+      if (ttlTimer) {
+        clearTimeout(ttlTimer);
+        ttlTimer = 0;
+      }
+      window.removeEventListener("pagehide", onPageHide);
+      if (window[key] === state) {
+        try { delete window[key]; } catch { window[key] = undefined; }
+      }
+      return true;
+    },
+  };
+
+  const finish = () => {
+    state.running = false;
+    state.done = true;
+    if (state.rafId) {
+      cancelAnimationFrame(state.rafId);
+      state.rafId = 0;
+    }
+    if (ttlTimer) {
+      clearTimeout(ttlTimer);
+      ttlTimer = 0;
+    }
+    window.removeEventListener("pagehide", onPageHide);
+    const valid = deltas.filter((d) => Number.isFinite(d) && d > 0);
+    if (valid.length > 0) {
+      const sum = valid.reduce((a, b) => a + b, 0);
+      const avg = sum / valid.length;
+      state.result = {
+        fps: Math.round((1000 / avg) * 10) / 10,
+        avgFrameMs: Math.round(avg * 100) / 100,
+        minFrameMs: Math.round(Math.min(...valid) * 100) / 100,
+        maxFrameMs: Math.round(Math.max(...valid) * 100) / 100,
+        sampleFrames: valid.length,
+      };
+    }
+  };
+
+  const onPageHide = () => {
+    state.cancel(token);
+  };
+  window.addEventListener("pagehide", onPageHide);
+
   const step = (now) => {
-    if (!state.running) return;
+    if (disposed || !state.running || window[key] !== state) return;
     deltas.push(now - last);
     last = now;
     if (deltas.length >= 30 || now - start >= 1200) {
-      state.running = false;
-      state.done = true;
-      const valid = deltas.filter((d) => Number.isFinite(d) && d > 0);
-      if (valid.length > 0) {
-        const sum = valid.reduce((a, b) => a + b, 0);
-        const avg = sum / valid.length;
-        state.result = {
-          fps: Math.round((1000 / avg) * 10) / 10,
-          avgFrameMs: Math.round(avg * 100) / 100,
-          minFrameMs: Math.round(Math.min(...valid) * 100) / 100,
-          maxFrameMs: Math.round(Math.max(...valid) * 100) / 100,
-          sampleFrames: valid.length,
-        };
-      }
+      finish();
       return;
     }
     state.rafId = requestAnimationFrame(step);
   };
-  state.rafId = requestAnimationFrame(step);
-  return { ok: true };
-})()`;
 
-const POLL_RAF_TIMING = `(() => {
-  const state = window["__frillens_raf_timing__"];
-  if (!state) return { done: true, result: null };
+  ttlTimer = setTimeout(() => {
+    if (!disposed && window[key] === state) {
+      finish();
+    }
+  }, ${RAF_TIMING_TTL_MS});
+
+  window[key] = state;
+  state.rafId = requestAnimationFrame(step);
+  return { ok: true, token };
+})()`;
+}
+
+function buildPollRafTimingExpr(token: string): string {
+  const keyLit = JSON.stringify(RAF_TIMING_KEY);
+  const tokenLit = JSON.stringify(token);
+  return `(() => {
+  const state = window[${keyLit}];
+  if (!state || state.token !== ${tokenLit}) return { done: true, result: null };
   if (!state.done) return { done: false, result: null };
   const res = state.result;
-  delete window["__frillens_raf_timing__"];
+  state.cancel(${tokenLit});
   return { done: true, result: res };
 })()`;
+}
 
-const INSTALL_GPU_CAPTURE = `(() => {
-  const key = "__frillens_gpu_capture__";
-  if (window[key]?.active) return { ok: true };
-  const restores = [];
-  const canvasKinds = new WeakMap();
-  const lostCanvases = new WeakSet();
-  const observedKinds = new Set();
-  const frames = [];
-  let drawCalls = 0;
-  let clears = 0;
-  let buffersCreated = 0;
-  let texturesCreated = 0;
-  let programsOrPipelinesCreated = 0;
-  let contextLostEvents = 0;
-  let frameDraws = 0;
-  let rafId = 0;
-  let lastFrame = performance.now();
+function buildCancelRafTimingExpr(expectedToken?: string | null): string {
+  const keyLit = JSON.stringify(RAF_TIMING_KEY);
+  const tokenLit = expectedToken ? JSON.stringify(expectedToken) : "null";
+  return `(() => {
+  const state = window[${keyLit}];
+  if (!state) return { ok: true };
+  if (typeof state.cancel === "function") {
+    state.cancel(${tokenLit});
+  } else if (!${tokenLit}) {
+    try { delete window[${keyLit}]; } catch {}
+  }
+  return { ok: true };
+})()`;
+}
 
-  const origGetContext = HTMLCanvasElement.prototype.getContext;
-  if (typeof origGetContext === "function") {
-    const desc = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, "getContext");
-    if (desc?.configurable) {
-      HTMLCanvasElement.prototype.getContext = function(type) {
-        const ctx = origGetContext.apply(this, arguments);
-        try {
-          if (ctx && typeof type === "string") {
-            const norm = type === "2d" || type === "webgl" || type === "webgl2" || type === "webgpu"
-              ? type : (type === "experimental-webgl" ? "webgl" : null);
-            if (norm) {
-              canvasKinds.set(this, norm);
-              observedKinds.add(norm);
-              this.addEventListener("webglcontextlost", () => {
-                lostCanvases.add(this);
-                contextLostEvents += 1;
-              }, { once: true });
-            }
-          }
-        } catch {}
-        return ctx;
+function buildClearFinalExpr(): string {
+  const finalKeyLit = JSON.stringify(GPU_FINAL_KEY);
+  return `(() => { try { delete window[${finalKeyLit}]; } catch { window[${finalKeyLit}] = undefined; } return { ok: true }; })()`;
+}
+
+function buildGpuCaptureInstallExpr(token: string): string {
+  const finalKeyLit = JSON.stringify(GPU_FINAL_KEY);
+  return buildTransactionalInstallExpression({
+    globalKey: GPU_CAPTURE_KEY,
+    token,
+    ttlMs: GPU_CAPTURE_TTL_MS,
+    setupBody: `
+      try { delete window[${finalKeyLit}]; } catch { window[${finalKeyLit}] = undefined; }
+      const canvasKinds = new WeakMap();
+      const lostCanvases = new WeakSet();
+      const trackedContextCanvases = new WeakSet();
+      const observedKinds = new Set();
+      const perContextMap = new Map();
+      const frames = [];
+      const startedAt = performance.now();
+      let drawCalls = 0;
+      let attemptedDrawCalls = 0;
+      let instancedDraws = 0;
+      let indirectDraws = 0;
+      let computeDispatches = 0;
+      let clears = 0;
+      let buffersCreated = 0;
+      let texturesCreated = 0;
+      let programsOrPipelinesCreated = 0;
+      let contextLostEvents = 0;
+      let contextRestoredEvents = 0;
+      let frameDraws = 0;
+      let rafId = 0;
+      let installSucceeded = false;
+      let endReason = "active";
+      let lastFrame = startedAt;
+
+      const inferKind = (ctx) => {
+        if (!ctx || typeof ctx !== "object") return null;
+        if (typeof WebGL2RenderingContext === "function" && ctx instanceof WebGL2RenderingContext) return "webgl2";
+        if (typeof WebGLRenderingContext === "function" && ctx instanceof WebGLRenderingContext) return "webgl";
+        if (typeof CanvasRenderingContext2D === "function" && ctx instanceof CanvasRenderingContext2D) return "2d";
+        if (typeof GPUDevice === "function" && ctx instanceof GPUDevice) return "webgpu";
+        return null;
       };
-      restores.push(() => { HTMLCanvasElement.prototype.getContext = origGetContext; });
-    }
-  }
 
-  const hookProto = (Ctor, method, fn) => {
-    if (typeof Ctor !== "function" || !Ctor.prototype) return;
-    const desc = Object.getOwnPropertyDescriptor(Ctor.prototype, method);
-    if (!desc?.configurable || typeof desc.value !== "function") return;
-    const orig = desc.value;
-    Ctor.prototype[method] = function() {
-      try { fn(); } catch {}
-      return orig.apply(this, arguments);
-    };
-    restores.push(() => { Ctor.prototype[method] = orig; });
-  };
+      const ctxBucket = (ctx, fallbackKind) => {
+        const kind = inferKind(ctx) || fallbackKind;
+        if (!kind || perContextMap.size >= 16 && !perContextMap.has(ctx)) return null;
+        observedKinds.add(kind);
+        let bucket = perContextMap.get(ctx);
+        if (!bucket) {
+          bucket = { contextKind: kind, drawCalls: 0, clears: 0, buffersCreated: 0, texturesCreated: 0 };
+          perContextMap.set(ctx, bucket);
+        }
+        return bucket;
+      };
 
-  for (const Ctor of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
-    for (const m of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced"]) {
-      hookProto(Ctor, m, () => { drawCalls += 1; frameDraws += 1; });
-    }
-    hookProto(Ctor, "clear", () => { clears += 1; });
-    hookProto(Ctor, "createBuffer", () => { buffersCreated += 1; });
-    hookProto(Ctor, "createTexture", () => { texturesCreated += 1; });
-    hookProto(Ctor, "createProgram", () => { programsOrPipelinesCreated += 1; });
-  }
-
-  hookProto(window.CanvasRenderingContext2D, "drawImage", () => { drawCalls += 1; frameDraws += 1; });
-  hookProto(window.CanvasRenderingContext2D, "fillRect", () => { drawCalls += 1; frameDraws += 1; });
-
-  hookProto(window.GPUDevice, "createBuffer", () => { buffersCreated += 1; });
-  hookProto(window.GPUDevice, "createTexture", () => { texturesCreated += 1; });
-  hookProto(window.GPUDevice, "createRenderPipeline", () => { programsOrPipelinesCreated += 1; });
-  hookProto(window.GPURenderPassEncoder, "draw", () => { drawCalls += 1; frameDraws += 1; });
-  hookProto(window.GPURenderPassEncoder, "drawIndexed", () => { drawCalls += 1; frameDraws += 1; });
-
-  const state = {
-    active: true,
-    canvasKinds,
-    lostCanvases,
-    summary() {
-      return {
-        active: this.active,
+      const buildSummary = () => ({
+        captureId: token,
+        active: state.active,
+        endReason: state.active ? "active" : endReason,
+        elapsedMs: Math.round((performance.now() - startedAt) * 100) / 100,
         observedContexts: Array.from(observedKinds),
         drawCalls,
+        attemptedDrawCalls,
+        instancedDraws,
+        indirectDraws,
+        computeDispatches,
         clears,
         buffersCreated,
         texturesCreated,
         programsOrPipelinesCreated,
         contextLostEvents,
+        contextRestoredEvents,
         framesRecorded: frames.length,
         frames: frames.slice(-120),
-      };
-    },
-    uninstall() {
-      this.active = false;
-      cancelAnimationFrame(rafId);
-      clearTimeout(ttl);
-      for (const fn of restores) { try { fn(); } catch {} }
-    },
-  };
-
-  const tick = (now) => {
-    if (!state.active) return;
-    if (frames.length < 120) {
-      frames.push({
-        frame: frames.length + 1,
-        deltaMs: Math.round((now - lastFrame) * 100) / 100,
-        drawCalls: frameDraws,
+        perContext: Array.from(perContextMap.values()),
       });
-      frameDraws = 0;
-      lastFrame = now;
-      rafId = requestAnimationFrame(tick);
-    } else {
-      state.uninstall();
-    }
-  };
-  rafId = requestAnimationFrame(tick);
-  const ttl = setTimeout(() => state.uninstall(), 15000);
-  window[key] = state;
-  return { ok: true };
-})()`;
 
-const UNINSTALL_GPU_CAPTURE = `(() => {
-  window["__frillens_gpu_capture__"]?.uninstall?.();
-  delete window["__frillens_gpu_capture__"];
-  delete window["__frillens_raf_timing__"];
-  return { ok: true };
-})()`;
+      addCleanup(() => {
+        if (rafId && typeof cancelAnimationFrame === "function") {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        if (!installSucceeded) return;
+        if (endReason === "active") endReason = "ttl_expired";
+        const frozen = buildSummary();
+        frozen.active = false;
+        window[${finalKeyLit}] = {
+          token,
+          canvasKinds,
+          lostCanvases,
+          summary: () => frozen,
+        };
+      });
+
+      if (typeof HTMLCanvasElement === "function" && HTMLCanvasElement.prototype) {
+        wrapMethod(HTMLCanvasElement.prototype, "getContext", {
+          after(canvas, args, ctx) {
+            const type = args[0];
+            if (!ctx || typeof type !== "string") return;
+            const norm =
+              type === "2d" || type === "webgl" || type === "webgl2" || type === "webgpu"
+                ? type
+                : type === "experimental-webgl"
+                  ? "webgl"
+                  : null;
+            if (!norm) return;
+            canvasKinds.set(canvas, norm);
+            ctxBucket(ctx, norm);
+            if (!trackedContextCanvases.has(canvas)) {
+              trackedContextCanvases.add(canvas);
+              addListener(canvas, "webglcontextlost", () => {
+                if (!state.isActive()) return;
+                lostCanvases.add(canvas);
+                contextLostEvents += 1;
+              });
+              addListener(canvas, "webglcontextrestored", () => {
+                if (!state.isActive()) return;
+                lostCanvases.delete(canvas);
+                contextRestoredEvents += 1;
+              });
+            }
+          },
+        });
+      }
+
+      const hookDraw = (Ctor, method, opts = {}) => {
+        if (typeof Ctor !== "function" || !Ctor.prototype) return;
+        wrapMethod(Ctor.prototype, method, {
+          before() {
+            attemptedDrawCalls += 1;
+          },
+          after(ctx) {
+            drawCalls += 1;
+            frameDraws += 1;
+            if (opts.instanced) instancedDraws += 1;
+            if (opts.indirect) indirectDraws += 1;
+            if (opts.compute) computeDispatches += 1;
+            const b = ctxBucket(ctx, opts.fallbackKind || null);
+            if (b) b.drawCalls += 1;
+          },
+        });
+      };
+
+      const hookResource = (Ctor, method, field, fallbackKind) => {
+        if (typeof Ctor !== "function" || !Ctor.prototype) return;
+        wrapMethod(Ctor.prototype, method, {
+          after(ctx, _args, res) {
+            if (field === "clears") clears += 1;
+            else if (field === "buffersCreated") buffersCreated += 1;
+            else if (field === "texturesCreated") texturesCreated += 1;
+            else if (field === "programsOrPipelinesCreated") {
+              if (res && typeof res.then === "function") {
+                res.then(() => {
+                  if (state.isActive()) programsOrPipelinesCreated += 1;
+                }).catch(() => {});
+                return;
+              }
+              programsOrPipelinesCreated += 1;
+            }
+            const b = ctxBucket(ctx, fallbackKind);
+            if (b && field in b) b[field] += 1;
+          },
+        });
+      };
+
+      for (const Ctor of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
+        hookDraw(Ctor, "drawArrays");
+        hookDraw(Ctor, "drawElements");
+        hookDraw(Ctor, "drawRangeElements");
+        hookDraw(Ctor, "drawArraysInstanced", { instanced: true });
+        hookDraw(Ctor, "drawElementsInstanced", { instanced: true });
+        hookResource(Ctor, "clear", "clears");
+        hookResource(Ctor, "createBuffer", "buffersCreated");
+        hookResource(Ctor, "createTexture", "texturesCreated");
+        hookResource(Ctor, "createProgram", "programsOrPipelinesCreated");
+      }
+
+      hookDraw(window.CanvasRenderingContext2D, "drawImage", { fallbackKind: "2d" });
+      hookDraw(window.CanvasRenderingContext2D, "fillRect", { fallbackKind: "2d" });
+
+      hookResource(window.GPUDevice, "createBuffer", "buffersCreated", "webgpu");
+      hookResource(window.GPUDevice, "createTexture", "texturesCreated", "webgpu");
+      hookResource(window.GPUDevice, "createRenderPipeline", "programsOrPipelinesCreated", "webgpu");
+      hookResource(window.GPUDevice, "createComputePipeline", "programsOrPipelinesCreated", "webgpu");
+      hookResource(window.GPUDevice, "createRenderPipelineAsync", "programsOrPipelinesCreated", "webgpu");
+      hookResource(window.GPUDevice, "createComputePipelineAsync", "programsOrPipelinesCreated", "webgpu");
+      hookDraw(window.GPURenderPassEncoder, "draw", { fallbackKind: "webgpu" });
+      hookDraw(window.GPURenderPassEncoder, "drawIndexed", { fallbackKind: "webgpu" });
+      hookDraw(window.GPURenderPassEncoder, "drawIndirect", { indirect: true, fallbackKind: "webgpu" });
+      hookDraw(window.GPURenderPassEncoder, "drawIndexedIndirect", { indirect: true, fallbackKind: "webgpu" });
+      hookDraw(window.GPUComputePassEncoder, "dispatchWorkgroups", { compute: true, fallbackKind: "webgpu" });
+      hookDraw(window.GPUComputePassEncoder, "dispatchWorkgroupsIndirect", { indirect: true, compute: true, fallbackKind: "webgpu" });
+
+      state.canvasKinds = canvasKinds;
+      state.lostCanvases = lostCanvases;
+      state.setEndReason = (r) => { endReason = r; };
+      state.summary = buildSummary;
+
+      const tick = (now) => {
+        if (!state.isActive()) return;
+        if (frames.length < 120) {
+          frames.push({
+            frame: frames.length + 1,
+            deltaMs: Math.round((now - lastFrame) * 100) / 100,
+            drawCalls: frameDraws,
+          });
+          frameDraws = 0;
+          lastFrame = now;
+          if (typeof requestAnimationFrame === "function") {
+            rafId = requestAnimationFrame(tick);
+          }
+        } else {
+          endReason = "frame_limit";
+          state.uninstall(token);
+        }
+      };
+      if (typeof requestAnimationFrame === "function") {
+        rafId = requestAnimationFrame(tick);
+      }
+      installSucceeded = true;
+    `,
+  });
+}
 
 function record(v: unknown): Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v)
@@ -239,6 +439,24 @@ function contextKind(v: unknown): GpuContextKind {
   return v === "2d" || v === "webgl" || v === "webgl2" || v === "webgpu"
     ? v
     : "unobserved";
+}
+
+function endReasonKind(v: unknown): GpuCaptureEndReason | undefined {
+  return v === "active" ||
+    v === "manual_stop" ||
+    v === "ttl_expired" ||
+    v === "frame_limit" ||
+    v === "navigation" ||
+    v === "unavailable"
+    ? v
+    : undefined;
+}
+
+function createToken(): string {
+  return typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `tok-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
 export function parseGpuSnapshot(
@@ -290,35 +508,64 @@ export function parseGpuSnapshot(
           };
         })
       : [];
+    const perContext: GpuContextStats[] | undefined = Array.isArray(
+      cap.perContext,
+    )
+      ? cap.perContext
+          .slice(0, 16)
+          .map((item) => {
+            const c = record(item);
+            const k = contextKind(c.contextKind);
+            if (k === "unobserved") return null;
+            return {
+              contextKind: k,
+              drawCalls: int(c.drawCalls),
+              clears: int(c.clears),
+              buffersCreated: int(c.buffersCreated),
+              texturesCreated: int(c.texturesCreated),
+            };
+          })
+          .filter((x): x is GpuContextStats => x !== null)
+      : undefined;
+    const reason = endReasonKind(cap.endReason);
     capture = {
+      ...(typeof cap.captureId === "string"
+        ? { captureId: cap.captureId.slice(0, 80) }
+        : {}),
       active: cap.active === true,
+      ...(reason ? { endReason: reason } : {}),
+      ...(typeof cap.elapsedMs === "number"
+        ? { elapsedMs: float(cap.elapsedMs, 3_600_000) }
+        : {}),
       observedContexts: [...new Set(observedContexts)],
       drawCalls: int(cap.drawCalls),
+      ...(typeof cap.attemptedDrawCalls === "number"
+        ? { attemptedDrawCalls: int(cap.attemptedDrawCalls) }
+        : {}),
+      ...(typeof cap.instancedDraws === "number"
+        ? { instancedDraws: int(cap.instancedDraws) }
+        : {}),
+      ...(typeof cap.indirectDraws === "number"
+        ? { indirectDraws: int(cap.indirectDraws) }
+        : {}),
+      ...(typeof cap.computeDispatches === "number"
+        ? { computeDispatches: int(cap.computeDispatches) }
+        : {}),
       clears: int(cap.clears),
       buffersCreated: int(cap.buffersCreated),
       texturesCreated: int(cap.texturesCreated),
       programsOrPipelinesCreated: int(cap.programsOrPipelinesCreated),
       contextLostEvents: int(cap.contextLostEvents),
+      ...(typeof cap.contextRestoredEvents === "number"
+        ? { contextRestoredEvents: int(cap.contextRestoredEvents) }
+        : {}),
       framesRecorded: int(cap.framesRecorded, MAX_CAPTURE_FRAMES),
       frames,
+      ...(perContext ? { perContext } : {}),
     };
   }
 
   return { capabilities, canvases, timing, capture };
-}
-
-function evalExpr(expression: string): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("timeout")), 5000);
-    chrome.devtools.inspectedWindow.eval(
-      expression,
-      (result: unknown, exception: unknown) => {
-        clearTimeout(timer);
-        if (exception) reject(new Error("eval failed"));
-        else resolve(result);
-      },
-    );
-  });
 }
 
 export interface GpuSession {
@@ -334,114 +581,248 @@ export function createGpuSession(
   onSnapshot: (snapshot: GpuSnapshot | null) => void,
   onBusy: (busy: boolean) => void,
 ): GpuSession {
-  let generation = 0;
+  const scope = createOperationScope();
+  const serialize = createAsyncSerializer();
+  const sessionToken = createToken();
   let lastTiming: GpuTimingSample | null = null;
-  let sessionTimer: ReturnType<typeof setTimeout> | undefined;
+  let activeCaptureToken: string | null = null;
+  let activeRafToken: string | null = null;
+  let pollTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function stopPoll() {
+    if (pollTimer !== null) {
+      scope.clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  function startPoll(token: string) {
+    stopPoll();
+    const poll = () => {
+      pollTimer = null;
+      if (activeCaptureToken !== token) return;
+      void evalInspectedWindow(GPU_READONLY_SCAN, { timeoutMs: 3000 })
+        .then((raw) => {
+          if (activeCaptureToken !== token) return;
+          const parsed = parseGpuSnapshot(raw, lastTiming);
+          if (!parsed) return;
+          onSnapshot(parsed);
+          if (parsed.capture?.active === true) {
+            pollTimer = scope.setTimeout(poll, 400);
+          } else {
+            activeCaptureToken = null;
+          }
+        })
+        .catch(() => {
+          if (activeCaptureToken === token) {
+            pollTimer = scope.setTimeout(poll, 600);
+          }
+        });
+    };
+    pollTimer = scope.setTimeout(poll, 400);
+  }
 
   function scheduleClear() {
-    if (sessionTimer !== undefined) clearTimeout(sessionTimer);
-    sessionTimer = setTimeout(clear, MAX_SESSION_MS);
+    scope.setTimeout(clear, MAX_SESSION_MS);
   }
 
   function clear() {
-    generation += 1;
+    stopPoll();
+    scope.invalidate();
     lastTiming = null;
-    if (sessionTimer !== undefined) clearTimeout(sessionTimer);
-    sessionTimer = undefined;
-    void evalExpr(UNINSTALL_GPU_CAPTURE).catch(() => {});
+    const captureToken = activeCaptureToken ?? sessionToken;
+    const rafToken = activeRafToken ?? sessionToken;
+    activeCaptureToken = null;
+    activeRafToken = null;
+    void evalInspectedWindow(
+      buildTransactionalUninstallExpression(GPU_CAPTURE_KEY, captureToken),
+      { timeoutMs: 3000 },
+    ).catch(() => {});
+    void evalInspectedWindow(buildClearFinalExpr(), { timeoutMs: 3000 }).catch(
+      () => {},
+    );
+    void evalInspectedWindow(buildCancelRafTimingExpr(rafToken), {
+      timeoutMs: 3000,
+    }).catch(() => {});
     onBusy(false);
     onSnapshot(null);
   }
 
   chrome.devtools.network.onNavigated.addListener(clear);
 
-  async function scan() {
-    const rev = generation;
-    onBusy(true);
-    try {
-      const raw = await evalExpr(GPU_READONLY_SCAN);
-      if (rev !== generation) return;
-      const parsed = parseGpuSnapshot(raw, lastTiming);
-      onSnapshot(parsed);
-      scheduleClear();
-    } catch {
-      if (rev === generation) onSnapshot(null);
-    } finally {
-      if (rev === generation) onBusy(false);
-    }
+  function scan(): Promise<void> {
+    const op = scope.begin();
+    return serialize(async () => {
+      if (!op.isCurrent()) return;
+      onBusy(true);
+      try {
+        const raw = await evalInspectedWindow(GPU_READONLY_SCAN, {
+          timeoutMs: 5000,
+          signal: op.signal,
+        });
+        if (!op.isCurrent()) return;
+        const parsed = parseGpuSnapshot(raw, lastTiming);
+        onSnapshot(parsed);
+        scheduleClear();
+      } catch {
+        if (op.isCurrent()) onSnapshot(null);
+      } finally {
+        if (op.isCurrent()) onBusy(false);
+      }
+    });
   }
 
-  async function measureTiming() {
-    const rev = generation;
-    onBusy(true);
-    try {
-      await evalExpr(START_RAF_TIMING);
-      for (let i = 0; i < 20 && rev === generation; i++) {
-        await new Promise((r) => setTimeout(r, 150));
-        if (rev !== generation) return;
-        const polled = record(await evalExpr(POLL_RAF_TIMING));
-        if (polled.done) {
-          const r = record(polled.result);
-          if (typeof r.fps === "number" && Number.isFinite(r.fps)) {
-            lastTiming = {
-              fps: float(r.fps, 1000),
-              avgFrameMs: float(r.avgFrameMs, 60000),
-              minFrameMs: float(r.minFrameMs, 60000),
-              maxFrameMs: float(r.maxFrameMs, 60000),
-              sampleFrames: int(r.sampleFrames, 120),
-            };
+  function measureTiming(): Promise<void> {
+    const op = scope.begin();
+    return serialize(async () => {
+      if (!op.isCurrent()) return;
+      const rafToken = createToken();
+      activeRafToken = rafToken;
+      onBusy(true);
+      try {
+        await evalInspectedWindow(buildStartRafTimingExpr(rafToken), {
+          timeoutMs: 5000,
+          signal: op.signal,
+        });
+        for (let i = 0; i < 20 && op.isCurrent(); i++) {
+          const slept = await sleepWithSignal(150, op.signal);
+          if (!slept || !op.isCurrent()) return;
+          const polled = record(
+            await evalInspectedWindow(buildPollRafTimingExpr(rafToken), {
+              timeoutMs: 5000,
+              signal: op.signal,
+            }),
+          );
+          if (polled.done) {
+            const r = record(polled.result);
+            if (typeof r.fps === "number" && Number.isFinite(r.fps)) {
+              lastTiming = {
+                fps: float(r.fps, 1000),
+                avgFrameMs: float(r.avgFrameMs, 60000),
+                minFrameMs: float(r.minFrameMs, 60000),
+                maxFrameMs: float(r.maxFrameMs, 60000),
+                sampleFrames: int(r.sampleFrames, 120),
+              };
+            }
+            break;
           }
-          break;
         }
+        if (!op.isCurrent()) return;
+        const raw = await evalInspectedWindow(GPU_READONLY_SCAN, {
+          timeoutMs: 5000,
+          signal: op.signal,
+        });
+        if (op.isCurrent()) {
+          onSnapshot(parseGpuSnapshot(raw, lastTiming));
+          scheduleClear();
+        }
+      } catch {
+      } finally {
+        if (activeRafToken === rafToken) {
+          activeRafToken = null;
+        }
+        void evalInspectedWindow(buildCancelRafTimingExpr(rafToken), {
+          timeoutMs: 3000,
+        }).catch(() => {});
+        if (op.isCurrent()) onBusy(false);
       }
-      if (rev !== generation) return;
-      const raw = await evalExpr(GPU_READONLY_SCAN);
-      if (rev === generation) {
-        onSnapshot(parseGpuSnapshot(raw, lastTiming));
-        scheduleClear();
-      }
-    } catch {
-    } finally {
-      if (rev === generation) onBusy(false);
-    }
+    });
   }
 
-  async function startCapture() {
-    const rev = generation;
-    onBusy(true);
-    try {
-      await evalExpr(INSTALL_GPU_CAPTURE);
-      if (rev !== generation) return;
-      const raw = await evalExpr(GPU_READONLY_SCAN);
-      if (rev === generation) {
-        onSnapshot(parseGpuSnapshot(raw, lastTiming));
-        scheduleClear();
+  function startCapture(): Promise<void> {
+    const op = scope.begin();
+    return serialize(async () => {
+      if (!op.isCurrent()) return;
+      const token = createToken();
+      onBusy(true);
+      try {
+        const res = record(
+          await evalInspectedWindow(buildGpuCaptureInstallExpr(token), {
+            timeoutMs: 5000,
+          }),
+        );
+        if (!op.isCurrent()) {
+          if (res.ok === true) {
+            void evalInspectedWindow(
+              buildTransactionalUninstallExpression(GPU_CAPTURE_KEY, token),
+              { timeoutMs: 3000 },
+            ).catch(() => {});
+          }
+          return;
+        }
+        if (res.ok === true) {
+          activeCaptureToken = token;
+          startPoll(token);
+        }
+        const raw = await evalInspectedWindow(GPU_READONLY_SCAN, {
+          timeoutMs: 5000,
+          signal: op.signal,
+        });
+        if (op.isCurrent()) {
+          onSnapshot(parseGpuSnapshot(raw, lastTiming));
+          scheduleClear();
+        }
+      } catch {
+        if (!op.isCurrent()) {
+          void evalInspectedWindow(
+            buildTransactionalUninstallExpression(GPU_CAPTURE_KEY, token),
+            { timeoutMs: 3000 },
+          ).catch(() => {});
+        }
+      } finally {
+        if (op.isCurrent()) onBusy(false);
       }
-    } catch {
-    } finally {
-      if (rev === generation) onBusy(false);
-    }
+    });
   }
 
-  async function stopCapture() {
-    const rev = generation;
-    onBusy(true);
-    try {
-      const raw = await evalExpr(GPU_READONLY_SCAN);
-      await evalExpr(UNINSTALL_GPU_CAPTURE);
-      if (rev !== generation) return;
-      const parsed = parseGpuSnapshot(raw, lastTiming);
-      if (parsed?.capture) parsed.capture.active = false;
-      onSnapshot(parsed);
-    } catch {
-    } finally {
-      if (rev === generation) onBusy(false);
-    }
+  function stopCapture(): Promise<void> {
+    const op = scope.begin();
+    return serialize(async () => {
+      if (!op.isCurrent()) return;
+      stopPoll();
+      const token = activeCaptureToken;
+      onBusy(true);
+      try {
+        if (token) {
+          await evalInspectedWindow(
+            `(() => { const h = window[${JSON.stringify(GPU_CAPTURE_KEY)}]; if (h?.token === ${JSON.stringify(token)} && h.setEndReason) h.setEndReason("manual_stop"); return true; })()`,
+            { timeoutMs: 3000 },
+          ).catch(() => {});
+        }
+        const raw = await evalInspectedWindow(GPU_READONLY_SCAN, {
+          timeoutMs: 5000,
+          signal: op.signal,
+        });
+        if (token) {
+          await evalInspectedWindow(
+            buildTransactionalUninstallExpression(GPU_CAPTURE_KEY, token),
+            { timeoutMs: 3000 },
+          ).catch(() => {});
+          if (activeCaptureToken === token) activeCaptureToken = null;
+        }
+        if (!op.isCurrent()) return;
+        const parsed = parseGpuSnapshot(raw, lastTiming);
+        if (parsed?.capture) {
+          parsed.capture.active = false;
+          if (
+            !parsed.capture.endReason ||
+            parsed.capture.endReason === "active"
+          ) {
+            parsed.capture.endReason = "manual_stop";
+          }
+        }
+        onSnapshot(parsed);
+      } catch {
+      } finally {
+        if (op.isCurrent()) onBusy(false);
+      }
+    });
   }
 
   function dispose() {
     chrome.devtools.network.onNavigated.removeListener(clear);
     clear();
+    scope.dispose();
   }
 
   return { scan, measureTiming, startCapture, stopCapture, clear, dispose };

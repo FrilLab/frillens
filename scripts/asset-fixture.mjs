@@ -1,74 +1,9 @@
 import { createServer } from "node:http";
-
-const images = {
-  "fixture.png": [
-    "image/png",
-    "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAFUlEQVR4nGMUbDvHQAgwEVQx7BUBAKO4AXWxyRojAAAAAElFTkSuQmCC",
-  ],
-  "fixture.jpg": [
-    "image/jpeg",
-    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAIAAwDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDKooor7I+GP//Z",
-  ],
-  "fixture.webp": [
-    "image/webp",
-    "UklGRjoAAABXRUJQVlA4IC4AAAAQAgCdASoMAAgAAUAmJaACdLoB+AH4AAPIAP7rjl/9QWCsy/ew/+xmP2jP8bwA",
-  ],
-  "fixture.avif": [
-    "image/avif",
-    "AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAKwAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAADAAAAAgAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAM21kYXQSAAoIGAyvtEBDQaEyHRTHh4ZlAgggnlAAAADLqtUYYGkgfTwKTT+k8Mqw",
-  ],
-  "fixture.gif": [
-    "image/gif",
-    "R0lGODlhDAAIAIEAABGGzgAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAGQAAACwAAAAADAAIAAAIEgABCBxIsKDBgwgTKlzIsGHBgAAh+QQBGQABACwAAAAADAAIAIH/zUkAAAAAAAAAAAAIEgABCBxIsKDBgwgTKlzIsGHBgAA7",
-  ],
-};
+import { pathToFileURL } from "node:url";
+import { createFixtureAssets, sha256 } from "./fixtures/assets.mjs";
 
 const svg =
   '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="#1186ce"/></svg>';
-
-const model = JSON.stringify({
-  asset: { version: "2.0", generator: "FrilLens synthetic fixture" },
-  scenes: [{ nodes: [] }],
-  scene: 0,
-  buffers: [{ byteLength: 16, uri: "fixture.bin" }],
-  bufferViews: [{ buffer: 0, byteLength: 16 }],
-  accessors: [{ bufferView: 0, type: "VEC3", count: 1 }],
-  images: [{ uri: "fixture.png" }],
-  textures: [{ source: 0 }],
-  extensionsUsed: ["KHR_materials_unlit"],
-});
-
-const json = Buffer.from(model);
-const padded = Buffer.concat([
-  json,
-  Buffer.alloc((4 - (json.length % 4)) % 4, 32),
-]);
-const glb = Buffer.alloc(20 + padded.length);
-glb.writeUInt32LE(0x46546c67, 0);
-glb.writeUInt32LE(2, 4);
-glb.writeUInt32LE(glb.length, 8);
-glb.writeUInt32LE(padded.length, 12);
-glb.writeUInt32LE(0x4e4f534a, 16);
-padded.copy(glb, 20);
-
-// Synthetic KTX2 header (80 bytes)
-const ktx2 = Buffer.alloc(80);
-Buffer.from([
-  0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a,
-]).copy(ktx2, 0);
-ktx2.writeUInt32LE(37, 12);
-ktx2.writeUInt32LE(64, 20);
-ktx2.writeUInt32LE(64, 24);
-ktx2.writeUInt32LE(1, 28);
-ktx2.writeUInt32LE(1, 32);
-ktx2.writeUInt32LE(1, 36);
-ktx2.writeUInt32LE(1, 40);
-ktx2.writeUInt32LE(0, 44);
-
-// Synthetic Radiance HDR header
-const hdr = Buffer.from(
-  "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 16 +X 16\n" + "\x00".repeat(32),
-);
 
 const vertShader = `attribute vec2 a_pos;
 uniform vec2 u_scale;
@@ -82,6 +17,24 @@ void main() {
   gl_FragColor = u_color;
 }`;
 
+const gl2VertShader = `#version 300 es
+layout(location = 0) in vec2 a_pos;
+uniform vec2 u_scale;
+out vec2 v_uv;
+void main() {
+  v_uv = a_pos * 0.5 + 0.5;
+  gl_Position = vec4(a_pos * u_scale, 0.0, 1.0);
+}`;
+
+const gl2FragShader = `#version 300 es
+precision mediump float;
+in vec2 v_uv;
+uniform vec4 u_color;
+layout(location = 0) out vec4 fragColor;
+void main() {
+  fragColor = vec4(u_color.rgb * (0.6 + 0.4 * v_uv.x), u_color.a);
+}`;
+
 const wgslShader = `struct Uniforms { color: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @vertex
@@ -91,7 +44,9 @@ fn vs_main(@builtin(vertex_index) idx: u32) -> @builtin(position) vec4<f32> {
 @fragment
 fn fs_main() -> @location(0) vec4<f32> {
   return u.color;
-}`;
+}
+@compute @workgroup_size(4)
+fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {}`;
 
 const designSvg = `<svg width="142" height="142" viewBox="0 0 142 142" fill="none" xmlns="http://www.w3.org/2000/svg">
 <g filter="url(#design-shadow)"><circle cx="71" cy="65" r="59" fill="url(#design-gold)"/></g>
@@ -105,7 +60,6 @@ const designSvg = `<svg width="142" height="142" viewBox="0 0 142 142" fill="non
 <feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
 </filter><linearGradient id="design-gold" x1="12" y1="6" x2="12" y2="124" gradientUnits="userSpaceOnUse"><stop stop-color="#F9C685"/><stop offset="1" stop-color="#DB963B"/></linearGradient></defs></svg>`;
 
-// Synthetic 135-element regression SVG: 7 filters, 50 filter primitives, multiple gradients, masks, and blend modes.
 const complexFilters = Array.from({ length: 7 }, (_, f) => {
   const std = (f + 1) * 0.8;
   return `<filter id="cf-${f}" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">` +
@@ -128,18 +82,26 @@ const complexShapes = Array.from({ length: 55 }, (_, i) => {
 }).join("");
 const complexRegressionSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" aria-labelledby="cr-title"><title id="cr-title">Synthetic 135-element filter regression</title><defs>${complexFilters}<linearGradient id="cg-a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f9c685"/><stop offset="1" stop-color="#db963b"/></linearGradient><radialGradient id="cg-b" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#1186ce"/><stop offset="1" stop-color="#0a4d78"/></radialGradient><mask id="cm-1" style="mask-type:luminance"><rect x="4" y="4" width="120" height="120" rx="16" fill="white"/></mask></defs><g mask="url(#cm-1)">${complexShapes}</g></svg>`;
 
-const embeddedRasterSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><rect width="48" height="48" rx="8" fill="#171717"/><image href="data:image/png;base64,${images["fixture.png"][1]}" x="8" y="8" width="32" height="32"/></svg>`;
-
 const animatedStandaloneSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40"><circle cx="20" cy="20" r="14" fill="none" stroke="#1186ce" stroke-width="4"><animate attributeName="opacity" values="1;0.3;1" dur="1200ms" repeatCount="indefinite"/></circle></svg>`;
 
-const page = `<!doctype html><html lang="en"><meta charset="utf-8">
+export function startFixtureServers(options = {}) {
+  const primaryPort = options.primaryPort ?? 4178;
+  const secondaryPort = options.secondaryPort ?? 4179;
+  const assets = createFixtureAssets();
+  const pngB64 = assets.images["fixture.png"][1].toString("base64");
+  const gifB64 = assets.images["fixture.gif"][1].toString("base64");
+  const embeddedRasterSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><rect width="48" height="48" rx="8" fill="#171717"/><image href="data:image/png;base64,${pngB64}" x="8" y="8" width="32" height="32"/></svg>`;
+
+  let changingCounter = 0;
+
+  const mainPage = `<!doctype html><html lang="en"><meta charset="utf-8">
 <title>FrilLens synthetic fixture</title>
 <style>
 :root{--accent:#1186ce}body{font:16px system-ui;padding:20px}
 img,svg,video{width:48px;height:32px;object-fit:contain}
 @keyframes pulse-box{0%{opacity:0.6;transform:scale(0.95)}100%{opacity:1;transform:scale(1)}}
-#sample{display:flex;gap:8px;align-items:center;padding:12px;color:white;
-background:linear-gradient(135deg,var(--accent),#171717);border-radius:8px;
+#sample{display:flex;gap:8px;align-items:center;padding:12px;color:white;aspect-ratio:4/1;object-fit:contain;
+background:linear-gradient(135deg,var(--accent),#171717);border-radius:8px;transform-origin:center;
 transition:transform 250ms cubic-bezier(0.2,0.8,0.2,1)}
 #pulse{width:48px;height:24px;background:var(--accent);animation:pulse-box 1200ms ease-in-out infinite alternate}
 #waapi{width:48px;height:24px;background:#ffcd49}
@@ -150,8 +112,11 @@ transition:transform 250ms cubic-bezier(0.2,0.8,0.2,1)}
 .progress-fixture .progress-ring{stroke:currentColor;stroke-width:4;stroke-linecap:round;animation:fril-pulse 1200ms linear infinite}
 @keyframes fril-pulse{0%,100%{opacity:1}50%{opacity:.4}}
 </style><h1>Synthetic FrilLens fixture</h1>
+<nav><a href="/network.html">Network</a> · <a href="/dom-coverage.html">DOM/CSS</a> · <a href="/graphics.html">Graphics/3D</a> · <a href="/motion-element.html">Motion/Element</a></nav>
 <div id="grid"><img src="/fixture.png"><img src="/fixture.png">
-<img src="/fixture.jpg"><img src="/fixture.avif"><img src="/fixture.gif">
+<img src="/rgb.png"><img src="/indexed.png"><img src="/interlaced.png"><img src="/animated.apng">
+<img src="/fixture.jpg"><img src="/exif-rotated.jpg"><img src="/fixture.avif"><img src="/fixture.gif">
+<img src="/fixture.webp"><img src="/animated.webp">
 <img src="/fixture.svg"><img srcset="/fixture.png 1x, /fixture.webp 2x" src="/fixture.png">
 <img src="/fixture.png?sample=1"><video poster="/fixture.webp"></video>
 <div id="background"></div>
@@ -170,7 +135,7 @@ ${designSvg}
 <img src="/embedded-raster.svg" alt="SVG with embedded raster image">
 <img src="/animated-standalone.svg" alt="Animated standalone SVG">
 <svg class="progress-fixture" viewBox="0 0 56 56"><path class="progress-ring" fill="none" d="M28 8 A20 20 0 1 0 28.01 8"/></svg>
-<img src="data:image/gif;base64,${images["fixture.gif"][1]}">
+<img src="data:image/gif;base64,${gifB64}">
 <img src="data:image/svg+xml,${encodeURIComponent(svg)}">
 <img src="/missing.png"><img src="/unsupported.svg">
 </div>
@@ -185,7 +150,7 @@ ${designSvg}
 <script id="inline-frag" type="x-shader/x-fragment">${fragShader}</script>
 <script>
 let blobUrl;
-const gifBytes = Uint8Array.from(atob("${images["fixture.gif"][1]}"), c => c.charCodeAt(0));
+const gifBytes = Uint8Array.from(atob("${gifB64}"), c => c.charCodeAt(0));
 function addImage(src) {
   const img = document.createElement("img"); img.src = src;
   document.querySelector("#grid").append(img);
@@ -198,6 +163,8 @@ document.querySelector("#add").onclick = () => addImage("/fixture.svg?dynamic=1"
 document.querySelector("#models").onclick = () => {
   Promise.all([
     fetch("/fixture.gltf"),
+    fetch("/fixture.bin"),
+    fetch("/textures/albedo.png"),
     fetch("/fixture.glb"),
     fetch("/fixture.ktx2"),
     fetch("/fixture.hdr"),
@@ -206,93 +173,460 @@ document.querySelector("#models").onclick = () => {
     fetch("/fixture.wgsl"),
   ]).then(r=>Promise.all(r.map(x=>x.arrayBuffer())));
 };
-document.querySelector("#draw").onclick = () => {
+window.__renderWebGL1Fixture = () => {
   const canvas = document.querySelector("#gl-canvas");
   const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
-  if (!gl) return;
-  const vs = gl.createShader(gl.VERTEX_SHADER);
-  gl.shaderSource(vs, ${JSON.stringify(vertShader)});
-  gl.compileShader(vs);
-  const fs = gl.createShader(gl.FRAGMENT_SHADER);
-  gl.shaderSource(fs, ${JSON.stringify(fragShader)});
-  gl.compileShader(fs);
+  if (!gl) return { ok: false, reason: "no_webgl" };
+  const compile = (type, src) => {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh) || "compile");
+    return sh;
+  };
+  const vs = compile(gl.VERTEX_SHADER, ${JSON.stringify(vertShader)});
+  const fs = compile(gl.FRAGMENT_SHADER, ${JSON.stringify(fragShader)});
   const prog = gl.createProgram();
   gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog) || "link");
   gl.useProgram(prog);
+  gl.viewport(0, 0, canvas.width, canvas.height);
   const buf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0,0.5,-0.5,-0.5,0.5,-0.5]), gl.STATIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0.8, -0.8, -0.8, 0.8, -0.8]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, "a_pos");
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  gl.uniform2f(gl.getUniformLocation(prog, "u_scale"), 1.0, 1.0);
+  gl.uniform4f(gl.getUniformLocation(prog, "u_color"), 1.0, 0.8, 0.28, 1.0);
   gl.clearColor(0.07, 0.52, 0.81, 1.0);
   gl.clear(gl.COLOR_BUFFER_BIT);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+  const px = new Uint8Array(4);
+  gl.readPixels(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  return { ok: gl.getError() === gl.NO_ERROR, centerPixel: Array.from(px), drawCalls: 1 };
+};
+document.querySelector("#draw").onclick = window.__renderWebGL1Fixture;
+</script></html>`;
+
+  const networkPage = `<!doctype html><html lang="en"><meta charset="utf-8">
+<title>FrilLens network edge cases</title>
+<img src="/wrong-mime.bin">
+<img src="/extensionless-png">
+<img src="/extensionless-svg">
+<img src="/cached.png">
+<img src="/redirect.png">
+<img src="/slow.png">
+<img src="/empty-body.png">
+<img src="/changing.png?req=1">
+<img src="/changing.png?req=2">
+<img src="/auth-required.png">
+<img src="/malformed.png">
+<img src="/truncated.png">
+<img src="/bomb.png">
+<img src="/html-as-png.png">
+<img src="http://127.0.0.1:${secondaryPort}/cors-ok.png" crossorigin="anonymous">
+<img src="http://127.0.0.1:${secondaryPort}/cors-denied.png">
+<script>
+fetch("/partial.png", { headers: { Range: "bytes=0-15" } }).catch(() => {});
+</script></html>`;
+
+  const domCoveragePage = `<!doctype html><html lang="en"><meta charset="utf-8">
+<title>FrilLens DOM/CSS coverage</title>
+<style>
+.imgset { width: 48px; height: 32px; background-image: image-set(url("/fixture.png") 1x, url("/rgb.png") 2x); }
+.borderimg { width: 48px; height: 32px; border: 8px solid transparent; border-image-source: url("/indexed.png"); }
+li.marker::marker { content: url("/fixture.gif"); }
+</style>
+<picture>
+  <source srcset="/interlaced.png 2x, /fixture.png 1x" type="image/png">
+  <img src="/fixture.png" alt="picture fallback">
+</picture>
+<div class="imgset"></div>
+<div class="borderimg"></div>
+<ul><li class="marker">Marker item</li></ul>
+<img src="/fixture.webp" loading="lazy" alt="lazy">
+<div id="open-shadow"></div>
+<div id="closed-shadow"></div>
+<iframe src="/frame-same.html" width="120" height="60"></iframe>
+<iframe src="http://127.0.0.1:${secondaryPort}/frame-cross.html" width="120" height="60"></iframe>
+<script>
+const openHost = document.querySelector("#open-shadow");
+const openRoot = openHost.attachShadow({ mode: "open" });
+openRoot.innerHTML = '<img src="/rgb.png" alt="open shadow">';
+const closedHost = document.querySelector("#closed-shadow");
+const closedRoot = closedHost.attachShadow({ mode: "closed" });
+closedRoot.innerHTML = '<img src="/indexed.png" alt="closed shadow">';
+</script></html>`;
+
+  const graphicsPage = `<!doctype html><html lang="en"><meta charset="utf-8">
+<title>FrilLens WebGL1/WebGL2/WebGPU & 3D fixture</title>
+<canvas id="gl1-canvas" width="96" height="64"></canvas>
+<canvas id="gl2-canvas" width="96" height="64"></canvas>
+<canvas id="webgpu-canvas" width="96" height="64"></canvas>
+<script>
+window.__runGraphicsChecks = async () => {
+  const out = { webgl1: null, webgl2: null, webgpu: null };
+  // WebGL 1
+  const c1 = document.querySelector("#gl1-canvas");
+  const gl1 = c1.getContext("webgl");
+  if (gl1) {
+    const compile = (t, s) => {
+      const sh = gl1.createShader(t);
+      gl1.shaderSource(sh, s);
+      gl1.compileShader(sh);
+      if (!gl1.getShaderParameter(sh, gl1.COMPILE_STATUS)) throw new Error("gl1 compile");
+      return sh;
+    };
+    const p1 = gl1.createProgram();
+    gl1.attachShader(p1, compile(gl1.VERTEX_SHADER, ${JSON.stringify(vertShader)}));
+    gl1.attachShader(p1, compile(gl1.FRAGMENT_SHADER, ${JSON.stringify(fragShader)}));
+    gl1.linkProgram(p1);
+    if (!gl1.getProgramParameter(p1, gl1.LINK_STATUS)) throw new Error("gl1 link");
+    gl1.useProgram(p1);
+    gl1.viewport(0, 0, c1.width, c1.height);
+    const b1 = gl1.createBuffer();
+    gl1.bindBuffer(gl1.ARRAY_BUFFER, b1);
+    gl1.bufferData(gl1.ARRAY_BUFFER, new Float32Array([0,0.8,-0.8,-0.8,0.8,-0.8]), gl1.STATIC_DRAW);
+    const loc = gl1.getAttribLocation(p1, "a_pos");
+    gl1.enableVertexAttribArray(loc);
+    gl1.vertexAttribPointer(loc, 2, gl1.FLOAT, false, 0, 0);
+    gl1.uniform2f(gl1.getUniformLocation(p1, "u_scale"), 1, 1);
+    gl1.uniform4f(gl1.getUniformLocation(p1, "u_color"), 1, 0.8, 0.28, 1);
+    gl1.clearColor(0.07, 0.52, 0.81, 1);
+    gl1.clear(gl1.COLOR_BUFFER_BIT);
+    gl1.drawArrays(gl1.TRIANGLES, 0, 3);
+    const px = new Uint8Array(4);
+    gl1.readPixels(48, 32, 1, 1, gl1.RGBA, gl1.UNSIGNED_BYTE, px);
+    out.webgl1 = { ok: gl1.getError() === 0, center: Array.from(px), draws: 1 };
+  }
+  // WebGL 2
+  const c2 = document.querySelector("#gl2-canvas");
+  const gl2 = c2.getContext("webgl2");
+  if (gl2) {
+    const compile = (t, s) => {
+      const sh = gl2.createShader(t);
+      gl2.shaderSource(sh, s);
+      gl2.compileShader(sh);
+      if (!gl2.getShaderParameter(sh, gl2.COMPILE_STATUS)) throw new Error("gl2 compile");
+      return sh;
+    };
+    const p2 = gl2.createProgram();
+    gl2.attachShader(p2, compile(gl2.VERTEX_SHADER, ${JSON.stringify(gl2VertShader)}));
+    gl2.attachShader(p2, compile(gl2.FRAGMENT_SHADER, ${JSON.stringify(gl2FragShader)}));
+    gl2.linkProgram(p2);
+    if (!gl2.getProgramParameter(p2, gl2.LINK_STATUS)) throw new Error("gl2 link");
+    gl2.useProgram(p2);
+    gl2.viewport(0, 0, c2.width, c2.height);
+    const b2 = gl2.createBuffer();
+    gl2.bindBuffer(gl2.ARRAY_BUFFER, b2);
+    gl2.bufferData(gl2.ARRAY_BUFFER, new Float32Array([0,0.8,-0.8,-0.8,0.8,-0.8]), gl2.STATIC_DRAW);
+    gl2.enableVertexAttribArray(0);
+    gl2.vertexAttribPointer(0, 2, gl2.FLOAT, false, 0, 0);
+    gl2.uniform2f(gl2.getUniformLocation(p2, "u_scale"), 1, 1);
+    gl2.uniform4f(gl2.getUniformLocation(p2, "u_color"), 0.07, 0.52, 0.81, 1);
+    gl2.clearColor(0.1, 0.1, 0.1, 1);
+    gl2.clear(gl2.COLOR_BUFFER_BIT);
+    gl2.drawArraysInstanced(gl2.TRIANGLES, 0, 3, 2);
+    const px = new Uint8Array(4);
+    gl2.readPixels(48, 32, 1, 1, gl2.RGBA, gl2.UNSIGNED_BYTE, px);
+    out.webgl2 = { ok: gl2.getError() === 0, center: Array.from(px), draws: 1 };
+  }
+  // WebGPU
+  if (!navigator.gpu) {
+    out.webgpu = { supported: false, reason: "navigator_gpu_unavailable" };
+  } else {
+    try {
+      const adapter = await navigator.gpu.requestAdapter();
+      if (!adapter) {
+        out.webgpu = { supported: false, reason: "no_adapter" };
+      } else {
+        const device = await adapter.requestDevice();
+        const mod = device.createShaderModule({ code: ${JSON.stringify(wgslShader)} });
+        out.webgpu = { supported: true, hasShaderModule: Boolean(mod) };
+      }
+    } catch (e) {
+      out.webgpu = { supported: false, reason: String(e) };
+    }
+  }
+  return out;
 };
 </script></html>`;
 
-const server = createServer((request, response) => {
-  const path = new URL(request.url || "/", "http://127.0.0.1").pathname;
-  let type;
-  let body;
-  if (path === "/") {
-    type = "text/html; charset=utf-8";
-    body = Buffer.from(page);
-  } else if (path === "/fixture.svg") {
-    type = "image/svg+xml";
-    body = Buffer.from(svg);
-  } else if (path === "/wood.svg") {
-    type = "image/svg+xml";
-    body = Buffer.from(designSvg);
-  } else if (path === "/frillens-regression-128.svg") {
-    type = "image/svg+xml";
-    body = Buffer.from(complexRegressionSvg);
-  } else if (path === "/embedded-raster.svg") {
-    type = "image/svg+xml";
-    body = Buffer.from(embeddedRasterSvg);
-  } else if (path === "/animated-standalone.svg") {
-    type = "image/svg+xml";
-    body = Buffer.from(animatedStandaloneSvg);
-  } else if (path === "/unsupported.svg") {
-    type = "image/svg+xml";
-    body = Buffer.from(
-      '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject width="10" height="10"/></svg>',
-    );
-  } else if (path === "/fixture.gltf") {
-    type = "model/gltf+json";
-    body = json;
-  } else if (path === "/fixture.glb") {
-    type = "model/gltf-binary";
-    body = glb;
-  } else if (path === "/fixture.ktx2") {
-    type = "image/ktx2";
-    body = ktx2;
-  } else if (path === "/fixture.hdr") {
-    type = "image/vnd.radiance";
-    body = hdr;
-  } else if (path === "/fixture.vert") {
-    type = "x-shader/x-vertex";
-    body = Buffer.from(vertShader);
-  } else if (path === "/fixture.frag") {
-    type = "x-shader/x-fragment";
-    body = Buffer.from(fragShader);
-  } else if (path === "/fixture.wgsl") {
-    type = "text/wgsl";
-    body = Buffer.from(wgslShader);
-  } else if (Object.hasOwn(images, path.slice(1))) {
-    const image = images[path.slice(1)];
-    type = image[0];
-    body = Buffer.from(image[1], "base64");
-  } else {
+  const motionElementPage = `<!doctype html><html lang="en"><meta charset="utf-8">
+<title>FrilLens motion and element fixture</title>
+<style>
+@layer base, theme;
+@layer base {
+  .box { opacity: 0.4; color: #171717; }
+}
+@layer theme {
+  .box { opacity: 0.9 !important; color: #1186ce; display: flex; aspect-ratio: 2 / 1; filter: blur(1px); mix-blend-mode: multiply; transform-origin: 25% 75%; }
+}
+.box::before { content: "icon"; display: inline-block; width: 12px; height: 12px; }
+@keyframes multi-offset {
+  0%, 100% { opacity: 1; animation-timing-function: ease-in; }
+  50.5% { opacity: 0.35; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+}
+.anim-box { width: 40px; height: 40px; background: #1186ce; animation: multi-offset 1000ms linear 100ms infinite alternate both; }
+</style>
+<div class="box" id="layered-box">Sample</div>
+<div class="anim-box" id="multi-anim"></div></html>`;
+
+  const manifest = {
+    primaryOrigin: `http://127.0.0.1:${primaryPort}`,
+    secondaryOrigin: `http://127.0.0.1:${secondaryPort}`,
+    hashes: Object.fromEntries([
+      ...Object.entries(assets.images).map(([k, [, buf]]) => [k, sha256(buf)]),
+      ...Object.entries(assets.models).map(([k, [, buf]]) => [k, sha256(buf)]),
+    ]),
+    expected: {
+      positiveImages: Object.keys(assets.images),
+      negativeImages: Object.keys(assets.negatives),
+      validModels: ["fixture.gltf", "fixture.glb"],
+      validTextures: ["fixture.ktx2", "fixture.hdr"],
+      headerOnlyOrInvalidTextures: ["header-only.ktx2", "truncated.hdr"],
+    },
+  };
+
+  const mainServer = createServer((request, response) => {
+    const reqUrl = new URL(request.url || "/", `http://127.0.0.1:${primaryPort}`);
+    const path = reqUrl.pathname;
+
+    if (path === "/") {
+      response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+      response.end(mainPage);
+      return;
+    }
+    if (path === "/network.html") {
+      response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+      response.end(networkPage);
+      return;
+    }
+    if (path === "/dom-coverage.html") {
+      response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+      response.end(domCoveragePage);
+      return;
+    }
+    if (path === "/frame-same.html") {
+      response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      response.end('<!doctype html><img src="/fixture.png" alt="same-origin iframe">');
+      return;
+    }
+    if (path === "/graphics.html") {
+      response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+      response.end(graphicsPage);
+      return;
+    }
+    if (path === "/motion-element.html") {
+      response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+      response.end(motionElementPage);
+      return;
+    }
+    if (path === "/fixture-manifest.json") {
+      const body = Buffer.from(JSON.stringify(manifest, null, 2));
+      response.writeHead(200, { "Content-Type": "application/json", "Content-Length": body.length });
+      response.end(body);
+      return;
+    }
+
+    // Network behavior routes (#34)
+    if (path === "/wrong-mime.bin") {
+      const [, body] = assets.images["fixture.png"];
+      response.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": body.length });
+      response.end(body);
+      return;
+    }
+    if (path === "/extensionless-png") {
+      const [, body] = assets.images["fixture.png"];
+      response.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": body.length });
+      response.end(body);
+      return;
+    }
+    if (path === "/extensionless-svg") {
+      const body = Buffer.from(svg);
+      response.writeHead(200, { "Content-Type": "text/plain", "Content-Length": body.length });
+      response.end(body);
+      return;
+    }
+    if (path === "/cached.png") {
+      const etag = '"fril-cached-v1"';
+      if (request.headers["if-none-match"] === etag) {
+        response.writeHead(304, { ETag: etag, "Cache-Control": "public, max-age=3600" });
+        response.end();
+        return;
+      }
+      const [, body] = assets.images["fixture.png"];
+      response.writeHead(200, {
+        "Content-Type": "image/png",
+        "Content-Length": body.length,
+        ETag: etag,
+        "Cache-Control": "public, max-age=3600",
+      });
+      response.end(body);
+      return;
+    }
+    if (path === "/partial.png") {
+      const [, body] = assets.images["fixture.png"];
+      const slice = body.subarray(0, 16);
+      response.writeHead(206, {
+        "Content-Type": "image/png",
+        "Content-Length": slice.length,
+        "Content-Range": `bytes 0-15/${body.length}`,
+      });
+      response.end(slice);
+      return;
+    }
+    if (path === "/redirect.png") {
+      response.writeHead(302, { Location: "/fixture.png" });
+      response.end();
+      return;
+    }
+    if (path === "/slow.png") {
+      const [, body] = assets.images["fixture.png"];
+      setTimeout(() => {
+        response.writeHead(200, { "Content-Type": "image/png", "Content-Length": body.length });
+        response.end(body);
+      }, 250);
+      return;
+    }
+    if (path === "/empty-body.png") {
+      response.writeHead(200, { "Content-Type": "image/png", "Content-Length": 0 });
+      response.end();
+      return;
+    }
+    if (path === "/changing.png") {
+      changingCounter += 1;
+      const key = changingCounter % 2 === 1 ? "fixture.png" : "rgb.png";
+      const [, body] = assets.images[key];
+      response.writeHead(200, {
+        "Content-Type": "image/png",
+        "Content-Length": body.length,
+        "Cache-Control": "no-store",
+      });
+      response.end(body);
+      return;
+    }
+    if (path === "/auth-required.png") {
+      if (request.headers.authorization !== "Bearer synthetic-token") {
+        response.writeHead(401, { "WWW-Authenticate": 'Bearer realm="fixture"' });
+        response.end();
+        return;
+      }
+      const [, body] = assets.images["fixture.png"];
+      response.writeHead(200, { "Content-Type": "image/png", "Content-Length": body.length });
+      response.end(body);
+      return;
+    }
+
+    // Standard SVG, Shader, Model, Texture, and Raster routes
+    let type;
+    let body;
+    const key = path.slice(1);
+    if (path === "/fixture.svg") {
+      type = "image/svg+xml";
+      body = Buffer.from(svg);
+    } else if (path === "/wood.svg") {
+      type = "image/svg+xml";
+      body = Buffer.from(designSvg);
+    } else if (path === "/frillens-regression-128.svg") {
+      type = "image/svg+xml";
+      body = Buffer.from(complexRegressionSvg);
+    } else if (path === "/embedded-raster.svg") {
+      type = "image/svg+xml";
+      body = Buffer.from(embeddedRasterSvg);
+    } else if (path === "/animated-standalone.svg") {
+      type = "image/svg+xml";
+      body = Buffer.from(animatedStandaloneSvg);
+    } else if (path === "/unsupported.svg") {
+      type = "image/svg+xml";
+      body = Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject width="10" height="10"/></svg>',
+      );
+    } else if (path === "/fixture.vert") {
+      type = "x-shader/x-vertex";
+      body = Buffer.from(vertShader);
+    } else if (path === "/fixture.frag") {
+      type = "x-shader/x-fragment";
+      body = Buffer.from(fragShader);
+    } else if (path === "/fixture.wgsl") {
+      type = "text/wgsl";
+      body = Buffer.from(wgslShader);
+    } else if (Object.hasOwn(assets.models, key)) {
+      [type, body] = assets.models[key];
+    } else if (Object.hasOwn(assets.images, key)) {
+      [type, body] = assets.images[key];
+    } else if (Object.hasOwn(assets.negatives, key)) {
+      [type, body] = assets.negatives[key];
+    } else {
+      response.writeHead(404);
+      response.end();
+      return;
+    }
+
+    response.writeHead(200, {
+      "Content-Type": type,
+      "Content-Length": body.length,
+      "Cache-Control": "no-store",
+    });
+    response.end(body);
+  });
+
+  const secondaryServer = createServer((request, response) => {
+    const path = new URL(request.url || "/", `http://127.0.0.1:${secondaryPort}`).pathname;
+    if (path === "/cors-ok.png") {
+      const [, body] = assets.images["rgb.png"];
+      response.writeHead(200, {
+        "Content-Type": "image/png",
+        "Content-Length": body.length,
+        "Access-Control-Allow-Origin": "*",
+      });
+      response.end(body);
+      return;
+    }
+    if (path === "/cors-denied.png") {
+      const [, body] = assets.images["indexed.png"];
+      response.writeHead(200, {
+        "Content-Type": "image/png",
+        "Content-Length": body.length,
+      });
+      response.end(body);
+      return;
+    }
+    if (path === "/frame-cross.html") {
+      response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      response.end('<!doctype html><img src="/cors-ok.png" alt="cross-origin iframe">');
+      return;
+    }
     response.writeHead(404);
     response.end();
-    return;
-  }
-  response.writeHead(200, {
-    "Content-Type": type,
-    "Content-Length": body.length,
-    "Cache-Control": "no-store",
   });
-  response.end(body);
-});
 
-server.listen(4178, "127.0.0.1", () =>
-  console.log("Fixture: http://127.0.0.1:4178"),
-);
+  return new Promise((resolve) => {
+    mainServer.listen(primaryPort, "127.0.0.1", () => {
+      secondaryServer.listen(secondaryPort, "127.0.0.1", () => {
+        resolve({
+          primaryOrigin: `http://127.0.0.1:${primaryPort}`,
+          secondaryOrigin: `http://127.0.0.1:${secondaryPort}`,
+          manifest,
+          close: () =>
+            new Promise((done) => {
+              mainServer.close(() => {
+                secondaryServer.close(() => done());
+              });
+            }),
+        });
+      });
+    });
+  });
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  startFixtureServers().then(({ primaryOrigin, secondaryOrigin }) => {
+    console.log(`Fixture: ${primaryOrigin}`);
+    console.log(`Secondary CORS fixture: ${secondaryOrigin}`);
+  });
+}

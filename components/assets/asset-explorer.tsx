@@ -21,6 +21,8 @@ import { canReadAsset, MAX_ASSETS } from "../../lib/assets/resource";
 import { SVG_BUDGETS } from "../../lib/assets/svg/types";
 import { isTextureFormat } from "../../lib/assets/texture";
 import { MAX_BATCH_FILES } from "../../lib/assets/zip";
+import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
+import { createTrackedTimers } from "../../lib/runtime/session";
 import type { Asset, AssetCategory } from "../../types/asset";
 import type {
   ModelDetails as Details,
@@ -78,13 +80,17 @@ export function AssetExplorer() {
   const session = useRef<InspectionSession | null>(null);
   const previewUrl = useRef<string | null>(null);
   const revision = useRef(0);
+  const timersRef = useRef(createTrackedTimers());
+  const urlsRef = useRef(new ObjectUrlRegistry());
 
   useEffect(() => {
+    const timers = timersRef.current;
+    const urls = urlsRef.current;
     const instance = createInspectionSession(setAssets, (running) => {
       setActive(running);
       if (!running) {
         revision.current += 1;
-        if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+        urls.revoke(previewUrl.current);
         previewUrl.current = null;
         setSelectedId(null);
         setBatchIds([]);
@@ -103,6 +109,9 @@ export function AssetExplorer() {
     return () => {
       instance.dispose();
       session.current = null;
+      previewUrl.current = null;
+      timers.dispose();
+      urls.dispose();
     };
   }, []);
 
@@ -120,7 +129,7 @@ export function AssetExplorer() {
 
   function resetSelection() {
     revision.current += 1;
-    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+    urlsRef.current.revoke(previewUrl.current);
     previewUrl.current = null;
     setSelectedId(null);
     setBatchIds([]);
@@ -138,7 +147,7 @@ export function AssetExplorer() {
 
   async function select(asset: Asset) {
     const current = ++revision.current;
-    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+    urlsRef.current.revoke(previewUrl.current);
     previewUrl.current = null;
     setSelectedId(asset.id);
     setPreview(null);
@@ -181,7 +190,7 @@ export function AssetExplorer() {
         setDimensions(`${texDetails.width} × ${texDetails.height}`);
       }
       setDownloadName(exportName(asset, blob));
-      const url = URL.createObjectURL(blob);
+      const url = urlsRef.current.create(blob);
       previewUrl.current = url;
       setPreview(url);
     } catch (err) {
@@ -201,11 +210,49 @@ export function AssetExplorer() {
         readAsset,
         inspectSvg,
       );
-      const url = URL.createObjectURL(prepared.blob);
+      const url = urlsRef.current.create(prepared.blob);
       try {
         saveBlobUrl(url, prepared.filename || downloadName || selected.name);
       } finally {
-        setTimeout(() => URL.revokeObjectURL(url), 30000);
+        urlsRef.current.scheduleRevoke(url, 30000);
+      }
+    } catch (err) {
+      setError(previewErrorKey(err));
+    }
+  }
+
+  async function downloadModelPackage() {
+    if (!selected || !model || !session.current?.modelPackage) return;
+    try {
+      const instance = session.current;
+      const blob = await instance.read(selected);
+      const pkg = await instance.modelPackage?.(selected, blob);
+      if (!pkg) return;
+      const url = urlsRef.current.create(pkg.blob);
+      try {
+        saveBlobUrl(url, pkg.filename);
+      } finally {
+        urlsRef.current.scheduleRevoke(url, 30000);
+      }
+    } catch (err) {
+      setError(previewErrorKey(err));
+    }
+  }
+
+  async function downloadEmbeddedTexture(imageIndex: number) {
+    if (!selected || !session.current?.extractModelTextures) return;
+    try {
+      const instance = session.current;
+      const blob = await instance.read(selected);
+      const extracted = await instance.extractModelTextures?.(selected, blob);
+      const target = extracted?.find((item) => item.index === imageIndex);
+      if (!target) return;
+      const texBlob = new Blob([target.bytes], { type: target.mimeType });
+      const url = urlsRef.current.create(texBlob);
+      try {
+        saveBlobUrl(url, target.name);
+      } finally {
+        urlsRef.current.scheduleRevoke(url, 30000);
       }
     } catch (err) {
       setError(previewErrorKey(err));
@@ -217,7 +264,7 @@ export function AssetExplorer() {
     try {
       await navigator.clipboard.writeText(svgCode);
       setSvgCopied(true);
-      setTimeout(() => setSvgCopied(false), 1500);
+      timersRef.current.set(() => setSvgCopied(false), 1500);
     } catch {}
   }
 
@@ -357,9 +404,10 @@ export function AssetExplorer() {
                     className={`flex w-full min-w-0 flex-col gap-1 rounded-md border p-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected?.id === asset.id ? "border-[#1186ce]" : "border-border hover:bg-accent"}`}
                     onClick={() => void select(asset)}
                   >
-                    {asset.format === "svg" && (
-                      <AssetThumbnail asset={asset} read={readAsset} />
-                    )}
+                    {asset.category !== "model" &&
+                      !isTextureFormat(asset.format) && (
+                        <AssetThumbnail asset={asset} read={readAsset} />
+                      )}
                     <span className="flex items-center justify-between gap-1 text-xs text-muted">
                       <Image size={14} aria-hidden="true" />
                       {asset.format.toUpperCase()}
@@ -443,7 +491,15 @@ export function AssetExplorer() {
                   {selected.diagnostic.stage}: {selected.diagnostic.reason}
                 </p>
               )}
-              {model && <ModelDetails details={model} />}
+              {model && (
+                <ModelDetails
+                  details={model}
+                  onDownloadPackage={() => void downloadModelPackage()}
+                  onDownloadEmbeddedTexture={(idx) =>
+                    void downloadEmbeddedTexture(idx)
+                  }
+                />
+              )}
               {texture && <TextureDetails texture={texture} />}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs text-muted">{dimensions}</span>

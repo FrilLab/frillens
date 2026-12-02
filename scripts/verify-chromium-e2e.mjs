@@ -1,0 +1,438 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { resolve } from "node:path";
+import { chromium } from "playwright-core";
+import { startFixtureServers } from "./asset-fixture.mjs";
+
+const EXTENSION_DIR = resolve(".output/chrome-mv3");
+const EVIDENCE_PATH = resolve(".output/chromium-evidence.json");
+const ARTIFACT_DIR = resolve(".output/e2e-artifacts");
+mkdirSync(ARTIFACT_DIR, { recursive: true });
+
+function sha256Bytes(buf) {
+  return createHash("sha256").update(buf).digest("hex");
+}
+
+async function verifyDirectBrowserFixtures(browser, primaryOrigin, manifest) {
+  let trapHits = 0;
+  const trapServer = createServer((_req, res) => {
+    trapHits += 1;
+    res.writeHead(200, { "Content-Type": "image/png" });
+    res.end();
+  });
+  await new Promise((r) => trapServer.listen(0, "127.0.0.1", r));
+  const trapPort = trapServer.address().port;
+
+  const page = await browser.newPage();
+  const unexpectedErrors = [];
+  page.on("pageerror", (err) => unexpectedErrors.push(err.message));
+
+  await page.goto(`${primaryOrigin}/`);
+  await page.waitForTimeout(400);
+
+  // Verify all positive raster and SVG fixtures render non-empty pixels in Chromium
+  const decodeChecks = await page.evaluate(async (positiveNames) => {
+    const out = [];
+    for (const name of positiveNames) {
+      const img = new Image();
+      img.src = `/${name}`;
+      try {
+        await img.decode();
+        const c = document.createElement("canvas");
+        const w = Math.max(1, Math.min(64, img.naturalWidth));
+        const h = Math.max(1, Math.min(64, img.naturalHeight));
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext("2d");
+        ctx.drawImage(img, 0, 0, w, h);
+        const data = ctx.getImageData(0, 0, w, h).data;
+        let nonZero = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + 3] > 0) nonZero += 1;
+        }
+        out.push({ name, ok: nonZero > 0, w: img.naturalWidth, h: img.naturalHeight, nonZero });
+      } catch (e) {
+        out.push({ name, ok: false, error: String(e) });
+      }
+    }
+    return out;
+  }, manifest.expected.positiveImages);
+
+  for (const item of decodeChecks) {
+    assert.ok(item.ok, `Positive fixture failed Chromium decode: ${JSON.stringify(item)}`);
+  }
+
+  // Verify multi-frame animated fixtures (APNG, animated WebP, animated GIF) via Chromium ImageDecoder
+  const animatedChecks = await page.evaluate(async () => {
+    const targets = [
+      ["/animated.apng", "image/png"],
+      ["/animated.webp", "image/webp"],
+      ["/fixture.gif", "image/gif"],
+    ];
+    const results = [];
+    for (const [url, type] of targets) {
+      const buf = await (await fetch(url)).arrayBuffer();
+      const dec = new ImageDecoder({ data: buf, type });
+      await dec.tracks.ready;
+      const track = dec.tracks.selectedTrack;
+      const f0 = await dec.decode({ frameIndex: 0 });
+      const f1 = track.frameCount > 1 ? await dec.decode({ frameIndex: 1 }) : null;
+      const sample = (vf) => {
+        const c = document.createElement("canvas");
+        c.width = 4;
+        c.height = 4;
+        c.getContext("2d").drawImage(vf.image, 0, 0, 4, 4);
+        const px = Array.from(c.getContext("2d").getImageData(0, 0, 1, 1).data);
+        vf.image.close();
+        return px;
+      };
+      results.push({
+        url,
+        animated: track.animated,
+        frameCount: track.frameCount,
+        p0: sample(f0),
+        p1: f1 ? sample(f1) : null,
+      });
+      dec.close();
+    }
+    return results;
+  });
+  for (const item of animatedChecks) {
+    assert.equal(item.animated, true, `${item.url} not detected as animated`);
+    assert.ok(item.frameCount >= 2, `${item.url} frameCount < 2`);
+    assert.notDeepEqual(item.p0, item.p1, `${item.url} frames identical`);
+  }
+
+  // Verify WebGL1 / WebGL2 / WebGPU checks on /graphics.html
+  await page.goto(`${primaryOrigin}/graphics.html`);
+  const gfx = await page.evaluate(() => window.__runGraphicsChecks());
+  assert.equal(gfx.webgl1?.ok, true, `WebGL1 failed: ${JSON.stringify(gfx.webgl1)}`);
+  assert.equal(gfx.webgl1?.draws, 1);
+  assert.ok(gfx.webgl1?.center[3] > 0, "WebGL1 center pixel is transparent");
+  assert.equal(gfx.webgl2?.ok, true, `WebGL2 failed: ${JSON.stringify(gfx.webgl2)}`);
+  assert.ok(gfx.webgl2?.center[3] > 0, "WebGL2 center pixel is transparent");
+  assert.ok(
+    typeof gfx.webgpu?.supported === "boolean",
+    "WebGPU feature detection must report explicit boolean",
+  );
+
+  // Adversarial SVG isolation inside <img>
+  const xssResult = await page.evaluate(async (port) => {
+    window.__xssTriggered = false;
+    const malicious = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" onload="window.__xssTriggered=true"><script>window.__xssTriggered=true</script><image href="http://127.0.0.1:${port}/trap.png"/><rect width="32" height="32" fill="#1186ce"/></svg>`;
+    const url = URL.createObjectURL(new Blob([malicious], { type: "image/svg+xml" }));
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    URL.revokeObjectURL(url);
+    return { xss: window.__xssTriggered, w: img.naturalWidth, h: img.naturalHeight };
+  }, trapPort);
+  await page.waitForTimeout(150);
+  assert.equal(xssResult.xss, false, "Malicious SVG script executed in <img>");
+  assert.equal(trapHits, 0, "Malicious SVG leaked external request");
+
+  await page.close();
+  trapServer.close();
+  assert.equal(unexpectedErrors.length, 0, `Unexpected page errors: ${unexpectedErrors.join("; ")}`);
+
+  return { decodeChecks, animatedChecks, gfx };
+}
+
+async function verifyExtensionRuntime(primaryOrigin, manifest) {
+  const userDataDir = `/tmp/frillens-e2e-${Date.now()}`;
+  const context = await chromium.launchPersistentContext(userDataDir, {
+    headless: false,
+    acceptDownloads: true,
+    args: [
+      `--disable-extensions-except=${EXTENSION_DIR}`,
+      `--load-extension=${EXTENSION_DIR}`,
+      "--auto-open-devtools-for-tabs",
+      "--window-size=1440,960",
+      "--remote-debugging-port=9241",
+      "--no-first-run",
+      "--no-default-browser-check",
+    ],
+  });
+
+  try {
+    const version = context.browser()?.version() ?? "unknown";
+    const page = context.pages()[0] ?? (await context.newPage());
+    await page.goto(`${primaryOrigin}/`);
+    await page.waitForLoadState("networkidle");
+    await page.waitForTimeout(1000);
+
+    const cdp = await chromium.connectOverCDP("http://127.0.0.1:9241");
+    try {
+      const cdpCtx = cdp.contexts()[0];
+      const dtPage = cdpCtx.pages().find((p) => p.url().startsWith("devtools://"));
+      assert.ok(dtPage, "DevTools window did not open");
+      const dtErrors = [];
+      dtPage.on("pageerror", (err) => dtErrors.push(err.message));
+
+      const panelInfo = await dtPage.evaluate(async () => {
+        const legacy = await import("./ui/legacy/legacy.js");
+        const iv = legacy.InspectorView.InspectorView.instance();
+        const panels = iv.tabbedPane.tabIds();
+        const fril = panels.find((id) => id.includes("FrilLens"));
+        if (fril) await iv.showPanel(fril);
+        return { panels, fril };
+      });
+      assert.ok(panelInfo.fril, "FrilLens panel missing from DevTools");
+      await dtPage.waitForTimeout(800);
+
+      const panelFrame = dtPage.frames().find((f) => f.url().endsWith("/panel.html"));
+      assert.ok(panelFrame, "panel.html iframe did not load");
+      const extId = new URL(panelFrame.url()).host;
+
+      // Reload page with DevTools open to capture HAR entries
+      await page.reload({ waitUntil: "networkidle" });
+      await dtPage.waitForTimeout(600);
+
+      // 1. Asset Explorer: Start, verify original byte integrity on fixture.png & wood.svg, ZIP, Stop
+      await panelFrame.getByRole("button", { name: /^Start$/i }).evaluate((el) => el.click());
+      await dtPage.waitForTimeout(1200);
+
+      await panelFrame.locator('button:has-text("fixture.png")').first().evaluate((el) => el.click());
+      await dtPage.waitForTimeout(500);
+      const downloadBtn = panelFrame.getByRole("button", { name: /^Download$/i }).last();
+      assert.equal(await downloadBtn.isDisabled(), false, "fixture.png Download should be enabled");
+
+      const [pngDownload] = await Promise.all([
+        dtPage.waitForEvent("download"),
+        downloadBtn.evaluate((el) => el.click()),
+      ]);
+      assert.equal(pngDownload.suggestedFilename(), "fixture.png");
+      const pngBytes = readFileSync(await pngDownload.path());
+      assert.equal(
+        sha256Bytes(pngBytes),
+        manifest.hashes["fixture.png"],
+        "Downloaded fixture.png SHA-256 mismatch!",
+      );
+
+      // Check SVG filter + wood.svg original bytes
+      await panelFrame.getByRole("button", { name: /^SVG$/i }).evaluate((el) => el.click());
+      await dtPage.waitForTimeout(400);
+      await panelFrame.locator('button:has-text("wood.svg")').first().evaluate((el) => el.click());
+      await dtPage.waitForTimeout(500);
+      const [woodDownload] = await Promise.all([
+        dtPage.waitForEvent("download"),
+        downloadBtn.evaluate((el) => el.click()),
+      ]);
+      assert.equal(woodDownload.suggestedFilename(), "wood.svg");
+      const woodText = readFileSync(await woodDownload.path(), "utf8");
+      const expectedWood = await (await fetch(`${primaryOrigin}/wood.svg`)).text();
+      assert.equal(woodText, expectedWood, "wood.svg original bytes modified");
+
+      // 1b. Click #models on fixture page to load glTF + external .bin + nested texture + GLB + KTX2 + HDR
+      await panelFrame.getByRole("button", { name: /^All$/i }).evaluate((el) => el.click());
+      await dtPage.waitForTimeout(200);
+      await page.click("#models");
+      await dtPage.waitForTimeout(1000);
+
+      // Inspect fixture.gltf and download offline multi-file model package ZIP
+      await panelFrame.locator('button:has-text("fixture.gltf")').first().evaluate((el) => el.click());
+      await dtPage.waitForTimeout(700);
+      const gltfPanelText = await panelFrame.locator("section").textContent();
+      assert.ok(
+        gltfPanelText?.includes("Structural"),
+        `Expected Structural validation on complete fixture.gltf, got: ${gltfPanelText}`,
+      );
+      const pkgBtn = panelFrame.getByRole("button", { name: /Download package \(ZIP\)/i });
+      assert.equal(await pkgBtn.isDisabled(), false, "Complete fixture.gltf should enable package ZIP");
+      const [pkgDownload] = await Promise.all([
+        dtPage.waitForEvent("download"),
+        pkgBtn.evaluate((el) => el.click()),
+      ]);
+      const pkgBytes = readFileSync(await pkgDownload.path());
+      const pkgDv = new DataView(pkgBytes.buffer, pkgBytes.byteOffset, pkgBytes.byteLength);
+      assert.equal(pkgDv.getUint32(0, true), 0x04034b50, "Model package is not a valid ZIP");
+      const pkgText = pkgBytes.toString("latin1");
+      assert.ok(
+        pkgText.includes("fixture.bin") && pkgText.includes("textures/albedo.png"),
+        "Model package ZIP missing fixture.bin or textures/albedo.png",
+      );
+
+      // Inspect fixture.glb for embedded texture extraction
+      await panelFrame.locator('button:has-text("fixture.glb")').first().evaluate((el) => el.click());
+      await dtPage.waitForTimeout(500);
+      const glbPanelText = await panelFrame.locator("section").textContent();
+      assert.ok(
+        glbPanelText?.includes("Embedded textures") && glbPanelText?.includes("embedded-albedo.png"),
+        `Expected extracted embedded texture on fixture.glb, got: ${glbPanelText}`,
+      );
+
+      // Inspect fixture.ktx2 for Validated payload
+      await panelFrame.locator('button:has-text("fixture.ktx2")').first().evaluate((el) => el.click());
+      await dtPage.waitForTimeout(500);
+      const ktxPanelText = await panelFrame.locator("section").textContent();
+      assert.ok(
+        ktxPanelText?.includes("Validated payload"),
+        `Expected Validated payload on fixture.ktx2, got: ${ktxPanelText}`,
+      );
+
+      // Stop clears results
+      await panelFrame.getByRole("button", { name: /^Stop$/i }).evaluate((el) => el.click());
+      await dtPage.waitForTimeout(300);
+      assert.equal(await panelFrame.locator("ul li").count(), 0);
+
+      // 1c. Verify DOM coverage (open Shadow DOM + image-set + iframe) & Network edge cases (extensionless promotion + decompression bomb block)
+      await page.goto(`${primaryOrigin}/dom-coverage.html`, { waitUntil: "networkidle" });
+      await dtPage.waitForTimeout(400);
+      await panelFrame.getByRole("button", { name: /^Start$/i }).evaluate((el) => el.click());
+      await dtPage.waitForTimeout(1000);
+      const domCoverageList = await panelFrame.locator("ul").first().textContent();
+      assert.ok(
+        domCoverageList?.includes("rgb.png") &&
+          domCoverageList?.includes("indexed.png") &&
+          domCoverageList?.includes("fixture.gif") &&
+          domCoverageList?.includes("cors-ok.png"),
+        `Missing Shadow DOM, ::marker, iframe, or border-image assets on /dom-coverage.html: ${domCoverageList}`,
+      );
+      await panelFrame.getByRole("button", { name: /^Stop$/i }).evaluate((el) => el.click());
+      await dtPage.waitForTimeout(200);
+
+      await page.goto(`${primaryOrigin}/network.html`, { waitUntil: "networkidle" });
+      await dtPage.waitForTimeout(500);
+      await panelFrame.getByRole("button", { name: /^Start$/i }).evaluate((el) => el.click());
+      await dtPage.waitForTimeout(1000);
+      await panelFrame.locator('button:has-text("extensionless-png")').first().evaluate((el) => el.click());
+      await dtPage.waitForTimeout(400);
+      const extlessText = await panelFrame.locator("section").textContent();
+      assert.ok(extlessText?.includes("12 × 8"), `Extensionless PNG should preview 12 × 8, got: ${extlessText}`);
+      await panelFrame.locator('button:has-text("bomb.png")').first().evaluate((el) => el.click());
+      await dtPage.waitForTimeout(400);
+      const bombText = await panelFrame.locator("section").textContent();
+      assert.ok(
+        bombText?.toLowerCase().includes("limit") || bombText?.toLowerCase().includes("exceeded") || bombText?.toLowerCase().includes("failed"),
+        `Decompression bomb must be blocked cleanly, got: ${bombText}`,
+      );
+      await panelFrame.getByRole("button", { name: /^Stop$/i }).evaluate((el) => el.click());
+      await dtPage.waitForTimeout(200);
+
+      // Return to primary fixture page for Motion / Shader / GPU checks
+      await page.goto(`${primaryOrigin}/`, { waitUntil: "networkidle" });
+      await dtPage.waitForTimeout(400);
+
+      // 2. Motion Inspector
+      await panelFrame.getByRole("button", { name: /Motion Inspector/i }).first().evaluate((el) => el.click());
+      await dtPage.waitForTimeout(200);
+      await panelFrame.getByRole("button", { name: /Scan document/i }).evaluate((el) => el.click());
+      await dtPage.waitForTimeout(500);
+      const motionText = await panelFrame.locator("section").textContent();
+      assert.ok(motionText?.includes("pulse-box"), "Motion Inspector did not capture pulse-box animation");
+
+      // 3. Shader Inspector: Start, enable runtime hook, render WebGL frame, collect runtime, stop & verify cleanup
+      await panelFrame.getByRole("button", { name: /Shader Inspector/i }).first().evaluate((el) => el.click());
+      await dtPage.waitForTimeout(200);
+      await panelFrame.getByRole("button", { name: /^Start$/i }).evaluate((el) => el.click());
+      await dtPage.waitForTimeout(400);
+      await panelFrame.getByRole("button", { name: /Enable runtime hook/i }).evaluate((el) => el.click());
+      await dtPage.waitForTimeout(300);
+      await page.click("#draw");
+      await page.evaluate(() => {
+        const c = document.querySelector("#gl-canvas");
+        const gl = c.getContext("webgl2") || c.getContext("webgl");
+        const s = gl.createShader(gl.FRAGMENT_SHADER);
+        gl.shaderSource(s, "precision mediump float;\nvoid main(){ gl_FragColor = vec4(0.2,0.4,0.6,1.0); }");
+      });
+      await dtPage.waitForTimeout(200);
+      await panelFrame.getByRole("button", { name: /Collect runtime/i }).evaluate((el) => el.click());
+      await dtPage.waitForTimeout(400);
+      const shaderText = await panelFrame.locator("section").textContent();
+      assert.ok(
+        shaderText?.includes("inline-vert.glsl") && shaderText?.includes("runtime-"),
+        `Shader Inspector missing inline or runtime-hook shaders: ${shaderText}`,
+      );
+      await panelFrame.getByRole("button", { name: /^Stop$/i }).evaluate((el) => el.click());
+      await dtPage.waitForTimeout(300);
+      const leakedShaderHook = await page.evaluate(() => Boolean(window.__frillens_shader_hook__));
+      assert.equal(leakedShaderHook, false, "Shader hook leaked after Stop!");
+
+      // 4. GPU Inspector: Start capture, render WebGL frame, wait for live polling update, Stop capture, verify cleanup
+      await panelFrame.getByRole("button", { name: /GPU Inspector/i }).first().evaluate((el) => el.click());
+      await dtPage.waitForTimeout(200);
+      await panelFrame.getByRole("button", { name: /Start capture/i }).evaluate((el) => el.click());
+      await dtPage.waitForTimeout(300);
+      await page.click("#draw");
+      await dtPage.waitForTimeout(600);
+      const liveGpuText = await panelFrame.locator("section").textContent();
+      assert.ok(liveGpuText?.includes("Draw calls"), "Live GPU Inspector summary missing during polling");
+      await panelFrame.getByRole("button", { name: /Stop capture/i }).evaluate((el) => el.click());
+      await dtPage.waitForTimeout(300);
+      const gpuText = await panelFrame.locator("section").textContent();
+      assert.ok(gpuText?.includes("Draw calls"), "GPU Inspector summary missing");
+      const leakedGpuHook = await page.evaluate(() => Boolean(window.__frillens_gpu_capture__));
+      assert.equal(leakedGpuHook, false, "GPU capture hook leaked after Stop capture!");
+
+      // 5. Popup light/dark render check
+      const popupPage = await context.newPage();
+      const popupErrors = [];
+      popupPage.on("pageerror", (e) => popupErrors.push(e.message));
+      await popupPage.goto(`chrome-extension://${extId}/popup.html`);
+      await popupPage.waitForTimeout(300);
+      await popupPage.emulateMedia({ colorScheme: "dark" });
+      await popupPage.waitForTimeout(200);
+      await popupPage.screenshot({ path: resolve(ARTIFACT_DIR, "popup-dark.png") });
+      await popupPage.close();
+
+      assert.equal(dtErrors.length, 0, `DevTools errors: ${dtErrors.join("; ")}`);
+      assert.equal(popupErrors.length, 0, `Popup errors: ${popupErrors.join("; ")}`);
+
+      await cdp.close();
+      return {
+        browserVersion: version,
+        extensionId: extId,
+        devtoolsErrors: dtErrors,
+        popupErrors,
+        shaderHookCleaned: !leakedShaderHook,
+        gpuHookCleaned: !leakedGpuHook,
+      };
+    } catch (err) {
+      await cdp.close().catch(() => {});
+      throw err;
+    }
+  } finally {
+    await context.close();
+  }
+}
+
+async function main() {
+  const servers = await startFixtureServers({ primaryPort: 4188, secondaryPort: 4189 });
+  try {
+    const browser = await chromium.launch({ headless: true });
+    let directReport;
+    try {
+      directReport = await verifyDirectBrowserFixtures(
+        browser,
+        servers.primaryOrigin,
+        servers.manifest,
+      );
+    } finally {
+      await browser.close();
+    }
+
+    const extensionReport = await verifyExtensionRuntime(
+      servers.primaryOrigin,
+      servers.manifest,
+    );
+
+    const evidence = {
+      timestamp: new Date().toISOString(),
+      os: `${process.platform} (${process.arch})`,
+      directBrowser: directReport,
+      extensionRuntime: extensionReport,
+      note: "Automated popup activeTab ON click requires interactive toolbar gesture and is noted separately.",
+    };
+    writeFileSync(EVIDENCE_PATH, JSON.stringify(evidence, null, 2));
+    console.log("CHROMIUM E2E VERIFICATION PASSED:", EVIDENCE_PATH);
+  } finally {
+    await servers.close();
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

@@ -1,5 +1,10 @@
 import { Image as ImageIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import {
+  isWithinRasterBounds,
+  parseRasterDimensions,
+} from "../../lib/assets/dimensions";
+import { imageFormat } from "../../lib/assets/local";
 import { canReadAsset } from "../../lib/assets/resource";
 import {
   SVG_BUDGETS,
@@ -35,6 +40,19 @@ function enqueue(job: () => Promise<void>) {
 }
 
 async function thumbnail(blob: Blob): Promise<Blob> {
+  const fmt = imageFormat(blob.type);
+  if (fmt && fmt !== "svg") {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const headerDims = parseRasterDimensions(bytes, fmt);
+    if (headerDims && !isWithinRasterBounds(headerDims)) {
+      throw new SvgStageError(
+        "oversize",
+        "decoding",
+        "size_limit_exceeded",
+        "raster_dimensions_exceeded",
+      );
+    }
+  }
   const url = URL.createObjectURL(blob);
   try {
     const image = new Image();

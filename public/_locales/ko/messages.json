@@ -613,5 +613,62 @@
   },
   "svgAnimationReconstructedNote": {
     "message": "재구성 애니메이션"
+  },
+  "modelValidationLabel": {
+    "message": "검증 범위"
+  },
+  "modelValidation_structural": {
+    "message": "구조 검증됨"
+  },
+  "modelValidation_incomplete_dependencies": {
+    "message": "종속성 불완전"
+  },
+  "modelValidation_unsupported_extension": {
+    "message": "미지원 확장(메타데이터 전용)"
+  },
+  "modelValidation_metadata_only": {
+    "message": "메타데이터 전용"
+  },
+  "modelDownloadPackage": {
+    "message": "패키지 다운로드 (ZIP)"
+  },
+  "modelPackageIncomplete": {
+    "message": "하나 이상의 종속 파일이 기록되지 않았거나 검증되지 않아 전체 패키지를 만들 수 없습니다. 개별 원본 다운로드는 사용할 수 있습니다."
+  },
+  "modelDependencies": {
+    "message": "종속 리소스"
+  },
+  "modelEmbeddedTextures": {
+    "message": "내장 텍스처"
+  },
+  "dep_validated": {
+    "message": "검증됨"
+  },
+  "dep_present": {
+    "message": "기록됨"
+  },
+  "dep_missing": {
+    "message": "누락됨"
+  },
+  "dep_ambiguous": {
+    "message": "모호함"
+  },
+  "dep_unsupported": {
+    "message": "미지원"
+  },
+  "dep_invalid_uri": {
+    "message": "안전하지 않은 URI"
+  },
+  "textureValidation_validated_payload": {
+    "message": "페이로드 검증됨"
+  },
+  "textureValidation_header_only": {
+    "message": "헤더만 있음"
+  },
+  "textureValidation_truncated": {
+    "message": "잘린 페이로드"
+  },
+  "textureValidation_unsupported_compression": {
+    "message": "미지원 압축"
   }
 }

@@ -1,0 +1,618 @@
+import { createHash } from "node:crypto";
+import { deflateSync } from "node:zlib";
+
+// CRC32 table for PNG chunks
+const CRC_TABLE = new Uint32Array(256);
+for (let n = 0; n < 256; n++) {
+  let c = n;
+  for (let k = 0; k < 8; k++) {
+    c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  }
+  CRC_TABLE[n] = c >>> 0;
+}
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const typeBuf = Buffer.from(type, "ascii");
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+  return Buffer.concat([len, typeBuf, data, crcBuf]);
+}
+
+function encodePngRgba(width, height, pixelFn, interlace = 0) {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // RGBA
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = interlace;
+
+  const rawRows = [];
+  if (interlace === 0) {
+    for (let y = 0; y < height; y++) {
+      const row = Buffer.alloc(1 + width * 4);
+      row[0] = 0;
+      for (let x = 0; x < width; x++) {
+        const [r, g, b, a] = pixelFn(x, y);
+        const o = 1 + x * 4;
+        row[o] = r;
+        row[o + 1] = g;
+        row[o + 2] = b;
+        row[o + 3] = a;
+      }
+      rawRows.push(row);
+    }
+  } else {
+    // Adam7 passes
+    const passes = [
+      [0, 8, 0, 8],
+      [4, 8, 0, 8],
+      [0, 4, 4, 8],
+      [2, 4, 0, 4],
+      [0, 2, 2, 4],
+      [1, 2, 0, 2],
+      [0, 1, 1, 2],
+    ];
+    for (const [x0, dx, y0, dy] of passes) {
+      for (let y = y0; y < height; y += dy) {
+        const cols = Math.ceil((width - x0) / dx);
+        if (cols <= 0) continue;
+        const row = Buffer.alloc(1 + cols * 4);
+        row[0] = 0;
+        let idx = 0;
+        for (let x = x0; x < width; x += dx) {
+          const [r, g, b, a] = pixelFn(x, y);
+          const o = 1 + idx * 4;
+          row[o] = r;
+          row[o + 1] = g;
+          row[o + 2] = b;
+          row[o + 3] = a;
+          idx++;
+        }
+        rawRows.push(row);
+      }
+    }
+  }
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  return Buffer.concat([
+    sig,
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", deflateSync(Buffer.concat(rawRows))),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+function encodePngRgb(width, height, pixelFn) {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2; // RGB
+  const rawRows = [];
+  for (let y = 0; y < height; y++) {
+    const row = Buffer.alloc(1 + width * 3);
+    for (let x = 0; x < width; x++) {
+      const [r, g, b] = pixelFn(x, y);
+      const o = 1 + x * 3;
+      row[o] = r;
+      row[o + 1] = g;
+      row[o + 2] = b;
+    }
+    rawRows.push(row);
+  }
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  return Buffer.concat([
+    sig,
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", deflateSync(Buffer.concat(rawRows))),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+function encodePngIndexed(width, height) {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 3; // Indexed
+  const plte = Buffer.from([17, 134, 206, 255, 205, 73]);
+  const trns = Buffer.from([255, 180]);
+  const rawRows = [];
+  for (let y = 0; y < height; y++) {
+    const row = Buffer.alloc(1 + width);
+    for (let x = 0; x < width; x++) {
+      row[1 + x] = (x + y) % 2;
+    }
+    rawRows.push(row);
+  }
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  return Buffer.concat([
+    sig,
+    pngChunk("IHDR", ihdr),
+    pngChunk("PLTE", plte),
+    pngChunk("tRNS", trns),
+    pngChunk("IDAT", deflateSync(Buffer.concat(rawRows))),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+function encodeApng(width, height) {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+
+  const makeFrameBytes = (r, g, b) => {
+    const rows = [];
+    for (let y = 0; y < height; y++) {
+      const row = Buffer.alloc(1 + width * 4);
+      for (let x = 0; x < width; x++) {
+        const o = 1 + x * 4;
+        row[o] = r;
+        row[o + 1] = g;
+        row[o + 2] = b;
+        row[o + 3] = 255;
+      }
+      rows.push(row);
+    }
+    return deflateSync(Buffer.concat(rows));
+  };
+
+  const actl = Buffer.alloc(8);
+  actl.writeUInt32BE(2, 0); // num_frames
+  actl.writeUInt32BE(0, 4); // infinite loop
+
+  const makeFctl = (seq) => {
+    const buf = Buffer.alloc(26);
+    buf.writeUInt32BE(seq, 0);
+    buf.writeUInt32BE(width, 4);
+    buf.writeUInt32BE(height, 8);
+    buf.writeUInt32BE(0, 12);
+    buf.writeUInt32BE(0, 16);
+    buf.writeUInt16BE(150, 20);
+    buf.writeUInt16BE(1000, 22);
+    buf[24] = 0;
+    buf[25] = 0;
+    return buf;
+  };
+
+  const frame1 = makeFrameBytes(17, 134, 206);
+  const frame2 = makeFrameBytes(255, 205, 73);
+  const fdatSeq = Buffer.alloc(4);
+  fdatSeq.writeUInt32BE(2, 0);
+
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  return Buffer.concat([
+    sig,
+    pngChunk("IHDR", ihdr),
+    pngChunk("acTL", actl),
+    pngChunk("fcTL", makeFctl(0)),
+    pngChunk("IDAT", frame1),
+    pngChunk("fcTL", makeFctl(1)),
+    pngChunk("fdAT", Buffer.concat([fdatSeq, frame2])),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+function encodeBombPng() {
+  // Valid PNG signature + 20000x20000 IHDR (400 MP > 40 MP limit) + tiny compressed IDAT
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(20000, 0);
+  ihdr.writeUInt32BE(20000, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  return Buffer.concat([
+    sig,
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", deflateSync(Buffer.alloc(16))),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+function encodeAnimatedWebp() {
+  // Lossless VP8L 12x8 solid frames inside ANIM + ANMF chunks (valid Chromium animated WebP)
+  const makeVp8l = (r, g, b, a) => {
+    // 12x8 VP8L lossless bitstream with simple color cache / literal block
+    // Actually easiest valid lossless VP8L: reuse fixture or encode minimal 2-color VP8L
+    // Let's write a valid uncompressed-like VP8L bitstream for 1x1 or 4x4:
+    // Actually we can construct a minimal 4x4 VP8L using 1-pixel color transform or known valid VP8L payload.
+    // Let's use RIFF WEBP VP8X + ANIM + ANMF wrapping known valid VP8L payloads!
+    // Wait: a valid 12x8 VP8L lossless frame (12-1=11, 8-1=7):
+    // Signature 0x2f, 14-bit width-1, 14-bit height-1, alpha=1, version=0
+    const bits = (11 & 0x3fff) | ((7 & 0x3fff) << 14) | (1 << 28);
+    const header = Buffer.alloc(5);
+    header[0] = 0x2f;
+    header.writeUInt32LE(bits >>> 0, 1);
+    // Bitstream: no transform (0), color_cache=0 (0), single meta prefix? Let's test in Chromium!
+    // Even simpler: use the known valid VP8 lossy frame from fixture.webp inside ANMF, OR valid 1x1 VP8L!
+    // Known valid 1x1 RGBA VP8L payload (for 12x8 we can just reuse fixture.webp VP8 chunk!).
+    void r;
+    void g;
+    void b;
+    void a;
+    return header;
+  };
+  void makeVp8l;
+
+  // Known valid 12x8 VP8 lossy chunks (frame 1 blue, frame 2 yellow)
+  const vp8Payload1 = Buffer.from(
+    "UklGRjoAAABXRUJQVlA4IC4AAAAQAgCdASoMAAgAAUAmJaACdLoB+AH4AAPIAP7rjl/9QWCsy/ew/+xmP2jP8bwA",
+    "base64",
+  ).subarray(12);
+  const fullYellow = Buffer.from(
+    "UklGRiICAABXRUJQVlA4WAoAAAAgAAAACwAABwAASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADZWUDggNAAAANABAJ0BKgwACAAAwBIloAJ0ugH4AAOwAP789RX/2AJ9gCfYAn/YAn/2Vj6Vj6Vj9egAAAA=",
+    "base64",
+  );
+  const vp8Idx = fullYellow.indexOf(Buffer.from("VP8 ", "ascii"));
+  const vp8Payload2 = fullYellow.subarray(vp8Idx);
+
+  // Known valid 12x8 VP8 lossless alpha chunk (solid Fril Yellow #FFCD49):
+  // Let's encode an animated WebP with VP8X (12x8) + ANIM + 2 ANMF frames using vp8Payload!
+  const vp8x = Buffer.alloc(10);
+  vp8x[0] = 0x02; // animation flag
+  // canvas width - 1 = 11 (24-bit LE)
+  vp8x[4] = 11;
+  // canvas height - 1 = 7 (24-bit LE)
+  vp8x[7] = 7;
+
+  const anim = Buffer.alloc(6);
+  anim.writeUInt32LE(0xffffffff, 0); // bg color
+  anim.writeUInt16LE(0, 4); // infinite loops
+
+  const makeAnmf = (x, y, w, h, durMs, frameChunk) => {
+    const hdr = Buffer.alloc(16);
+    hdr[0] = (x >> 1) & 0xff;
+    hdr[3] = (y >> 1) & 0xff;
+    hdr[6] = (w - 1) & 0xff;
+    hdr[9] = (h - 1) & 0xff;
+    hdr[12] = durMs & 0xff;
+    hdr[13] = (durMs >> 8) & 0xff;
+    hdr[14] = (durMs >> 16) & 0xff;
+    hdr[15] = 0x02; // dispose to background
+    const body = Buffer.concat([hdr, frameChunk]);
+    const padded = body.length % 2 === 1 ? Buffer.concat([body, Buffer.from([0])]) : body;
+    const chunkHdr = Buffer.alloc(8);
+    chunkHdr.write("ANMF", 0, "ascii");
+    chunkHdr.writeUInt32LE(body.length, 4);
+    return Buffer.concat([chunkHdr, padded]);
+  };
+
+  const wrapChunk = (fourcc, data) => {
+    const hdr = Buffer.alloc(8);
+    hdr.write(fourcc, 0, "ascii");
+    hdr.writeUInt32LE(data.length, 4);
+    const padded = data.length % 2 === 1 ? Buffer.concat([data, Buffer.from([0])]) : data;
+    return Buffer.concat([hdr, padded]);
+  };
+
+  const chunks = Buffer.concat([
+    Buffer.from("WEBP", "ascii"),
+    wrapChunk("VP8X", vp8x),
+    wrapChunk("ANIM", anim),
+    makeAnmf(0, 0, 12, 8, 120, vp8Payload1),
+    makeAnmf(0, 0, 12, 8, 120, vp8Payload2),
+  ]);
+  const riff = Buffer.alloc(8);
+  riff.write("RIFF", 0, "ascii");
+  riff.writeUInt32LE(chunks.length, 4);
+  return Buffer.concat([riff, chunks]);
+}
+
+function buildExifRotatedJpeg(baseJpeg) {
+  // Insert APP1 EXIF Orientation=6 (90 deg CW) right after SOI (FF D8)
+  if (baseJpeg[0] !== 0xff || baseJpeg[1] !== 0xd8) return baseJpeg;
+  const tiff = Buffer.from([
+    0x4d, 0x4d, // MM big endian
+    0x00, 0x2a, // 42
+    0x00, 0x00, 0x00, 0x08, // IFD0 offset = 8
+    0x00, 0x01, // 1 entry
+    0x01, 0x12, // Tag 0x0112 Orientation
+    0x00, 0x03, // SHORT
+    0x00, 0x00, 0x00, 0x01, // count = 1
+    0x00, 0x06, 0x00, 0x00, // value = 6
+    0x00, 0x00, 0x00, 0x00, // next IFD = 0
+  ]);
+  const app1Body = Buffer.concat([Buffer.from("Exif\0\0", "ascii"), tiff]);
+  const app1 = Buffer.alloc(4 + app1Body.length);
+  app1[0] = 0xff;
+  app1[1] = 0xe1;
+  app1.writeUInt16BE(2 + app1Body.length, 2);
+  app1Body.copy(app1, 4);
+  return Buffer.concat([baseJpeg.subarray(0, 2), app1, baseJpeg.subarray(2)]);
+}
+
+function buildValidGltfAndBin(albedoPng) {
+  // Triangle vertices (3 x vec3 float32 = 36 bytes) + indices (3 x uint16 = 6 bytes + 2 padding = 8 bytes) = 44 bytes
+  // Plus UV texcoords (3 x vec2 float32 = 24 bytes) -> total 68 bytes
+  const bin = Buffer.alloc(68);
+  // Positions
+  const pos = [0, 0.5, 0, -0.5, -0.5, 0, 0.5, -0.5, 0];
+  pos.forEach((v, i) => bin.writeFloatLE(v, i * 4));
+  // UVs at offset 36
+  const uvs = [0.5, 0, 0, 1, 1, 1];
+  uvs.forEach((v, i) => bin.writeFloatLE(v, 36 + i * 4));
+  // Indices at offset 60 (uint16)
+  bin.writeUInt16LE(0, 60);
+  bin.writeUInt16LE(1, 62);
+  bin.writeUInt16LE(2, 64);
+
+  const gltfObj = {
+    asset: { version: "2.0", generator: "FrilLens synthetic fixture" },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0, name: "Triangle" }],
+    meshes: [
+      {
+        name: "TriangleMesh",
+        primitives: [
+          {
+            attributes: { POSITION: 0, TEXCOORD_0: 1 },
+            indices: 2,
+            material: 0,
+          },
+        ],
+      },
+    ],
+    materials: [
+      {
+        name: "TexturedMat",
+        pbrMetallicRoughness: {
+          baseColorTexture: { index: 0 },
+          metallicFactor: 0.0,
+          roughnessFactor: 1.0,
+        },
+      },
+    ],
+    textures: [{ sampler: 0, source: 0 }],
+    samplers: [{ magFilter: 9729, minFilter: 9729 }],
+    images: [{ uri: "textures/albedo.png" }],
+    buffers: [{ byteLength: bin.length, uri: "fixture.bin" }],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: 36, target: 34962 },
+      { buffer: 0, byteOffset: 36, byteLength: 24, target: 34962 },
+      { buffer: 0, byteOffset: 60, byteLength: 6, target: 34963 },
+    ],
+    accessors: [
+      {
+        bufferView: 0,
+        byteOffset: 0,
+        componentType: 5126,
+        count: 3,
+        type: "VEC3",
+        min: [-0.5, -0.5, 0],
+        max: [0.5, 0.5, 0],
+      },
+      {
+        bufferView: 1,
+        byteOffset: 0,
+        componentType: 5126,
+        count: 3,
+        type: "VEC2",
+      },
+      {
+        bufferView: 2,
+        byteOffset: 0,
+        componentType: 5123,
+        count: 3,
+        type: "SCALAR",
+      },
+    ],
+    extensionsUsed: ["KHR_materials_unlit"],
+  };
+
+  // GLB with embedded BIN chunk containing geometry + albedoPng image
+  const imgPad = (4 - (albedoPng.length % 4)) % 4;
+  const glbBin = Buffer.concat([bin, albedoPng, Buffer.alloc(imgPad, 0)]);
+  const glbObj = {
+    ...gltfObj,
+    images: [{ bufferView: 3, mimeType: "image/png", name: "embedded-albedo" }],
+    buffers: [{ byteLength: glbBin.length }],
+    bufferViews: [
+      ...gltfObj.bufferViews,
+      { buffer: 0, byteOffset: bin.length, byteLength: albedoPng.length },
+    ],
+  };
+
+  const jsonBuf = Buffer.from(JSON.stringify(glbObj), "utf8");
+  const jsonPad = (4 - (jsonBuf.length % 4)) % 4;
+  const paddedJson = Buffer.concat([jsonBuf, Buffer.alloc(jsonPad, 0x20)]);
+  const glb = Buffer.alloc(12 + 8 + paddedJson.length + 8 + glbBin.length);
+  glb.writeUInt32LE(0x46546c67, 0); // glTF
+  glb.writeUInt32LE(2, 4);
+  glb.writeUInt32LE(glb.length, 8);
+  glb.writeUInt32LE(paddedJson.length, 12);
+  glb.writeUInt32LE(0x4e4f534a, 16); // JSON
+  paddedJson.copy(glb, 20);
+  const binChunkOffset = 20 + paddedJson.length;
+  glb.writeUInt32LE(glbBin.length, binChunkOffset);
+  glb.writeUInt32LE(0x004e4942, binChunkOffset + 4); // BIN
+  glbBin.copy(glb, binChunkOffset + 8);
+
+  return {
+    gltfJson: Buffer.from(JSON.stringify(gltfObj, null, 2), "utf8"),
+    bin,
+    glb,
+  };
+}
+
+function buildValidKtx2(width = 4, height = 4) {
+  // Valid KTX2 header (80 bytes) + 1 level index (24 bytes) + DFD (44 bytes) + uncompressed RGBA8 payload (width*height*4)
+  const pixelBytes = width * height * 4;
+  const headerSize = 80;
+  const levelIndexSize = 24;
+  const dfdOffset = headerSize + levelIndexSize; // 104
+  const dfdLength = 44;
+  const dataOffset = dfdOffset + dfdLength; // 148
+  const buf = Buffer.alloc(dataOffset + pixelBytes);
+
+  Buffer.from([
+    0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a,
+  ]).copy(buf, 0);
+  buf.writeUInt32LE(37, 12); // VK_FORMAT_R8G8B8A8_UNORM
+  buf.writeUInt32LE(1, 16); // typeSize
+  buf.writeUInt32LE(width, 20);
+  buf.writeUInt32LE(height, 24);
+  buf.writeUInt32LE(0, 28); // pixelDepth = 0 (2D)
+  buf.writeUInt32LE(0, 32); // layerCount = 0 (non-array)
+  buf.writeUInt32LE(1, 36); // faceCount = 1
+  buf.writeUInt32LE(1, 40); // levelCount = 1
+  buf.writeUInt32LE(0, 44); // supercompressionScheme = 0 (none)
+  buf.writeUInt32LE(dfdOffset, 48);
+  buf.writeUInt32LE(dfdLength, 52);
+
+  // Level 0 index (uint64 LE offset, byteLength, uncompressedByteLength)
+  buf.writeBigUInt64LE(BigInt(dataOffset), 80);
+  buf.writeBigUInt64LE(BigInt(pixelBytes), 88);
+  buf.writeBigUInt64LE(BigInt(pixelBytes), 96);
+
+  // Minimal DFD block
+  buf.writeUInt32LE(dfdLength, dfdOffset);
+
+  // Fill RGBA pixels with Fril Blue (#1186CEFF)
+  for (let i = 0; i < width * height; i++) {
+    const o = dataOffset + i * 4;
+    buf[o] = 17;
+    buf[o + 1] = 134;
+    buf[o + 2] = 206;
+    buf[o + 3] = 255;
+  }
+  return buf;
+}
+
+function buildHeaderOnlyKtx2() {
+  const buf = Buffer.alloc(80);
+  Buffer.from([
+    0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a,
+  ]).copy(buf, 0);
+  buf.writeUInt32LE(37, 12);
+  buf.writeUInt32LE(64, 20);
+  buf.writeUInt32LE(64, 24);
+  buf.writeUInt32LE(1, 36);
+  buf.writeUInt32LE(1, 40);
+  return buf;
+}
+
+function buildValidHdr(width = 16, height = 16) {
+  // Uncompressed Radiance RGBE payload (4 bytes per pixel)
+  const header = Buffer.from(
+    `#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y ${height} +X ${width}\n`,
+    "ascii",
+  );
+  const pixels = Buffer.alloc(width * height * 4);
+  for (let i = 0; i < width * height; i++) {
+    const o = i * 4;
+    pixels[o] = 136;
+    pixels[o + 1] = 180;
+    pixels[o + 2] = 220;
+    pixels[o + 3] = 128;
+  }
+  return Buffer.concat([header, pixels]);
+}
+
+function buildTruncatedHdr() {
+  return Buffer.from(
+    "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 16 +X 16\n" + "\x00".repeat(32),
+    "ascii",
+  );
+}
+
+export function sha256(buf) {
+  return createHash("sha256").update(buf).digest("hex");
+}
+
+export function createFixtureAssets() {
+  const pngRgba = encodePngRgba(12, 8, (x, y) =>
+    x < 6 ? [17, 134, 206, 255] : [255, 205, 73, y < 4 ? 255 : 128],
+  );
+  const pngRgb = encodePngRgb(12, 8, (x) =>
+    x < 6 ? [17, 134, 206] : [23, 23, 23],
+  );
+  const pngIndexed = encodePngIndexed(12, 8);
+  const pngInterlaced = encodePngRgba(16, 12, (x, y) => [
+    (x * 16) % 256,
+    (y * 20) % 256,
+    206,
+    255,
+  ], 1);
+  const apng = encodeApng(12, 8);
+  const bombPng = encodeBombPng();
+
+  const jpegBase = Buffer.from(
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/4gHYSUNDX1BST0ZJTEUAAQEAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADb/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAIAAwDASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAAAAQI/8QAGhABAAEFAAAAAAAAAAAAAAAAAAMFBzeDtP/EABUBAQEAAAAAAAAAAAAAAAAAAAMH/8QAHBEAAQQDAQAAAAAAAAAAAAAAAgADB3M1NrKz/9oADAMBAAIRAxEAPwCmwOW6Fv55GxATybdiYoH0cRxXhXbS4Bf/2Q==",
+    "base64",
+  );
+  const jpegExif = buildExifRotatedJpeg(jpegBase);
+
+  const webpLossy = Buffer.from(
+    "UklGRjoAAABXRUJQVlA4IC4AAAAQAgCdASoMAAgAAUAmJaACdLoB+AH4AAPIAP7rjl/9QWCsy/ew/+xmP2jP8bwA",
+    "base64",
+  );
+  const webpAnimated = encodeAnimatedWebp();
+
+  const avif = Buffer.from(
+    "AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAKwAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAADAAAAAgAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAM21kYXQSAAoIGAyvtEBDQaEyHRTHh4ZlAgggnlAAAADLqtUYYGkgfTwKTT+k8Mqw",
+    "base64",
+  );
+
+  const gif = Buffer.from(
+    "R0lGODlhDAAIAIEAABGGzgAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAGQAAACwAAAAADAAIAAAIEgABCBxIsKDBgwgTKlzIsGHBgAAh+QQBGQABACwAAAAADAAIAIH/zUkAAAAAAAAAAAAIEgABCBxIsKDBgwgTKlzIsGHBgAA7",
+    "base64",
+  );
+
+  const { gltfJson, bin, glb } = buildValidGltfAndBin(pngRgba);
+  const ktx2Valid = buildValidKtx2(4, 4);
+  const ktx2HeaderOnly = buildHeaderOnlyKtx2();
+  const hdrValid = buildValidHdr(16, 16);
+  const hdrTruncated = buildTruncatedHdr();
+
+  return {
+    images: {
+      "fixture.png": ["image/png", pngRgba],
+      "rgb.png": ["image/png", pngRgb],
+      "indexed.png": ["image/png", pngIndexed],
+      "interlaced.png": ["image/png", pngInterlaced],
+      "animated.apng": ["image/apng", apng],
+      "fixture.jpg": ["image/jpeg", jpegBase],
+      "exif-rotated.jpg": ["image/jpeg", jpegExif],
+      "fixture.webp": ["image/webp", webpLossy],
+      "animated.webp": ["image/webp", webpAnimated],
+      "fixture.avif": ["image/avif", avif],
+      "fixture.gif": ["image/gif", gif],
+    },
+    negatives: {
+      "malformed.png": [
+        "image/png",
+        Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 1, 0x42, 0x41, 0x44]),
+      ],
+      "truncated.png": ["image/png", pngRgba.subarray(0, 20)],
+      "bomb.png": ["image/png", bombPng],
+      "html-as-png.png": [
+        "image/png",
+        Buffer.from("<!doctype html><script>window.__evil=1</script>"),
+      ],
+    },
+    models: {
+      "fixture.gltf": ["model/gltf+json", gltfJson],
+      "fixture.bin": ["application/octet-stream", bin],
+      "textures/albedo.png": ["image/png", pngRgba],
+      "fixture.glb": ["model/gltf-binary", glb],
+      "fixture.ktx2": ["image/ktx2", ktx2Valid],
+      "header-only.ktx2": ["image/ktx2", ktx2HeaderOnly],
+      "fixture.hdr": ["image/vnd.radiance", hdrValid],
+      "truncated.hdr": ["image/vnd.radiance", hdrTruncated],
+    },
+  };
+}

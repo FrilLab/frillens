@@ -1,12 +1,17 @@
 import type { Asset } from "../../types/asset";
 import { assertExportable, exportName, prepareAssetExport } from "./export";
-import type { SvgPipelineResult } from "./svg/types";
+import { type SvgPipelineResult, SvgStageError } from "./svg/types";
 import {
   createAssetZip,
   MAX_BATCH_BYTES,
   MAX_BATCH_FILES,
   type ZipEntry,
 } from "./zip";
+
+export interface BatchFailure {
+  name: string;
+  reason: string;
+}
 
 export function batchSelection(
   visible: readonly number[],
@@ -23,10 +28,18 @@ export async function buildBatchZip(
   active: () => boolean,
   validate: (blob: Blob) => Promise<void> = assertExportable,
   inspectSvg?: (asset: Asset) => Promise<SvgPipelineResult | null>,
-): Promise<{ zip: Blob | null; count: number; failed: number } | null> {
+  onFailure?: (failure: BatchFailure) => void,
+): Promise<{
+  zip: Blob | null;
+  count: number;
+  failed: number;
+} | null> {
   const entries: ZipEntry[] = [];
   let bytes = 0;
   let failed = Math.max(0, selected.length - MAX_BATCH_FILES);
+  for (const extra of selected.slice(MAX_BATCH_FILES)) {
+    onFailure?.({ name: extra.name, reason: "batch_limit_exceeded" });
+  }
   for (const asset of selected.slice(0, MAX_BATCH_FILES)) {
     if (!active()) return null;
     try {
@@ -44,6 +57,7 @@ export async function buildBatchZip(
         if (!active()) return null;
         if (bytes + blob.size > MAX_BATCH_BYTES) {
           failed += 1;
+          onFailure?.({ name: asset.name, reason: "batch_bytes_exceeded" });
           continue;
         }
         await validate(blob);
@@ -52,14 +66,22 @@ export async function buildBatchZip(
       if (!active()) return null;
       if (bytes + blob.size > MAX_BATCH_BYTES) {
         failed += 1;
+        onFailure?.({ name: asset.name, reason: "batch_bytes_exceeded" });
         continue;
       }
       const data = new Uint8Array(await blob.arrayBuffer());
       if (!active()) return null;
       entries.push({ name: filename, bytes: data });
       bytes += data.length;
-    } catch {
+    } catch (error) {
       failed += 1;
+      const reason =
+        error instanceof SvgStageError
+          ? error.diagnostic.reason
+          : error instanceof Error && error.message
+            ? error.message
+            : "export_failed";
+      onFailure?.({ name: asset.name, reason });
     }
   }
   if (!active()) return null;

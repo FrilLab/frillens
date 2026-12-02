@@ -2,6 +2,7 @@ import { Download, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { saveBlobUrl } from "../../lib/assets/export";
 import { createGpuSession, type GpuSession } from "../../lib/gpu/devtools";
+import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
 import type { GpuSnapshot } from "../../types/gpu";
 import { Button } from "../ui/button";
 
@@ -11,13 +12,16 @@ export function GpuInspector() {
   const [snapshot, setSnapshot] = useState<GpuSnapshot | null>(null);
   const [busy, setBusy] = useState(false);
   const session = useRef<GpuSession | null>(null);
+  const urlsRef = useRef(new ObjectUrlRegistry());
 
   useEffect(() => {
+    const urls = urlsRef.current;
     const instance = createGpuSession(setSnapshot, setBusy);
     session.current = instance;
     return () => {
       instance.dispose();
       session.current = null;
+      urls.dispose();
     };
   }, []);
 
@@ -35,11 +39,11 @@ export function GpuInspector() {
     const blob = new Blob([payload], {
       type: "application/json;charset=utf-8",
     });
-    const url = URL.createObjectURL(blob);
+    const url = urlsRef.current.create(blob);
     try {
       saveBlobUrl(url, "frillens-gpu-diagnostics.json");
     } finally {
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      urlsRef.current.scheduleRevoke(url, 1000);
     }
   }
 

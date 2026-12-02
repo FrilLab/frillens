@@ -3,12 +3,13 @@ import type {
   MotionKeyframe,
   MotionKind,
   MotionSnapshot,
+  MotionTimelineKind,
   MotionTransition,
 } from "../../types/motion";
 
 const MAX_ANIMATIONS = 40;
 const MAX_TRANSITIONS = 40;
-const MAX_KEYFRAMES = 20;
+const MAX_KEYFRAMES = 24;
 const MAX_KEYFRAME_PROPS = 20;
 
 const SAFE_KEYFRAME_PROPS = new Set([
@@ -84,11 +85,11 @@ function buildMotionScan(scope: "selected" | "document"): string {
   let inaccessibleKeyframes = 0;
   const cssKeyframes = new Map();
   const visitRules = (list, depth) => {
-    if (depth > 5) return;
+    if (depth > 6) return;
     for (const rule of list) {
-      if (rule instanceof CSSKeyframesRule && !cssKeyframes.has(rule.name)) {
+      if (rule instanceof CSSKeyframesRule) {
         const frames = [];
-        for (const kf of Array.from(rule.cssRules).slice(0, 20)) {
+        for (const kf of Array.from(rule.cssRules).slice(0, 24)) {
           if (!(kf instanceof CSSKeyframeRule)) continue;
           const props = {};
           for (let i = 0; i < kf.style.length && Object.keys(props).length < 20; i++) {
@@ -97,20 +98,38 @@ function buildMotionScan(scope: "selected" | "document"): string {
             const v = safeStr(kf.style.getPropertyValue(p), 200);
             if (v) props[p] = v;
           }
-          const rawOff = kf.keyText.split(",")[0]?.trim() || "";
-          const offset = rawOff === "from" ? 0 : rawOff === "to" ? 1 :
-            rawOff.endsWith("%") ? Number.parseFloat(rawOff) / 100 : null;
-          frames.push({
-            offset: Number.isFinite(offset) ? offset : null,
-            easing: safeStr(kf.style.animationTimingFunction || "ease", 64) || "ease",
-            properties: props,
-          });
+          const kfEasing = safeStr(kf.style.animationTimingFunction || "ease", 64) || "ease";
+          for (const rawPart of kf.keyText.split(",")) {
+            if (frames.length >= 24) break;
+            const rawOff = rawPart.trim().toLowerCase();
+            const offset = rawOff === "from" ? 0 : rawOff === "to" ? 1 :
+              rawOff.endsWith("%") ? Number.parseFloat(rawOff) / 100 : null;
+            frames.push({
+              offset: offset !== null && Number.isFinite(offset) ? offset : null,
+              easing: kfEasing,
+              properties: { ...props },
+            });
+          }
         }
+        frames.sort((a, b) => (a.offset ?? 0) - (b.offset ?? 0));
+        // Later @keyframes rules override earlier ones in CSS cascade order.
         cssKeyframes.set(rule.name, frames);
       } else if (rule instanceof CSSMediaRule && matchMedia(rule.conditionText).matches) {
         visitRules(rule.cssRules, depth + 1);
       } else if (rule instanceof CSSSupportsRule && CSS.supports(rule.conditionText)) {
         visitRules(rule.cssRules, depth + 1);
+      } else if (typeof CSSLayerBlockRule !== "undefined" && rule instanceof CSSLayerBlockRule) {
+        visitRules(rule.cssRules, depth + 1);
+      } else if (typeof CSSContainerRule !== "undefined" && rule instanceof CSSContainerRule) {
+        visitRules(rule.cssRules, depth + 1);
+      } else if (typeof CSSImportRule !== "undefined" && rule instanceof CSSImportRule) {
+        try {
+          if (rule.styleSheet && rule.styleSheet.cssRules) {
+            visitRules(rule.styleSheet.cssRules, depth + 1);
+          }
+        } catch {
+          inaccessibleKeyframes += 1;
+        }
       }
     }
   };
@@ -133,8 +152,10 @@ function buildMotionScan(scope: "selected" | "document"): string {
     const timing = effect && typeof effect.getComputedTiming === "function" ? effect.getComputedTiming() : null;
     const target = effect && "target" in effect ? effect.target : null;
     const targetTag = target instanceof Element ? target.localName : "unknown";
+    const pseudoElement = effect && typeof effect.pseudoElement === "string" ? safeStr(effect.pseudoElement, 32) : "";
     let kind = "waapi";
-    let name = safeStr(anim.id, 64) || ("waapi-" + (i + 1));
+    const authorId = safeStr(anim.id, 64);
+    let name = authorId || ("waapi-" + (i + 1));
     if (typeof CSSAnimation !== "undefined" && anim instanceof CSSAnimation) {
       kind = "css-animation";
       name = safeStr(anim.animationName, 80) || name;
@@ -143,7 +164,17 @@ function buildMotionScan(scope: "selected" | "document"): string {
       name = safeStr(anim.transitionProperty, 80) || name;
     }
 
-    const rawFrames = effect && typeof effect.getKeyframes === "function" ? effect.getKeyframes().slice(0, 20) : [];
+    const tl = anim.timeline;
+    let timelineType = "document";
+    if (typeof ViewTimeline !== "undefined" && tl instanceof ViewTimeline) {
+      timelineType = "view";
+    } else if (typeof ScrollTimeline !== "undefined" && tl instanceof ScrollTimeline) {
+      timelineType = "scroll";
+    } else if (tl && tl !== document.timeline) {
+      timelineType = "unknown";
+    }
+
+    const rawFrames = effect && typeof effect.getKeyframes === "function" ? effect.getKeyframes().slice(0, 24) : [];
     let keyframes = [];
     for (const kf of rawFrames) {
       const props = {};
@@ -159,6 +190,7 @@ function buildMotionScan(scope: "selected" | "document"): string {
       keyframes.push({
         offset: off !== null && Number.isFinite(off) ? off : null,
         easing: safeStr(kf.easing || "linear", 64) || "linear",
+        composite: safeStr(kf.composite || "auto", 24) || "auto",
         properties: props,
       });
     }
@@ -172,12 +204,15 @@ function buildMotionScan(scope: "selected" | "document"): string {
       : (timing && typeof timing.iterations === "number" && Number.isFinite(timing.iterations) ? timing.iterations : 1);
     const currentTime = typeof anim.currentTime === "number" && Number.isFinite(anim.currentTime) ? anim.currentTime : null;
     const progress = timing && typeof timing.progress === "number" && Number.isFinite(timing.progress) ? timing.progress : null;
+    const playbackRate = typeof anim.playbackRate === "number" && Number.isFinite(anim.playbackRate) ? anim.playbackRate : 1;
 
     animations.push({
-      id: safeStr(anim.id, 64) || ("anim-" + (i + 1)),
+      id: "motion-" + (i + 1),
+      ...(authorId ? { authorId } : {}),
       name,
       kind,
       targetTag,
+      ...(pseudoElement ? { pseudoElement } : {}),
       playState: safeStr(anim.playState, 24) || "idle",
       durationMs: Math.max(0, duration),
       delayMs: delay,
@@ -185,6 +220,8 @@ function buildMotionScan(scope: "selected" | "document"): string {
       direction: safeStr(timing?.direction || "normal", 24) || "normal",
       fillMode: safeStr(timing?.fill || "none", 24) || "none",
       easing: safeStr(timing?.easing || "linear", 64) || "linear",
+      playbackRate,
+      timelineType,
       currentTimeMs: currentTime,
       progress,
       keyframes,
@@ -215,10 +252,9 @@ function buildMotionScan(scope: "selected" | "document"): string {
     }
   };
 
-  if (scope === "selected" && rootElement) {
-    inspectTransitions(rootElement);
-  } else if (document.documentElement) {
-    const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT);
+  const scanRoot = scope === "selected" && rootElement ? rootElement : document.documentElement;
+  if (scanRoot) {
+    const walker = document.createTreeWalker(scanRoot, NodeFilter.SHOW_ELEMENT);
     let node = walker.currentNode;
     for (let count = 0; node && count < 3000 && transitions.length < 40; count++, node = walker.nextNode()) {
       if (node instanceof Element) inspectTransitions(node);
@@ -261,10 +297,11 @@ function finiteNumber(
   value: unknown,
   min = 0,
   max = 86_400_000,
+  precision = 100,
 ): number | null {
   if (typeof value !== "number" || !Number.isFinite(value)) return null;
   if (value < min || value > max) return null;
-  return Math.round(value * 100) / 100;
+  return Math.round(value * precision) / precision;
 }
 
 function parseKeyframe(raw: unknown): MotionKeyframe | null {
@@ -272,8 +309,12 @@ function parseKeyframe(raw: unknown): MotionKeyframe | null {
   const offset =
     input.offset === null || input.offset === undefined
       ? null
-      : finiteNumber(input.offset, 0, 1);
+      : finiteNumber(input.offset, 0, 1, 100_000);
   const easing = safeToken(input.easing, "linear", 64);
+  const composite =
+    typeof input.composite === "string"
+      ? safeToken(input.composite, "auto", 24)
+      : undefined;
   const rawProps = record(input.properties);
   const properties: Record<string, string> = {};
   for (const [k, v] of Object.entries(rawProps)) {
@@ -282,7 +323,12 @@ function parseKeyframe(raw: unknown): MotionKeyframe | null {
     const sv = safeToken(v, "", 200);
     if (sv) properties[k] = sv;
   }
-  return { offset, easing, properties };
+  return {
+    offset,
+    easing,
+    ...(composite && composite !== "auto" ? { composite } : {}),
+    properties,
+  };
 }
 
 function parseAnimation(raw: unknown, index: number): MotionAnimation | null {
@@ -308,21 +354,42 @@ function parseAnimation(raw: unknown, index: number): MotionAnimation | null {
         .map(parseKeyframe)
         .filter((k): k is MotionKeyframe => k !== null)
     : [];
+  const timelineType: MotionTimelineKind | undefined =
+    input.timelineType === "document" ||
+    input.timelineType === "scroll" ||
+    input.timelineType === "view" ||
+    input.timelineType === "unknown"
+      ? input.timelineType
+      : undefined;
+  const playbackRate =
+    typeof input.playbackRate === "number"
+      ? (finiteNumber(input.playbackRate, -100, 100, 1000) ?? undefined)
+      : undefined;
+  const authorId =
+    typeof input.authorId === "string" ? safeToken(input.authorId, "", 64) : "";
+  const pseudoElement =
+    typeof input.pseudoElement === "string"
+      ? safeToken(input.pseudoElement, "", 32)
+      : "";
 
   return {
-    id: safeToken(input.id, `anim-${index + 1}`, 64),
+    id: safeToken(input.id, `motion-${index + 1}`, 64),
+    ...(authorId ? { authorId } : {}),
     name: safeToken(input.name, `animation-${index + 1}`, 80),
     kind,
     targetTag,
+    ...(pseudoElement ? { pseudoElement } : {}),
     playState: safeToken(input.playState, "idle", 24),
-    durationMs: finiteNumber(input.durationMs, 0, 86_400_000) ?? 0,
-    delayMs: finiteNumber(input.delayMs, -86_400_000, 86_400_000) ?? 0,
+    durationMs: finiteNumber(input.durationMs, 0, 86_400_000, 1000) ?? 0,
+    delayMs: finiteNumber(input.delayMs, -86_400_000, 86_400_000, 1000) ?? 0,
     iterations,
     direction: safeToken(input.direction, "normal", 24),
     fillMode: safeToken(input.fillMode, "none", 24),
     easing: safeToken(input.easing, "linear", 64),
+    ...(playbackRate !== undefined ? { playbackRate } : {}),
+    ...(timelineType ? { timelineType } : {}),
     currentTimeMs: finiteNumber(input.currentTimeMs, -86_400_000, 86_400_000),
-    progress: finiteNumber(input.progress, 0, 1),
+    progress: finiteNumber(input.progress, 0, 1, 10000),
     keyframes,
   };
 }
@@ -339,8 +406,8 @@ function parseTransition(raw: unknown): MotionTransition | null {
   return {
     targetTag,
     property,
-    durationMs: finiteNumber(input.durationMs, 0, 86_400_000) ?? 0,
-    delayMs: finiteNumber(input.delayMs, -86_400_000, 86_400_000) ?? 0,
+    durationMs: finiteNumber(input.durationMs, 0, 86_400_000, 1000) ?? 0,
+    delayMs: finiteNumber(input.delayMs, -86_400_000, 86_400_000, 1000) ?? 0,
     easing: safeToken(input.easing, "ease", 64),
   };
 }
@@ -416,14 +483,28 @@ export function reconstructMotionCss(animation: MotionAnimation): string {
   const lines: string[] = [
     "/* Reconstructed CSS from observed animation timing (not original source) */",
   ];
+  if (
+    animation.timelineType === "scroll" ||
+    animation.timelineType === "view"
+  ) {
+    lines.push(
+      `/* Note: ${animation.timelineType}-driven timeline observed; duration/delay represent normalized scroll progress. */`,
+    );
+  }
+  if (animation.playbackRate !== undefined && animation.playbackRate !== 1) {
+    lines.push(`/* Note: observed playbackRate = ${animation.playbackRate} */`);
+  }
   if (animation.keyframes.length > 0) {
     lines.push(`@keyframes ${safeName} {`);
     for (const frame of animation.keyframes) {
       const pct =
         frame.offset === null
           ? "0%"
-          : `${Math.round(frame.offset * 1000) / 10}%`;
+          : `${Math.round(frame.offset * 10000) / 100}%`;
       lines.push(`  ${pct} {`);
+      if (frame.easing && frame.easing !== "linear") {
+        lines.push(`    animation-timing-function: ${frame.easing};`);
+      }
       for (const [prop, val] of Object.entries(frame.properties)) {
         lines.push(`    ${prop}: ${val};`);
       }
@@ -432,15 +513,18 @@ export function reconstructMotionCss(animation: MotionAnimation): string {
     lines.push("}");
     lines.push("");
   }
+  const selector = animation.pseudoElement
+    ? `.inspected-motion-target${animation.pseudoElement}`
+    : ".inspected-motion-target";
   if (animation.kind === "css-transition") {
-    lines.push(".inspected-motion-target {");
+    lines.push(`${selector} {`);
     lines.push(`  transition-property: ${animation.name};`);
     lines.push(`  transition-duration: ${animation.durationMs}ms;`);
     lines.push(`  transition-delay: ${animation.delayMs}ms;`);
     lines.push(`  transition-timing-function: ${animation.easing};`);
     lines.push("}");
   } else {
-    lines.push(".inspected-motion-target {");
+    lines.push(`${selector} {`);
     lines.push(`  animation-name: ${safeName};`);
     lines.push(`  animation-duration: ${animation.durationMs}ms;`);
     lines.push(`  animation-delay: ${animation.delayMs}ms;`);

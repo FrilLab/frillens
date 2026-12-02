@@ -28,6 +28,7 @@ export interface Asset extends AssetClassification {
   name: string;
   size: number | null;
   dimensions?: { width: number; height: number };
+  animated?: boolean;
   readable?: boolean;
   svgOriginal?: string;
   svgReconstructed?: string;
@@ -35,5 +36,6 @@ export interface Asset extends AssetClassification {
   status?: SvgStatus;
   diagnostic?: SvgDiagnostic;
   formatConfidence?: "inferred" | "confirmed";
+  revision?: number;
   sources: AssetSource[];
 }

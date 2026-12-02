@@ -1,11 +1,21 @@
+import { Download } from "lucide-react";
 import type {
   ModelDetails as Details,
   TextureMetadata,
 } from "../../types/model";
+import { Button } from "../ui/button";
 
 const msg = (key: string, sub?: string) => chrome.i18n.getMessage(key, sub);
 
-export function ModelDetails({ details }: { details: Details }) {
+export function ModelDetails({
+  details,
+  onDownloadPackage,
+  onDownloadEmbeddedTexture,
+}: {
+  details: Details;
+  onDownloadPackage?: () => void;
+  onDownloadEmbeddedTexture?: (imageIndex: number) => void;
+}) {
   const fields = [
     ["modelVersion", details.version],
     ["modelScenes", details.scenes],
@@ -21,6 +31,34 @@ export function ModelDetails({ details }: { details: Details }) {
 
   return (
     <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="text-muted">
+          {msg("modelValidationLabel")}:{" "}
+          <strong className="font-medium text-foreground">
+            {msg(`modelValidation_${details.validationCoverage}`)}
+          </strong>
+        </span>
+        {onDownloadPackage && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={!details.packageReady}
+            title={
+              details.packageReady
+                ? msg("modelDownloadPackage")
+                : msg("modelPackageIncomplete")
+            }
+            onClick={onDownloadPackage}
+          >
+            <Download size={14} aria-hidden="true" />
+            {msg("modelDownloadPackage")}
+          </Button>
+        )}
+      </div>
+      {!details.packageReady && details.dependencies.length > 0 && (
+        <p className="text-xs text-muted">{msg("modelPackageIncomplete")}</p>
+      )}
       {details.generator && (
         <p className="break-all text-xs text-muted">
           {msg("modelGenerator")}: {details.generator}
@@ -66,6 +104,53 @@ export function ModelDetails({ details }: { details: Details }) {
           </p>
         </div>
       )}
+      {details.dependencies.length > 0 && (
+        <div className="space-y-1">
+          <h4 className="text-xs font-medium">{msg("modelDependencies")}</h4>
+          <ul className="space-y-1 text-xs">
+            {details.dependencies.map((dep) => (
+              <li key={dep.id} className="break-all text-muted">
+                {dep.role} #{dep.index + 1} · {msg(`dep_${dep.status}`)}
+                {dep.uri && ` · ${dep.uri}`}
+                {dep.matchedAsset && ` → ${dep.matchedAsset}`}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {details.embeddedTextures.length > 0 && (
+        <div className="space-y-1">
+          <h4 className="text-xs font-medium">
+            {msg("modelEmbeddedTextures")}
+          </h4>
+          <ul className="space-y-1 text-xs">
+            {details.embeddedTextures.map((tex) => (
+              <li
+                key={tex.index}
+                className="flex flex-wrap items-center justify-between gap-2"
+              >
+                <span className="break-all text-muted">
+                  {tex.name} · {tex.mimeType}
+                  {tex.width && tex.height
+                    ? ` · ${tex.width}×${tex.height}`
+                    : ""}
+                </span>
+                {onDownloadEmbeddedTexture && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onDownloadEmbeddedTexture(tex.index)}
+                  >
+                    <Download size={12} aria-hidden="true" />
+                    {msg("downloadAsset")}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <h4 className="text-xs font-medium">{msg("textureReferences")}</h4>
       {details.references.length === 0 ? (
         <p className="text-xs text-muted">{msg("noTextureReferences")}</p>
@@ -104,6 +189,13 @@ export function TextureDetails({ texture }: { texture: TextureMetadata }) {
 
   return (
     <div className="space-y-2">
+      <p className="text-xs text-muted">
+        {msg("modelValidationLabel")}:{" "}
+        <strong className="font-medium text-foreground">
+          {msg(`textureValidation_${texture.validationStatus}`)}
+        </strong>
+        {texture.orientation ? ` · ${texture.orientation}` : ""}
+      </p>
       <dl className="grid grid-cols-2 gap-1 text-xs">
         {fields.map(([label, value]) => (
           <div

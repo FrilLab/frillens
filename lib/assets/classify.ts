@@ -7,8 +7,12 @@ export function classifyAssetMimeType(
 
   switch (mimeType) {
     case "image/png":
+    case "image/x-png":
       return { format: "png", category: "image" };
+    case "image/apng":
+      return { format: "png", category: "animation" };
     case "image/jpeg":
+    case "image/pjpeg":
       return { format: "jpeg", category: "image" };
     case "image/webp":
       return { format: "webp", category: "image" };

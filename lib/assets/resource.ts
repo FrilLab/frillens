@@ -3,9 +3,16 @@ import { classifyAssetMimeType } from "./classify";
 
 export const MAX_ASSETS = 200;
 export const MAX_ASSET_BYTES = 5 * 1024 * 1024;
+export const MAX_MODEL_BYTES = 16 * 1024 * 1024;
 export const MAX_SESSION_MS = 10 * 60 * 1000;
 
-const AMBIGUOUS_SVG_MIMES = new Set([
+export function maxBytesForFormat(format: Asset["format"]): number {
+  return format === "glb" || format === "gltf"
+    ? MAX_MODEL_BYTES
+    : MAX_ASSET_BYTES;
+}
+
+const AMBIGUOUS_IMAGE_MIMES = new Set([
   "",
   "text/plain",
   "application/xml",
@@ -14,10 +21,36 @@ const AMBIGUOUS_SVG_MIMES = new Set([
   "image/svg",
 ]);
 
+const RESERVED_WINDOWS_STEMS = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
+
+const EXT_CLASSIFICATION: Record<string, AssetClassification> = {
+  png: { format: "png", category: "image" },
+  apng: { format: "png", category: "animation" },
+  jpg: { format: "jpeg", category: "image" },
+  jpeg: { format: "jpeg", category: "image" },
+  webp: { format: "webp", category: "image" },
+  avif: { format: "avif", category: "image" },
+  gif: { format: "gif", category: "animation" },
+  svg: { format: "svg", category: "vector" },
+  ktx2: { format: "ktx2", category: "image" },
+  hdr: { format: "hdr", category: "image" },
+  glb: { format: "glb", category: "model" },
+  gltf: { format: "gltf", category: "model" },
+};
+
+export interface NetworkBinaryBuffer {
+  url: string;
+  name: string;
+  size: number | null;
+  startedAt: number;
+  read: (callback: (content: string, encoding: string) => void) => void;
+}
+
 export interface NetworkImage extends AssetClassification {
   url: string;
   name: string;
   size: number | null;
+  status: number;
   startedAt: number;
   formatConfidence?: "inferred" | "confirmed";
   read: (callback: (content: string, encoding: string) => void) => void;
@@ -29,21 +62,39 @@ function record(value: unknown): Record<string, unknown> {
     : {};
 }
 
-export function assetFilename(url: URL, format: Asset["format"]): string {
-  const last = url.pathname.split("/").pop() || "image";
-  let decoded = last;
+export function sanitizeLeafFilename(raw: string, fallback = "image"): string {
+  const leaf = raw.split(/[\\/]/).pop() || fallback;
+  let decoded = leaf;
   try {
-    decoded = decodeURIComponent(last);
+    decoded = decodeURIComponent(leaf);
   } catch {}
-  const safe =
-    decoded.replace(/[^a-zA-Z0-9._-]/g, "_").replace(/^\.+/, "") || "image";
-  if (format === "unknown") return safe.slice(0, 100);
+  let safe =
+    decoded.replace(/[^a-zA-Z0-9._-]/g, "_").replace(/^\.+/, "") || fallback;
+  const dot = safe.lastIndexOf(".");
+  const stem = dot > 0 ? safe.slice(0, dot) : safe;
+  const ext = dot > 0 ? safe.slice(dot) : "";
+  if (RESERVED_WINDOWS_STEMS.test(stem)) {
+    safe = `_${stem}${ext}`;
+  }
+  return safe.slice(0, 100);
+}
+
+export function assetFilename(url: URL, format: Asset["format"]): string {
+  const safe = sanitizeLeafFilename(url.pathname.split("/").pop() || "image");
+  if (format === "unknown") return safe;
   const extension = safe.match(/\.([^.]+)$/)?.[1]?.toLowerCase();
   const matches =
-    extension === format || (format === "jpeg" && extension === "jpg");
+    extension === format ||
+    (format === "jpeg" && extension === "jpg") ||
+    (format === "png" && extension === "apng");
   if (matches && safe.length <= 100) return safe;
   const stem = (safe.replace(/\.[^.]*$/, "") || "image").slice(0, 80);
-  return `${stem}.${format === "jpeg" ? "jpg" : format}`;
+  return `${RESERVED_WINDOWS_STEMS.test(stem) ? `_${stem}` : stem}.${format === "jpeg" ? "jpg" : format}`;
+}
+
+export function isAmbiguousImageMime(mimeType: string): boolean {
+  const rawMime = mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  return AMBIGUOUS_IMAGE_MIMES.has(rawMime);
 }
 
 export function networkImage(value: unknown): NetworkImage | null {
@@ -57,8 +108,8 @@ export function networkImage(value: unknown): NetworkImage | null {
     typeof request.url !== "string" ||
     request.url.length > 8192 ||
     typeof response.status !== "number" ||
-    response.status < 200 ||
-    response.status >= 300 ||
+    ((response.status < 200 || response.status >= 300) &&
+      response.status !== 304) ||
     response.status === 206 ||
     typeof content.mimeType !== "string" ||
     typeof entry.getContent !== "function"
@@ -86,9 +137,12 @@ export function networkImage(value: unknown): NetworkImage | null {
   let classification = classifyAssetMimeType(content.mimeType);
   let formatConfidence: "inferred" | "confirmed" = "confirmed";
 
-  if (!classification && AMBIGUOUS_SVG_MIMES.has(rawMime)) {
-    const ext = url.pathname.split(".").pop()?.toLowerCase();
-    if (ext === "svg" || rawMime === "image/svg") {
+  if (!classification && AMBIGUOUS_IMAGE_MIMES.has(rawMime)) {
+    const ext = url.pathname.split(".").pop()?.toLowerCase() ?? "";
+    if (Object.hasOwn(EXT_CLASSIFICATION, ext)) {
+      classification = EXT_CLASSIFICATION[ext] ?? null;
+      formatConfidence = "inferred";
+    } else if (rawMime === "image/svg") {
       classification = { format: "svg", category: "vector" };
       formatConfidence = "inferred";
     }
@@ -114,17 +168,148 @@ export function networkImage(value: unknown): NetworkImage | null {
     url: url.href,
     name: assetFilename(url, classification.format),
     size,
+    status: response.status,
     startedAt,
     formatConfidence,
     read: (entry.getContent as NetworkImage["read"]).bind(value),
   };
 }
 
+export function networkAmbiguousCandidate(value: unknown): NetworkImage | null {
+  const entry = record(value);
+  const request = record(entry.request);
+  const response = record(entry.response);
+  const content = record(response.content);
+
+  if (
+    request.method !== "GET" ||
+    typeof request.url !== "string" ||
+    request.url.length > 8192 ||
+    typeof response.status !== "number" ||
+    ((response.status < 200 || response.status >= 300) &&
+      response.status !== 304) ||
+    response.status === 206 ||
+    typeof content.mimeType !== "string" ||
+    typeof entry.getContent !== "function"
+  ) {
+    return null;
+  }
+  if (!isAmbiguousImageMime(content.mimeType)) return null;
+
+  let url: URL;
+  try {
+    url = new URL(request.url);
+  } catch {
+    return null;
+  }
+  if (
+    !["https:", "https:".slice(0, 5), "http:"].includes(url.protocol) ||
+    url.username ||
+    url.password
+  ) {
+    return null;
+  }
+  url.hash = "";
+  const size =
+    typeof content.size === "number" &&
+    Number.isSafeInteger(content.size) &&
+    content.size > 0
+      ? content.size
+      : null;
+  const startedAt =
+    typeof entry.startedDateTime === "string"
+      ? Date.parse(entry.startedDateTime)
+      : Number.NaN;
+  if (!Number.isFinite(startedAt)) return null;
+
+  return {
+    format: "unknown",
+    category: "image",
+    url: url.href,
+    name: assetFilename(url, "unknown"),
+    size,
+    status: response.status,
+    startedAt,
+    formatConfidence: "inferred",
+    read: (entry.getContent as NetworkImage["read"]).bind(value),
+  };
+}
+
+export function networkBinaryBufferCandidate(
+  value: unknown,
+): NetworkBinaryBuffer | null {
+  const entry = record(value);
+  const request = record(entry.request);
+  const response = record(entry.response);
+  const content = record(response.content);
+
+  if (
+    request.method !== "GET" ||
+    typeof request.url !== "string" ||
+    request.url.length > 8192 ||
+    typeof response.status !== "number" ||
+    ((response.status < 200 || response.status >= 300) &&
+      response.status !== 304) ||
+    response.status === 206 ||
+    typeof content.mimeType !== "string" ||
+    typeof entry.getContent !== "function"
+  ) {
+    return null;
+  }
+
+  const rawMime = content.mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  if (
+    rawMime !== "" &&
+    rawMime !== "application/octet-stream" &&
+    rawMime !== "application/binary" &&
+    rawMime !== "binary/octet-stream"
+  ) {
+    return null;
+  }
+
+  let url: URL;
+  try {
+    url = new URL(request.url);
+  } catch {
+    return null;
+  }
+  if (
+    !["https:", "http:"].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    !url.pathname.toLowerCase().endsWith(".bin")
+  ) {
+    return null;
+  }
+  url.hash = "";
+  const size =
+    typeof content.size === "number" &&
+    Number.isSafeInteger(content.size) &&
+    content.size > 0
+      ? content.size
+      : null;
+  if (size !== null && size > MAX_MODEL_BYTES) return null;
+  const startedAt =
+    typeof entry.startedDateTime === "string"
+      ? Date.parse(entry.startedDateTime)
+      : Number.NaN;
+  if (!Number.isFinite(startedAt)) return null;
+
+  return {
+    url: url.href,
+    name: sanitizeLeafFilename(url.pathname.split("/").pop() || "buffer.bin"),
+    size,
+    startedAt,
+    read: (entry.getContent as NetworkBinaryBuffer["read"]).bind(value),
+  };
+}
+
 export function canReadAsset(
-  asset: Pick<Asset, "size"> & Partial<Pick<Asset, "readable">>,
+  asset: Pick<Asset, "size"> & Partial<Pick<Asset, "readable" | "format">>,
 ): boolean {
+  const limit = maxBytesForFormat(asset.format ?? "unknown");
   return (
     asset.readable ??
-    (asset.size !== null && asset.size > 0 && asset.size <= MAX_ASSET_BYTES)
+    (asset.size !== null && asset.size > 0 && asset.size <= limit)
   );
 }

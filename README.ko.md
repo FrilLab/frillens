@@ -19,7 +19,7 @@ Node.js 22 (22.12 이상), pnpm 12.21.0을 사용합니다. `pnpm install --froz
 
 ## 인스펙터 기능
 
-에셋 탐색(Data/Blob, 최대 20개·25 MiB ZIP 저장, GLB/glTF 구조 및 KTX2/HDR 텍스처 메타데이터), 요소 분석(계산된 CSS, CSS 변수, 상속 스타일, HTML/CSS 재구성 및 복사/저장), 모션 인스펙터(CSS/WAAPI 타임라인 및 이징 곡선), 셰이더 인스펙터(GLSL/WGSL 및 명시적·복구 가능한 런타임 훅), GPU 인스펙터(Canvas 2D/WebGL/WebGL2/WebGPU 읽기 전용 스캔, rAF 주기 및 명시적 드로우 카운터 캡처)를 제공합니다. 모델 렌더링 및 원본 컴포넌트 복원은 지원하지 않으며 호스트 권한은 사용하지 않습니다. `pnpm fixture`로 [브라우저 검증](docs/ASSET_TESTING.md)을 실행할 수 있습니다.
+에셋 탐색(Data/Blob, 최대 20개·25 MiB ZIP 및 검증 완료된 glTF 오프라인 패키지 ZIP, 16 MiB GLB/glTF 구조 검증·내장 텍스처 추출 및 KTX2/HDR 페이로드 검증, 오픈 Shadow DOM·동일 출처 iframe 탐색), 요소 분석(확장된 CSS, CSS 변수, 상속 스타일, HTML/CSS 재구성 및 복사/저장), 모션 인스펙터(CSS/WAAPI 타임라인 및 이징 곡선; GSAP/rAF 미지원 명시), 셰이더 인스펙터(GLSL ES/WGSL 및 트랜잭션 기반 런타임 훅), GPU 인스펙터(Canvas 2D/WebGL/WebGL2/WebGPU 읽기 전용 스캔, rAF 주기 및 실시간 드로우/컴퓨트 카운터 캡처)를 제공합니다. 모델 렌더링 및 원본 컴포넌트 복원은 지원하지 않으며 호스트 권한은 사용하지 않습니다. `pnpm fixture` 또는 `pnpm test:e2e`로 [브라우저 검증](docs/ASSET_TESTING.md)을 실행할 수 있습니다.
 
 ### 빠른 이미지 탐색
 
