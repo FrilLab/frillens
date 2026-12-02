@@ -42,6 +42,7 @@ import { isRasterFormat } from "./signatures";
 import { resolveInlineSvgs } from "./svg/resolver";
 import { SVG_VISUAL_PROPERTIES } from "./svg/styles";
 import {
+  SVG_BUDGETS,
   type SvgDiagnostic,
   type SvgPipelineResult,
   SvgStageError,
@@ -66,6 +67,7 @@ export interface PopupSession {
   ) => Promise<{ host: string; supported: boolean }>;
   permissionOrigin: (asset: Asset) => string | null;
   previewSource: (asset: Asset) => string | null;
+  reportDimensions: (id: number, width: number, height: number) => void;
   canDownloadOriginal: (asset: Asset) => boolean;
   downloadOriginal: (asset: Asset) => Promise<number>;
   budgetSnapshot?: () => ReturnType<SessionResourceBudget["snapshot"]>;
@@ -312,6 +314,9 @@ export function createPopupSession(
             ...(item.dimensions && !existing.dimensions
               ? { dimensions: item.dimensions }
               : {}),
+            ...(item.observedSize && !existing.observedSize
+              ? { observedSize: item.observedSize }
+              : {}),
             sources: mergeSources(existing, itemSources),
           });
           continue;
@@ -332,6 +337,7 @@ export function createPopupSession(
             ? { formatConfidence: "inferred" as const }
             : {}),
           size: null,
+          ...(item.observedSize ? { observedSize: item.observedSize } : {}),
           ...(item.dimensions ? { dimensions: item.dimensions } : {}),
           readable: sameOrigin || external,
           sources: itemSources,
@@ -869,6 +875,24 @@ export function createPopupSession(
     return svg ?? null;
   }
 
+  function reportDimensions(id: number, width: number, height: number) {
+    const asset = assets.get(id);
+    if (
+      !state.scanned ||
+      !asset ||
+      asset.dimensions ||
+      !Number.isSafeInteger(width) ||
+      !Number.isSafeInteger(height) ||
+      width <= 0 ||
+      height <= 0 ||
+      width * height > SVG_BUDGETS.maxDecodedPixels
+    ) {
+      return;
+    }
+    assets.set(id, { ...asset, dimensions: { width, height } });
+    emit({ assets: [...assets.values()] });
+  }
+
   function previewSource(asset: Asset): string | null {
     const entry = observedHttp.get(asset.id);
     // Network-only records are not replayed automatically for thumbnails.
@@ -935,6 +959,7 @@ export function createPopupSession(
         ? (permissionOrigins.get(asset.id) ?? null)
         : null,
     previewSource,
+    reportDimensions,
     canDownloadOriginal,
     downloadOriginal,
     budgetSnapshot: () => budget.snapshot(),

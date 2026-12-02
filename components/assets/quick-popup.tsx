@@ -14,6 +14,7 @@ import {
   prepareAssetExport,
   saveBlobUrl,
 } from "../../lib/assets/export";
+import { displayAssetSize, formatAssetBytes } from "../../lib/assets/metadata";
 import { watchImageDownload } from "../../lib/assets/native-download";
 import {
   createPopupSession,
@@ -59,14 +60,16 @@ const filters: { key: QuickFilter; label: string }[] = [
 
 const msg = (key: string, sub?: string) => chrome.i18n.getMessage(key, sub);
 
-function sizeLabel(size: number | null) {
-  if (size === null) return msg("sizeUnknown");
-  return new Intl.NumberFormat(chrome.i18n.getUILanguage(), {
-    style: "unit",
-    unit: "kilobyte",
-    unitDisplay: "short",
-    maximumFractionDigits: 1,
-  }).format(size / 1024);
+function assetMetadata(asset: Asset, dimensions?: string) {
+  const format = asset.format === "unknown" ? "—" : asset.format.toUpperCase();
+  const pixels =
+    dimensions ||
+    (asset.dimensions
+      ? `${asset.dimensions.width} × ${asset.dimensions.height}`
+      : "");
+  const size = displayAssetSize(asset);
+  const bytes = size === null ? "—" : formatAssetBytes(size);
+  return `${format} · ${pixels ? `${pixels} px` : "—"} · ${bytes}`;
 }
 
 export function QuickAssetExplorer({
@@ -305,6 +308,12 @@ export function QuickAssetExplorer({
     [readAsset],
   );
 
+  const reportDimensions = useCallback(
+    (id: number, width: number, height: number) =>
+      session.current?.reportDimensions(id, width, height),
+    [],
+  );
+
   const inspectSvg = useCallback(
     (asset: Asset) =>
       session.current?.inspectSvg(asset) ?? Promise.resolve(null),
@@ -521,7 +530,9 @@ export function QuickAssetExplorer({
         : selected?.svgReconstructed
           ? "downloadReconstructedSvg"
           : "downloadAsset",
-    ) || msg("downloadAsset") || "Download";
+    ) ||
+    msg("downloadAsset") ||
+    "Download";
   const pngLabel = msg("downloadSvgPng") || "Save PNG snapshot";
   const closeLabel = msg("closeAssetDetail") || "Close details";
   const canDownloadOriginal =
@@ -749,11 +760,13 @@ export function QuickAssetExplorer({
                         <QuickAssetThumbnail
                           asset={asset}
                           read={readThumbnail}
+                          onDimensions={reportDimensions}
                           source={
                             enabled
                               ? asset.category === "video"
                                 ? null
-                                : (session.current?.previewSource(asset) ?? null)
+                                : (session.current?.previewSource(asset) ??
+                                  null)
                               : null
                           }
                         />
@@ -763,16 +776,11 @@ export function QuickAssetExplorer({
                         >
                           {asset.name}
                         </span>
-                        <span className="w-full truncate text-[11px] text-muted">
-                          {asset.format === "unknown"
-                            ? msg("filterImage")
-                            : asset.format.toUpperCase()}
-                          {asset.dimensions
-                            ? ` · ${asset.dimensions.width}×${asset.dimensions.height}`
-                            : ""}
-                          {asset.size !== null
-                            ? ` · ${sizeLabel(asset.size)}`
-                            : ""}
+                        <span
+                          className="w-full break-words text-[11px] text-muted"
+                          title={assetMetadata(asset)}
+                        >
+                          {assetMetadata(asset)}
                         </span>
                       </button>
                     </li>
@@ -788,11 +796,8 @@ export function QuickAssetExplorer({
                 <span className="truncate font-medium" title={selected.name}>
                   {selected.name}
                 </span>
-                <span className="shrink-0 text-[11px] text-muted">
-                  {selected.size !== null ? sizeLabel(selected.size) : ""}
-                  {dimensions
-                    ? `${selected.size !== null ? " · " : ""}${dimensions}`
-                    : ""}
+                <span className="min-w-0 text-right text-[11px] text-muted">
+                  {assetMetadata(selected, dimensions)}
                 </span>
                 <Button
                   type="button"
@@ -888,7 +893,14 @@ export function QuickAssetExplorer({
                         else setPreviewError("statusRenderingFailed");
                         return;
                       }
-                      setDimensions(`${img.naturalWidth} × ${img.naturalHeight}`);
+                      reportDimensions(
+                        selected.id,
+                        img.naturalWidth,
+                        img.naturalHeight,
+                      );
+                      setDimensions(
+                        `${img.naturalWidth} × ${img.naturalHeight}`,
+                      );
                     }}
                     onError={() => {
                       if (!preview) setNativeFailed(true);
@@ -960,7 +972,9 @@ export function QuickAssetExplorer({
                       value={svgCode}
                       rows={4}
                       aria-label={msg(
-                        selected.svgOriginal ? "svgResolvedSource" : "svgSource",
+                        selected.svgOriginal
+                          ? "svgResolvedSource"
+                          : "svgSource",
                       )}
                       className="w-full rounded-md border border-input bg-background p-1.5 font-mono text-[11px]"
                     />
@@ -987,13 +1001,19 @@ export function QuickAssetExplorer({
                     variant="outline"
                     className="h-auto min-h-7 whitespace-normal"
                     disabled={
-                      !canReadAsset(selected) || downloadBusy || exportRestricted
+                      !canReadAsset(selected) ||
+                      downloadBusy ||
+                      exportRestricted
                     }
                     onClick={() => void downloadSelected()}
                     aria-label={downloadLabel}
                     title={downloadLabel}
                   >
-                    <Download size={13} className="shrink-0" aria-hidden="true" />
+                    <Download
+                      size={13}
+                      className="shrink-0"
+                      aria-hidden="true"
+                    />
                     {downloadLabel}
                   </Button>
                   {preview &&
@@ -1023,8 +1043,13 @@ export function QuickAssetExplorer({
                       disabled={downloadBusy}
                       onClick={() => void downloadOriginal()}
                     >
-                      <Download size={13} className="shrink-0" aria-hidden="true" />
-                      {msg("popupDownloadOriginal") || "Download original (unverified)"}
+                      <Download
+                        size={13}
+                        className="shrink-0"
+                        aria-hidden="true"
+                      />
+                      {msg("popupDownloadOriginal") ||
+                        "Download original (unverified)"}
                     </Button>
                   )}
                 </div>

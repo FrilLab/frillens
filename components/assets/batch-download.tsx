@@ -6,6 +6,7 @@ import {
   buildBatchZip,
 } from "../../lib/assets/batch";
 import { assertExportable, saveBlobUrl } from "../../lib/assets/export";
+import { selectedAssetBytes } from "../../lib/assets/metadata";
 import type { SvgPipelineResult } from "../../lib/assets/svg/types";
 import { MAX_BATCH_FILES } from "../../lib/assets/zip";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
@@ -47,6 +48,14 @@ export function BatchDownload({
   const hiddenCount = selected.filter(
     (asset) => !visible.some((item) => item.id === asset.id),
   ).length;
+
+  const capacity = Math.min(
+    MAX_BATCH_FILES,
+    Math.max(visible.length, selected.length),
+  );
+  const selectionLabel = msg("batchSelected", [
+    `${selected.length}/${capacity}`,
+  ]);
 
   const skipped = new Map<string, { failure: BatchFailure; count: number }>();
   for (const failure of failures) {
@@ -124,7 +133,10 @@ export function BatchDownload({
   return (
     <div className="space-y-1 border-b border-border pb-2">
       <div className="flex items-center gap-2">
-        <label className="mr-auto flex items-center gap-1.5 text-xs text-muted">
+        <label
+          className="mr-auto flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted"
+          title={msg("batchLimit")}
+        >
           <input
             ref={checkbox}
             type="checkbox"
@@ -137,7 +149,8 @@ export function BatchDownload({
               onSelect(event.target.checked ? ids : []);
             }}
           />
-          {msg("batchSelected", [String(selected.length)])}
+          {selectionLabel}
+          {selected.length > 0 && ` · ${selectedAssetBytes(selected)}`}
           {hiddenCount > 0
             ? ` (${msg("batchHidden", [String(hiddenCount)])})`
             : ""}
@@ -186,7 +199,7 @@ export function BatchDownload({
           </ul>
         </details>
       )}
-      {(status || (!compact && busy) || visible.length > MAX_BATCH_FILES) && (
+      {(status || (!compact && (busy || visible.length > MAX_BATCH_FILES))) && (
         <p role="status" className="text-xs text-muted">
           {status || (busy ? msg("batchPreparing") : msg("batchLimit"))}
         </p>

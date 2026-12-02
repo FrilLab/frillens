@@ -39,6 +39,7 @@ export function collectDocumentAssets(
     url: string;
     source: "dom" | "background";
     sources?: ("dom" | "background")[];
+    observedSize?: number;
     dimensions?: { width: number; height: number };
   }[] = [];
   const media: {
@@ -514,7 +515,8 @@ export function collectDocumentAssets(
   scanRoot(root, document, 0);
   // Resource Timing provides URL metadata only. "img" is the only initiator
   // that proves image usage without guessing from arbitrary fetch requests.
-  for (const entry of performance.getEntriesByType("resource").slice(-200)) {
+  const resourceEntries = performance.getEntriesByType("resource").slice(-200);
+  for (const entry of resourceEntries) {
     if ((entry as PerformanceResourceTiming).initiatorType === "img") {
       add(entry.name, "dom", document.baseURI);
     }
@@ -534,6 +536,19 @@ export function collectDocumentAssets(
         if (typeof url === "string") add(url, "dom", document.baseURI);
       }
     }
+  }
+  // Only attach timing metadata to discovered URLs; zero can mean withheld.
+  for (const entry of resourceEntries) {
+    const size = (entry as PerformanceResourceTiming).decodedBodySize;
+    if (!Number.isSafeInteger(size) || size <= 0) continue;
+    try {
+      const url = new URL(entry.name);
+      url.hash = "";
+      const index = urlIndex.get(url.href);
+      if (index === undefined) continue;
+      const item = urls[index];
+      if (item) item.observedSize = size;
+    } catch {}
   }
   return {
     urls,
@@ -567,6 +582,7 @@ export interface DomImage {
   sources?: ("dom" | "background")[];
   classification: AssetClassification | null;
   name: string;
+  observedSize?: number;
   dimensions?: { width: number; height: number };
 }
 
@@ -634,6 +650,7 @@ export function parseDomImage(value: unknown): DomImage | null {
     Object.hasOwn(extensions, extension) ? (extensions[extension] ?? "") : "",
   );
   const dimensions = parseDimensions(item.dimensions);
+  const observedSize = item.observedSize;
   const sources = Array.isArray(item.sources)
     ? item.sources.filter(
         (s): s is "dom" | "background" => s === "dom" || s === "background",
@@ -645,6 +662,12 @@ export function parseDomImage(value: unknown): DomImage | null {
     ...(sources && sources.length > 0 ? { sources } : {}),
     classification,
     name: classification ? assetFilename(url, classification.format) : "",
+    ...(typeof observedSize === "number" &&
+    Number.isSafeInteger(observedSize) &&
+    observedSize > 0 &&
+    observedSize <= 1024 * 1024 * 1024
+      ? { observedSize }
+      : {}),
     ...(dimensions ? { dimensions } : {}),
   };
 }

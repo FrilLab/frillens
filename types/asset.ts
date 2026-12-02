@@ -64,6 +64,8 @@ export interface Asset extends AssetClassification {
   id: number;
   name: string;
   size: number | null;
+  /** Advisory decoded body size of an already observed resource. */
+  observedSize?: number;
   dimensions?: { width: number; height: number };
   animated?: boolean;
   mediaStatus?: MediaStatus;
