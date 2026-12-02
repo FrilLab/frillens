@@ -10,6 +10,9 @@ import { SVG_VISUAL_PROPERTIES } from "../lib/assets/svg/styles";
 import { safeZipName } from "../lib/assets/zip";
 import type { Asset } from "../types/asset";
 
+const DOCUMENT_INFO_QUERY =
+  "({ timeOrigin: performance.timeOrigin, origin: location.origin })";
+
 const PNG_1X1_B64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const PNG_2X2_B64 =
@@ -86,7 +89,7 @@ describe("Phase 3: Network candidate discovery & revision refresh (#37)", () => 
     let assets: Asset[] = [];
     const evalMock = vi.fn(
       (expr: string, cb: (r: unknown, e: unknown) => void) => {
-        if (expr.includes("timeOrigin")) {
+        if (expr === DOCUMENT_INFO_QUERY) {
           cb({ timeOrigin: 1000, origin: "https://example.test" }, undefined);
         } else {
           cb(

@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createInspectionSession } from "../lib/assets/devtools";
 import type { Asset } from "../types/asset";
 
+const DOCUMENT_INFO_QUERY =
+  "({ timeOrigin: performance.timeOrigin, origin: location.origin })";
+
 describe("DevTools asset inspection session", () => {
   const reqListeners = new Set<(entry: unknown) => void>();
   const navListeners = new Set<(url: string) => void>();
@@ -54,7 +57,7 @@ describe("DevTools asset inspection session", () => {
 
     evalMock.mockImplementation(
       (expr: string, cb: (r: unknown, e: unknown) => void) => {
-        if (expr.includes("timeOrigin")) {
+        if (expr === DOCUMENT_INFO_QUERY) {
           cb({ timeOrigin, origin: "https://example.test" }, undefined);
         } else {
           cb(
@@ -129,7 +132,7 @@ describe("DevTools asset inspection session", () => {
     const timeOrigin = 1_700_000_000_000;
     evalMock.mockImplementation(
       (expr: string, cb: (r: unknown, e: unknown) => void) => {
-        if (expr.includes("timeOrigin")) {
+        if (expr === DOCUMENT_INFO_QUERY) {
           cb({ timeOrigin, origin: "https://example.test" }, undefined);
         } else {
           cb({ urls: [], svgs: [] }, undefined);
@@ -203,7 +206,7 @@ describe("DevTools asset inspection session", () => {
     let scanCalls = 0;
     evalMock.mockImplementation(
       (expr: string, cb: (r: unknown, e: unknown) => void) => {
-        if (expr.includes("timeOrigin")) {
+        if (expr === DOCUMENT_INFO_QUERY) {
           cb({ timeOrigin, origin: "https://example.test" }, undefined);
         } else {
           scanCalls += 1;
@@ -239,7 +242,7 @@ describe("DevTools asset inspection session", () => {
     evalMock.mockImplementation(
       (expr: string, cb: (r: unknown, e: unknown) => void) => {
         cb(
-          expr.includes("timeOrigin")
+          expr === DOCUMENT_INFO_QUERY
             ? { timeOrigin, origin: "https://example.test" }
             : { urls: [], svgs: [] },
           undefined,
@@ -299,7 +302,7 @@ describe("DevTools asset inspection session", () => {
     evalMock.mockImplementation(
       (expr: string, cb: (r: unknown, e: unknown) => void) => {
         cb(
-          expr.includes("timeOrigin")
+          expr === DOCUMENT_INFO_QUERY
             ? { timeOrigin, origin: "https://example.test" }
             : { urls: [], svgs: [] },
           undefined,
