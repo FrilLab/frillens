@@ -32,8 +32,8 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
 import {
-  AssetThumbnail,
   previewErrorKey,
+  QuickAssetThumbnail,
   statusMessageKey,
 } from "./asset-thumbnail";
 import { BatchDownload } from "./batch-download";
@@ -87,6 +87,11 @@ export function QuickPopup() {
   const [dimensions, setDimensions] = useState("");
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
+  const [nativeFailed, setNativeFailed] = useState(false);
+  const [downloadBusy, setDownloadBusy] = useState(false);
+  const [downloadStatus, setDownloadStatus] = useState("");
+  const [permissionBusy, setPermissionBusy] = useState(false);
+  const [permissionDenied, setPermissionDenied] = useState(false);
   const [exportRestricted, setExportRestricted] = useState(false);
 
   const session = useRef<PopupSession | null>(null);
@@ -110,6 +115,9 @@ export function QuickPopup() {
     setDimensions("");
     setPreviewLoading(false);
     setPreviewError("");
+    setNativeFailed(false);
+    setDownloadStatus("");
+    setPermissionDenied(false);
     setExportRestricted(false);
   }
 
@@ -133,6 +141,8 @@ export function QuickPopup() {
         setDimensions("");
         setPreviewLoading(false);
         setPreviewError("");
+        setNativeFailed(false);
+        setDownloadStatus("");
         setExportRestricted(false);
       }
     });
@@ -322,6 +332,8 @@ export function QuickPopup() {
     setSvgCopied(false);
     setDimensions("");
     setPreviewError("");
+    setNativeFailed(false);
+    setDownloadStatus("");
     setPreviewLoading(false);
     setExportRestricted(false);
     if (!canReadAsset(asset) || !session.current) return;
@@ -352,14 +364,36 @@ export function QuickPopup() {
     }
   }
 
+  async function allowSelectedHost() {
+    const instance = session.current;
+    const origin = selected && instance?.permissionOrigin(selected);
+    if (!origin || permissionBusy || !enabled) return;
+    setPermissionBusy(true);
+    setPermissionDenied(false);
+    try {
+      // Called directly from a user gesture, before any asynchronous work.
+      const granted = await chrome.permissions.request({ origins: [origin] });
+      if (granted && session.current === instance) await runInspect();
+      else if (!granted) setPermissionDenied(true);
+    } catch {
+      setPermissionDenied(true);
+    } finally {
+      setPermissionBusy(false);
+    }
+  }
+
   async function downloadSelected() {
-    if (!selected || !preview || previewError || !dimensions) return;
+    if (!selected || !canReadAsset(selected) || downloadBusy) return;
+    setDownloadBusy(true);
+    setDownloadStatus("");
+    const current = revision.current;
     try {
       const prepared = await prepareAssetExport(
         selected,
         readAsset,
         inspectSvg,
       );
+      if (current !== revision.current) return;
       const url = urlsRef.current.create(prepared.blob);
       try {
         saveBlobUrl(url, prepared.filename || downloadName || selected.name);
@@ -367,7 +401,31 @@ export function QuickPopup() {
         urlsRef.current.scheduleRevoke(url, 30000);
       }
     } catch (error) {
-      setPreviewError(previewErrorKey(error));
+      if (current === revision.current) {
+        setDownloadStatus(previewErrorKey(error));
+      }
+    } finally {
+      setDownloadBusy(false);
+    }
+  }
+
+  async function downloadOriginal() {
+    const instance = session.current;
+    if (!selected || !instance || !enabled || downloadBusy) return;
+    const current = revision.current;
+    setDownloadBusy(true);
+    setDownloadStatus("");
+    try {
+      await instance.downloadOriginal(selected);
+      if (current === revision.current) {
+        setDownloadStatus("popupOriginalDownloadStarted");
+      }
+    } catch {
+      if (current === revision.current) {
+        setDownloadStatus("popupOriginalDownloadFailed");
+      }
+    } finally {
+      setDownloadBusy(false);
     }
   }
 
@@ -387,6 +445,14 @@ export function QuickPopup() {
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
   );
+
+  const nativeSource =
+    selected && enabled && !nativeFailed
+      ? session.current?.previewSource(selected)
+      : null;
+  const displayPreview = preview || nativeSource;
+  const canDownloadOriginal =
+    selected && enabled && session.current?.canDownloadOriginal(selected);
 
   return (
     <main className="w-[400px] max-h-[580px] overflow-y-auto space-y-2.5 p-3">
@@ -626,7 +692,15 @@ export function QuickPopup() {
                           : "border-border hover:bg-accent"
                       }`}
                     >
-                      <AssetThumbnail asset={asset} read={readAsset} />
+                      <QuickAssetThumbnail
+                        asset={asset}
+                        read={readAsset}
+                        source={
+                          enabled
+                            ? (session.current?.previewSource(asset) ?? null)
+                            : null
+                        }
+                      />
                       <span
                         className="w-full truncate font-medium"
                         title={asset.name}
@@ -687,9 +761,34 @@ export function QuickPopup() {
                 </p>
               )}
 
-              {preview && !previewError && (
+              {selected.diagnostic?.reason === "fetch_failed_or_blocked" &&
+                session.current?.permissionOrigin(selected) && (
+                  <div className="space-y-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={permissionBusy || !enabled}
+                      onClick={() => void allowSelectedHost()}
+                    >
+                      {msg("popupAllowImageHost")}
+                    </Button>
+                    <p className="break-all text-[11px] text-muted">
+                      {session.current.permissionOrigin(selected)}
+                    </p>
+                    {permissionDenied && (
+                      <p role="status" className="text-xs text-muted">
+                        {msg("popupHostPermissionDenied")}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+              {displayPreview && (
                 <img
-                  src={preview}
+                  key={displayPreview}
+                  src={displayPreview}
+                  referrerPolicy="no-referrer"
                   alt={msg("previewTitle")}
                   className={`max-h-36 w-full rounded-sm object-contain ${selected.format === "svg" ? "bg-[#a3a3a3]" : "bg-accent"}`}
                   onLoad={(event) => {
@@ -700,12 +799,16 @@ export function QuickPopup() {
                       img.naturalWidth * img.naturalHeight >
                         SVG_BUDGETS.maxDecodedPixels
                     ) {
-                      setPreviewError("statusRenderingFailed");
+                      if (!preview) setNativeFailed(true);
+                      else setPreviewError("statusRenderingFailed");
                       return;
                     }
                     setDimensions(`${img.naturalWidth} × ${img.naturalHeight}`);
                   }}
-                  onError={() => setPreviewError("statusRenderingFailed")}
+                  onError={() => {
+                    if (!preview) setNativeFailed(true);
+                    else setPreviewError("statusRenderingFailed");
+                  }}
                 />
               )}
 
@@ -780,10 +883,7 @@ export function QuickPopup() {
                   size="sm"
                   variant="outline"
                   disabled={
-                    !preview ||
-                    !!previewError ||
-                    !dimensions ||
-                    exportRestricted
+                    !canReadAsset(selected) || downloadBusy || exportRestricted
                   }
                   onClick={() => void downloadSelected()}
                 >
@@ -791,6 +891,28 @@ export function QuickPopup() {
                   {msg("downloadAsset")}
                 </Button>
               </div>
+              {canDownloadOriginal && (
+                <div className="space-y-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={downloadBusy}
+                    onClick={() => void downloadOriginal()}
+                  >
+                    <Download size={13} aria-hidden="true" />
+                    {msg("popupDownloadOriginal")}
+                  </Button>
+                  <p className="text-[11px] text-muted">
+                    {msg("popupOriginalDownloadNote")}
+                  </p>
+                </div>
+              )}
+              {downloadStatus && (
+                <p role="status" className="text-xs text-muted">
+                  {msg(downloadStatus)}
+                </p>
+              )}
             </div>
           )}
         </>

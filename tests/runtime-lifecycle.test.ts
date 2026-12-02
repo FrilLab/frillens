@@ -24,6 +24,9 @@ import {
   type ShaderCandidate,
 } from "../lib/shaders/devtools";
 
+const DOCUMENT_INFO_QUERY =
+  "({ timeOrigin: performance.timeOrigin, origin: location.origin })";
+
 describe("Phase 1: Transactional instrumentation (#31)", () => {
   let dom: JSDOM;
 
@@ -309,7 +312,7 @@ describe("Phase 1: rAF cancellation and stale callbacks (#32)", () => {
       devtools: {
         inspectedWindow: {
           eval: vi.fn((expr: string, cb: (r: unknown, e: unknown) => void) => {
-            if (expr.includes("timeOrigin")) {
+            if (expr === DOCUMENT_INFO_QUERY) {
               cb(
                 { timeOrigin: 1000, origin: "https://example.test" },
                 undefined,

@@ -685,5 +685,23 @@
   },
   "popupReloadFailed": {
     "message": "현재 탭을 새로고침하지 못했습니다."
+  },
+  "popupAllowImageHost": {
+    "message": "이미지 호스트 접근 허용"
+  },
+  "popupHostPermissionDenied": {
+    "message": "호스트 접근 권한이 승인되지 않았습니다."
+  },
+  "popupDownloadOriginal": {
+    "message": "원본 다운로드 (미검증)"
+  },
+  "popupOriginalDownloadNote": {
+    "message": "브라우저가 URL을 직접 다운로드하며 쿠키를 보내거나 리디렉션을 따를 수 있습니다. 저장 파일은 검증되지 않습니다. 신뢰할 수 없는 SVG 파일은 열지 마세요."
+  },
+  "popupOriginalDownloadStarted": {
+    "message": "브라우저에 다운로드를 요청했습니다. Chrome 다운로드에서 완료 여부를 확인하세요."
+  },
+  "popupOriginalDownloadFailed": {
+    "message": "원본 다운로드를 시작하지 못했습니다."
   }
 }

@@ -422,6 +422,7 @@ export function collectDocumentAssets(
       svgs,
       svgHints,
       origin: location.origin,
+      timeOrigin: performance.timeOrigin,
       coverage: {
         scannedElements: 0,
         truncated: false,
@@ -452,6 +453,7 @@ export function collectDocumentAssets(
     svgs,
     svgHints,
     origin: location.origin,
+    timeOrigin: performance.timeOrigin,
     coverage: {
       scannedElements,
       truncated,

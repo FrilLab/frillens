@@ -262,4 +262,91 @@ describe("Quick Mode popup session", () => {
     expect(current?.assets[1]?.diagnostic?.reason).toBe("http_status_403");
     session.dispose();
   });
+
+  it("prefers recorded DevTools bodies and includes network-only images", async () => {
+    let current: PopupInspectionState | undefined;
+    const url = "https://cdn.other.test/wood.svg?v=1";
+    const network = "https://cdn.other.test/network.png";
+    const timeOrigin = 1700000000000;
+    const sendMessage = vi.fn(
+      async (message: { request: { action: string; url?: string } }) => {
+        if (message.request.action === "list") return [url, network];
+        if (message.request.url === url) {
+          return {
+            mime: "image/svg+xml",
+            body: Buffer.from(SVG).toString("base64"),
+          };
+        }
+        return { mime: "image/png", body: PNG_1X1 };
+      },
+    );
+    Object.assign(chrome, { runtime: { sendMessage } });
+    executeMock.mockResolvedValueOnce([
+      {
+        result: {
+          urls: [{ url, source: "dom" }],
+          svgs: [],
+          origin: "https://example.test",
+          timeOrigin,
+        },
+      },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    await session.inspect(true);
+    const wood = current?.assets.find((asset) => asset.name === "wood.svg");
+    const png = current?.assets.find((asset) => asset.name === "network.png");
+    if (!wood || !png) throw new Error("missing recorded candidates");
+    expect(wood.sources).toEqual(["dom", "network"]);
+    expect(png.sources).toEqual(["network"]);
+    expect((await session.read(wood)).type).toBe("image/svg+xml");
+    expect((await session.read(png)).type).toBe("image/png");
+    expect(executeMock).toHaveBeenCalledTimes(1);
+    expect(session.permissionOrigin(png)).toBeNull();
+    session.dispose();
+  });
+
+  it("keeps native URL previews and raw downloads independent of CORS reads", async () => {
+    let current: PopupInspectionState | undefined;
+    const url = "https://cdn.other.test/wood.svg?v=1";
+    const download = vi.fn(async () => 42);
+    Object.assign(chrome, { downloads: { download } });
+    executeMock.mockResolvedValueOnce([
+      {
+        result: {
+          urls: [{ url, source: "dom" }],
+          svgs: [],
+        },
+      },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    await session.inspect(true);
+    const asset = current?.assets[0];
+    if (!asset) throw new Error("missing asset");
+    expect(session.previewSource(asset)).toBe(url);
+    executeMock.mockResolvedValueOnce([
+      { result: { failed: true, reason: "fetch_failed_or_blocked" } },
+    ]);
+    await expect(session.read(asset)).rejects.toThrow("unavailable");
+    expect(session.previewSource(asset)).toBe(url);
+    expect(session.canDownloadOriginal(asset)).toBe(true);
+    await expect(session.downloadOriginal(asset)).resolves.toBe(42);
+    expect(download).toHaveBeenCalledWith({
+      url,
+      filename: "wood.svg",
+      conflictAction: "uniquify",
+      saveAs: true,
+    });
+    expect(executeMock).toHaveBeenCalledTimes(2);
+    session.clear();
+    expect(session.previewSource(asset)).toBeNull();
+    await expect(session.downloadOriginal(asset)).rejects.toThrow(
+      "unavailable",
+    );
+    expect(download).toHaveBeenCalledTimes(1);
+    session.dispose();
+  });
 });
