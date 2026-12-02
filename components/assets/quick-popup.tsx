@@ -215,7 +215,7 @@ export function QuickAssetExplorer({
       }
     }
 
-    function activated(info: chrome.tabs.TabActiveInfo) {
+    function activated(info: { tabId: number; windowId: number }) {
       if (
         windowIdRef.current !== null &&
         info.windowId !== windowIdRef.current

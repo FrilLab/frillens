@@ -112,7 +112,7 @@ describe("popup tab controls", () => {
         url: "chrome-extension://frillens-test/sidepanel.html?other",
       }),
     ).toBe(false);
-    expect(isQuickViewSender({ ...sender, url: undefined })).toBe(false);
+    expect(isQuickViewSender({ id: sender.id })).toBe(false);
   });
 
   it("opens the global side panel in the selected browser window", async () => {
