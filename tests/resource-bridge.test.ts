@@ -60,7 +60,10 @@ describe("recorded resource bridge boundary", () => {
       body: "YWJj",
     });
     expect(
-      parseResourceBody({ mime: "image/png", body: "a".repeat(MAX_BODY_CHARS + 1) }),
+      parseResourceBody({
+        mime: "image/png",
+        body: "a".repeat(MAX_BODY_CHARS + 1),
+      }),
     ).toBeNull();
     expect(parseResourceBody({ mime: "image/png", body: 42 })).toBeNull();
   });

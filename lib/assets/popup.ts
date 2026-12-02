@@ -420,9 +420,7 @@ export function createPopupSession(
           ? rawResult.timeOrigin
           : null;
       const bridge =
-        external && timeOrigin !== null
-          ? { tabId, origin, timeOrigin }
-          : null;
+        external && timeOrigin !== null ? { tabId, origin, timeOrigin } : null;
       const recordedUrls = new Set<string>();
       if (bridge) {
         try {

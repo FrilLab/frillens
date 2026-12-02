@@ -268,13 +268,18 @@ describe("Quick Mode popup session", () => {
     const url = "https://cdn.other.test/wood.svg?v=1";
     const network = "https://cdn.other.test/network.png";
     const timeOrigin = 1700000000000;
-    const sendMessage = vi.fn(async (message: { request: { action: string; url?: string } }) => {
-      if (message.request.action === "list") return [url, network];
-      if (message.request.url === url) {
-        return { mime: "image/svg+xml", body: Buffer.from(SVG).toString("base64") };
-      }
-      return { mime: "image/png", body: PNG_1X1 };
-    });
+    const sendMessage = vi.fn(
+      async (message: { request: { action: string; url?: string } }) => {
+        if (message.request.action === "list") return [url, network];
+        if (message.request.url === url) {
+          return {
+            mime: "image/svg+xml",
+            body: Buffer.from(SVG).toString("base64"),
+          };
+        }
+        return { mime: "image/png", body: PNG_1X1 };
+      },
+    );
     Object.assign(chrome, { runtime: { sendMessage } });
     executeMock.mockResolvedValueOnce([
       {

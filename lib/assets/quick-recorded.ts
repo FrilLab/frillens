@@ -36,7 +36,9 @@ async function currentDocument(request: ResourceRequest) {
   });
   if (typeof value !== "object" || value === null) return false;
   const info = value as Record<string, unknown>;
-  return info.origin === request.origin && info.timeOrigin === request.timeOrigin;
+  return (
+    info.origin === request.origin && info.timeOrigin === request.timeOrigin
+  );
 }
 
 // Read the browser's existing records, never issue a network request here.

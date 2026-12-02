@@ -39,10 +39,7 @@ export function createResourceBroker() {
       ) {
         tabId = message.tabId;
         ports.set(tabId, port);
-      } else if (
-        message.type === "reply" &&
-        typeof message.id === "number"
-      ) {
+      } else if (message.type === "reply" && typeof message.id === "number") {
         const job = pending.get(message.id);
         if (job?.port === port) job.finish(message.value);
       }
