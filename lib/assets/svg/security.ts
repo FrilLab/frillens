@@ -3,6 +3,7 @@ import { matchesRasterSignature } from "../signatures";
 import { validateAnimationElement } from "./animation";
 import { parseSvgXml } from "./parse";
 import {
+  type CssSanitizeResult,
   sanitizeSvgInlineStyle,
   sanitizeSvgStylesheet,
   stripControlChars,
@@ -11,6 +12,7 @@ import {
   SVG_BUDGETS,
   SVG_NS,
   type SvgExportDecision,
+  type SvgSanitizationReport,
   SvgStageError,
   XLINK_NS,
   XML_NS,
@@ -361,7 +363,36 @@ function getDomPurify() {
   );
 }
 
-export function sanitizeSvgMarkup(source: string): string {
+export function sanitizeSvgMarkup(
+  source: string,
+  report?: SvgSanitizationReport,
+): string {
+  const removedByHooks = new WeakSet<Node>();
+
+  function recordCss(result: CssSanitizeResult) {
+    if (report)
+      report.cssIssues = Math.min(
+        10_000,
+        report.cssIssues + result.violations.length,
+      );
+  }
+
+  function removeElement(element: Element) {
+    if (report && element.parentNode) {
+      report.removedElements++;
+      removedByHooks.add(element);
+    }
+    element.parentNode?.removeChild(element);
+  }
+
+  function removeAttribute(element: Element, attribute: Attr) {
+    if (report) {
+      report.removedAttributes++;
+      removedByHooks.add(attribute);
+    }
+    element.removeAttributeNode(attribute);
+  }
+
   const purify = getDomPurify();
   purify.removeAllHooks();
 
@@ -370,20 +401,21 @@ export function sanitizeSvgMarkup(source: string): string {
     const el = node as Element;
     const tag = el.localName;
     if (el.namespaceURI !== SVG_NS || FORBIDDEN_ELEMENTS.has(tag)) {
-      el.parentNode?.removeChild(el);
+      removeElement(el);
       return;
     }
     if (ANIMATION_ELEMENTS.has(tag) && !validateAnimationElement(el).safe) {
-      el.parentNode?.removeChild(el);
+      removeElement(el);
       return;
     }
     if (tag === "style") {
       const result = sanitizeSvgStylesheet(el.textContent ?? "");
       if (!result.safe) {
+        recordCss(result);
         if (result.css.trim()) {
           el.textContent = result.css;
         } else {
-          el.parentNode?.removeChild(el);
+          removeElement(el);
         }
       }
     }
@@ -406,16 +438,17 @@ export function sanitizeSvgMarkup(source: string): string {
         local === "formaction" ||
         local === "poster"
       ) {
-        el.removeAttributeNode(attr);
+        removeAttribute(el, attr);
         continue;
       }
       if (local === "style") {
         const result = sanitizeSvgInlineStyle(attr.value);
         if (!result.safe) {
+          recordCss(result);
           if (result.css.trim()) {
             el.setAttribute("style", result.css);
           } else {
-            el.removeAttribute("style");
+            removeAttribute(el, attr);
           }
         }
         continue;
@@ -427,18 +460,18 @@ export function sanitizeSvgMarkup(source: string): string {
             ? isSafeFragmentReference(val) || isSafeEmbeddedRasterDataUrl(val)
             : isSafeFragmentReference(val);
         if (!allowed) {
-          el.removeAttributeNode(attr);
+          removeAttribute(el, attr);
         }
         continue;
       }
       if (!isSafeAttributeUrlList(attr.value)) {
-        el.removeAttributeNode(attr);
+        removeAttribute(el, attr);
       }
     }
   });
 
   try {
-    return purify.sanitize(source, {
+    const output = purify.sanitize(source, {
       USE_PROFILES: { svg: true, svgFilters: true },
       NAMESPACE: SVG_NS,
       ADD_TAGS: ALLOWED_SVG_ADD_TAGS,
@@ -446,6 +479,21 @@ export function sanitizeSvgMarkup(source: string): string {
       FORBID_TAGS: [...FORBIDDEN_ELEMENTS],
       KEEP_CONTENT: false,
     });
+    // Hook removals and DOMPurify's own removals are diagnostics only.
+    if (report) {
+      for (const item of purify.removed) {
+        if (
+          "attribute" in item &&
+          item.attribute &&
+          !removedByHooks.has(item.attribute)
+        ) {
+          report.removedAttributes++;
+        } else if ("element" in item && !removedByHooks.has(item.element)) {
+          report.removedElements++;
+        }
+      }
+    }
+    return output;
   } finally {
     purify.removeAllHooks();
   }
@@ -493,13 +541,27 @@ export function evaluateSvgExportPolicy(source: string): SvgExportDecision {
       };
     }
 
-    const sanitized = sanitizeSvgMarkup(source);
+    const sanitization: SvgSanitizationReport = {
+      removedElements: 0,
+      removedAttributes: 0,
+      cssIssues: 0,
+      reasons: [
+        ...new Set(
+          violations.map((reason) =>
+            reason.startsWith("css_function_") ? "css_unsafe_function" : reason,
+          ),
+        ),
+      ].slice(0, 24),
+      revalidated: false,
+    };
+    const sanitized = sanitizeSvgMarkup(source, sanitization);
     if (!sanitized.trim()) {
       return {
         mode: "restricted",
         allowed: false,
         reason: violations[0] ?? "sanitization_empty",
-        strippedFeatures: violations,
+        strippedFeatures: sanitization.reasons,
+        sanitization,
       };
     }
 
@@ -511,14 +573,17 @@ export function evaluateSvgExportPolicy(source: string): SvgExportDecision {
         allowed: false,
         reason:
           remainingViolations[0] ?? violations[0] ?? "no_drawable_content",
-        strippedFeatures: violations,
+        strippedFeatures: sanitization.reasons,
+        sanitization,
       };
     }
 
+    sanitization.revalidated = true;
     return {
       mode: "sanitized",
       allowed: true,
-      strippedFeatures: violations,
+      strippedFeatures: sanitization.reasons,
+      sanitization,
       svgText: sanitized,
     };
   } catch (error) {

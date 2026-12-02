@@ -204,6 +204,62 @@ function parseAvifHeader(bytes: Uint8Array): RasterHeaderInfo | null {
   return dims ? { ...dims, animated } : null;
 }
 
+function parseBmpHeader(bytes: Uint8Array): RasterHeaderInfo | null {
+  if (bytes.length < 26 || ascii(bytes, 0, 2) !== "BM") return null;
+  const dv = view(bytes);
+  const offset = dv.getUint32(10, true);
+  const size = dv.getUint32(14, true);
+  if (offset < 14 + size || offset >= bytes.length) return null;
+  if (size === 12) {
+    return { width: dv.getUint16(18, true), height: dv.getUint16(20, true) };
+  }
+  if (size < 40 || 14 + size > bytes.length) return null;
+  return {
+    width: dv.getInt32(18, true),
+    height: Math.abs(dv.getInt32(22, true)),
+  };
+}
+
+function parseIcoHeader(bytes: Uint8Array): RasterHeaderInfo | null {
+  if (bytes.length < 22) return null;
+  const dv = view(bytes);
+  const count = dv.getUint16(4, true);
+  const directoryEnd = 6 + count * 16;
+  if (!count || count > 256 || directoryEnd > bytes.length) return null;
+  let largest: RasterHeaderInfo | null = null;
+  for (let i = 6; i < directoryEnd; i += 16) {
+    const width = bytes[i] || 256;
+    const height = bytes[i + 1] || 256;
+    const size = dv.getUint32(i + 8, true);
+    const offset = dv.getUint32(i + 12, true);
+    if (size < 12 || offset < directoryEnd || offset + size > bytes.length)
+      return null;
+    const payload = bytes.subarray(offset, offset + size);
+    const png = parsePngHeader(payload);
+    const dib = view(payload);
+    const headerSize = dib.getUint32(0, true);
+    const actual =
+      png ??
+      (headerSize === 12
+        ? {
+            width: dib.getUint16(4, true),
+            height: dib.getUint16(6, true) / 2,
+          }
+        : headerSize >= 40 && headerSize <= size
+          ? {
+              width: dib.getInt32(4, true),
+              height: Math.abs(dib.getInt32(8, true)) / 2,
+            }
+          : null);
+    // A directory entry does not constrain a forged embedded image header.
+    if (!actual || actual.width !== width || actual.height !== height)
+      return null;
+    if (!largest || width * height > largest.width * largest.height)
+      largest = { width, height };
+  }
+  return largest;
+}
+
 /**
  * Extracts width, height, and animation flags from raster container headers
  * before handing bytes to browser image decoding.
@@ -223,6 +279,10 @@ export function parseRasterDimensions(
       return parseWebpHeader(bytes);
     case "avif":
       return parseAvifHeader(bytes);
+    case "bmp":
+      return parseBmpHeader(bytes);
+    case "ico":
+      return parseIcoHeader(bytes);
   }
 }
 

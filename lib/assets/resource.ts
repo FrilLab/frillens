@@ -32,6 +32,13 @@ const EXT_CLASSIFICATION: Record<string, AssetClassification> = {
   avif: { format: "avif", category: "image" },
   gif: { format: "gif", category: "animation" },
   svg: { format: "svg", category: "vector" },
+  bmp: { format: "bmp", category: "image" },
+  ico: { format: "ico", category: "image" },
+  mp4: { format: "mp4", category: "video" },
+  webm: { format: "webm", category: "video" },
+  mov: { format: "mov", category: "video" },
+  m3u8: { format: "hls", category: "video" },
+  mpd: { format: "dash", category: "video" },
   ktx2: { format: "ktx2", category: "image" },
   hdr: { format: "hdr", category: "image" },
   glb: { format: "glb", category: "model" },
@@ -53,6 +60,7 @@ export interface NetworkImage extends AssetClassification {
   status: number;
   startedAt: number;
   formatConfidence?: "inferred" | "confirmed";
+  mime: string;
   read: (callback: (content: string, encoding: string) => void) => void;
 }
 
@@ -85,6 +93,8 @@ export function assetFilename(url: URL, format: Asset["format"]): string {
   const extension = safe.match(/\.([^.]+)$/)?.[1]?.toLowerCase();
   const matches =
     extension === format ||
+    (format === "hls" && extension === "m3u8") ||
+    (format === "dash" && extension === "mpd") ||
     (format === "jpeg" && extension === "jpg") ||
     (format === "png" && extension === "apng");
   if (matches && safe.length <= 100) return safe;
@@ -167,6 +177,7 @@ export function networkImage(value: unknown): NetworkImage | null {
     ...classification,
     url: url.href,
     name: assetFilename(url, classification.format),
+    mime: rawMime.slice(0, 128),
     size,
     status: response.status,
     startedAt,
@@ -203,7 +214,7 @@ export function networkAmbiguousCandidate(value: unknown): NetworkImage | null {
     return null;
   }
   if (
-    !["https:", "https:".slice(0, 5), "http:"].includes(url.protocol) ||
+    !["https:", "http:"].includes(url.protocol) ||
     url.username ||
     url.password
   ) {
@@ -227,6 +238,7 @@ export function networkAmbiguousCandidate(value: unknown): NetworkImage | null {
     category: "image",
     url: url.href,
     name: assetFilename(url, "unknown"),
+    mime: content.mimeType.slice(0, 128),
     size,
     status: response.status,
     startedAt,

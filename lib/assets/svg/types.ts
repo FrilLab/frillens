@@ -14,6 +14,11 @@ export type SvgStatus =
 export type SvgDiagnosticStage =
   | "discovery"
   | "response_availability"
+  | "permission_check"
+  | "network_acquisition"
+  | "sanitization"
+  | "download_initiation"
+  | "download_completion"
   | "mime_classification"
   | "decoding"
   | "xml_parsing"
@@ -29,19 +34,30 @@ export interface SvgDiagnostic {
   stage: SvgDiagnosticStage;
   status: SvgStatus;
   reason: string;
+  sanitization?: SvgSanitizationReport;
 }
 
 export type SvgExportMode =
   | "original"
   | "sanitized"
+  | "reconstructed"
   | "png_fallback"
   | "restricted";
+
+export interface SvgSanitizationReport {
+  removedElements: number;
+  removedAttributes: number;
+  cssIssues: number;
+  reasons: string[];
+  revalidated: boolean;
+}
 
 export interface SvgExportDecision {
   mode: SvgExportMode;
   allowed: boolean;
   reason?: string;
   strippedFeatures?: string[];
+  sanitization?: SvgSanitizationReport;
   svgText?: string;
 }
 

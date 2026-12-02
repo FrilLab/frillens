@@ -1,7 +1,11 @@
 import type { Asset } from "../../types/asset";
+import { classifyAssetMimeType } from "./classify";
 import { isWithinRasterBounds, parseRasterDimensions } from "./dimensions";
 import { imageFormat } from "./local";
+import { assertPlayableMedia, isMediaFile, validateMediaBytes } from "./media";
 import { inspectModel, modelFormat } from "./model";
+import { MAX_ASSET_BYTES } from "./resource";
+import { matchesRasterSignature } from "./signatures";
 import { resolveSvgExportArtifact } from "./svg/export";
 import { prepareSvgPipelineFromSource } from "./svg/preview";
 import { evaluateSvgExportPolicy } from "./svg/security";
@@ -24,17 +28,31 @@ export function exportName(asset: Asset, blob: Blob): string {
   const format =
     imageFormat(blob.type) ??
     textureFormat(blob.type) ??
-    modelFormat(blob.type);
+    modelFormat(blob.type) ??
+    classifyAssetMimeType(blob.type)?.format;
   if (!format || asset.format === format) return asset.name;
   if (format === "png" && /\.apng$/i.test(asset.name)) return asset.name;
   const stem = asset.name.replace(
-    /\.(?:png|apng|jpe?g|webp|avif|gif|svg|ktx2|hdr|glb|gltf|unknown)$/i,
+    /\.(?:png|apng|jpe?g|webp|avif|gif|svg|bmp|ico|ktx2|hdr|glb|gltf|mp4|webm|mov|unknown)$/i,
     "",
   );
   return `${stem}.${format === "jpeg" ? "jpg" : format}`;
 }
 
 export async function assertExportable(blob: Blob): Promise<void> {
+  const type = classifyAssetMimeType(blob.type)?.format ?? "unknown";
+  if (isMediaFile(type)) {
+    if (blob.size > MAX_ASSET_BYTES)
+      throw new SvgStageError(
+        "oversize",
+        "decoding",
+        "size_limit_exceeded",
+        "media_bytes_exceeded",
+      );
+    validateMediaBytes(new Uint8Array(await blob.arrayBuffer()), type);
+    await assertPlayableMedia(blob);
+    return;
+  }
   const model = modelFormat(blob.type);
   if (model) {
     inspectModel(new Uint8Array(await blob.arrayBuffer()), model);
@@ -51,21 +69,28 @@ export async function assertExportable(blob: Blob): Promise<void> {
     const text = await blob.text();
     const decision = evaluateSvgExportPolicy(text);
     if (!decision.allowed || decision.mode !== "original") {
-      // Sanitized/fallback SVGs must go through resolveSvgExportArtifact
-      // so unsafe raw SVG is never exported silently.
-      if (!decision.allowed) {
-        throw new SvgStageError(
-          "exportRestricted",
-          "export_preparation",
-          "export_restricted",
-          decision.reason ?? "export_restricted",
-        );
-      }
+      throw new SvgStageError(
+        "exportRestricted",
+        "export_preparation",
+        "export_restricted",
+        decision.reason ?? "svg_requires_sanitization",
+      );
     }
   } else {
     const bytes = new Uint8Array(await blob.arrayBuffer());
+    if (!matchesRasterSignature(bytes, format)) {
+      throw new SvgStageError(
+        "unsupported",
+        "mime_classification",
+        "invalid_svg",
+        "signature_mismatch",
+      );
+    }
     const headerDims = parseRasterDimensions(bytes, format);
-    if (headerDims && !isWithinRasterBounds(headerDims)) {
+    if (
+      (!headerDims && (format === "bmp" || format === "ico")) ||
+      (headerDims && !isWithinRasterBounds(headerDims))
+    ) {
       throw new SvgStageError(
         "oversize",
         "decoding",
@@ -95,13 +120,18 @@ export async function prepareAssetExport(
   asset: Asset,
   read: (asset: Asset) => Promise<Blob>,
   inspectSvg?: (asset: Asset) => Promise<SvgPipelineResult | null>,
+  svgRepresentation?: "svg" | "png",
 ): Promise<PreparedExport> {
   const blob = await read(asset);
-  if (blob.type === "image/svg+xml" || asset.format === "svg") {
+  if (blob.type === "image/svg+xml") {
     const pipeline =
       (inspectSvg ? await inspectSvg(asset) : null) ??
       prepareSvgPipelineFromSource(await blob.text());
-    const artifact = await resolveSvgExportArtifact(pipeline, asset.name);
+    const artifact = await resolveSvgExportArtifact(
+      pipeline,
+      asset.name,
+      svgRepresentation,
+    );
     await assertExportable(artifact.blob);
     return {
       blob: artifact.blob,

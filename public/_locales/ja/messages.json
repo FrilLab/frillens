@@ -20,14 +20,29 @@
   "stopInspection": {
     "message": "停止"
   },
+  "assetCoverageHint": {
+    "message": "クロスオリジンのフレームと閉じたシャドウルートは検査対象外です。"
+  },
   "inspectionHint": {
-    "message": "現在のタブのネットワーク画像とDOM/CSSを検査します。動的変更後は再検査してください。ページ移動時または10分後に停止します。"
+    "message": "このタブのレンダリングリソースを最長10分間検査します。"
   },
   "searchAssets": {
     "message": "アセット検索"
   },
   "filterAll": {
     "message": "すべて"
+  },
+  "filterVideo": {
+    "message": "動画"
+  },
+  "media_protected": {
+    "message": "保護されたメディア"
+  },
+  "media_stream_manifest": {
+    "message": "ストリーミングマニフェスト"
+  },
+  "media_stream_or_blob": {
+    "message": "ストリームまたはドキュメント内 Blob"
   },
   "filterImage": {
     "message": "画像"
@@ -71,14 +86,20 @@
   "previewUnavailable": {
     "message": "プレビューできないか、非対応の画像です。"
   },
+  "downloadSanitizedSvg": {
+    "message": "サニタイズ済み SVG をダウンロード"
+  },
+  "downloadReconstructedSvg": {
+    "message": "再構築した SVG をダウンロード"
+  },
+  "downloadSvgPng": {
+    "message": "PNG スナップショットを保存"
+  },
   "downloadAsset": {
     "message": "ダウンロード"
   },
   "exportNotice": {
     "message": "使用許可のあるアセットのみ保存してください。"
-  },
-  "rescan": {
-    "message": "DOMを再検査"
   },
   "source_network": {
     "message": "ネットワーク"
@@ -121,6 +142,9 @@
   },
   "saveZip": {
     "message": "ZIPを保存"
+  },
+  "batchSkippedFiles": {
+    "message": "スキップされたファイル"
   },
   "batchResult": {
     "message": "ZIP内のファイル: $1件・除外/失敗: $2件"
@@ -539,9 +563,6 @@
   "gpuNotice": {
     "message": "読み取り専用スキャンはコンテキスト生成やGPUメモリ推定を行いません。開始前のコンテキストやOffscreenCanvasワーカーは対象外です。"
   },
-  "popupRefresh": {
-    "message": "更新"
-  },
   "popupTypePending": {
     "message": "形式未確認"
   },
@@ -671,13 +692,7 @@
   "textureValidation_unsupported_compression": {
     "message": "未対応圧縮"
   },
-  "popupRescanAssets": {
-    "message": "アセットを再スキャン"
-  },
-  "popupReloadPage": {
-    "message": "ページを再読み込み"
-  },
-  "popupReloadNoCache": {
+  "reloadWithoutCache": {
     "message": "キャッシュなしで再読み込み"
   },
   "popupDevtoolsConnected": {
@@ -697,6 +712,12 @@
   },
   "popupOriginalDownloadNote": {
     "message": "ブラウザが URL を直接ダウンロードし、Cookie の送信やリダイレクトが発生する場合があります。保存ファイルは未検証です。信頼できない SVG は開かないでください。"
+  },
+  "originalDownloadComplete": {
+    "message": "元ファイルのダウンロードが完了しました。"
+  },
+  "originalDownloadInterrupted": {
+    "message": "Chrome が元ファイルのダウンロードを中断しました。"
   },
   "popupOriginalDownloadStarted": {
     "message": "ブラウザにダウンロードを要求しました。Chrome のダウンロードで完了を確認してください。"

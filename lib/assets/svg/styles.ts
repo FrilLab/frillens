@@ -304,7 +304,7 @@ export function sanitizeSvgStylesheet(cssText: string): CssSanitizeResult {
   return {
     safe: false,
     css: kept.length > 0 ? csstree.generate(sanitizedAst) : "",
-    violations: [...new Set(violations)],
+    violations,
   };
 }
 
@@ -357,7 +357,7 @@ export function sanitizeSvgInlineStyle(styleText: string): CssSanitizeResult {
   return {
     safe: false,
     css: kept.length > 0 ? csstree.generate(sanitizedAst) : "",
-    violations: [...new Set(violations)],
+    violations,
   };
 }
 

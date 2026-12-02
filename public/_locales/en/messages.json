@@ -20,14 +20,29 @@
   "stopInspection": {
     "message": "Stop"
   },
+  "assetCoverageHint": {
+    "message": "Coverage excludes cross-origin frames and closed shadow roots."
+  },
   "inspectionHint": {
-    "message": "Inspect network images and DOM/CSS assets in this tab. Rescan after dynamic changes. Stops on navigation or after 10 minutes."
+    "message": "Inspect rendering resources in this tab for up to 10 minutes."
   },
   "searchAssets": {
     "message": "Search assets"
   },
   "filterAll": {
     "message": "All"
+  },
+  "filterVideo": {
+    "message": "Video"
+  },
+  "media_protected": {
+    "message": "Protected media"
+  },
+  "media_stream_manifest": {
+    "message": "Streaming manifest"
+  },
+  "media_stream_or_blob": {
+    "message": "Stream or document-local Blob"
   },
   "filterImage": {
     "message": "Images"
@@ -71,14 +86,20 @@
   "previewUnavailable": {
     "message": "Preview unavailable or unsupported image content."
   },
+  "downloadSanitizedSvg": {
+    "message": "Download sanitized SVG"
+  },
+  "downloadReconstructedSvg": {
+    "message": "Download reconstructed SVG"
+  },
+  "downloadSvgPng": {
+    "message": "Save PNG snapshot"
+  },
   "downloadAsset": {
     "message": "Download"
   },
   "exportNotice": {
     "message": "Save only assets you have permission to use."
-  },
-  "rescan": {
-    "message": "Scan DOM"
   },
   "source_network": {
     "message": "Network"
@@ -121,6 +142,9 @@
   },
   "saveZip": {
     "message": "Save ZIP"
+  },
+  "batchSkippedFiles": {
+    "message": "Skipped files"
   },
   "batchResult": {
     "message": "ZIP files: $1; skipped or failed: $2"
@@ -539,9 +563,6 @@
   "gpuNotice": {
     "message": "Read-only scan never creates contexts or estimates GPU VRAM. Pre-existing contexts and OffscreenCanvas workers are outside capture scope."
   },
-  "popupRefresh": {
-    "message": "Refresh"
-  },
   "popupTypePending": {
     "message": "Type pending"
   },
@@ -671,13 +692,7 @@
   "textureValidation_unsupported_compression": {
     "message": "Unsupported compression"
   },
-  "popupRescanAssets": {
-    "message": "Rescan assets"
-  },
-  "popupReloadPage": {
-    "message": "Reload page"
-  },
-  "popupReloadNoCache": {
+  "reloadWithoutCache": {
     "message": "Reload without cache"
   },
   "popupDevtoolsConnected": {
@@ -697,6 +712,12 @@
   },
   "popupOriginalDownloadNote": {
     "message": "Browser downloads the URL directly; it may send cookies or follow redirects. The saved file is not validated. Do not open untrusted SVG files."
+  },
+  "originalDownloadComplete": {
+    "message": "Original download completed."
+  },
+  "originalDownloadInterrupted": {
+    "message": "Chrome interrupted the original download."
   },
   "popupOriginalDownloadStarted": {
     "message": "Browser download requested. Check Chrome Downloads for completion."

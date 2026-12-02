@@ -17,6 +17,7 @@ import {
   prepareAssetExport,
   saveBlobUrl,
 } from "../../lib/assets/export";
+import { watchImageDownload } from "../../lib/assets/native-download";
 import { canReadAsset, MAX_ASSETS } from "../../lib/assets/resource";
 import { SVG_BUDGETS } from "../../lib/assets/svg/types";
 import { isTextureFormat } from "../../lib/assets/texture";
@@ -30,6 +31,7 @@ import type {
 } from "../../types/model";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { AssetDiagnostics } from "./asset-diagnostics";
 import {
   AssetThumbnail,
   previewErrorKey,
@@ -37,6 +39,7 @@ import {
 } from "./asset-thumbnail";
 import { BatchDownload } from "./batch-download";
 import { ModelDetails, TextureDetails } from "./model-details";
+import { VideoPreview } from "./video-preview";
 
 type Filter = "all" | AssetCategory;
 const filters: { key: Filter; label: string }[] = [
@@ -44,6 +47,7 @@ const filters: { key: Filter; label: string }[] = [
   { key: "image", label: "filterImage" },
   { key: "animation", label: "filterGif" },
   { key: "vector", label: "filterSvg" },
+  { key: "video", label: "filterVideo" },
   { key: "model", label: "filterModel" },
 ];
 const message = (key: string, substitution?: string) =>
@@ -74,11 +78,19 @@ export function AssetExplorer() {
   const [texture, setTexture] = useState<TextureMetadata | null>(null);
   const [downloadName, setDownloadName] = useState("");
   const [dimensions, setDimensions] = useState("");
+  const [previewFailed, setPreviewFailed] = useState(false);
+  const [downloadError, setDownloadError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [reloadBusy, setReloadBusy] = useState(false);
+  const [reloadError, setReloadError] = useState(false);
+  const reloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [error, setError] = useState("");
   const [exportRestricted, setExportRestricted] = useState(false);
   const session = useRef<InspectionSession | null>(null);
   const previewUrl = useRef<string | null>(null);
+  const stopDownloadWatch = useRef<(() => void) | null>(null);
+  const [originalDownloadBusy, setOriginalDownloadBusy] = useState(false);
+  const [originalDownloadStatus, setOriginalDownloadStatus] = useState("");
   const revision = useRef(0);
   const timersRef = useRef(createTrackedTimers());
   const urlsRef = useRef(new ObjectUrlRegistry());
@@ -89,8 +101,13 @@ export function AssetExplorer() {
     const instance = createInspectionSession(setAssets, (running) => {
       setActive(running);
       if (!running) {
+        timers.clear(reloadTimer.current);
+        reloadTimer.current = null;
+        setReloadBusy(false);
         revision.current += 1;
-        urls.revoke(previewUrl.current);
+        stopDownloadWatch.current?.();
+        setOriginalDownloadStatus("");
+        urls.clear();
         previewUrl.current = null;
         setSelectedId(null);
         setBatchIds([]);
@@ -100,6 +117,8 @@ export function AssetExplorer() {
         setModel(null);
         setTexture(null);
         setDimensions("");
+        setPreviewFailed(false);
+        setDownloadError("");
         setLoading(false);
         setError("");
         setExportRestricted(false);
@@ -107,6 +126,7 @@ export function AssetExplorer() {
     });
     session.current = instance;
     return () => {
+      stopDownloadWatch.current?.();
       instance.dispose();
       session.current = null;
       previewUrl.current = null;
@@ -116,6 +136,13 @@ export function AssetExplorer() {
   }, []);
 
   const readAsset = useCallback(
+    (asset: Asset) =>
+      session.current?.read(asset, true) ??
+      Promise.reject(new Error("unavailable")),
+    [],
+  );
+
+  const readThumbnail = useCallback(
     (asset: Asset) =>
       session.current?.read(asset) ?? Promise.reject(new Error("unavailable")),
     [],
@@ -129,6 +156,8 @@ export function AssetExplorer() {
 
   function resetSelection() {
     revision.current += 1;
+    stopDownloadWatch.current?.();
+    setOriginalDownloadStatus("");
     urlsRef.current.revoke(previewUrl.current);
     previewUrl.current = null;
     setSelectedId(null);
@@ -140,13 +169,39 @@ export function AssetExplorer() {
     setTexture(null);
     setDownloadName("");
     setDimensions("");
+    setPreviewFailed(false);
+    setDownloadError("");
     setLoading(false);
     setError("");
     setExportRestricted(false);
   }
 
+  function reload() {
+    if (reloadTimer.current !== null || !session.current) return;
+    setReloadError(false);
+    try {
+      session.current.reload();
+      urlsRef.current.clear();
+      resetSelection();
+      setReloadBusy(true);
+      // The DevTools API has no completion callback. Navigation releases the
+      // initiating lock while inspection is active.
+      reloadTimer.current = timersRef.current.set(
+        () => {
+          reloadTimer.current = null;
+          setReloadBusy(false);
+        },
+        active ? 3000 : 750,
+      );
+    } catch {
+      setReloadError(true);
+    }
+  }
+
   async function select(asset: Asset) {
     const current = ++revision.current;
+    stopDownloadWatch.current?.();
+    setOriginalDownloadStatus("");
     urlsRef.current.revoke(previewUrl.current);
     previewUrl.current = null;
     setSelectedId(asset.id);
@@ -156,6 +211,8 @@ export function AssetExplorer() {
     setModel(null);
     setTexture(null);
     setDimensions("");
+    setPreviewFailed(false);
+    setDownloadError("");
     setError("");
     setLoading(false);
     setExportRestricted(false);
@@ -164,7 +221,7 @@ export function AssetExplorer() {
     setLoading(true);
     try {
       const instance = session.current;
-      const blob = await instance.read(asset);
+      const blob = await instance.read(asset, true);
       const isSvg = blob.type === "image/svg+xml";
       const svgInfo = isSvg ? await instance.inspectSvg(asset) : null;
       const code = svgInfo
@@ -192,6 +249,7 @@ export function AssetExplorer() {
       setDownloadName(exportName(asset, blob));
       const url = urlsRef.current.create(blob);
       previewUrl.current = url;
+      setPreviewFailed(false);
       setPreview(url);
     } catch (err) {
       if (current === revision.current) setError(previewErrorKey(err));
@@ -200,16 +258,18 @@ export function AssetExplorer() {
     }
   }
 
-  async function download() {
-    if (!selected || !preview || error || (!dimensions && !model && !texture)) {
-      return;
-    }
+  async function download(representation?: "png") {
+    if (!selected || !preview || exportRestricted) return;
+    const current = revision.current;
+    setDownloadError("");
     try {
       const prepared = await prepareAssetExport(
         selected,
         readAsset,
         inspectSvg,
+        representation,
       );
+      if (current !== revision.current) return;
       const url = urlsRef.current.create(prepared.blob);
       try {
         saveBlobUrl(url, prepared.filename || downloadName || selected.name);
@@ -217,17 +277,46 @@ export function AssetExplorer() {
         urlsRef.current.scheduleRevoke(url, 30000);
       }
     } catch (err) {
-      setError(previewErrorKey(err));
+      if (current === revision.current) setDownloadError(previewErrorKey(err));
+    }
+  }
+
+  async function downloadOriginal() {
+    const instance = session.current;
+    if (!selected || !instance || originalDownloadBusy) return;
+    const current = revision.current;
+    setOriginalDownloadBusy(true);
+    setOriginalDownloadStatus("");
+    try {
+      const id = await instance.downloadOriginal(selected);
+      if (current !== revision.current) return;
+      setOriginalDownloadStatus("popupOriginalDownloadStarted");
+      stopDownloadWatch.current?.();
+      stopDownloadWatch.current = watchImageDownload(id, (result) => {
+        if (current === revision.current)
+          setOriginalDownloadStatus(
+            result === "complete"
+              ? "originalDownloadComplete"
+              : "originalDownloadInterrupted",
+          );
+      });
+    } catch {
+      if (current === revision.current)
+        setOriginalDownloadStatus("popupOriginalDownloadFailed");
+    } finally {
+      setOriginalDownloadBusy(false);
     }
   }
 
   async function downloadModelPackage() {
     if (!selected || !model || !session.current?.modelPackage) return;
+    const current = revision.current;
     try {
       const instance = session.current;
       const blob = await instance.read(selected);
       const pkg = await instance.modelPackage?.(selected, blob);
       if (!pkg) return;
+      if (current !== revision.current) return;
       const url = urlsRef.current.create(pkg.blob);
       try {
         saveBlobUrl(url, pkg.filename);
@@ -235,12 +324,13 @@ export function AssetExplorer() {
         urlsRef.current.scheduleRevoke(url, 30000);
       }
     } catch (err) {
-      setError(previewErrorKey(err));
+      if (current === revision.current) setError(previewErrorKey(err));
     }
   }
 
   async function downloadEmbeddedTexture(imageIndex: number) {
     if (!selected || !session.current?.extractModelTextures) return;
+    const current = revision.current;
     try {
       const instance = session.current;
       const blob = await instance.read(selected);
@@ -248,6 +338,7 @@ export function AssetExplorer() {
       const target = extracted?.find((item) => item.index === imageIndex);
       if (!target) return;
       const texBlob = new Blob([target.bytes], { type: target.mimeType });
+      if (current !== revision.current) return;
       const url = urlsRef.current.create(texBlob);
       try {
         saveBlobUrl(url, target.name);
@@ -255,7 +346,7 @@ export function AssetExplorer() {
         urlsRef.current.scheduleRevoke(url, 30000);
       }
     } catch (err) {
-      setError(previewErrorKey(err));
+      if (current === revision.current) setError(previewErrorKey(err));
     }
   }
 
@@ -276,22 +367,27 @@ export function AssetExplorer() {
         .includes(query.trim().toLowerCase()),
   );
 
+  const displayPreview =
+    selected && !previewFailed
+      ? (preview ?? session.current?.previewSource(selected))
+      : null;
+
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
         <h2 className="font-medium">{message("assetExplorerTitle")}</h2>
         <div className="flex items-center gap-1">
-          {active && (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => session.current?.scan()}
-            >
-              <RefreshCw size={14} aria-hidden="true" />
-              {message("rescan")}
-            </Button>
-          )}
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            aria-label={message("reloadWithoutCache")}
+            title={message("reloadWithoutCache")}
+            disabled={reloadBusy}
+            onClick={reload}
+          >
+            <RefreshCw size={14} aria-hidden="true" />
+          </Button>
           <Button
             type="button"
             size="sm"
@@ -306,7 +402,10 @@ export function AssetExplorer() {
           </Button>
         </div>
       </div>
-      <p className="text-xs text-muted">{message("inspectionHint")}</p>
+      <p className="text-xs text-muted">
+        {message("inspectionHint")} {message("assetCoverageHint")}
+      </p>
+      {reloadError && <p role="status">{message("popupReloadFailed")}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-36 flex-1">
           <Search
@@ -405,8 +504,9 @@ export function AssetExplorer() {
                     onClick={() => void select(asset)}
                   >
                     {asset.category !== "model" &&
+                      asset.category !== "video" &&
                       !isTextureFormat(asset.format) && (
-                        <AssetThumbnail asset={asset} read={readAsset} />
+                        <AssetThumbnail asset={asset} read={readThumbnail} />
                       )}
                     <span className="flex items-center justify-between gap-1 text-xs text-muted">
                       <Image size={14} aria-hidden="true" />
@@ -447,6 +547,11 @@ export function AssetExplorer() {
                   {message("previewLoading")}
                 </p>
               )}
+              {selected.mediaStatus && (
+                <p className="text-xs text-muted">
+                  {message(`media_${selected.mediaStatus}`)}
+                </p>
+              )}
               {!canReadAsset(selected) && (
                 <p className="text-sm text-muted">
                   {message(
@@ -463,33 +568,56 @@ export function AssetExplorer() {
                   {message(error)}
                 </p>
               )}
-              {preview && !error && !model && !texture && (
-                <img
-                  src={preview}
-                  alt={message("previewTitle")}
-                  className={`max-h-80 w-full rounded-sm object-contain ${selected.format === "svg" ? "bg-[#a3a3a3]" : "bg-accent"}`}
-                  onLoad={(event) => {
-                    const image = event.currentTarget;
-                    if (
-                      !image.naturalWidth ||
-                      !image.naturalHeight ||
-                      image.naturalWidth * image.naturalHeight >
-                        SVG_BUDGETS.maxDecodedPixels
-                    ) {
-                      setError("statusRenderingFailed");
-                      return;
-                    }
-                    setDimensions(
-                      `${image.naturalWidth} × ${image.naturalHeight}`,
-                    );
-                  }}
-                  onError={() => setError("statusRenderingFailed")}
+              {displayPreview && selected.category === "video" && (
+                <VideoPreview
+                  key={displayPreview}
+                  src={displayPreview}
+                  onDimensions={setDimensions}
+                  onError={() => setPreviewFailed(true)}
                 />
               )}
-              {import.meta.env.DEV && selected.diagnostic && (
-                <p className="font-mono text-[11px] text-muted">
-                  {selected.diagnostic.stage}: {selected.diagnostic.reason}
-                </p>
+              {displayPreview &&
+                selected.category !== "video" &&
+                !model &&
+                !texture && (
+                  <img
+                    key={displayPreview}
+                    src={displayPreview}
+                    referrerPolicy="no-referrer"
+                    alt={message("previewTitle")}
+                    className={`max-h-80 w-full rounded-sm object-contain ${selected.format === "svg" ? "bg-[#a3a3a3]" : "bg-accent"}`}
+                    onLoad={(event) => {
+                      const image = event.currentTarget;
+                      if (
+                        !image.naturalWidth ||
+                        !image.naturalHeight ||
+                        image.naturalWidth * image.naturalHeight >
+                          SVG_BUDGETS.maxDecodedPixels
+                      ) {
+                        setPreviewFailed(true);
+                        return;
+                      }
+                      setDimensions(
+                        `${image.naturalWidth} × ${image.naturalHeight}`,
+                      );
+                    }}
+                    onError={() => setPreviewFailed(true)}
+                  />
+                )}
+              {import.meta.env.DEV && (
+                <AssetDiagnostics
+                  asset={selected}
+                  preview={
+                    previewFailed
+                      ? "failed"
+                      : dimensions
+                        ? "rendered"
+                        : displayPreview
+                          ? "loading"
+                          : "unavailable"
+                  }
+                  download={originalDownloadStatus || downloadError}
+                />
               )}
               {model && (
                 <ModelDetails
@@ -507,18 +635,56 @@ export function AssetExplorer() {
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={
-                    !preview ||
-                    !!error ||
-                    exportRestricted ||
-                    (!dimensions && !model && !texture)
-                  }
+                  disabled={!preview || exportRestricted}
                   onClick={() => void download()}
                 >
                   <Download size={14} aria-hidden="true" />
-                  {message("downloadAsset")}
+                  {message(
+                    selected.diagnostic?.stage === "sanitization"
+                      ? "downloadSanitizedSvg"
+                      : selected.svgReconstructed
+                        ? "downloadReconstructedSvg"
+                        : "downloadAsset",
+                  )}
                 </Button>
+                {preview &&
+                  !exportRestricted &&
+                  selected.format === "svg" &&
+                  (selected.diagnostic?.stage === "sanitization" ||
+                    selected.svgReconstructed) && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void download("png")}
+                    >
+                      {message("downloadSvgPng")}
+                    </Button>
+                  )}
               </div>
+              {!preview &&
+                !loading &&
+                session.current?.canDownloadOriginal(selected) && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={originalDownloadBusy}
+                    onClick={() => void downloadOriginal()}
+                  >
+                    {message("popupDownloadOriginal")}
+                  </Button>
+                )}
+              {originalDownloadStatus && (
+                <p role="status" className="text-xs text-muted">
+                  {message(originalDownloadStatus)}
+                </p>
+              )}
+              {(previewFailed || downloadError) && (
+                <p role="status" className="text-xs text-muted">
+                  {message(downloadError || "statusRenderingFailed")}
+                </p>
+              )}
               {selected.svgOriginal && (
                 <details className="space-y-1 text-xs text-muted">
                   <summary className="cursor-pointer">

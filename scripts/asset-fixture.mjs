@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
 import { createFixtureAssets, sha256 } from "./fixtures/assets.mjs";
@@ -116,7 +117,7 @@ transition:transform 250ms cubic-bezier(0.2,0.8,0.2,1)}
 <div id="grid"><img src="/fixture.png"><img src="/fixture.png">
 <img src="/rgb.png"><img src="/indexed.png"><img src="/interlaced.png"><img src="/animated.apng">
 <img src="/fixture.jpg"><img src="/exif-rotated.jpg"><img src="/fixture.avif"><img src="/fixture.gif">
-<img src="/fixture.webp"><img src="/animated.webp">
+<img src="/fixture.webp"><img src="/animated.webp"><img src="/fixture.bmp"><img src="/fixture.ico">
 <img src="/fixture.svg"><img srcset="/fixture.png 1x, /fixture.webp 2x" src="/fixture.png">
 <img src="/fixture.png?sample=1"><video poster="/fixture.webp"></video>
 <div id="background"></div>
@@ -216,6 +217,8 @@ document.querySelector("#draw").onclick = window.__renderWebGL1Fixture;
 <img src="/extensionless-svg">
 <img src="/cached.png">
 <img src="/redirect.png">
+<img src="/cdn-redirect.png">
+<img src="/recovered-effects.svg">
 <img src="/slow.png">
 <img src="/empty-body.png">
 <img src="/changing.png?req=1">
@@ -227,10 +230,33 @@ document.querySelector("#draw").onclick = window.__renderWebGL1Fixture;
 <img src="/html-as-png.png">
 <img src="http://127.0.0.1:${secondaryPort}/cors-ok.png" crossorigin="anonymous">
 <img src="http://127.0.0.1:${secondaryPort}/cors-denied.png">
+<img src="http://127.0.0.1:${secondaryPort}/foreign-extensionless?variant=one">
+<img src="http://127.0.0.1:${secondaryPort}/foreign-extensionless?variant=two">
+<img loading="lazy" style="display:block;margin-top:20000px;width:12px;height:8px"
+     src="http://127.0.0.1:${secondaryPort}/download-only.png">
 <script>
 fetch("/partial.png", { headers: { Range: "bytes=0-15" } }).catch(() => {});
 </script></html>`;
 
+  const mediaFiles = {
+    "/fixture.mp4": ["video/mp4", readFileSync(new URL("./fixtures/fixture.mp4", import.meta.url))],
+    "/fixture.webm": ["video/webm", readFileSync(new URL("./fixtures/fixture.webm", import.meta.url))],
+  };
+  const mediaPage = `<!doctype html><html lang="en"><meta charset="utf-8">
+<title>FrilLens media fixture</title>
+<video id="mp4" preload="metadata" poster="/fixture.png"><source src="/fixture.mp4" type="video/mp4"></video>
+<video id="webm" preload="metadata" src="/fixture.webm"></video>
+<video id="manifest" preload="none" src="/stream.m3u8"></video>
+<video id="media-source" preload="none"></video>
+<video id="video-blob" preload="metadata"></video>
+<script>
+if (typeof MediaSource !== "undefined") {
+  document.querySelector("#media-source").src = URL.createObjectURL(new MediaSource());
+}
+fetch("/fixture.webm").then(res => res.blob()).then(blob => {
+  document.querySelector("#video-blob").src = URL.createObjectURL(blob);
+});
+</script></html>`;
   const domCoveragePage = `<!doctype html><html lang="en"><meta charset="utf-8">
 <title>FrilLens DOM/CSS coverage</title>
 <style>
@@ -477,6 +503,33 @@ window.__runGraphicsChecks = async () => {
       response.end(slice);
       return;
     }
+    if (path === "/media.html") {
+      response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      response.end(mediaPage);
+      return;
+    }
+    if (Object.hasOwn(mediaFiles, path)) {
+      const [mime, bytes] = mediaFiles[path];
+      response.writeHead(200, { "Content-Type": mime, "Content-Length": bytes.length });
+      response.end(bytes);
+      return;
+    }
+    if (path === "/stream.m3u8") {
+      response.writeHead(200, { "Content-Type": "application/vnd.apple.mpegurl" });
+      response.end("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-ENDLIST\n");
+      return;
+    }
+    if (path === "/cdn-redirect.png") {
+      response.writeHead(302, { Location: `http://127.0.0.1:${secondaryPort}/cors-denied.png` });
+      response.end();
+      return;
+    }
+    if (path === "/recovered-effects.svg") {
+      const recoverable = designSvg.replace("<g filter", '<script>/* fixture */</script><g onclick="void 0" filter');
+      response.writeHead(200, { "Content-Type": "image/svg+xml", "Content-Length": Buffer.byteLength(recoverable) });
+      response.end(recoverable);
+      return;
+    }
     if (path === "/redirect.png") {
       response.writeHead(302, { Location: "/fixture.png" });
       response.end();
@@ -584,7 +637,7 @@ window.__runGraphicsChecks = async () => {
       response.end(body);
       return;
     }
-    if (path === "/cors-denied.png") {
+    if (path === "/cors-denied.png" || path === "/foreign-extensionless" || path === "/download-only.png") {
       const [, body] = assets.images["indexed.png"];
       response.writeHead(200, {
         "Content-Type": "image/png",

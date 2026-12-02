@@ -1,4 +1,4 @@
-import type { Asset, AssetSource } from "../../types/asset";
+import type { AcquisitionAttempt, Asset, AssetSource } from "../../types/asset";
 import { SessionResourceBudget } from "../runtime/budget";
 import {
   hostPermissionPattern,
@@ -12,11 +12,7 @@ import {
   SessionOperationError,
 } from "../runtime/session";
 import { classifyAssetMimeType } from "./classify";
-import {
-  createSvgPipelineFromBytes,
-  sniffImageFormat,
-  validatedImageBlob,
-} from "./content";
+import { createSvgPipelineFromBytes } from "./content";
 import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
 import {
   collectDocumentAssets,
@@ -26,18 +22,23 @@ import {
   parseDomSnapshot,
 } from "./dom";
 import { exportName } from "./export";
+import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
+import { isMediaFile } from "./media";
 import {
-  dataImage,
-  imageFormat,
-  isLocalBlobUrl,
-  MAX_LOCAL_TOTAL,
-} from "./local";
+  canDownloadUnverifiedImage,
+  canPreviewNative,
+  requestImageDownload,
+} from "./native-download";
+import { assetFilename, MAX_ASSET_BYTES, MAX_ASSETS } from "./resource";
 import {
-  assetFilename,
-  MAX_ASSET_BYTES,
-  MAX_ASSETS,
-  sanitizeLeafFilename,
-} from "./resource";
+  describeRead,
+  hasHostPermission,
+  processFetchedResult,
+  readAuthorizedImage,
+  readDataImage,
+  readObservedResource,
+} from "./resource-reader";
+import { isRasterFormat } from "./signatures";
 import { resolveInlineSvgs } from "./svg/resolver";
 import { SVG_VISUAL_PROPERTIES } from "./svg/styles";
 import {
@@ -100,91 +101,6 @@ function executeScriptWithTimeout<T>(
   });
 }
 
-// Executed inside the scanned document for user-initiated previews or export.
-// Explicit ON enables ordinary CORS reads of observed HTTP image URLs.
-async function readObservedResource(
-  targetUrl: string,
-  maxBytes: number,
-  expectedOrigin: string,
-  external: boolean,
-) {
-  try {
-    const parsed = new URL(targetUrl);
-    const isBlob = parsed.protocol === "blob:";
-    if (location.origin !== expectedOrigin) {
-      return { failed: true, reason: "document_changed" };
-    }
-    const allowedOrigin = isBlob
-      ? parsed.origin === location.origin
-      : ["http:", "https:"].includes(parsed.protocol) &&
-        !parsed.username &&
-        !parsed.password &&
-        (parsed.origin === location.origin || external);
-    if (!allowedOrigin) return { failed: true, reason: "origin_not_allowed" };
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
-    try {
-      const response = await fetch(targetUrl, {
-        credentials: "omit",
-        mode: "cors",
-        redirect: "error",
-        referrerPolicy: "no-referrer",
-        cache: isBlob ? "default" : "force-cache",
-        signal: controller.signal,
-      });
-      if (!response.ok) {
-        return { failed: true, reason: `http_status_${response.status}` };
-      }
-      if (!response.body) {
-        return { failed: true, reason: "missing_response_body" };
-      }
-      const mime = response.headers.get("content-type") || "";
-      const allowedMime =
-        mime === "" ||
-        /^image\/(?:png|jpeg|webp|avif|gif|svg\+xml|svg)(?:;|$)/i.test(mime) ||
-        /^(?:text\/plain|application\/xml|text\/xml|application\/octet-stream)(?:;|$)/i.test(
-          mime,
-        );
-      if (!allowedMime) {
-        return { failed: true, reason: "mime" };
-      }
-      const reader = response.body.getReader();
-      let size = 0;
-      const chunks: Uint8Array[] = [];
-      try {
-        while (true) {
-          const part = await reader.read();
-          if (part.done) break;
-          size += part.value.length;
-          if (size > maxBytes) return { failed: true, reason: "oversize" };
-          chunks.push(part.value);
-        }
-      } finally {
-        await reader.cancel().catch(() => {});
-      }
-      let binary = "";
-      for (const chunk of chunks) {
-        for (let i = 0; i < chunk.length; i += 8192) {
-          binary += String.fromCharCode(...chunk.subarray(i, i + 8192));
-        }
-      }
-      return { mime, body: btoa(binary) };
-    } catch {
-      return {
-        failed: true,
-        reason: controller.signal.aborted
-          ? "request_timeout"
-          : "fetch_failed_or_blocked",
-      };
-    } finally {
-      clearTimeout(timer);
-    }
-  } catch {
-    return { failed: true, reason: "resource_read_failed" };
-  }
-}
-
 export function isInspectableTabUrl(rawUrl: string | undefined): {
   supported: boolean;
   host: string;
@@ -200,39 +116,6 @@ export function isInspectableTabUrl(rawUrl: string | undefined): {
   } catch {
     return { supported: false, host: "", origin: null };
   }
-}
-
-function decodeBase64Body(
-  body: string,
-  maxBytes: number,
-): Uint8Array<ArrayBuffer> {
-  const compact = body.replace(/\s+/g, "");
-  if (compact.length > Math.ceil(maxBytes / 3) * 4) {
-    throw new SvgStageError(
-      "oversize",
-      "decoding",
-      "size_limit_exceeded",
-      "base64_oversize",
-    );
-  }
-  const binary = atob(compact);
-  if (binary.length === 0) {
-    throw new SvgStageError(
-      "unavailable",
-      "response_availability",
-      "source_unavailable",
-      "empty_response",
-    );
-  }
-  if (binary.length > maxBytes) {
-    throw new SvgStageError(
-      "oversize",
-      "decoding",
-      "size_limit_exceeded",
-      "decoded_oversize",
-    );
-  }
-  return Uint8Array.from(binary, (c) => c.charCodeAt(0));
 }
 
 export function createPopupSession(
@@ -270,6 +153,15 @@ export function createPopupSession(
   function emit(next: Partial<PopupInspectionState>) {
     state = { ...state, ...next };
     onChange(state);
+  }
+
+  function recordAttempt(id: number, attempt: AcquisitionAttempt) {
+    const asset = assets.get(id);
+    if (asset)
+      assets.set(id, {
+        ...asset,
+        acquisition: [...(asset.acquisition ?? []).slice(-5), attempt],
+      });
   }
 
   function clear() {
@@ -322,67 +214,6 @@ export function createPopupSession(
     activeOrigin = check.origin;
     emit({ host: check.host, supported: check.supported });
     return { host: check.host, supported: check.supported };
-  }
-
-  function processFetchedResult(data: {
-    mime?: unknown;
-    body?: unknown;
-    reason?: unknown;
-  }): { blob: Blob; svg?: SvgPipelineResult } {
-    if (data?.reason === "oversize") {
-      throw new SvgStageError(
-        "oversize",
-        "response_availability",
-        "size_limit_exceeded",
-        "response_oversize",
-      );
-    }
-    if (data?.reason === "mime") {
-      throw new SvgStageError(
-        "unsupported",
-        "mime_classification",
-        "invalid_svg",
-        "unsupported_mime",
-      );
-    }
-    if (typeof data?.body !== "string") {
-      const reason =
-        typeof data.reason === "string" &&
-        (/^http_status_[1-5]\d{2}$/.test(data.reason) ||
-          [
-            "document_changed",
-            "origin_not_allowed",
-            "request_timeout",
-            "fetch_failed_or_blocked",
-            "resource_read_failed",
-          ].includes(data.reason))
-          ? data.reason
-          : "missing_response_body";
-      throw new SvgStageError(
-        "unavailable",
-        "response_availability",
-        "source_unavailable",
-        reason,
-      );
-    }
-    const bytes = decodeBase64Body(data.body, MAX_ASSET_BYTES);
-    const mimeFmt =
-      typeof data.mime === "string" ? imageFormat(data.mime) : null;
-    const sniffed = sniffImageFormat(bytes);
-    const fmt = mimeFmt ?? sniffed;
-    if (!fmt) {
-      throw new SvgStageError(
-        "unsupported",
-        "mime_classification",
-        "invalid_svg",
-        "unrecognized_image_format",
-      );
-    }
-    if (fmt === "svg") {
-      const svg = createSvgPipelineFromBytes(bytes, MAX_ASSET_BYTES);
-      return { blob: svg.previewBlob, svg };
-    }
-    return { blob: validatedImageBlob(bytes, fmt) };
   }
 
   async function inspect(external = false, expectedTabId?: number) {
@@ -545,31 +376,22 @@ export function createPopupSession(
               ).catch(() => null);
               if (!op.isCurrent()) throw new Error("unavailable");
               const body = parseResourceBody(recorded);
+              recordAttempt(
+                id,
+                describeRead(
+                  "recorded_bridge",
+                  body ? "available" : "unavailable",
+                  body ?? undefined,
+                ),
+              );
               if (body) return processFetchedResult(body);
             }
             // Network-only candidates must not trigger a new request.
             if (!observed.has(targetUrl)) {
               return processFetchedResult({});
             }
-            const res = await executeScriptWithTimeout(
-              chrome.scripting.executeScript({
-                target,
-                func: readObservedResource,
-                args: [targetUrl, MAX_ASSET_BYTES, origin, external],
-              }),
-              10000,
-              op.signal,
-            );
-            if (!op.isCurrent()) throw new Error("unavailable");
-            const data = res[0]?.result as
-              | { mime?: unknown; body?: unknown; reason?: unknown }
-              | undefined;
-            if (
-              permission &&
-              data?.reason === "fetch_failed_or_blocked" &&
-              typeof chrome.permissions?.contains === "function" &&
-              (await chrome.permissions.contains({ origins: [permission] }))
-            ) {
+            // Prefer existing grants to a known-unnecessary page CORS read.
+            if (permission && (await hasHostPermission(permission))) {
               const [currentTab] = await chrome.tabs.query({
                 active: true,
                 currentWindow: true,
@@ -581,24 +403,108 @@ export function createPopupSession(
               ) {
                 throw new Error("unavailable");
               }
-              // This call runs in the extension page, not the content world.
-              // The host grant is checked for the exact observed URL above.
-              const fetched = await executeScriptWithTimeout(
-                readObservedResource(
-                  targetUrl,
-                  MAX_ASSET_BYTES,
-                  location.origin,
-                  true,
+              const fetched = await readAuthorizedImage(
+                targetUrl,
+                permission,
+                op.signal,
+                (attempt) => {
+                  if (op.isCurrent()) recordAttempt(id, attempt);
+                },
+              );
+              if (!op.isCurrent()) throw new Error("unavailable");
+              return fetched;
+            }
+            const res = await executeScriptWithTimeout(
+              chrome.scripting.executeScript({
+                target,
+                func: readObservedResource,
+                args: [targetUrl, MAX_ASSET_BYTES, origin, external],
+              }),
+              10000,
+              op.signal,
+            );
+            if (!op.isCurrent()) throw new Error("unavailable");
+            const data = res[0]?.result;
+            let outcome: AcquisitionAttempt["outcome"] = "unavailable";
+            try {
+              const result = processFetchedResult(data ?? {});
+              outcome = "available";
+              return result;
+            } catch (error) {
+              if (data?.body) outcome = "rejected";
+              throw error;
+            } finally {
+              recordAttempt(
+                id,
+                describeRead(
+                  "page_cors",
+                  outcome,
+                  data,
+                  permission ? "unavailable" : undefined,
                 ),
+              );
+            }
+          });
+        }
+      }
+
+      for (const item of snapshot.media ?? []) {
+        if (assets.size >= MAX_ASSETS) break;
+        const isBlob =
+          isLocalBlobUrl(item.url) && new URL(item.url).origin === origin;
+        const url = httpUrl(item.url);
+        const canAttempt =
+          item.status !== "protected" &&
+          item.status !== "stream_manifest" &&
+          (isBlob || Boolean(!item.status && url && bridge));
+        const id = ++nextId;
+        assets.set(id, {
+          id,
+          name: url ? assetFilename(url, item.format) : `video-${id}`,
+          category: "video",
+          format: item.format,
+          size: null,
+          readable: canAttempt,
+          ...(item.status ? { mediaStatus: item.status } : {}),
+          ...(item.dimensions ? { dimensions: item.dimensions } : {}),
+          sources: isBlob ? ["dom", "blob"] : ["dom"],
+        });
+        if (external && url && !item.status && isMediaFile(item.format)) {
+          observedHttp.set(id, { url: url.href, dom: true });
+        }
+        if (canAttempt)
+          readers.set(id, async () => {
+            if (!op.isCurrent()) throw new Error("unavailable");
+            if (isBlob) {
+              const res = await executeScriptWithTimeout(
+                chrome.scripting.executeScript({
+                  target,
+                  func: readObservedResource,
+                  args: [item.url, MAX_ASSET_BYTES, origin, false],
+                }),
                 10000,
                 op.signal,
               );
               if (!op.isCurrent()) throw new Error("unavailable");
-              return processFetchedResult(fetched);
+              return processFetchedResult(res[0]?.result ?? {}, "media");
             }
-            return processFetchedResult(data ?? {});
+            if (!bridge || !url) throw new Error("unavailable");
+            const response = await executeScriptWithTimeout(
+              requestRecordedResource({
+                ...bridge,
+                action: "read",
+                url: url.href,
+                media: true,
+              }),
+              10000,
+              op.signal,
+            );
+            if (!op.isCurrent()) throw new Error("unavailable");
+            return processFetchedResult(
+              parseResourceBody(response) ?? {},
+              "media",
+            );
           });
-        }
       }
 
       for (const item of snapshot.locals) {
@@ -624,16 +530,9 @@ export function createPopupSession(
         const id = ++nextId;
         if (item.url.startsWith("data:")) {
           try {
-            const blob = dataImage(item.url);
+            const { blob, svg } = readDataImage(item.url);
             const classification = classifyAssetMimeType(blob.type);
             if (!classification) continue;
-            const svg =
-              classification.format === "svg"
-                ? createSvgPipelineFromBytes(
-                    new Uint8Array(await blob.arrayBuffer()),
-                    MAX_ASSET_BYTES,
-                  )
-                : undefined;
             if (!op.isCurrent()) return;
             if (svg) svgPipelines.set(id, svg);
             assets.set(id, {
@@ -858,6 +757,7 @@ export function createPopupSession(
       }
       pending = reader()
         .then((result) => {
+          if (!op.isCurrent()) throw new Error("unavailable");
           const derivedBytes = result.svg
             ? result.svg.previewBlob.size +
               (result.svg.exportDecision.svgText?.length ?? 0) +
@@ -912,14 +812,7 @@ export function createPopupSession(
     const classification = classifyAssetMimeType(blob.type);
     if (current && classification) {
       let rasterInfo: RasterHeaderInfo | null = null;
-      if (
-        classification.format !== "svg" &&
-        classification.format !== "unknown" &&
-        classification.format !== "glb" &&
-        classification.format !== "gltf" &&
-        classification.format !== "ktx2" &&
-        classification.format !== "hdr"
-      ) {
+      if (isRasterFormat(classification.format)) {
         rasterInfo = parseRasterDimensions(
           new Uint8Array(await blob.arrayBuffer()),
           classification.format,
@@ -933,9 +826,13 @@ export function createPopupSession(
         rasterInfo && rasterInfo.width > 0 && rasterInfo.height > 0
           ? { width: rasterInfo.width, height: rasterInfo.height }
           : current.dimensions;
+      const { diagnostic: _oldDiagnostic, mediaStatus, ...base } = current;
       const updated: Asset = {
-        ...current,
+        ...base,
         ...classification,
+        ...(classification.category !== "video" && mediaStatus
+          ? { mediaStatus }
+          : {}),
         category,
         ...(animated !== undefined ? { animated } : {}),
         ...(dimensions ? { dimensions } : {}),
@@ -975,7 +872,10 @@ export function createPopupSession(
   function previewSource(asset: Asset): string | null {
     const entry = observedHttp.get(asset.id);
     // Network-only records are not replayed automatically for thumbnails.
-    return entry?.dom && assets.has(asset.id) ? entry.url : null;
+    const current = assets.get(asset.id);
+    return entry?.dom && current && canPreviewNative(current)
+      ? entry.url
+      : null;
   }
 
   function canDownloadOriginal(asset: Asset): boolean {
@@ -983,9 +883,7 @@ export function createPopupSession(
     return Boolean(
       current &&
         observedHttp.has(asset.id) &&
-        !["invalid_svg", "export_restricted", "size_limit_exceeded"].includes(
-          current.status ?? "",
-        ),
+        canDownloadUnverifiedImage(current),
     );
   }
 
@@ -1015,17 +913,7 @@ export function createPopupSession(
     ) {
       throw new Error("unavailable");
     }
-    // Explicit raw download, not a validated export. Chrome controls cookies,
-    // redirects and download safety. Never supply custom headers or open files.
-    const filename = sanitizeLeafFilename(url.pathname.split("/").pop() ?? "");
-    return chrome.downloads.download({
-      url: url.href,
-      ...(/\.(?:png|apng|jpe?g|webp|avif|gif|svg)$/i.test(filename)
-        ? { filename }
-        : {}),
-      conflictAction: "uniquify",
-      saveAs: true,
-    });
+    return requestImageDownload(url.href);
   }
 
   function dispose() {
@@ -1042,7 +930,10 @@ export function createPopupSession(
     read,
     inspectSvg,
     getTabHost,
-    permissionOrigin: (asset) => permissionOrigins.get(asset.id) ?? null,
+    permissionOrigin: (asset) =>
+      assets.get(asset.id)?.diagnostic?.reason === "fetch_failed_or_blocked"
+        ? (permissionOrigins.get(asset.id) ?? null)
+        : null,
     previewSource,
     canDownloadOriginal,
     downloadOriginal,

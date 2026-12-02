@@ -572,6 +572,28 @@ export function createFixtureAssets() {
     "base64",
   );
 
+  // 12 × 8 RGB bitmap, with four-byte aligned rows.
+  const bmp = Buffer.alloc(54 + 12 * 8 * 3, 0);
+  bmp.write("BM", 0, "ascii");
+  bmp.writeUInt32LE(bmp.length, 2);
+  bmp.writeUInt32LE(54, 10);
+  bmp.writeUInt32LE(40, 14);
+  bmp.writeInt32LE(12, 18);
+  bmp.writeInt32LE(8, 22);
+  bmp.writeUInt16LE(1, 26);
+  bmp.writeUInt16LE(24, 28);
+  bmp.fill(0x66, 54);
+  const iconDirectory = Buffer.alloc(22, 0);
+  iconDirectory.writeUInt16LE(1, 2);
+  iconDirectory.writeUInt16LE(1, 4);
+  iconDirectory[6] = 12;
+  iconDirectory[7] = 8;
+  iconDirectory.writeUInt16LE(1, 10);
+  iconDirectory.writeUInt16LE(32, 12);
+  iconDirectory.writeUInt32LE(pngRgba.length, 14);
+  iconDirectory.writeUInt32LE(iconDirectory.length, 18);
+  const ico = Buffer.concat([iconDirectory, pngRgba]);
+
   const { gltfJson, bin, glb } = buildValidGltfAndBin(pngRgba);
   const ktx2Valid = buildValidKtx2(4, 4);
   const ktx2HeaderOnly = buildHeaderOnlyKtx2();
@@ -581,6 +603,8 @@ export function createFixtureAssets() {
   return {
     images: {
       "fixture.png": ["image/png", pngRgba],
+      "fixture.bmp": ["image/bmp", bmp],
+      "fixture.ico": ["image/vnd.microsoft.icon", ico],
       "rgb.png": ["image/png", pngRgb],
       "indexed.png": ["image/png", pngIndexed],
       "interlaced.png": ["image/png", pngInterlaced],

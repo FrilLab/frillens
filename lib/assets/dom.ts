@@ -1,4 +1,8 @@
-import type { AssetClassification } from "../../types/asset";
+import type {
+  AssetClassification,
+  AssetFormat,
+  MediaStatus,
+} from "../../types/asset";
 import { classifyAssetMimeType } from "./classify";
 import { isLocalBlobUrl, MAX_DATA_URL, MAX_LOCAL_TOTAL } from "./local";
 import { assetFilename } from "./resource";
@@ -37,6 +41,12 @@ export function collectDocumentAssets(
     sources?: ("dom" | "background")[];
     dimensions?: { width: number; height: number };
   }[] = [];
+  const media: {
+    url: string;
+    type?: string;
+    status?: "protected" | "stream_or_blob";
+    dimensions?: { width: number; height: number };
+  }[] = [];
   const svgs: string[] = [];
   const svgHints: {
     color: string;
@@ -63,7 +73,7 @@ export function collectDocumentAssets(
     width?: number,
     height?: number,
   ) => {
-    if (!value || value.length > 131072) return;
+    if (!value || value.startsWith("#") || value.length > 131072) return;
     const dims =
       typeof width === "number" &&
       typeof height === "number" &&
@@ -185,36 +195,108 @@ export function collectDocumentAssets(
     const baseUri = doc.baseURI || location.href;
     const walker = doc.createTreeWalker(rootNode, NodeFilter.SHOW_ELEMENT);
     let element: Node | null =
-      rootNode instanceof Element ? walker.currentNode : walker.nextNode();
+      rootNode.nodeType === 1 ? walker.currentNode : walker.nextNode();
     while (element) {
       if (scannedElements >= 3000) {
         truncated = true;
         break;
       }
       scannedElements += 1;
-      if (element instanceof HTMLImageElement) {
-        let candidateUrl = element.currentSrc || element.src;
-        if (!candidateUrl && element.srcset) {
-          const first = element.srcset.split(",")[0]?.trim().split(/\s+/)[0];
-          if (first) candidateUrl = first;
+      const node = element as Element;
+      const tag = node.localName;
+      const isHtml = node.namespaceURI === "http://www.w3.org/1999/xhtml";
+      if (isHtml && tag === "img") {
+        const image = node as HTMLImageElement;
+        let candidateUrl = image.currentSrc || image.src;
+        if (!candidateUrl && /^\s*[^,\s]+/.test(image.srcset)) {
+          candidateUrl = image.srcset.trim().split(/\s+/)[0] ?? "";
         }
         add(
           candidateUrl,
           "dom",
           baseUri,
-          element.complete ? element.naturalWidth : 0,
-          element.complete ? element.naturalHeight : 0,
+          image.complete ? image.naturalWidth : 0,
+          image.complete ? image.naturalHeight : 0,
         );
-      }
-      if (element instanceof HTMLVideoElement) {
-        add(element.poster, "dom", baseUri);
+        if (image.src && image.src !== candidateUrl)
+          add(image.src, "dom", baseUri);
       }
       if (
-        element instanceof SVGSVGElement &&
-        !element.ownerSVGElement &&
+        isHtml &&
+        tag === "source" &&
+        node.parentElement?.localName === "picture"
+      ) {
+        const srcset = (node as HTMLSourceElement).srcset;
+        // URLs can contain commas (notably Data URLs). Keep a bounded first
+        // URL token and skip ambiguous comma-only lists.
+        const first = srcset.trim().split(/\s+/)[0];
+        if (first && (!first.includes(",") || first.startsWith("data:")))
+          add(first, "dom", baseUri);
+      }
+      if (isHtml && tag === "video") {
+        const video = node as HTMLVideoElement;
+        add(video.poster, "dom", baseUri);
+        const candidates = [
+          { url: video.currentSrc || video.src, type: "" },
+          ...Array.from(video.children)
+            .slice(0, 12)
+            .flatMap((child) =>
+              child.localName === "source"
+                ? [
+                    {
+                      url: (child as HTMLSourceElement).src,
+                      type: (child as HTMLSourceElement).type,
+                    },
+                  ]
+                : [],
+            ),
+        ];
+        if (video.srcObject && !candidates.some(({ url }) => url)) {
+          candidates.push({ url: "", type: "" });
+        }
+        for (const { url, type } of candidates) {
+          if (media.length >= 50) {
+            truncated = true;
+            break;
+          }
+          if (url.length > 8192 || (!url && !video.srcObject)) continue;
+          const status = video.mediaKeys
+            ? ("protected" as const)
+            : video.srcObject || url.startsWith("blob:")
+              ? ("stream_or_blob" as const)
+              : undefined;
+          media.push({
+            url,
+            ...(type ? { type: type.slice(0, 128) } : {}),
+            ...(status ? { status } : {}),
+            ...(video.videoWidth && video.videoHeight
+              ? {
+                  dimensions: {
+                    width: video.videoWidth,
+                    height: video.videoHeight,
+                  },
+                }
+              : {}),
+          });
+        }
+      }
+      if (
+        node.namespaceURI === "http://www.w3.org/2000/svg" &&
+        (tag === "image" || tag === "use" || tag === "feImage")
+      ) {
+        const href =
+          node.getAttribute("href") ??
+          node.getAttributeNS("http://www.w3.org/1999/xlink", "href");
+        if (href && !href.startsWith("#")) add(href, "dom", baseUri);
+      }
+      if (
+        node.namespaceURI === "http://www.w3.org/2000/svg" &&
+        tag === "svg" &&
+        !(node as SVGSVGElement).ownerSVGElement &&
         svgs.length < limits.maxInlineResults &&
         bytes < limits.maxInlineTotalBytes
       ) {
+        const element = node as SVGSVGElement;
         const code = new XMLSerializer().serializeToString(element);
         if (code.length <= limits.maxInlineBytes) {
           const size = new TextEncoder().encode(code).length;
@@ -282,7 +364,7 @@ export function collectDocumentAssets(
                 if (match) {
                   try {
                     const url = new URL(match[1] ?? "", baseUri);
-                    const here = new URL(location.href);
+                    const here = new URL(doc.URL);
                     here.hash = "";
                     const hash = url.hash;
                     url.hash = "";
@@ -306,9 +388,10 @@ export function collectDocumentAssets(
                 .getAnimations({ subtree: true })
                 .slice(0, 24)) {
                 if (count >= 12 || animation.playState !== "running") continue;
-                const effect = animation.effect;
+                const effect = animation.effect as KeyframeEffect | null;
                 if (
-                  !(effect instanceof KeyframeEffect) ||
+                  !effect ||
+                  !("getKeyframes" in effect) ||
                   !effect.target ||
                   effect.pseudoElement
                 ) {
@@ -390,25 +473,21 @@ export function collectDocumentAssets(
           }
         }
       }
-      if (element instanceof Element) {
-        backgrounds(element, null, baseUri);
-        backgrounds(element, "::before", baseUri);
-        backgrounds(element, "::after", baseUri);
-        backgrounds(element, "::marker", baseUri);
-        if (element.shadowRoot) {
-          scanRoot(element.shadowRoot, doc, depth + 1);
-        }
-        if (element instanceof HTMLIFrameElement) {
-          try {
-            const frameDoc = element.contentDocument;
-            if (frameDoc?.documentElement) {
-              scanRoot(frameDoc.documentElement, frameDoc, depth + 1);
-            } else {
-              skippedCrossOriginFrames += 1;
-            }
-          } catch {
+      backgrounds(node, null, baseUri);
+      backgrounds(node, "::before", baseUri);
+      backgrounds(node, "::after", baseUri);
+      backgrounds(node, "::marker", baseUri);
+      if (node.shadowRoot) scanRoot(node.shadowRoot, doc, depth + 1);
+      if (isHtml && tag === "iframe") {
+        try {
+          const frameDoc = (node as HTMLIFrameElement).contentDocument;
+          if (frameDoc?.documentElement) {
+            scanRoot(frameDoc.documentElement, frameDoc, depth + 1);
+          } else {
             skippedCrossOriginFrames += 1;
           }
+        } catch {
+          skippedCrossOriginFrames += 1;
         }
       }
       element = walker.nextNode();
@@ -419,6 +498,7 @@ export function collectDocumentAssets(
   if (!root) {
     return {
       urls,
+      media,
       svgs,
       svgHints,
       origin: location.origin,
@@ -432,6 +512,13 @@ export function collectDocumentAssets(
     };
   }
   scanRoot(root, document, 0);
+  // Resource Timing provides URL metadata only. "img" is the only initiator
+  // that proves image usage without guessing from arbitrary fetch requests.
+  for (const entry of performance.getEntriesByType("resource").slice(-200)) {
+    if ((entry as PerformanceResourceTiming).initiatorType === "img") {
+      add(entry.name, "dom", document.baseURI);
+    }
+  }
 
   if (includeObservedHistory) {
     const scope = globalThis as typeof globalThis & {
@@ -450,6 +537,7 @@ export function collectDocumentAssets(
   }
   return {
     urls,
+    media,
     svgs,
     svgHints,
     origin: location.origin,
@@ -491,6 +579,8 @@ const extensions: Record<string, string> = {
   avif: "image/avif",
   gif: "image/gif",
   svg: "image/svg+xml",
+  bmp: "image/bmp",
+  ico: "image/vnd.microsoft.icon",
 };
 
 function parseDimensions(
@@ -582,6 +672,79 @@ function parseCoverage(value: unknown): DomCoverage | undefined {
   };
 }
 
+export interface DomMedia {
+  url: string;
+  format: AssetFormat;
+  status?: MediaStatus;
+  dimensions?: { width: number; height: number };
+}
+
+function parseDomMedia(value: unknown): DomMedia[] {
+  if (!Array.isArray(value)) return [];
+  const results = new Map<string, DomMedia>();
+  for (const item of value.slice(0, 50)) {
+    if (!item || typeof item !== "object") continue;
+    const {
+      url: raw,
+      type,
+      status,
+      dimensions,
+    } = item as Record<string, unknown>;
+    if (typeof raw !== "string" || raw.length > 8192) continue;
+    const url =
+      parseDomImage({ url: raw, source: "dom" })?.url ??
+      (isLocalBlobUrl(raw) ? raw : "");
+    if (
+      !url &&
+      (raw || (status !== "stream_or_blob" && status !== "protected"))
+    )
+      continue;
+    let path = "";
+    if (url && !url.startsWith("blob:"))
+      path = new URL(url).pathname.toLowerCase();
+    const classification =
+      typeof type === "string" && type.length <= 128
+        ? classifyAssetMimeType(type)
+        : null;
+    const format =
+      classification?.category === "video"
+        ? classification.format
+        : path.endsWith(".mp4")
+          ? "mp4"
+          : path.endsWith(".webm")
+            ? "webm"
+            : path.endsWith(".mov")
+              ? "mov"
+              : path.endsWith(".m3u8")
+                ? "hls"
+                : path.endsWith(".mpd")
+                  ? "dash"
+                  : "unknown";
+    const mediaStatus =
+      status === "protected"
+        ? "protected"
+        : format === "hls" || format === "dash"
+          ? "stream_manifest"
+          : status === "stream_or_blob" || !url || url.startsWith("blob:")
+            ? "stream_or_blob"
+            : undefined;
+    const current = results.get(url);
+    if (
+      current?.status === "protected" ||
+      (current && mediaStatus !== "protected" && format === "unknown")
+    )
+      continue;
+    const dims = parseDimensions(dimensions);
+    results.set(url, {
+      url,
+      format,
+      ...(mediaStatus ? { status: mediaStatus } : {}),
+      ...(dims ? { dimensions: dims } : {}),
+    });
+  }
+  return [...results.values()];
+}
+
 export function parseDomSnapshot(value: unknown) {
   if (typeof value !== "object" || value === null) {
     return { urls: [], svgs: [], locals: [] };
@@ -647,6 +810,7 @@ export function parseDomSnapshot(value: unknown) {
     urls,
     svgs,
     locals,
+    ...(Array.isArray(item.media) ? { media: parseDomMedia(item.media) } : {}),
     ...(Array.isArray(item.svgHints) ? { svgHints } : {}),
     ...(coverage ? { coverage } : {}),
   };

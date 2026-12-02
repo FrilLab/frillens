@@ -7,7 +7,7 @@ import { chromium } from "playwright-core";
 
 const ARTIFACT_DIR =
   process.env.FRILLENS_SCREENSHOT_DIR ||
-  "/Users/mars112/.gemini/antigravity-cli/brain/303221e1-f984-47a2-9c21-c9f6f17bf20f/screenshots";
+  resolve(".output/svg-artifacts");
 mkdirSync(ARTIFACT_DIR, { recursive: true });
 
 const EXTENSION_DIR = resolve(".output/chrome-mv3");
@@ -249,9 +249,8 @@ async function runExtensionTest() {
     const cdpBrowser = await chromium.connectOverCDP("http://127.0.0.1:9240");
     try {
       const cdpCtx = cdpBrowser.contexts()[0];
-      const dtPage = cdpCtx
-        .pages()
-        .find((p) => p.url().startsWith("devtools://"));
+      const dtPage = cdpCtx.pages().find((page) => page.url().startsWith("devtools://")) ??
+        await cdpCtx.waitForEvent("page", { predicate: (page) => page.url().startsWith("devtools://"), timeout: 10_000 });
       assert.ok(dtPage, "DevTools window did not open");
 
       const dtErrors = [];

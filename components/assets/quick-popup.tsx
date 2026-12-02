@@ -13,6 +13,7 @@ import {
   prepareAssetExport,
   saveBlobUrl,
 } from "../../lib/assets/export";
+import { watchImageDownload } from "../../lib/assets/native-download";
 import {
   createPopupSession,
   type PopupInspectionState,
@@ -36,12 +37,14 @@ import type { Asset, AssetCategory } from "../../types/asset";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
+import { AssetDiagnostics } from "./asset-diagnostics";
 import {
   previewErrorKey,
   QuickAssetThumbnail,
   statusMessageKey,
 } from "./asset-thumbnail";
 import { BatchDownload } from "./batch-download";
+import { VideoPreview } from "./video-preview";
 
 type QuickFilter = "all" | Exclude<AssetCategory, "model">;
 
@@ -50,6 +53,7 @@ const filters: { key: QuickFilter; label: string }[] = [
   { key: "image", label: "filterImage" },
   { key: "animation", label: "filterGif" },
   { key: "vector", label: "filterSvg" },
+  { key: "video", label: "filterVideo" },
 ];
 
 const msg = (key: string, sub?: string) => chrome.i18n.getMessage(key, sub);
@@ -80,10 +84,10 @@ export function QuickAssetExplorer({
   const [busy, setBusy] = useState(false);
   const [enabled, setEnabled] = useState(false);
   const [controlBusy, setControlBusy] = useState(true);
-  const [refreshOpen, setRefreshOpen] = useState(false);
   const [shortcut, setShortcut] = useState<string | null>(null);
   const [sidePanelError, setSidePanelError] = useState(false);
   const [reloadBusy, setReloadBusy] = useState(false);
+  const reloadPending = useRef(false);
   const [reloadError, setReloadError] = useState(false);
   const [filter, setFilter] = useState<QuickFilter>("all");
   const [query, setQuery] = useState("");
@@ -106,6 +110,7 @@ export function QuickAssetExplorer({
 
   const session = useRef<PopupSession | null>(null);
   const previewUrl = useRef<string | null>(null);
+  const stopDownloadWatch = useRef<(() => void) | null>(null);
   const revision = useRef(0);
   const scanRevision = useRef(0);
   const controlRevision = useRef(0);
@@ -116,6 +121,7 @@ export function QuickAssetExplorer({
 
   function resetPreview() {
     revision.current += 1;
+    stopDownloadWatch.current?.();
     urlsRef.current.revoke(previewUrl.current);
     previewUrl.current = null;
     setSelectedId(null);
@@ -141,7 +147,8 @@ export function QuickAssetExplorer({
       setState(next);
       if (!next.scanned) {
         revision.current += 1;
-        urls.revoke(previewUrl.current);
+        stopDownloadWatch.current?.();
+        urls.clear();
         previewUrl.current = null;
         setSelectedId(null);
         setBatchIds([]);
@@ -251,6 +258,10 @@ export function QuickAssetExplorer({
       void sync();
     }
 
+    function permissionsRemoved() {
+      if (!disposed && tabIdRef.current !== null) void sync();
+    }
+    chrome.permissions?.onRemoved?.addListener(permissionsRemoved);
     chrome.tabs.onUpdated.addListener(updated);
     chrome.tabs.onActivated.addListener(activated);
     chrome.tabs.onRemoved.addListener(removed);
@@ -259,8 +270,10 @@ export function QuickAssetExplorer({
     void sync();
     return () => {
       disposed = true;
+      stopDownloadWatch.current?.();
       controlRevision.current += 1;
       scanRevision.current += 1;
+      chrome.permissions?.onRemoved?.removeListener(permissionsRemoved);
       chrome.tabs.onUpdated.removeListener(updated);
       chrome.tabs.onActivated.removeListener(activated);
       chrome.tabs.onRemoved.removeListener(removed);
@@ -281,41 +294,21 @@ export function QuickAssetExplorer({
     [],
   );
 
+  const readThumbnail = useCallback(
+    (asset: Asset) =>
+      asset.sources.includes("dom") || asset.sources.includes("background")
+        ? asset.sources.includes("data") || asset.sources.includes("blob")
+          ? readAsset(asset)
+          : Promise.reject(new Error("unavailable"))
+        : readAsset(asset),
+    [readAsset],
+  );
+
   const inspectSvg = useCallback(
     (asset: Asset) =>
       session.current?.inspectSvg(asset) ?? Promise.resolve(null),
     [],
   );
-
-  async function runInspect() {
-    setRefreshOpen(false);
-    setReloadError(false);
-    const instance = session.current;
-    const tabId = tabIdRef.current;
-    if (!instance || tabId === null) return;
-    const current = ++scanRevision.current;
-    const control = ++controlRevision.current;
-    resetPreview();
-    setBatchIds([]);
-    setBusy(true);
-    setControlBusy(true);
-    try {
-      const active = await requestQuickDetection(tabId, "status");
-      if (control !== controlRevision.current) return;
-      setEnabled(active);
-      setControlBusy(false);
-      if (active) await instance.inspect(true, tabId);
-      else instance.clear();
-    } catch {
-      if (control === controlRevision.current) {
-        setEnabled(false);
-        instance.clear();
-      }
-    } finally {
-      if (control === controlRevision.current) setControlBusy(false);
-      if (scanRevision.current === current) setBusy(false);
-    }
-  }
 
   function openSidePanel() {
     const windowId = windowIdRef.current;
@@ -325,19 +318,20 @@ export function QuickAssetExplorer({
     void openQuickSidePanel(windowId).catch(() => setSidePanelError(true));
   }
 
-  async function reloadPage(bypassCache: boolean) {
+  async function reloadPage() {
     const tabId = tabIdRef.current;
-    if (tabId === null || reloadBusy) return;
-    setRefreshOpen(false);
+    if (tabId === null || reloadPending.current) return;
+    reloadPending.current = true;
     setReloadError(false);
     setReloadBusy(true);
     try {
-      if (!(await reloadCurrentTab(tabId, bypassCache))) {
+      if (!(await reloadCurrentTab(tabId))) {
         setReloadError(true);
       }
     } catch {
       setReloadError(true);
     } finally {
+      reloadPending.current = false;
       setReloadBusy(false);
     }
   }
@@ -378,6 +372,7 @@ export function QuickAssetExplorer({
 
   async function selectAsset(asset: Asset) {
     const current = ++revision.current;
+    stopDownloadWatch.current?.();
     urlsRef.current.revoke(previewUrl.current);
     previewUrl.current = null;
     setSelectedId(asset.id);
@@ -405,6 +400,7 @@ export function QuickAssetExplorer({
           ? await blob.text()
           : "";
       if (current !== revision.current) return;
+      setPreviewError("");
       setSvgCode(code);
       setExportRestricted(Boolean(svgInfo && !svgInfo.exportDecision.allowed));
       setDownloadName(exportName(asset, blob));
@@ -421,14 +417,16 @@ export function QuickAssetExplorer({
   async function allowSelectedHost() {
     const instance = session.current;
     const origin = selected && instance?.permissionOrigin(selected);
-    if (!origin || permissionBusy || !enabled) return;
+    if (!selected || !origin || permissionBusy || !enabled) return;
+    const current = revision.current;
     setPermissionBusy(true);
     setPermissionDenied(false);
     try {
       // Called directly from a user gesture, before any asynchronous work.
       const granted = await chrome.permissions.request({ origins: [origin] });
-      if (granted && session.current === instance) await runInspect();
-      else if (!granted) setPermissionDenied(true);
+      if (current !== revision.current || session.current !== instance) return;
+      if (granted) await selectAsset(selected);
+      else setPermissionDenied(true);
     } catch {
       setPermissionDenied(true);
     } finally {
@@ -436,7 +434,7 @@ export function QuickAssetExplorer({
     }
   }
 
-  async function downloadSelected() {
+  async function downloadSelected(representation?: "png") {
     if (!selected || !canReadAsset(selected) || downloadBusy) return;
     setDownloadBusy(true);
     setDownloadStatus("");
@@ -446,6 +444,7 @@ export function QuickAssetExplorer({
         selected,
         readAsset,
         inspectSvg,
+        representation,
       );
       if (current !== revision.current) return;
       const url = urlsRef.current.create(prepared.blob);
@@ -470,9 +469,18 @@ export function QuickAssetExplorer({
     setDownloadBusy(true);
     setDownloadStatus("");
     try {
-      await instance.downloadOriginal(selected);
+      const id = await instance.downloadOriginal(selected);
       if (current === revision.current) {
         setDownloadStatus("popupOriginalDownloadStarted");
+        stopDownloadWatch.current?.();
+        stopDownloadWatch.current = watchImageDownload(id, (result) => {
+          if (current === revision.current)
+            setDownloadStatus(
+              result === "complete"
+                ? "originalDownloadComplete"
+                : "originalDownloadInterrupted",
+            );
+        });
       }
     } catch {
       if (current === revision.current) {
@@ -527,17 +535,15 @@ export function QuickAssetExplorer({
             size="icon"
             variant="ghost"
             className="size-7"
-            aria-label={msg("popupRefresh")}
-            title={msg("popupRefresh")}
+            aria-label={msg("reloadWithoutCache")}
+            title={msg("reloadWithoutCache")}
             disabled={controlBusy || reloadBusy || !state.supported}
-            aria-expanded={refreshOpen}
-            aria-controls="quick-refresh-options"
-            onClick={() => setRefreshOpen(!refreshOpen)}
+            onClick={() => void reloadPage()}
           >
             <RefreshCw
               size={15}
               aria-hidden="true"
-              className={busy ? "animate-spin" : ""}
+              className={reloadBusy ? "animate-spin" : ""}
             />
           </Button>
           {!expanded && typeof chrome.sidePanel?.open === "function" && (
@@ -587,43 +593,6 @@ export function QuickAssetExplorer({
         </div>
       </header>
 
-      {refreshOpen && (
-        <div
-          id="quick-refresh-options"
-          className="flex flex-col gap-1 rounded-md border border-border p-1"
-        >
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="justify-start text-xs"
-            disabled={!enabled || busy || controlBusy}
-            onClick={() => void runInspect()}
-          >
-            {msg("popupRescanAssets")}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="justify-start text-xs"
-            disabled={controlBusy || reloadBusy || !state.supported}
-            onClick={() => void reloadPage(false)}
-          >
-            {msg("popupReloadPage")}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="justify-start text-xs"
-            disabled={controlBusy || reloadBusy || !state.supported}
-            onClick={() => void reloadPage(true)}
-          >
-            {msg("popupReloadNoCache")}
-          </Button>
-        </div>
-      )}
       {sidePanelError && (
         <p role="status" className="text-xs text-muted">
           {msg("popupSidePanelFailed")}
@@ -685,6 +654,7 @@ export function QuickAssetExplorer({
             </span>
           </div>
 
+          <p className="text-[11px] text-muted">{msg("assetCoverageHint")}</p>
           <div className="flex flex-wrap gap-1">
             {filters.map((item) => (
               <Button
@@ -766,10 +736,12 @@ export function QuickAssetExplorer({
                     >
                       <QuickAssetThumbnail
                         asset={asset}
-                        read={readAsset}
+                        read={readThumbnail}
                         source={
                           enabled
-                            ? (session.current?.previewSource(asset) ?? null)
+                            ? asset.category === "video"
+                              ? null
+                              : (session.current?.previewSource(asset) ?? null)
                             : null
                         }
                       />
@@ -811,6 +783,11 @@ export function QuickAssetExplorer({
                 </span>
               </div>
 
+              {selected.mediaStatus && (
+                <p className="text-xs text-muted">
+                  {msg(`media_${selected.mediaStatus}`)}
+                </p>
+              )}
               {!canReadAsset(selected) && (
                 <p className="text-xs text-muted">
                   {msg(
@@ -856,7 +833,18 @@ export function QuickAssetExplorer({
                   </div>
                 )}
 
-              {displayPreview && (
+              {displayPreview && selected.category === "video" && (
+                <VideoPreview
+                  key={displayPreview}
+                  src={displayPreview}
+                  onDimensions={setDimensions}
+                  onError={() => {
+                    if (!preview) setNativeFailed(true);
+                    setPreviewError("statusRenderingFailed");
+                  }}
+                />
+              )}
+              {displayPreview && selected.category !== "video" && (
                 <img
                   key={displayPreview}
                   src={displayPreview}
@@ -884,10 +872,20 @@ export function QuickAssetExplorer({
                 />
               )}
 
-              {import.meta.env.DEV && selected.diagnostic && (
-                <p className="font-mono text-[10px] text-muted">
-                  {selected.diagnostic.stage}: {selected.diagnostic.reason}
-                </p>
+              {import.meta.env.DEV && (
+                <AssetDiagnostics
+                  asset={selected}
+                  preview={
+                    nativeFailed || previewError === "statusRenderingFailed"
+                      ? "failed"
+                      : dimensions
+                        ? "rendered"
+                        : displayPreview
+                          ? "loading"
+                          : "unavailable"
+                  }
+                  download={downloadStatus}
+                />
               )}
 
               {selected.svgOriginal && (
@@ -960,8 +958,28 @@ export function QuickAssetExplorer({
                   onClick={() => void downloadSelected()}
                 >
                   <Download size={13} aria-hidden="true" />
-                  {msg("downloadAsset")}
+                  {msg(
+                    selected.diagnostic?.stage === "sanitization"
+                      ? "downloadSanitizedSvg"
+                      : selected.svgReconstructed
+                        ? "downloadReconstructedSvg"
+                        : "downloadAsset",
+                  )}
                 </Button>
+                {preview &&
+                  !exportRestricted &&
+                  selected.format === "svg" &&
+                  (selected.diagnostic?.stage === "sanitization" ||
+                    selected.svgReconstructed) && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void downloadSelected("png")}
+                    >
+                      {msg("downloadSvgPng")}
+                    </Button>
+                  )}
               </div>
               {canDownloadOriginal && (
                 <div className="space-y-1">

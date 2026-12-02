@@ -8,17 +8,30 @@ export const MAX_LOCAL_TOTAL = 1024 * 1024;
 
 export function imageFormat(mime: string): ImageFormat | null {
   const format = classifyAssetMimeType(mime)?.format;
-  return format &&
-    format !== "unknown" &&
-    format !== "glb" &&
-    format !== "gltf" &&
-    format !== "ktx2" &&
-    format !== "hdr"
-    ? format
-    : null;
+  switch (format) {
+    case "png":
+    case "jpeg":
+    case "webp":
+    case "avif":
+    case "gif":
+    case "svg":
+    case "bmp":
+    case "ico":
+      return format;
+    default:
+      return null;
+  }
 }
 
 export function dataImage(value: string): Blob {
+  const { bytes, format } = decodeDataImage(value);
+  return validatedImageBlob(bytes, format);
+}
+
+export function decodeDataImage(value: string): {
+  bytes: Uint8Array<ArrayBuffer>;
+  format: ImageFormat;
+} {
   if (value.length > MAX_DATA_URL || !value.startsWith("data:")) {
     throw new SvgStageError(
       "oversize",
@@ -79,10 +92,10 @@ export function dataImage(value: string): Blob {
         );
       }
     }
-    return validatedImageBlob(
-      decodeAssetBytes(decodedPayload, "base64", format),
+    return {
+      bytes: decodeAssetBytes(decodedPayload, "base64", format),
       format,
-    );
+    };
   }
 
   // Decode percent-encoded octets. For SVG text data URLs, allow UTF-8 characters.
@@ -104,15 +117,17 @@ export function dataImage(value: string): Blob {
         output.push(Number.parseInt(hex, 16));
         i += 2;
       } else if (char) {
-        const code = char.charCodeAt(0);
+        const code = payload.codePointAt(i) ?? 0;
         if (code <= 127) {
           output.push(code);
         } else {
-          for (const b of encoder.encode(char)) output.push(b);
+          for (const b of encoder.encode(String.fromCodePoint(code)))
+            output.push(b);
+          if (code > 0xffff) i += 1;
         }
       }
     }
-    return validatedImageBlob(Uint8Array.from(output), format);
+    return { bytes: Uint8Array.from(output), format };
   }
 
   // Decode percent-encoded binary octets without Unicode coercion.
@@ -144,7 +159,7 @@ export function dataImage(value: string): Blob {
       output.push(byte);
     }
   }
-  return validatedImageBlob(Uint8Array.from(output), format);
+  return { bytes: Uint8Array.from(output), format };
 }
 
 export function isLocalBlobUrl(value: string): boolean {
