@@ -11,6 +11,7 @@ import { MAX_BATCH_FILES } from "../../lib/assets/zip";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
 import type { Asset } from "../../types/asset";
 import { Button } from "../ui/button";
+import { statusMessageKey } from "./asset-thumbnail";
 
 interface Props {
   selected: Asset[];
@@ -158,16 +159,16 @@ export function BatchDownload({
         </Button>
       </div>
       {failures.length > 0 && (
-        <ul
-          aria-label={msg("batchSkippedFiles")}
-          className="text-xs text-muted"
-        >
-          {[...new Set(failures.map(({ name }) => name))].map((name) => (
-            <li key={name} className="break-all">
-              {name}
-            </li>
-          ))}
-        </ul>
+        <details className="text-xs text-muted">
+          <summary>{msg("batchSkippedFiles")}</summary>
+          <ul>
+            {failures.map(({ id, name, status }) => (
+              <li key={id} className="break-all">
+                {name} · {msg(statusMessageKey(status))}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       {(status || (!compact && busy) || visible.length > MAX_BATCH_FILES) && (
         <p role="status" className="text-xs text-muted">

@@ -149,7 +149,7 @@ export async function resolveSvgExportArtifact(
     filename:
       mode === "original"
         ? filename
-        : filename.replace(/\.svg$/, `.${mode}.svg`),
+        : `${filename.slice(0, -4).slice(0, 94 - mode.length)}.${mode}.svg`,
     mode,
   };
 }
