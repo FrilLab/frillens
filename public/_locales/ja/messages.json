@@ -294,7 +294,7 @@
     "message": "外部画像です。外部プレビューを選択するか、DevToolsで記録されたネットワーク応答を確認してください。"
   },
   "popupDevtoolsHint": {
-    "message": "要素・モーション・シェーダー・GPU・完全なネットワーク検査は Chrome DevTools → FrilLens をご利用ください。"
+    "message": "Chrome DevTools を開く: macOS ⌘⌥I / Windows・Linux Ctrl+Shift+I。FrilLens を選択してください。"
   },
   "elementSelectionChanged": {
     "message": "選択変更あり"
@@ -670,5 +670,20 @@
   },
   "textureValidation_unsupported_compression": {
     "message": "未対応圧縮"
+  },
+  "popupRescanAssets": {
+    "message": "アセットを再スキャン"
+  },
+  "popupReloadPage": {
+    "message": "ページを再読み込み"
+  },
+  "popupReloadNoCache": {
+    "message": "キャッシュなしで再読み込み"
+  },
+  "popupDevtoolsConnected": {
+    "message": "FrilLens DevTools に接続済み"
+  },
+  "popupReloadFailed": {
+    "message": "現在のタブを再読み込みできませんでした。"
   }
 }

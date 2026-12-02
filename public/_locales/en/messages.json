@@ -294,7 +294,7 @@
     "message": "External image. Enable external previews if permitted, or use DevTools for recorded network responses."
   },
   "popupDevtoolsHint": {
-    "message": "Open Chrome DevTools → FrilLens for Element, Motion, Shader, GPU, and full recorded network inspection."
+    "message": "Open Chrome DevTools: macOS ⌘⌥I / Windows and Linux Ctrl+Shift+I. Select FrilLens."
   },
   "elementSelectionChanged": {
     "message": "Selection changed"
@@ -670,5 +670,20 @@
   },
   "textureValidation_unsupported_compression": {
     "message": "Unsupported compression"
+  },
+  "popupRescanAssets": {
+    "message": "Rescan assets"
+  },
+  "popupReloadPage": {
+    "message": "Reload page"
+  },
+  "popupReloadNoCache": {
+    "message": "Reload without cache"
+  },
+  "popupDevtoolsConnected": {
+    "message": "FrilLens DevTools connected"
+  },
+  "popupReloadFailed": {
+    "message": "Could not reload the current tab."
   }
 }
