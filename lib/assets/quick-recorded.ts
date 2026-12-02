@@ -4,10 +4,9 @@ import {
   parseResourceList,
   type ResourceRequest,
 } from "../runtime/resource-bridge";
-import { imageFormat } from "./local";
-import { findRecordedResource, readRecordedBody } from "./recorded-resource";
+import { isMediaFile } from "./media";
+import { readRecordedImage } from "./recorded-resource";
 import { MAX_ASSET_BYTES, networkImage } from "./resource";
-import { SvgStageError } from "./svg/types";
 
 function bounded<T>(
   work: (resolve: (value: T) => void) => void,
@@ -48,22 +47,30 @@ export async function provideRecordedResource(request: ResourceRequest) {
   const har = await bounded<{ entries: unknown[] }>((resolve) => {
     chrome.devtools.network.getHAR(resolve);
   });
-  const entries = Array.isArray(har?.entries) ? har.entries.slice(-5000) : [];
+  const entries = Array.isArray(har?.entries) ? har.entries.slice(-1000) : [];
   const images = entries
     .map(networkImage)
     .filter(
       (image) =>
         image &&
         image.startedAt >= Math.floor(request.timeOrigin) - 50 &&
-        imageFormat(
-          image.format === "svg" ? "image/svg+xml" : `image/${image.format}`,
-        ) &&
-        (image.size === null || image.size <= MAX_ASSET_BYTES),
+        image.category !== "model" &&
+        image.format !== "ktx2" &&
+        image.format !== "hdr" &&
+        (image.category === "video"
+          ? isMediaFile(image.format) &&
+            image.size !== null &&
+            image.size <= MAX_ASSET_BYTES
+          : image.size === null || image.size <= MAX_ASSET_BYTES),
     )
     .flatMap((image) => (image ? [image] : []));
   if (request.action === "list") {
     if (!(await currentDocument(request))) return null;
-    return parseResourceList(images.map((image) => image.url));
+    return parseResourceList(
+      images
+        .filter((image) => image.category !== "video")
+        .map((image) => image.url),
+    );
   }
   const url = httpUrl(request.url)?.href;
   if (!url) return null;
@@ -78,25 +85,14 @@ export async function provideRecordedResource(request: ResourceRequest) {
   chrome.devtools.network.onNavigated.addListener(navigated);
   try {
     if (!(await currentDocument(request)) || !valid) return null;
-    let body: { content: string; encoding: string } | undefined;
-    if (match) {
-      try {
-        body = await readRecordedBody(match.read, () => valid);
-      } catch (error) {
-        if (
-          !(error instanceof SvgStageError) ||
-          error.diagnostic.status !== "source_unavailable"
-        ) {
-          throw error;
-        }
-        // Missing HAR body: use the exact current-page resource if available.
-      }
-    }
-    if (!body && valid) {
-      const reader = await findRecordedResource(url, () => valid);
-      body = await readRecordedBody(reader, () => valid);
-    }
-    if (!body || !valid || !(await currentDocument(request))) return null;
+    if (request.media && match?.category !== "video") return null;
+    if (!request.media && match?.category === "video") return null;
+    const body = await readRecordedImage(
+      request.media ? undefined : url,
+      match?.read,
+      () => valid,
+    );
+    if (!valid || !(await currentDocument(request))) return null;
     const { content, encoding } = body;
     let encoded = content;
     if (encoding === "") {
@@ -111,12 +107,7 @@ export async function provideRecordedResource(request: ResourceRequest) {
       return null;
     }
     if (encoded.length > MAX_BODY_CHARS) return null;
-    const mime =
-      match?.format === "svg"
-        ? "image/svg+xml"
-        : match
-          ? `image/${match.format}`
-          : "";
+    const mime = match?.mime ?? "";
     return { body: encoded, mime };
   } catch {
     return null;

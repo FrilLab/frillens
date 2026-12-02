@@ -48,13 +48,17 @@ export class ObjectUrlRegistry {
     return this.active.size;
   }
 
-  dispose(): void {
-    this.disposed = true;
+  clear(): void {
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
     for (const url of this.active) {
       URL.revokeObjectURL(url);
     }
     this.active.clear();
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.clear();
   }
 }

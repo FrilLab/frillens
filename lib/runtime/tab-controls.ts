@@ -69,15 +69,12 @@ export async function queryDevtoolsStatus(tabId: number): Promise<boolean> {
 }
 
 // Revalidate the active tab at the time of the explicit user action.
-export async function reloadCurrentTab(
-  tabId: number,
-  bypassCache: boolean,
-): Promise<boolean> {
+export async function reloadCurrentTab(tabId: number): Promise<boolean> {
   const [tab] = await chrome.tabs.query({
     active: true,
     currentWindow: true,
   });
   if (tab?.id !== tabId || !detectionOrigin(tab.url)) return false;
-  await chrome.tabs.reload(tabId, { bypassCache });
+  await chrome.tabs.reload(tabId, { bypassCache: true });
   return true;
 }

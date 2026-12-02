@@ -1,8 +1,22 @@
-import type { ImageFormat } from "../../types/asset";
+import type { AssetFormat, ImageFormat } from "../../types/asset";
 import { looksLikeSvgText, stripUtf8Bom } from "./svg/parse";
 
 function ascii(bytes: Uint8Array, offset: number, length: number): string {
   return String.fromCharCode(...bytes.subarray(offset, offset + length));
+}
+
+export function isRasterFormat(
+  format: AssetFormat,
+): format is Exclude<ImageFormat, "svg"> {
+  return (
+    format === "png" ||
+    format === "jpeg" ||
+    format === "gif" ||
+    format === "webp" ||
+    format === "avif" ||
+    format === "bmp" ||
+    format === "ico"
+  );
 }
 
 export function matchesRasterSignature(
@@ -20,6 +34,16 @@ export function matchesRasterSignature(
       return ["GIF87a", "GIF89a"].includes(ascii(bytes, 0, 6));
     case "webp":
       return ascii(bytes, 0, 4) === "RIFF" && ascii(bytes, 8, 4) === "WEBP";
+    case "bmp":
+      return bytes.length >= 26 && ascii(bytes, 0, 2) === "BM";
+    case "ico":
+      return (
+        bytes.length >= 22 &&
+        bytes[0] === 0 &&
+        bytes[1] === 0 &&
+        bytes[2] === 1 &&
+        bytes[3] === 0
+      );
     case "avif": {
       if (bytes.length < 16 || ascii(bytes, 4, 4) !== "ftyp") return false;
       const end = Math.min(
@@ -38,7 +62,15 @@ export function matchesRasterSignature(
 
 export function sniffImageFormat(bytes: Uint8Array): ImageFormat | null {
   if (bytes.length === 0) return null;
-  for (const format of ["png", "jpeg", "gif", "webp", "avif"] as const) {
+  for (const format of [
+    "png",
+    "jpeg",
+    "gif",
+    "webp",
+    "avif",
+    "bmp",
+    "ico",
+  ] as const) {
     if (matchesRasterSignature(bytes, format)) return format;
   }
   const headBytes = bytes.subarray(0, Math.min(bytes.length, 4096));

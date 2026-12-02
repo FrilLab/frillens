@@ -1,6 +1,12 @@
-import type { Asset, AssetFormat, AssetSource } from "../../types/asset";
+import type {
+  AcquisitionAttempt,
+  Asset,
+  AssetFormat,
+  AssetSource,
+} from "../../types/asset";
 import type { ModelDetails, TextureMetadata } from "../../types/model";
 import { SessionResourceBudget } from "../runtime/budget";
+import { hostPermissionPattern } from "../runtime/resource-bridge";
 import { createOperationScope } from "../runtime/session";
 import { readLocalBlob } from "./blob-reader";
 import { classifyAssetMimeType } from "./classify";
@@ -14,7 +20,8 @@ import {
 import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
 import { DOM_SCAN, MAX_INLINE_TOTAL, parseDomSnapshot } from "./dom";
 import { exportName } from "./export";
-import { dataImage, MAX_LOCAL_TOTAL } from "./local";
+import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
+import { isMediaFile, validateMediaBytes } from "./media";
 import {
   createModelBlob,
   type DependencyResolver,
@@ -24,13 +31,19 @@ import {
   isModelFormat,
   sniffModelFormat,
 } from "./model";
+import {
+  canDownloadUnverifiedImage,
+  canPreviewNative,
+  requestImageDownload,
+} from "./native-download";
 import { type BuiltModelPackage, buildModelPackageZip } from "./package";
 import {
-  findRecordedResource,
   readRecordedBody,
+  readRecordedImage,
   responseUnavailable,
 } from "./recorded-resource";
 import {
+  assetFilename,
   canReadAsset,
   MAX_ASSET_BYTES,
   MAX_ASSETS,
@@ -43,6 +56,13 @@ import {
   networkBinaryBufferCandidate,
   networkImage,
 } from "./resource";
+import {
+  describeRead,
+  hasHostPermission,
+  readAuthorizedImage,
+  readDataImage,
+} from "./resource-reader";
+import { isRasterFormat } from "./signatures";
 import { resolveInlineSvgs } from "./svg/resolver";
 import {
   type SvgDiagnostic,
@@ -63,7 +83,11 @@ export interface InspectionSession {
   stop: () => void;
   dispose: () => void;
   scan: () => void;
-  read: (asset: Asset) => Promise<Blob>;
+  reload: () => void;
+  previewSource: (asset: Asset) => string | null;
+  canDownloadOriginal: (asset: Asset) => boolean;
+  downloadOriginal: (asset: Asset) => Promise<number>;
+  read: (asset: Asset, allowAuthorized?: boolean) => Promise<Blob>;
   inspectSvg: (asset: Asset) => Promise<SvgPipelineResult | null>;
   modelDetails: (asset: Asset, blob: Blob) => Promise<ModelDetails>;
   modelPackage?: (asset: Asset, blob: Blob) => Promise<BuiltModelPackage>;
@@ -81,6 +105,7 @@ export function createInspectionSession(
 ): InspectionSession {
   let active = false;
   let timeOrigin: number | null = null;
+  let lastTimeOrigin: number | null = null;
   let documentOrigin: string | null = null;
   let sessionDeadline = 0;
   let nextId = 0;
@@ -96,10 +121,15 @@ export function createInspectionSession(
   const assets = new Map<number, Asset>();
   const urls = new Map<string, number>();
   const pending = new Map<string, AssetSource[]>();
+  const observedUrls = new Map<number, string>();
+  let srcObjectId: number | undefined;
   const ambiguousNetwork = new Map<string, NetworkImage>();
   const recordedBuffers = new Map<string, NetworkBinaryBuffer>();
   const modelDepUrls = new Map<number, Map<string, string>>();
-  const networkMeta = new Map<number, { startedAt: number }>();
+  const networkMeta = new Map<
+    number,
+    Pick<NetworkImage, "startedAt" | "status" | "mime">
+  >();
   const inline = new Set<string>();
   const readers = new Map<number, ReadImage>();
   const localReaders = new Map<number, () => Promise<Blob>>();
@@ -130,8 +160,16 @@ export function createInspectionSession(
     pending.delete(image.url);
     const maxBytes = maxBytesForFormat(image.format);
     // Network HAR responses with unknown content.size are still readable up to format cap.
+    const mediaStatus =
+      existing?.mediaStatus ??
+      (image.format === "hls" || image.format === "dash"
+        ? "stream_manifest"
+        : undefined);
     const readable =
-      image.size === null || (image.size > 0 && image.size <= maxBytes);
+      !mediaStatus &&
+      (image.category === "video"
+        ? image.size !== null && image.size > 0 && image.size <= maxBytes
+        : image.size === null || (image.size > 0 && image.size <= maxBytes));
     const prevMeta = existing ? networkMeta.get(existing.id) : undefined;
     const isFreshRevision =
       Boolean(existing) &&
@@ -150,6 +188,7 @@ export function createInspectionSession(
       size: image.size,
       readable,
       revision,
+      ...(mediaStatus ? { mediaStatus } : {}),
       ...(image.formatConfidence
         ? { formatConfidence: image.formatConfidence }
         : {}),
@@ -157,7 +196,12 @@ export function createInspectionSession(
       sources: existing ? mergeSources(existing, sources) : sources,
     };
     // Preserve an already readable response if a later duplicate has no body.
-    if (existing && readers.has(existing.id) && !canReadAsset(asset)) {
+    if (
+      existing &&
+      !mediaStatus &&
+      readers.has(existing.id) &&
+      !canReadAsset(asset)
+    ) {
       assets.set(existing.id, {
         ...existing,
         sources: mergeSources(existing, sources),
@@ -170,9 +214,14 @@ export function createInspectionSession(
       budget.evict(`asset:${existing.id}`);
     }
     urls.set(image.url, asset.id);
-    networkMeta.set(asset.id, { startedAt: image.startedAt });
+    networkMeta.set(asset.id, {
+      startedAt: image.startedAt,
+      status: image.status,
+      mime: image.mime,
+    });
     assets.set(asset.id, asset);
     if (readable) readers.set(asset.id, image.read);
+    else readers.delete(asset.id);
   }
 
   function accept(entry: unknown) {
@@ -241,6 +290,7 @@ export function createInspectionSession(
           const id = urls.get(item.url);
           const existing = id === undefined ? undefined : assets.get(id);
           if (existing) {
+            observedUrls.set(existing.id, item.url);
             assets.set(existing.id, {
               ...existing,
               ...(item.dimensions && !existing.dimensions
@@ -255,6 +305,9 @@ export function createInspectionSession(
             if (amb) {
               ambiguousNetwork.delete(item.url);
               registerNetworkCandidate(amb, itemSources);
+              const registeredId = urls.get(item.url);
+              if (registeredId !== undefined)
+                observedUrls.set(registeredId, item.url);
               continue;
             }
             if (pending.size < MAX_ASSETS || pending.has(item.url)) {
@@ -262,13 +315,16 @@ export function createInspectionSession(
                 ...new Set([...(pending.get(item.url) ?? []), ...itemSources]),
               ]);
             }
-            continue;
           }
           if (assets.size >= MAX_ASSETS) continue;
           const asset: Asset = {
-            ...item.classification,
+            ...(item.classification ?? {
+              format: "unknown",
+              category: "image",
+            }),
             id: ++nextId,
-            name: item.name,
+            name: item.name || assetFilename(new URL(item.url), "unknown"),
+            formatConfidence: "inferred",
             size: null,
             readable:
               typeof chrome.devtools.inspectedWindow.getResources ===
@@ -277,7 +333,79 @@ export function createInspectionSession(
             sources: itemSources,
           };
           urls.set(item.url, asset.id);
+          observedUrls.set(asset.id, item.url);
           assets.set(asset.id, asset);
+        }
+        for (const item of snapshot.media ?? []) {
+          const id = item.url ? urls.get(item.url) : srcObjectId;
+          const existing = id === undefined ? undefined : assets.get(id);
+          if (!existing && assets.size >= MAX_ASSETS) break;
+          const assetId = id ?? ++nextId;
+          const blob =
+            item.url &&
+            isLocalBlobUrl(item.url) &&
+            new URL(item.url).origin === documentOrigin;
+          const format =
+            existing?.category === "video" && existing.format !== "unknown"
+              ? existing.format
+              : item.format;
+          const mediaStatus =
+            existing?.mediaStatus === "protected"
+              ? "protected"
+              : (item.status ?? existing?.mediaStatus);
+          if (item.url) urls.set(item.url, assetId);
+          else srcObjectId = assetId;
+          if (
+            mediaStatus === "protected" ||
+            mediaStatus === "stream_manifest"
+          ) {
+            readers.delete(assetId);
+            localReaders.delete(assetId);
+            readCache.delete(assetId);
+            budget.evict(`asset:${assetId}`);
+          } else if (blob) {
+            localReaders.set(
+              assetId,
+              async () =>
+                (
+                  await readLocalBlob(
+                    item.url,
+                    () => active && scanOp.isCurrent(),
+                    "media",
+                  )
+                ).blob,
+            );
+          } else if (item.url && isMediaFile(format) && !mediaStatus) {
+            observedUrls.set(assetId, item.url);
+          }
+          assets.set(assetId, {
+            ...existing,
+            id: assetId,
+            format,
+            category: "video",
+            name:
+              existing?.name ??
+              (item.url && !blob
+                ? assetFilename(new URL(item.url), format)
+                : `video-${assetId}`),
+            size: existing?.size ?? null,
+            readable:
+              mediaStatus !== "protected" &&
+              mediaStatus !== "stream_manifest" &&
+              Boolean(
+                blob ||
+                  (!mediaStatus &&
+                    existing?.category === "video" &&
+                    existing.readable),
+              ),
+            ...(item.dimensions ? { dimensions: item.dimensions } : {}),
+            ...(mediaStatus ? { mediaStatus } : {}),
+            sources: existing
+              ? mergeSources(existing, ["dom"])
+              : blob
+                ? ["dom", "blob"]
+                : ["dom"],
+          });
         }
         for (const item of snapshot.locals) {
           const existingId = urls.get(item.url);
@@ -302,7 +430,7 @@ export function createInspectionSession(
           const id = ++nextId;
           if (item.url.startsWith("data:")) {
             try {
-              const blob = dataImage(item.url);
+              const { blob, svg } = readDataImage(item.url);
               const classification = classifyAssetMimeType(blob.type);
               if (!classification) continue;
               assets.set(id, {
@@ -312,19 +440,13 @@ export function createInspectionSession(
                 size: blob.size,
                 readable: true,
                 ...(item.dimensions ? { dimensions: item.dimensions } : {}),
+                ...(svg?.diagnostic
+                  ? { status: svg.status, diagnostic: svg.diagnostic }
+                  : {}),
                 sources: ["data", item.source],
               });
-              localReaders.set(id, async () => {
-                if (classification.format === "svg") {
-                  const pipeline = createSvgPipelineFromBytes(
-                    new Uint8Array(await blob.arrayBuffer()),
-                    MAX_ASSET_BYTES,
-                  );
-                  svgPipelines.set(id, pipeline);
-                  return pipeline.previewBlob;
-                }
-                return blob;
-              });
+              if (svg) svgPipelines.set(id, svg);
+              localReaders.set(id, () => Promise.resolve(blob));
             } catch {
               continue;
             }
@@ -339,9 +461,15 @@ export function createInspectionSession(
               readable: true,
               sources: ["blob", item.source],
             });
-            localReaders.set(id, () =>
-              readLocalBlob(item.url, () => active && scanOp.isCurrent()),
-            );
+            localReaders.set(id, async () => {
+              const result = await readLocalBlob(
+                item.url,
+                () => active && scanOp.isCurrent(),
+              );
+              if (result.svg && scanOp.isCurrent())
+                svgPipelines.set(id, result.svg);
+              return result.blob;
+            });
           }
           urls.set(item.url, id);
           localBytes += item.url.length;
@@ -449,22 +577,19 @@ export function createInspectionSession(
     );
   }
 
-  function stop() {
+  function clearDocument() {
     scope.invalidate();
     activeScanOp = null;
-    documentOrigin = null;
-    sessionDeadline = 0;
-    active = false;
     scanning = false;
     inlineBytes = 0;
     localBytes = 0;
     timeOrigin = null;
-    chrome.devtools.network.onRequestFinished.removeListener(onRequest);
-    chrome.devtools.network.onNavigated.removeListener(onNavigated);
     budget.clear();
     assets.clear();
     urls.clear();
     pending.clear();
+    observedUrls.clear();
+    srcObjectId = undefined;
     ambiguousNetwork.clear();
     recordedBuffers.clear();
     modelDepUrls.clear();
@@ -472,10 +597,28 @@ export function createInspectionSession(
     inline.clear();
     readers.clear();
     localReaders.clear();
+    localQueue = Promise.resolve();
     readCache.clear();
     svgPipelines.clear();
     onAssets([]);
+  }
+
+  function stop() {
+    active = false;
+    documentOrigin = null;
+    lastTimeOrigin = null;
+    sessionDeadline = 0;
+    chrome.devtools.network.onRequestFinished.removeListener(onRequest);
+    chrome.devtools.network.onNavigated.removeListener(onNavigated);
+    clearDocument();
     onActive(false);
+  }
+
+  function reload() {
+    chrome.devtools.inspectedWindow.reload({ ignoreCache: true });
+    if (!active) return;
+    clearDocument();
+    scope.setTimeout(stop, Math.max(0, sessionDeadline - Date.now()));
   }
 
   function httpOrigin(value: unknown): string | null {
@@ -506,47 +649,70 @@ export function createInspectionSession(
   }
 
   function beginDocument(deadline: number, expectedOrigin?: string) {
-    stop();
-    if (deadline <= Date.now()) return;
+    if (expectedOrigin) {
+      clearDocument();
+      onActive(false);
+    } else {
+      stop();
+    }
+    if (deadline <= Date.now()) {
+      stop();
+      return;
+    }
     active = true;
     sessionDeadline = deadline;
+    const previousTimeOrigin = lastTimeOrigin;
     const op = scope.begin();
     onActive(true);
-    chrome.devtools.network.onRequestFinished.addListener(onRequest);
-    chrome.devtools.network.onNavigated.addListener(onNavigated);
+    if (!expectedOrigin) {
+      chrome.devtools.network.onRequestFinished.addListener(onRequest);
+      chrome.devtools.network.onNavigated.addListener(onNavigated);
+    }
     scope.setTimeout(stop, Math.max(0, deadline - Date.now()));
-    chrome.devtools.inspectedWindow.eval(
-      "({ timeOrigin: performance.timeOrigin, origin: location.origin })",
-      (result: unknown, exceptionInfo: unknown) => {
-        if (!active || !op.isCurrent()) return;
-        const origin =
-          typeof result === "object" && result !== null
-            ? (result as Record<string, unknown>).timeOrigin
-            : undefined;
-        if (
-          exceptionInfo ||
-          typeof origin !== "number" ||
-          !Number.isFinite(origin) ||
-          origin <= 0
-        ) {
-          stop();
-          return;
-        }
-        documentOrigin = httpOrigin((result as Record<string, unknown>).origin);
-        if (expectedOrigin && documentOrigin !== expectedOrigin) {
-          stop();
-          return;
-        }
-        timeOrigin = origin;
-        chrome.devtools.network.getHAR((log) => {
+
+    function identify(attempt = 0) {
+      chrome.devtools.inspectedWindow.eval(
+        "({ timeOrigin: performance.timeOrigin, origin: location.origin })",
+        (result: unknown, exceptionInfo: unknown) => {
           if (!active || !op.isCurrent()) return;
-          const entries = Array.isArray(log?.entries) ? log.entries : [];
-          for (const entry of entries.slice(-1000)) accept(entry);
-          publish();
-          scan();
-        });
-      },
-    );
+          const data =
+            typeof result === "object" && result !== null
+              ? (result as Record<string, unknown>)
+              : null;
+          const documentTime = data?.timeOrigin;
+          if (
+            exceptionInfo ||
+            typeof documentTime !== "number" ||
+            !Number.isFinite(documentTime) ||
+            documentTime <= 0 ||
+            (expectedOrigin && documentTime === previousTimeOrigin)
+          ) {
+            // Chromium can emit navigation before the new execution context
+            // answers eval. Keep the prior session deadline while it settles.
+            if (expectedOrigin && attempt < 20)
+              op.setTimeout(() => identify(attempt + 1), 150);
+            else stop();
+            return;
+          }
+          const origin = httpOrigin(data?.origin);
+          if (expectedOrigin && origin !== expectedOrigin) {
+            stop();
+            return;
+          }
+          documentOrigin = origin;
+          timeOrigin = documentTime;
+          lastTimeOrigin = documentTime;
+          chrome.devtools.network.getHAR((log) => {
+            if (!active || !op.isCurrent()) return;
+            const entries = Array.isArray(log?.entries) ? log.entries : [];
+            for (const entry of entries.slice(-1000)) accept(entry);
+            publish();
+            scan();
+          });
+        },
+      );
+    }
+    identify();
   }
 
   function updateAssetAfterRead(
@@ -559,7 +725,7 @@ export function createInspectionSession(
     const current = assets.get(asset.id);
     const classification = classifyAssetMimeType(blob.type);
     if (current && classification) {
-      const { diagnostic: _oldDiagnostic, ...base } = current;
+      const { diagnostic: _oldDiagnostic, mediaStatus, ...base } = current;
       const animated = rasterInfo?.animated ?? current.animated;
       const category =
         animated === true ? "animation" : classification.category;
@@ -570,6 +736,9 @@ export function createInspectionSession(
       const updated: Asset = {
         ...base,
         ...classification,
+        ...(classification.category !== "video" && mediaStatus
+          ? { mediaStatus }
+          : {}),
         category,
         ...(animated !== undefined ? { animated } : {}),
         ...(dimensions ? { dimensions } : {}),
@@ -591,6 +760,15 @@ export function createInspectionSession(
         publish();
       }
     }
+  }
+
+  function recordAttempt(id: number, attempt: AcquisitionAttempt) {
+    const asset = assets.get(id);
+    if (asset)
+      assets.set(id, {
+        ...asset,
+        acquisition: [...(asset.acquisition ?? []).slice(-5), attempt],
+      });
   }
 
   function recordReadError(asset: Asset, error: unknown) {
@@ -636,7 +814,13 @@ export function createInspectionSession(
   async function readUncached(
     asset: Asset,
     op: ReturnType<typeof scope.begin>,
+    allowAuthorized: boolean,
   ): Promise<Blob> {
+    const isCurrent = () =>
+      active &&
+      op.isCurrent() &&
+      assets.get(asset.id)?.revision === asset.revision &&
+      assets.get(asset.id)?.mediaStatus !== "protected";
     const reservation = budget.reserveRead(
       `asset:${asset.id}`,
       asset.size ?? maxBytesForFormat(asset.format),
@@ -655,11 +839,11 @@ export function createInspectionSession(
         const task = localQueue
           .catch(() => undefined)
           .then(async () => {
-            if (!active || !op.isCurrent()) {
+            if (!isCurrent()) {
               throw new Error("unavailable");
             }
             const blob = await local();
-            if (!active || !op.isCurrent()) {
+            if (!isCurrent()) {
               throw new Error("unavailable");
             }
             let svg = svgPipelines.get(asset.id);
@@ -671,19 +855,14 @@ export function createInspectionSession(
               );
             } else if (blob.type !== "image/svg+xml") {
               const cls = classifyAssetMimeType(blob.type);
-              if (
-                cls &&
-                cls.format !== "svg" &&
-                cls.format !== "unknown" &&
-                !isModelFormat(cls.format) &&
-                !isTextureFormat(cls.format)
-              ) {
+              if (cls && isRasterFormat(cls.format)) {
                 rasterInfo = parseRasterDimensions(
                   new Uint8Array(await blob.arrayBuffer()),
                   cls.format,
                 );
               }
             }
+            if (!isCurrent()) throw responseUnavailable("inspection_changed");
             commitBlobToBudget(asset.id, blob, svg);
             updateAssetAfterRead(asset, blob, svg, rasterInfo);
             return blob;
@@ -692,41 +871,87 @@ export function createInspectionSession(
         return await task;
       }
       const reader = readers.get(asset.id);
-      const isCurrent = () => active && op.isCurrent();
       if (!isCurrent() || !canReadAsset(assets.get(asset.id) ?? asset)) {
         throw responseUnavailable("missing_response_body");
       }
       const targetUrl = [...urls].find(([, id]) => id === asset.id)?.[0];
-      let body: { content: string; encoding: string } | undefined;
-      if (reader) {
+      let body: { content: string; encoding: string };
+      if (
+        isModelFormat(asset.format) ||
+        isTextureFormat(asset.format) ||
+        asset.category === "video"
+      ) {
+        if (!reader) throw responseUnavailable("missing_response_body");
+        body = await readRecordedBody(
+          reader,
+          isCurrent,
+          maxBytesForFormat(asset.format),
+        );
+      } else {
         try {
-          body = await readRecordedBody(reader, isCurrent);
+          const recorded = await readRecordedImage(
+            targetUrl,
+            reader,
+            isCurrent,
+          );
+          body = recorded;
+          const size =
+            recorded.encoding === "base64"
+              ? Math.floor((recorded.content.length * 3) / 4)
+              : new TextEncoder().encode(recorded.content).length;
+          const meta =
+            recorded.strategy === "har" ? networkMeta.get(asset.id) : undefined;
+          recordAttempt(
+            asset.id,
+            describeRead(recorded.strategy, "available", { ...meta, size }),
+          );
         } catch (error) {
+          if (isCurrent())
+            recordAttempt(
+              asset.id,
+              describeRead(
+                targetUrl ? "loaded_resource" : "har",
+                "unavailable",
+              ),
+            );
+          const observedUrl = observedUrls.get(asset.id);
+          const permission = observedUrl && hostPermissionPattern(observedUrl);
           if (
+            !allowAuthorized ||
             !isCurrent() ||
+            !observedUrl ||
+            !permission ||
             !(error instanceof SvgStageError) ||
             error.diagnostic.status !== "source_unavailable" ||
-            !targetUrl ||
-            isModelFormat(asset.format) ||
-            isTextureFormat(asset.format)
-          ) {
+            !(await hasHostPermission(permission)) ||
+            !isCurrent()
+          )
             throw error;
-          }
+          const { blob, svg } = await readAuthorizedImage(
+            observedUrl,
+            permission,
+            op.signal,
+            (attempt) => {
+              if (isCurrent()) recordAttempt(asset.id, attempt);
+            },
+          );
+          if (!isCurrent()) throw responseUnavailable("inspection_changed");
+          commitBlobToBudget(asset.id, blob, svg);
+          updateAssetAfterRead(asset, blob, svg);
+          return blob;
         }
       }
-      if (
-        !body &&
-        targetUrl &&
-        !isModelFormat(asset.format) &&
-        !isTextureFormat(asset.format)
-      ) {
-        const fallback = await findRecordedResource(targetUrl, isCurrent);
-        body = await readRecordedBody(fallback, isCurrent);
-      }
-      if (!body || !isCurrent()) {
-        throw responseUnavailable("missing_response_body");
-      }
+      if (!isCurrent()) throw responseUnavailable("inspection_changed");
       const { content, encoding } = body;
+      if (isMediaFile(asset.format)) {
+        const blob = validateMediaBytes(
+          decodeAssetBytes(content, encoding, "png"),
+          asset.format,
+        );
+        commitBlobToBudget(asset.id, blob);
+        updateAssetAfterRead(asset, blob);
+        return blob;
+      }
       if (isModelFormat(asset.format)) {
         const blob = createModelBlob(content, encoding, asset.format);
         commitBlobToBudget(asset.id, blob);
@@ -740,7 +965,7 @@ export function createInspectionSession(
         return blob;
       }
       let format: AssetFormat = asset.format;
-      if (format === "unknown") {
+      if (format === "unknown" || asset.formatConfidence === "inferred") {
         const bytes =
           encoding === "base64"
             ? Uint8Array.from(atob(content.replace(/\s+/g, "")), (c) =>
@@ -751,8 +976,14 @@ export function createInspectionSession(
           sniffImageFormat(bytes) ??
           sniffTextureFormat(bytes) ??
           sniffModelFormat(bytes);
-        if (!sniffed) throw new Error("unsupported");
-        format = sniffed;
+        if (sniffed) format = sniffed;
+        else if (format === "unknown")
+          throw new SvgStageError(
+            "unsupported",
+            "mime_classification",
+            "invalid_svg",
+            "unrecognized_image_format",
+          );
       }
       if (isModelFormat(format)) {
         const blob = createModelBlob(content, encoding, format);
@@ -774,6 +1005,7 @@ export function createInspectionSession(
         updateAssetAfterRead(asset, pipeline.previewBlob, pipeline);
         return pipeline.previewBlob;
       }
+      if (!isRasterFormat(format)) throw new Error("unsupported");
       const bytes = decodeAssetBytes(content, encoding, format);
       const rasterInfo = parseRasterDimensions(bytes, format);
       const blob = createAssetBlob(content, encoding, format);
@@ -785,21 +1017,41 @@ export function createInspectionSession(
     }
   }
 
-  async function read(asset: Asset): Promise<Blob> {
-    if (!active) throw new Error("unavailable");
-    const op = scope.begin();
+  async function read(request: Asset, allowAuthorized = false): Promise<Blob> {
+    const asset = assets.get(request.id);
+    if (!active || !asset || asset.mediaStatus === "protected")
+      throw new Error("unavailable");
     let pendingRead = readCache.get(asset.id);
     if (pendingRead) {
       budget.touch(`asset:${asset.id}`);
-      return pendingRead;
-    }
-    pendingRead = readUncached(asset, op).catch((error) => {
-      if (active && op.isCurrent()) {
-        readCache.delete(asset.id);
-        recordReadError(asset, error);
+      try {
+        return await pendingRead;
+      } catch (error) {
+        if (
+          !allowAuthorized ||
+          !(error instanceof SvgStageError) ||
+          error.diagnostic.status !== "source_unavailable" ||
+          !assets.has(asset.id)
+        )
+          throw error;
+        const newRead = readCache.get(asset.id);
+        if (newRead) return newRead;
       }
-      throw error;
-    });
+    }
+    const op = scope.begin();
+    pendingRead = readUncached(asset, op, allowAuthorized)
+      .catch((error) => {
+        if (
+          active &&
+          op.isCurrent() &&
+          readCache.get(asset.id) === pendingRead
+        ) {
+          readCache.delete(asset.id);
+          recordReadError(asset, error);
+        }
+        throw error;
+      })
+      .finally(() => op.cancel());
     readCache.set(asset.id, pendingRead);
     return pendingRead;
   }
@@ -994,11 +1246,41 @@ export function createInspectionSession(
     return inspectTexture(bytes, asset.format);
   }
 
+  function canDownloadOriginal(asset: Asset): boolean {
+    const current = assets.get(asset.id);
+    return Boolean(
+      active &&
+        current &&
+        observedUrls.has(asset.id) &&
+        canDownloadUnverifiedImage(current),
+    );
+  }
+
+  async function downloadOriginal(asset: Asset): Promise<number> {
+    const url = observedUrls.get(asset.id);
+    if (!url || !canDownloadOriginal(asset)) throw new Error("unavailable");
+    return requestImageDownload(url);
+  }
+
   return {
     start,
     stop,
     dispose: stop,
     scan,
+    reload,
+    previewSource: ({ id }) => {
+      const asset = assets.get(id);
+      return active &&
+        asset &&
+        asset.category !== "model" &&
+        !isTextureFormat(asset.format) &&
+        !asset.mediaStatus &&
+        canPreviewNative(asset)
+        ? (observedUrls.get(id) ?? null)
+        : null;
+    },
+    canDownloadOriginal,
+    downloadOriginal,
     read,
     inspectSvg,
     modelDetails,

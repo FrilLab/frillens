@@ -10,6 +10,7 @@ export interface ResourceRequest {
   timeOrigin: number;
   action: "list" | "read";
   url?: string;
+  media?: true;
 }
 
 export interface ResourceBody {
@@ -61,6 +62,7 @@ export function parseResourceRequest(value: unknown): ResourceRequest | null {
     timeOrigin: data.timeOrigin,
     action: data.action,
     ...(url ? { url } : {}),
+    ...(url && data.media === true ? { media: true as const } : {}),
   };
 }
 

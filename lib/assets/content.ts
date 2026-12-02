@@ -18,6 +18,8 @@ const MIME: Record<ImageFormat, string> = {
   avif: "image/avif",
   gif: "image/gif",
   svg: "image/svg+xml",
+  bmp: "image/bmp",
+  ico: "image/vnd.microsoft.icon",
 };
 
 export function decodeAssetBytes(
@@ -126,6 +128,14 @@ export function validatedImageBlob(
     );
   }
   const dims = parseRasterDimensions(bytes, format);
+  if (!dims && (format === "bmp" || format === "ico")) {
+    throw new SvgStageError(
+      "invalid",
+      "decoding",
+      "invalid_svg",
+      "invalid_raster_header",
+    );
+  }
   if (dims && !isWithinRasterBounds(dims)) {
     throw new SvgStageError(
       "oversize",

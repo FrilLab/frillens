@@ -1,14 +1,36 @@
 import type { SvgDiagnostic, SvgStatus } from "../lib/assets/svg/types";
 
-export type ImageFormat = "png" | "jpeg" | "webp" | "avif" | "gif" | "svg";
+export type ImageFormat =
+  | "png"
+  | "jpeg"
+  | "webp"
+  | "avif"
+  | "gif"
+  | "svg"
+  | "bmp"
+  | "ico";
 
 export type TextureFormat = "ktx2" | "hdr";
 
 export type ModelFormat = "glb" | "gltf";
 
-export type AssetFormat = ImageFormat | TextureFormat | ModelFormat | "unknown";
+export type MediaFormat = "mp4" | "webm" | "mov";
+export type MediaStatus = "protected" | "stream_manifest" | "stream_or_blob";
+export type AssetFormat =
+  | ImageFormat
+  | TextureFormat
+  | ModelFormat
+  | MediaFormat
+  | "hls"
+  | "dash"
+  | "unknown";
 
-export type AssetCategory = "image" | "animation" | "vector" | "model";
+export type AssetCategory =
+  | "image"
+  | "animation"
+  | "vector"
+  | "model"
+  | "video";
 
 export interface AssetClassification {
   format: AssetFormat;
@@ -23,18 +45,35 @@ export type AssetSource =
   | "data"
   | "blob";
 
+export interface AcquisitionAttempt {
+  strategy:
+    | "har"
+    | "loaded_resource"
+    | "recorded_bridge"
+    | "page_cors"
+    | "extension_host"
+    | "local_blob";
+  outcome: "available" | "unavailable" | "rejected";
+  permission?: "granted" | "unavailable" | "revoked";
+  httpStatus?: number;
+  mime?: string;
+  bytes?: number;
+}
+
 export interface Asset extends AssetClassification {
   id: number;
   name: string;
   size: number | null;
   dimensions?: { width: number; height: number };
   animated?: boolean;
+  mediaStatus?: MediaStatus;
   readable?: boolean;
   svgOriginal?: string;
   svgReconstructed?: string;
   svgAnimationReconstructed?: boolean;
   status?: SvgStatus;
   diagnostic?: SvgDiagnostic;
+  acquisition?: AcquisitionAttempt[];
   formatConfidence?: "inferred" | "confirmed";
   revision?: number;
   sources: AssetSource[];

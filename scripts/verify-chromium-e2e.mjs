@@ -311,6 +311,73 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await panelFrame.getByRole("button", { name: /^Stop$/i }).evaluate((el) => el.click());
       await dtPage.waitForTimeout(200);
 
+      // Recover SVG effects, preserve query identities and keep inspection ON after reload.
+      await panelFrame.getByRole("button", { name: /^Start$/i }).evaluate((el) => el.click());
+      await panelFrame.getByRole("checkbox", { name: /foreign-extensionless/i }).first().waitFor();
+      assert.equal(await panelFrame.getByRole("checkbox", { name: /foreign-extensionless/i }).count(), 2);
+      await panelFrame.getByRole("searchbox").fill("download-only.png");
+      await panelFrame.locator('button:has-text("download-only.png")').first().evaluate((el) => el.click());
+      const originalButton = panelFrame.getByRole("button", { name: "Download original (unverified)", exact: true });
+      await originalButton.waitFor();
+      await originalButton.evaluate((el) => el.click());
+      await panelFrame.getByText("Original download completed.", { exact: true }).waitFor();
+      await panelFrame.getByRole("searchbox").fill("");
+      await panelFrame.locator('button:has-text("recovered-effects.svg")').first().evaluate((el) => el.click());
+      const safeSvgButton = panelFrame.getByRole("button", { name: "Download sanitized SVG", exact: true });
+      await safeSvgButton.waitFor();
+      const [safeSvg] = await Promise.all([
+        dtPage.waitForEvent("download"),
+        safeSvgButton.evaluate((el) => el.click()),
+      ]);
+      assert.equal(safeSvg.suggestedFilename(), "recovered-effects.sanitized.svg");
+      const sanitized = readFileSync(await safeSvg.path(), "utf8");
+      assert.match(sanitized, /linearGradient/);
+      assert.match(sanitized, /mask=/);
+      assert.doesNotMatch(sanitized, /<script|onclick=/i);
+      const reloaded = page.waitForEvent("load");
+      await panelFrame.getByRole("button", { name: "Reload without cache", exact: true }).evaluate((el) => el.click());
+      await reloaded;
+      await panelFrame.getByRole("button", { name: /^Stop$/i }).waitFor();
+      assert.equal(await safeSvgButton.count(), 0, "Reload retained a selected asset");
+      await panelFrame.getByRole("checkbox", { name: /foreign-extensionless/i }).first().waitFor();
+      await panelFrame.getByRole("button", { name: /^Stop$/i }).evaluate((el) => el.click());
+
+      // Full WebM recording and document-local Blob, plus stream metadata.
+      await page.goto(`${primaryOrigin}/media.html`, { waitUntil: "networkidle" });
+      await panelFrame.getByRole("button", { name: /^Start$/i }).evaluate((el) => el.click());
+      await panelFrame.getByRole("button", { name: "Video", exact: true }).evaluate((el) => el.click());
+      await panelFrame.locator('button:has-text("fixture.webm")').first().evaluate((el) => el.click());
+      await panelFrame.locator("video").first().waitFor();
+      const [webm] = await Promise.all([
+        dtPage.waitForEvent("download"),
+        panelFrame.getByRole("button", { name: "Download", exact: true }).last().evaluate((el) => el.click()),
+      ]);
+      assert.equal(webm.suggestedFilename(), "fixture.webm");
+      assert.equal(sha256Bytes(readFileSync(await webm.path())), sha256Bytes(readFileSync(new URL("./fixtures/fixture.webm", import.meta.url))));
+      const mp4Tile = panelFrame.locator('button:has-text("fixture.mp4")').first();
+      await mp4Tile.evaluate((el) => el.click());
+      const mp4Button = panelFrame.getByRole("button", { name: "Download", exact: true }).last();
+      await mp4Button.waitFor();
+      await panelFrame.locator('video[src^="blob:"]').first().waitFor();
+      const [mp4] = await Promise.all([
+        dtPage.waitForEvent("download"),
+        mp4Button.evaluate((el) => el.click()),
+      ]);
+      assert.equal(mp4.suggestedFilename(), "fixture.mp4");
+      assert.equal(sha256Bytes(readFileSync(await mp4.path())), sha256Bytes(readFileSync(new URL("./fixtures/fixture.mp4", import.meta.url))));
+      const localMedia = panelFrame.getByRole("button", { name: /video-[0-9]+/ });
+      await localMedia.nth(1).waitFor();
+      await localMedia.nth(0).evaluate((el) => el.click());
+      await panelFrame.getByText("Stream or document-local Blob", { exact: true }).waitFor();
+      assert.equal(await panelFrame.locator("video").count(), 0);
+      await localMedia.nth(1).evaluate((el) => el.click());
+      await panelFrame.locator('video[src^="blob:"]').first().waitFor();
+
+      await panelFrame.locator('button:has-text("stream.m3u8")').first().evaluate((el) => el.click());
+      await panelFrame.getByText("Streaming manifest", { exact: true }).waitFor();
+      assert.equal(await panelFrame.locator("video").count(), 0);
+      await panelFrame.getByRole("button", { name: /^Stop$/i }).evaluate((el) => el.click());
+
       // Return to primary fixture page for Motion / Shader / GPU checks
       await page.goto(`${primaryOrigin}/`, { waitUntil: "networkidle" });
       await dtPage.waitForTimeout(400);
@@ -386,6 +453,14 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
         extensionId: extId,
         devtoolsErrors: dtErrors,
         popupErrors,
+        svgRecovery: true,
+        cacheBypassReloadRetainedDetection: true,
+        nativeOriginalCompleted: true,
+        originalWebmExport: true,
+        originalMp4Export: true,
+        streamingManifestMetadata: true,
+        documentLocalVideoBlob: true,
+        mediaSourceMetadata: true,
         shaderHookCleaned: !leakedShaderHook,
         gpuHookCleaned: !leakedGpuHook,
       };

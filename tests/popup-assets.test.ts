@@ -307,6 +307,49 @@ describe("Quick Mode popup session", () => {
     session.dispose();
   });
 
+  it("uses an existing host grant without first repeating the page CORS read", async () => {
+    let current: PopupInspectionState | undefined;
+    const url = "https://cdn.other.test/remote.png?variant=1";
+    const contains = vi.fn().mockResolvedValue(true);
+    const request = vi.fn();
+    Object.assign(chrome, { permissions: { contains, request } });
+    vi.stubGlobal("location", { origin: "chrome-extension://test" });
+    const fetch = vi.fn(
+      async () =>
+        new Response(Buffer.from(PNG_1X1, "base64"), {
+          headers: { "Content-Type": "image/png" },
+        }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    executeMock.mockResolvedValueOnce([
+      {
+        documentId: "doc-1",
+        result: {
+          origin: "https://example.test",
+          urls: [{ url, source: "dom" }],
+        },
+      },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    await session.inspect(true);
+    const asset = current?.assets[0];
+    if (!asset) throw new Error("missing asset");
+    expect((await session.read(asset)).type).toBe("image/png");
+    expect(executeMock).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      url,
+      expect.objectContaining({ credentials: "omit" }),
+    );
+    expect(contains).toHaveBeenCalledWith({
+      origins: ["https://cdn.other.test/*"],
+    });
+    expect(request).not.toHaveBeenCalled();
+    expect(session.permissionOrigin(asset)).toBeNull();
+    session.dispose();
+  });
+
   it("keeps native URL previews and raw downloads independent of CORS reads", async () => {
     let current: PopupInspectionState | undefined;
     const url = "https://cdn.other.test/wood.svg?v=1";
@@ -338,7 +381,6 @@ describe("Quick Mode popup session", () => {
       url,
       filename: "wood.svg",
       conflictAction: "uniquify",
-      saveAs: true,
     });
     expect(executeMock).toHaveBeenCalledTimes(2);
     session.clear();

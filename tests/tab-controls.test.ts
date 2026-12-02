@@ -35,23 +35,19 @@ describe("popup tab controls", () => {
     vi.unstubAllGlobals();
   });
 
-  it("reloads only the selected active supported tab with the requested cache policy", async () => {
+  it("reloads only the selected active supported tab without cache", async () => {
     query.mockResolvedValue([{ id: 7, url: "https://example.test/" }]);
-    expect(await reloadCurrentTab(7, false)).toBe(true);
-    expect(await reloadCurrentTab(7, true)).toBe(true);
-    expect(reload.mock.calls).toEqual([
-      [7, { bypassCache: false }],
-      [7, { bypassCache: true }],
-    ]);
+    expect(await reloadCurrentTab(7)).toBe(true);
+    expect(reload.mock.calls).toEqual([[7, { bypassCache: true }]]);
   });
 
   it("does not reload another tab or a restricted page", async () => {
     query.mockResolvedValueOnce([{ id: 8, url: "https://example.test/" }]);
     query.mockResolvedValueOnce([{ id: 7, url: "chrome://settings/" }]);
     query.mockResolvedValueOnce([]);
-    expect(await reloadCurrentTab(7, true)).toBe(false);
-    expect(await reloadCurrentTab(7, true)).toBe(false);
-    expect(await reloadCurrentTab(7, true)).toBe(false);
+    expect(await reloadCurrentTab(7)).toBe(false);
+    expect(await reloadCurrentTab(7)).toBe(false);
+    expect(await reloadCurrentTab(7)).toBe(false);
     expect(reload).not.toHaveBeenCalled();
   });
 

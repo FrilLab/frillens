@@ -5,16 +5,6 @@ import {
   SvgStageError,
 } from "./types";
 
-export interface VisualComparisonResult {
-  equivalent: boolean;
-  tainted: boolean;
-  originalNonTransparent: number;
-  sanitizedNonTransparent: number;
-  mismatchRatio: number;
-  width: number;
-  height: number;
-}
-
 export interface SvgExportArtifact {
   blob: Blob;
   filename: string;
@@ -53,125 +43,6 @@ async function decodeSvgElement(blob: Blob): Promise<HTMLImageElement> {
   } finally {
     URL.revokeObjectURL(url);
   }
-}
-
-function drawToComparisonCanvas(
-  img: HTMLImageElement,
-  width: number,
-  height: number,
-): { data: Uint8ClampedArray; nonTransparent: number } | { tainted: true } {
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) {
-    throw new SvgStageError(
-      "renderingFailed",
-      "export_preparation",
-      "rendering_failed",
-      "missing_canvas_context",
-    );
-  }
-  ctx.clearRect(0, 0, width, height);
-  ctx.drawImage(img, 0, 0, width, height);
-  try {
-    const data = ctx.getImageData(0, 0, width, height).data;
-    let nonTransparent = 0;
-    for (let i = 3; i < data.length; i += 4) {
-      if ((data[i] ?? 0) > 8) nonTransparent += 1;
-    }
-    return { data, nonTransparent };
-  } catch {
-    return { tainted: true };
-  }
-}
-
-export async function compareSvgVisualFidelity(
-  isolatedOriginalBlob: Blob,
-  sanitizedBlob: Blob,
-): Promise<VisualComparisonResult> {
-  const [origImg, sanImg] = await Promise.all([
-    decodeSvgElement(isolatedOriginalBlob),
-    decodeSvgElement(sanitizedBlob),
-  ]);
-  const scale = Math.min(
-    1,
-    256 / Math.max(1, origImg.naturalWidth),
-    256 / Math.max(1, origImg.naturalHeight),
-  );
-  const width = Math.max(1, Math.round(origImg.naturalWidth * scale));
-  const height = Math.max(1, Math.round(origImg.naturalHeight * scale));
-
-  const origPixels = drawToComparisonCanvas(origImg, width, height);
-  if ("tainted" in origPixels) {
-    return {
-      equivalent: false,
-      tainted: true,
-      originalNonTransparent: 0,
-      sanitizedNonTransparent: 0,
-      mismatchRatio: 1,
-      width: origImg.naturalWidth,
-      height: origImg.naturalHeight,
-    };
-  }
-
-  const sanPixels = drawToComparisonCanvas(sanImg, width, height);
-  if ("tainted" in sanPixels) {
-    return {
-      equivalent: false,
-      tainted: true,
-      originalNonTransparent: origPixels.nonTransparent,
-      sanitizedNonTransparent: 0,
-      mismatchRatio: 1,
-      width: origImg.naturalWidth,
-      height: origImg.naturalHeight,
-    };
-  }
-
-  const totalPixels = width * height;
-  let mismatched = 0;
-  for (let i = 0; i < origPixels.data.length; i += 4) {
-    const dr = Math.abs((origPixels.data[i] ?? 0) - (sanPixels.data[i] ?? 0));
-    const dg = Math.abs(
-      (origPixels.data[i + 1] ?? 0) - (sanPixels.data[i + 1] ?? 0),
-    );
-    const db = Math.abs(
-      (origPixels.data[i + 2] ?? 0) - (sanPixels.data[i + 2] ?? 0),
-    );
-    const da = Math.abs(
-      (origPixels.data[i + 3] ?? 0) - (sanPixels.data[i + 3] ?? 0),
-    );
-    if (Math.max(dr, dg, db, da) > 32) {
-      mismatched += 1;
-    }
-  }
-
-  const mismatchRatio = totalPixels > 0 ? mismatched / totalPixels : 1;
-  const maxCoverage = Math.max(
-    origPixels.nonTransparent,
-    sanPixels.nonTransparent,
-  );
-  const coverageDelta =
-    maxCoverage > 0
-      ? Math.abs(origPixels.nonTransparent - sanPixels.nonTransparent) /
-        maxCoverage
-      : 0;
-
-  const equivalent =
-    origPixels.nonTransparent > 0 &&
-    sanPixels.nonTransparent > 0 &&
-    coverageDelta <= 0.15 &&
-    mismatchRatio <= 0.08;
-
-  return {
-    equivalent,
-    tainted: false,
-    originalNonTransparent: origPixels.nonTransparent,
-    sanitizedNonTransparent: sanPixels.nonTransparent,
-    mismatchRatio,
-    width: origImg.naturalWidth,
-    height: origImg.naturalHeight,
-  };
 }
 
 export async function renderSvgToPngBlob(svgBlob: Blob): Promise<Blob> {
@@ -247,75 +118,38 @@ export async function renderSvgToPngBlob(svgBlob: Blob): Promise<Blob> {
 export async function resolveSvgExportArtifact(
   pipeline: SvgPipelineResult,
   baseName: string,
+  representation: "svg" | "png" = "svg",
 ): Promise<SvgExportArtifact> {
   const { exportDecision } = pipeline;
-
-  if (exportDecision.mode === "original" && exportDecision.svgText) {
-    return {
-      blob: new Blob([exportDecision.svgText], { type: "image/svg+xml" }),
-      filename: withExtension(baseName, "svg"),
-      mode: "original",
-    };
-  }
-
-  if (exportDecision.mode === "sanitized" && exportDecision.svgText) {
-    const sanitizedBlob = new Blob([exportDecision.svgText], {
-      type: "image/svg+xml",
-    });
-
-    const reason = exportDecision.strippedFeatures?.join(",");
-    if (typeof Image === "undefined" || typeof document === "undefined") {
-      return {
-        blob: sanitizedBlob,
-        filename: withExtension(baseName, "svg"),
-        mode: "sanitized",
-        ...(reason ? { reason } : {}),
-      };
-    }
-
-    const isolatedBlob = new Blob(
-      [pipeline.reconstructedSource ?? pipeline.originalSource],
-      {
-        type: "image/svg+xml",
-      },
-    );
-    const comparison = await compareSvgVisualFidelity(
-      isolatedBlob,
-      sanitizedBlob,
-    );
-    if (comparison.equivalent) {
-      return {
-        blob: sanitizedBlob,
-        filename: withExtension(baseName, "svg"),
-        mode: "sanitized",
-        ...(reason ? { reason } : {}),
-      };
-    }
-
-    if (!comparison.tainted && comparison.originalNonTransparent > 0) {
-      const pngBlob = await renderSvgToPngBlob(isolatedBlob);
-      return {
-        blob: pngBlob,
-        filename: withExtension(baseName, "png"),
-        mode: "png_fallback",
-        ...(reason ? { reason } : {}),
-      };
-    }
-
+  if (!exportDecision.allowed || !exportDecision.svgText) {
     throw new SvgStageError(
       "exportRestricted",
       "export_preparation",
       "export_restricted",
-      comparison.tainted
-        ? "tainted_svg_export_blocked"
-        : "sanitization_changed_rendering",
+      exportDecision.reason ?? "export_restricted",
     );
   }
-
-  throw new SvgStageError(
-    "exportRestricted",
-    "export_preparation",
-    "export_restricted",
-    exportDecision.reason ?? "export_restricted",
-  );
+  if (representation === "png") {
+    const blob = await renderSvgToPngBlob(pipeline.previewBlob);
+    return {
+      blob,
+      filename: withExtension(baseName, "png"),
+      mode: "png_fallback",
+    };
+  }
+  const mode =
+    exportDecision.mode === "sanitized"
+      ? "sanitized"
+      : pipeline.reconstructedSource
+        ? "reconstructed"
+        : "original";
+  const filename = withExtension(baseName, "svg");
+  return {
+    blob: pipeline.previewBlob,
+    filename:
+      mode === "original"
+        ? filename
+        : `${filename.slice(0, -4).slice(0, 94 - mode.length)}.${mode}.svg`,
+    mode,
+  };
 }

@@ -16,7 +16,7 @@ Load `.output/chrome-mv3` as an unpacked extension in Chrome Developer mode. Ope
 - Toolbar Quick Mode: pin FrilLens, click its icon on `http://127.0.0.1:4178`, click **ON**, and verify DOM images, CSS backgrounds, inline SVG, Data URLs, and same-origin Blob URLs load without calling DevTools APIs. Verify cross-origin resources (if any) stay metadata-only until explicit ON action and non-HTTP pages show the unsupported message.
 - DevTools Registration: close/reopen DevTools after installation, select FrilLens in the toolbar or overflow menu, and confirm `panel.html` loads without console errors across all five views.
 - Asset Explorer: Start, list, search, and filter PNG/JPEG/WebP/AVIF/GIF, external and inline SVG; check duplicate URL and query-redacted names. Preview and download, compare bytes against fixture. Check GIF animation and actual dimensions. Unsupported SVG must not export.
-- DOM/CSS: `srcset`/`currentSrc`, `video poster`, multiple backgrounds and `::before`/`::after`. Click **Add dynamic images** and **Scan DOM**. Preserve log and navigate: previous-document state must clear; same-origin navigation resumes within the original deadline, cross-origin stops.
+- DOM/CSS: `srcset`/`currentSrc`, `video poster`, multiple backgrounds and `::before`/`::after`. Click **Add dynamic images** to produce a new recorded request. For a fresh scan, use **Reload without cache**. Preserve log and navigate: previous-document state must clear; same-origin navigation resumes within the original deadline, cross-origin stops.
 - Data and Blob: base64 GIF, percent-encoded SVG, existing same-document Blob GIF; read only selected Blob, revoke it and confirm failure. No HTTP replay. Check unknown MIME, oversize, and active SVG rejection.
 - Batch ZIP: select three supported assets, **Download** once. Verify filenames are flat/unique and bytes preserved, failures reported. Cancel, change selection, switch views, or stop mid-preparation. Verify the master checkbox selects visible readable assets (up to 20), unchecking clears all, partial selection is indeterminate, and changing category or search clears selection and preview, including pending SVG reads. Verify a single click starts ZIP download without a second confirmation in the extension.
 - 3D Models & Textures: click **Load model, texture & shader metadata** after Start; select GLB/glTF/KTX2/HDR; verify counts, buffers, accessors, extensions, texture link to `fixture.png`, KTX2/HDR dimensions, and enabled **Download** for validated original files.
@@ -42,7 +42,7 @@ Load `.output/chrome-mv3` as an unpacked extension in Chrome Developer mode. Ope
 
 ## Visual Popup follow-up QA
 
-- Scan a page with at least 30 mixed images: each visible accessible card should show a thumbnail without selecting it. Scroll to load more; verify two-job concurrency, cleanup on rescan and close, no stale preview and no additional permission prompt.
+- Scan a page with at least 30 mixed images: each visible accessible card should show a thumbnail without selecting it. Scroll to load more; verify two-job concurrency, cleanup on reload and close, no stale preview and no additional permission prompt.
 - Include extensionless URLs returning PNG/GIF/SVG, misleading filename extensions, same-origin Blob URLs and a cross-origin CDN with and without CORS. Verify type/size/filename update after validation, external requests only while explicitly ON, credentials/referrer omission and redirects rejected.
 - Verify actual original GIF animation and bytes in details/export; thumbnails may be static. Check SVG security, keyboard, search, selection, ZIP and supported locales. Record browser evidence before closing #5.
 
@@ -74,7 +74,7 @@ pnpm test:e2e
 
 The automated Chromium E2E harness (`scripts/verify-chromium-e2e.mjs`, using synthetic loopback fixtures from `scripts/fixtures/assets.mjs` and `scripts/asset-fixture.mjs`) verifies:
 
-- Direct Chromium pixel decode (`Image.decode()` + `<canvas>`) for 11 positive raster formats (RGB/RGBA/indexed/interlaced PNG, APNG, baseline & EXIF-rotated JPEG, lossy & animated WebP, AVIF, GIF), plus WebCodecs `ImageDecoder` multi-frame progression on APNG/WebP/GIF, WebGL1/WebGL2 shader compile/link/draw pixel output, explicit WebGPU feature detection, and adversarial SVG XSS/network-trap isolation.
+- Direct Chromium pixel decode (`Image.decode()` + `<canvas>`) for 13 positive raster fixtures (RGB/RGBA/indexed/interlaced PNG, APNG, baseline & EXIF-rotated JPEG, lossy & animated WebP, AVIF, GIF, BMP, ICO), plus WebCodecs `ImageDecoder` multi-frame progression on APNG/WebP/GIF, WebGL1/WebGL2 shader compile/link/draw pixel output, explicit WebGPU feature detection, and adversarial SVG XSS/network-trap isolation.
 - Live unpacked `.output/chrome-mv3` DevTools extension:
   - Asset Explorer SHA-256 original file fidelity (`fixture.png`, `wood.svg`), extensionless generic-MIME promotion (`extensionless-png` on `/network.html`), decompression bomb blocking (`bomb.png`), open Shadow DOM / `::marker` / `border-image-source` / same-origin `<iframe>` discovery (`/dom-coverage.html`), complete multi-file `fixture.gltf` package ZIP download containing exact `fixture.bin` and `textures/albedo.png` bytes, `fixture.glb` embedded PNG extraction, and `fixture.ktx2` `Validated payload` verification.
   - Motion Inspector (`pulse-box`), Shader Inspector (inline + runtime-hook collection + clean hook teardown), GPU Inspector (live polling draw counters + clean hook teardown), and Popup light/dark rendering with `0` console/page errors.
@@ -106,7 +106,7 @@ Start Asset Explorer on a test page referencing a synthetic cross-origin `wood.s
 
 ## Popup tab controls (pending actual Chrome)
 
-Verify Refresh opens three actions: rescan does not navigate; Reload page calls tabs.reload with bypassCache false; Reload without cache passes true. Reload operates only on the currently active supported HTTP(S) tab. Detection OFF stays OFF; existing ON intent survives same-origin reload. Open Chrome DevTools in tab A and verify the terminal icon detects the FrilLens DevTools page for A only, not tab B; close DevTools and reopen the popup to confirm not detected. The icon displays a shortcut hint, never claims to open DevTools or select a panel. Verify multiple open DevTools, popup closure, unavailable message receiver, keyboard focus and all three locales. No added permissions.
+Verify the single **Reload without cache** button calls `tabs.reload(tabId, { bypassCache: true })`. In DevTools it calls `inspectedWindow.reload({ ignoreCache: true })`. Double-click during initiation and verify a single reload. The page retains its website storage and sign-in. Reload operates only on the currently active supported HTTP(S) tab. Detection OFF stays OFF; existing ON intent survives same-origin reload. Open Chrome DevTools in tab A and verify the terminal icon detects the FrilLens DevTools page for A only, not tab B; close DevTools and reopen the popup to confirm not detected. The icon displays a shortcut hint, never claims to open DevTools or select a panel. Verify multiple open DevTools, popup closure, unavailable message receiver, keyboard focus and all three locales. No added permissions.
 
 ## Quick Mode recorded bridge / host grant (pending actual Chrome)
 
@@ -119,3 +119,35 @@ Use two local HTTP origins with an image/SVG response that has no Access-Control
 ## Shared Side Panel and platform help (real Chrome pending)
 
 Open Side Panel from the Popup with a click (Chrome 116+); verify the same asset grid, filter, SVG detail, individual download and ZIP actions, responsive width and no nested fixed-height grid. Verify ? hover and keyboard focus display Mac or Windows/Linux/ChromeOS shortcut only; unsupported platform falls back to browser menu guidance. With Side Panel open in window A, switch to tab B: clear selected assets, object URLs and pending batch; no automatic ON or host grant. Invoke toolbar icon in B and turn ON if needed; verify ON/OFF changes propagate to both views. Switch back to A and restore its own existing intent. Test cross-origin navigation, tab removal/replacement, two browser windows, rapid switching while a read is pending, and restricted pages. Confirm no extra permission beyond sidePanel, DevTools remains manual, and the generated manifest includes sidepanel.html. Record real browser evidence separately.
+
+
+## Acquisition regression and live W3Schools evidence
+
+Run the unpacked build on a headed Chrome for Testing installation. The automated fixture suite writes `.output/chromium-evidence.json`. The separate public-site probe writes `.output/w3schools-evidence.json`.
+
+```sh
+pnpm build
+pnpm test:e2e
+node scripts/verify-svg-chromium.mjs
+node scripts/verify-w3schools-chromium.mjs
+```
+
+On Chromium 159.0.8154.6 (macOS arm64), the W3Schools homepage rendered all three resources. Each response was HTTP 200 with `image/svg+xml` and no `Access-Control-Allow-Origin`. Ordinary credentialless page fetches produced no readable response. In one initial run, HAR retained only the failed page-fetch record (status 0), and the exact loaded resource exposed no body. FrilLens still discovered each image and rendered its native URL. Running DevTools early enough to record navigation, including by using **Reload without cache** while inspection was ON, captured usable bodies. The existence of a Network row alone did not prove either API had bytes.
+
+| Live resource | Website rendered and FrilLens discovered | Preview without bytes observed | HAR / loaded resource after reload | Sanitization | Native original | Validated file / ZIP |
+| --- | --- | --- | --- | --- | --- | --- |
+| [wood.svg](https://pathfinder.w3schools.com/images/leagues/wood.svg) | Yes | Yes | 9,060 / 9,060 characters | Unnecessary | Completed | Completed / completed |
+| [gold.svg](https://pathfinder.w3schools.com/images/leagues/gold.svg) | Yes | Yes | 19,107 / 19,107 characters | Unnecessary | Completed | Completed / completed |
+| [diamond.svg](https://pathfinder.w3schools.com/images/leagues/diamond.svg) | Yes | Yes | 29,277 / 29,277 characters | Unnecessary | Completed | Completed / completed |
+
+Chrome also reported **Original download completed** for all three live URLs in a run without recorded bodies. The extension-context host prompt remains an open desktop acceptance item. A separate loopback Chromium fixture verifies the same browser-native path for a discovered cross-origin HTTP image. The fixture suite also checks SVG sanitization and preservation of local effects, query-specific identities, same-origin DevTools reload, original MP4 and WebM bytes, and metadata-only stream detection.
+
+### Interactive acceptance for Popup and Side Panel
+
+1. Install the built extension in desktop Chrome, pin FrilLens, and run `pnpm fixture`. Close DevTools. Open `http://127.0.0.1:4178/network.html` and click the pinned icon in Chrome's toolbar to grant temporary active-tab access. Toggle **ON** and select `cors-ok.png`, `cors-denied.png`, and `cdn-redirect.png`. Compare native previews, validated source availability and the explicitly labeled original download. Confirm Chrome completes the original download and reports any interruption in Downloads.
+2. Select `cors-denied.png`, choose the offered host permission action, and deny it. Verify the native preview and eligible unverified download still work. Grant it on a second attempt. Reselect without reopening to verify reuse, then revoke the grant in Chrome's extension settings and repeat the source read. Verify visible state clears and Chrome offers a fresh grant only after the credentialless read fails. Chrome host patterns apply across all ports on that hostname; the fixture uses different origins on ports 4178 and 4179.
+3. Open the Side Panel from Quick Mode and repeat steps 1–2 with DevTools closed. Switch to a fresh tab, verify OFF, and return to the opted-in tab. Use the cache-bypassing button with ON and with OFF. Open the site on port 4179 and verify the cross-origin transition clears detection. Start a source read or ZIP, switch OFF before it completes, and verify no stale preview or export appears.
+4. Open DevTools before reloading the fixture, leave the Network panel selected, and open Quick Mode again from the toolbar. Select an observed image to verify the recorded bridge uses current-document bytes while FrilLens's DevTools tab is hidden. Select the FrilLens panel and repeat after Reload, then navigate cross-origin and verify Stop. Try `/media.html` to distinguish complete WebM/MP4, same-document video Blob and MediaSource.
+5. Repeat the toolbar and optional-host procedure on `https://www.w3schools.com/` using the three actual URLs in the table. With DevTools closed, verify native preview, permission denial, extension-context acquisition after granting, native download completion in Chrome, validated individual export and ZIP. Revoke the grant and confirm a credentialless read is required again.
+
+The automated harness does not exercise the trusted toolbar click or Chrome's interactive extension-permission prompt. Record those outcomes separately before marking interactive acceptance complete.

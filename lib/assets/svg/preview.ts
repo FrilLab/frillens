@@ -54,7 +54,10 @@ export function prepareSvgPipelineFromSource(
       ),
       status: "ready",
       diagnostic: {
-        stage: "security_validation",
+        stage: "sanitization",
+        ...(exportDecision.sanitization
+          ? { sanitization: exportDecision.sanitization }
+          : {}),
         status: "ready",
         reason: `sanitized:${(exportDecision.strippedFeatures ?? []).join(",")}`,
       },

@@ -196,11 +196,39 @@ export function findUnsafeXmlConstruct(source: string): string | null {
   return null;
 }
 
+function validateGraphicsBudget(root: Element): void {
+  const width = Number.parseFloat(root.getAttribute("width") ?? "");
+  const height = Number.parseFloat(root.getAttribute("height") ?? "");
+  if (
+    width > 16_384 ||
+    height > 16_384 ||
+    width * height > SVG_BUDGETS.maxDecodedPixels
+  ) {
+    throw new SvgStageError(
+      "oversize",
+      "security_validation",
+      "size_limit_exceeded",
+      "svg_dimensions_exceeded",
+    );
+  }
+}
+
 export function parseSvgXml(source: string): {
   document: Document;
   root: SVGSVGElement | Element;
   stats: SvgParsedStats;
 } {
+  if (
+    source.length > SVG_BUDGETS.maxNetworkBytes ||
+    new TextEncoder().encode(source).length > SVG_BUDGETS.maxNetworkBytes
+  ) {
+    throw new SvgStageError(
+      "oversize",
+      "xml_parsing",
+      "size_limit_exceeded",
+      "source_bytes_exceeded",
+    );
+  }
   const unsafeConstruct = findUnsafeXmlConstruct(source);
   if (unsafeConstruct) {
     throw new SvgStageError(
@@ -266,6 +294,8 @@ export function parseSvgXml(source: string): {
     );
   }
 
+  validateGraphicsBudget(root);
+
   // Check top-level document nodes for unexpected processing instructions.
   for (const node of parsed.childNodes) {
     if (node.nodeType === 7 && node.nodeName.toLowerCase() !== "xml") {
@@ -325,6 +355,27 @@ export function parseSvgXml(source: string): {
     if (localName === "script") stats.hasScripts = true;
     if (localName === "foreignObject") stats.hasForeignObject = true;
     if (ANIMATION_TAGS.has(localName)) stats.hasAnimations = true;
+
+    if (inFilter) {
+      const excessive = [
+        ["stdDeviation", 256],
+        ["order", 15],
+        ["numOctaves", 8],
+      ].some(([name, cap]) =>
+        node
+          .getAttribute(String(name))
+          ?.trim()
+          .split(/[ ,]+/)
+          .some((value) => Math.abs(Number(value)) > Number(cap)),
+      );
+      if (excessive)
+        throw new SvgStageError(
+          "oversize",
+          "security_validation",
+          "size_limit_exceeded",
+          "filter_cost_exceeded",
+        );
+    }
 
     if (localName === "filter") {
       stats.filterCount += 1;

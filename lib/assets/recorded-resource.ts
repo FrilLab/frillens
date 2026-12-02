@@ -19,6 +19,7 @@ export function responseUnavailable(reason: string) {
 export function readRecordedBody(
   reader: RecordedReader,
   isCurrent: () => boolean,
+  maxBytes = MAX_ASSET_BYTES,
 ): Promise<{ content: string; encoding: string }> {
   return new Promise((resolve, reject) => {
     let finished = false;
@@ -35,7 +36,7 @@ export function readRecordedBody(
           reject(responseUnavailable("inspection_changed"));
         } else if (typeof content !== "string" || !content) {
           reject(responseUnavailable("missing_response_body"));
-        } else if (content.length > Math.ceil(MAX_ASSET_BYTES / 3) * 4) {
+        } else if (content.length > Math.ceil(maxBytes / 3) * 4) {
           reject(
             new SvgStageError(
               "oversize",
@@ -138,4 +139,33 @@ export function findRecordedResource(
       reject(responseUnavailable("resource_lookup_failed"));
     }
   });
+}
+
+export async function readRecordedImage(
+  url: string | undefined,
+  reader: RecordedReader | undefined,
+  isCurrent: () => boolean,
+) {
+  if (reader) {
+    try {
+      return {
+        ...(await readRecordedBody(reader, isCurrent)),
+        strategy: "har" as const,
+      };
+    } catch (error) {
+      if (
+        !url ||
+        !isCurrent() ||
+        !(error instanceof SvgStageError) ||
+        error.diagnostic.status !== "source_unavailable"
+      )
+        throw error;
+    }
+  }
+  if (!url || !isCurrent()) throw responseUnavailable("missing_response_body");
+  const resource = await findRecordedResource(url, isCurrent);
+  return {
+    ...(await readRecordedBody(resource, isCurrent)),
+    strategy: "loaded_resource" as const,
+  };
 }

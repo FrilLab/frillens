@@ -1,12 +1,17 @@
 import { Download, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { batchSelection, buildBatchZip } from "../../lib/assets/batch";
+import {
+  type BatchFailure,
+  batchSelection,
+  buildBatchZip,
+} from "../../lib/assets/batch";
 import { assertExportable, saveBlobUrl } from "../../lib/assets/export";
 import type { SvgPipelineResult } from "../../lib/assets/svg/types";
 import { MAX_BATCH_FILES } from "../../lib/assets/zip";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
 import type { Asset } from "../../types/asset";
 import { Button } from "../ui/button";
+import { statusMessageKey } from "./asset-thumbnail";
 
 interface Props {
   selected: Asset[];
@@ -30,6 +35,7 @@ export function BatchDownload({
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
+  const [failures, setFailures] = useState<BatchFailure[]>([]);
   const revision = useRef(0);
   const urlsRef = useRef(new ObjectUrlRegistry());
   const selectionKey = selected.map((asset) => asset.id).join(",");
@@ -42,6 +48,13 @@ export function BatchDownload({
     (asset) => !visible.some((item) => item.id === asset.id),
   ).length;
 
+  const skipped = new Map<string, { failure: BatchFailure; count: number }>();
+  for (const failure of failures) {
+    const key = JSON.stringify([failure.name, failure.reason]);
+    const previous = skipped.get(key);
+    skipped.set(key, { failure, count: (previous?.count ?? 0) + 1 });
+  }
+
   useEffect(() => {
     if (checkbox.current) checkbox.current.indeterminate = partial;
   }, [partial]);
@@ -51,6 +64,7 @@ export function BatchDownload({
     revision.current += 1;
     setBusy(false);
     setStatus("");
+    setFailures([]);
   }, [selectionKey]);
 
   useEffect(() => {
@@ -65,6 +79,7 @@ export function BatchDownload({
     revision.current += 1;
     setBusy(false);
     setStatus("");
+    setFailures([]);
   }
 
   async function download() {
@@ -72,13 +87,16 @@ export function BatchDownload({
     const current = ++revision.current;
     setBusy(true);
     setStatus("");
+    setFailures([]);
     try {
+      const failedFiles: BatchFailure[] = [];
       const result = await buildBatchZip(
         selected,
         read,
         () => current === revision.current,
         assertExportable,
         inspectSvg,
+        (failure) => failedFiles.push(failure),
       );
       if (!result || current !== revision.current) return;
       if (result.zip) {
@@ -91,6 +109,7 @@ export function BatchDownload({
         }
       }
       if (result.failed || !result.zip) {
+        setFailures(failedFiles);
         setStatus(
           msg("batchResult", [String(result.count), String(result.failed)]),
         );
@@ -146,6 +165,27 @@ export function BatchDownload({
           {msg("downloadAsset")}
         </Button>
       </div>
+      {failures.length > 0 && (
+        <details className="text-xs text-muted">
+          <summary>{msg("batchSkippedFiles")}</summary>
+          <ul>
+            {[...skipped].map(([key, { failure, count }]) => (
+              <li key={key} className="break-all">
+                {failure.name}
+                {count > 1 ? ` (×${count})` : ""} ·{" "}
+                {msg(
+                  statusMessageKey(
+                    failure.status ??
+                      (failure.reason === "signature_mismatch"
+                        ? "invalid_svg"
+                        : "source_unavailable"),
+                  ),
+                )}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {(status || (!compact && busy) || visible.length > MAX_BATCH_FILES) && (
         <p role="status" className="text-xs text-muted">
           {status || (busy ? msg("batchPreparing") : msg("batchLimit"))}
