@@ -637,7 +637,9 @@ export function AssetExplorer() {
               )}
               {texture && <TextureDetails texture={texture} />}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs text-muted">{sprite ? "" : dimensions}</span>
+                <span className="text-xs text-muted">
+                  {sprite ? "" : dimensions}
+                </span>
                 <Button
                   type="button"
                   size="sm"

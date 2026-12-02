@@ -63,7 +63,9 @@ describe("network SVG sprite explorer", () => {
   it("rejects unsafe documents and duplicate symbol identifiers", () => {
     const symbol =
       '<symbol id="icon" viewBox="0 0 16 16"><path d="M0 0h16v16z"/></symbol>';
-    expect(inspectSvgSprite(svg(`<script>alert(1)</script>${symbol}`))).toBeNull();
+    expect(
+      inspectSvgSprite(svg(`<script>alert(1)</script>${symbol}`)),
+    ).toBeNull();
     expect(inspectSvgSprite(svg(symbol + symbol))).toBeNull();
   });
 

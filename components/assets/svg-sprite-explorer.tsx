@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { assertExportable, saveBlobUrl } from "../../lib/assets/export";
 import { formatAssetBytes } from "../../lib/assets/metadata";
 import type { SvgSprite } from "../../lib/assets/svg/resolver";
-import { createAssetZip, MAX_BATCH_FILES } from "../../lib/assets/zip";
+import { createAssetZip, MAX_BATCH_FILES, type ZipEntry } from "../../lib/assets/zip";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -55,7 +55,7 @@ export function SvgSpriteExplorer({ sprite }: { sprite: SvgSprite }) {
     setBusy(true);
     setError(false);
     try {
-      const entries = [];
+      const entries: ZipEntry[] = [];
       for (const id of ids) {
         const code = sprite.extract(id);
         if (!code) throw new Error("symbol unavailable");

@@ -805,7 +805,7 @@ export function QuickAssetExplorer({
                   {selected.name}
                 </span>
                 <span className="min-w-0 text-right text-[11px] text-muted">
-                  {assetMetadata(selected, dimensions)}
+                  {assetMetadata(selected, sprite ? "—" : dimensions)}
                 </span>
                 <Button
                   type="button"
@@ -889,39 +889,39 @@ export function QuickAssetExplorer({
                   {displayPreview &&
                     !sprite &&
                     selected.category !== "video" && (
-                    <img
-                      key={displayPreview}
-                      src={displayPreview}
-                      referrerPolicy="no-referrer"
-                      alt={msg("previewTitle")}
-                      className={`max-h-36 w-full rounded-sm object-contain ${selected.format === "svg" ? "bg-[#a3a3a3]" : "bg-accent"}`}
-                      onLoad={(event) => {
-                        const img = event.currentTarget;
-                        if (
-                          !img.naturalWidth ||
-                          !img.naturalHeight ||
-                          img.naturalWidth * img.naturalHeight >
-                            SVG_BUDGETS.maxDecodedPixels
-                        ) {
+                      <img
+                        key={displayPreview}
+                        src={displayPreview}
+                        referrerPolicy="no-referrer"
+                        alt={msg("previewTitle")}
+                        className={`max-h-36 w-full rounded-sm object-contain ${selected.format === "svg" ? "bg-[#a3a3a3]" : "bg-accent"}`}
+                        onLoad={(event) => {
+                          const img = event.currentTarget;
+                          if (
+                            !img.naturalWidth ||
+                            !img.naturalHeight ||
+                            img.naturalWidth * img.naturalHeight >
+                              SVG_BUDGETS.maxDecodedPixels
+                          ) {
+                            if (!preview) setNativeFailed(true);
+                            else setPreviewError("statusRenderingFailed");
+                            return;
+                          }
+                          reportDimensions(
+                            selected.id,
+                            img.naturalWidth,
+                            img.naturalHeight,
+                          );
+                          setDimensions(
+                            `${img.naturalWidth} × ${img.naturalHeight}`,
+                          );
+                        }}
+                        onError={() => {
                           if (!preview) setNativeFailed(true);
                           else setPreviewError("statusRenderingFailed");
-                          return;
-                        }
-                        reportDimensions(
-                          selected.id,
-                          img.naturalWidth,
-                          img.naturalHeight,
-                        );
-                        setDimensions(
-                          `${img.naturalWidth} × ${img.naturalHeight}`,
-                        );
-                      }}
-                      onError={() => {
-                        if (!preview) setNativeFailed(true);
-                        else setPreviewError("statusRenderingFailed");
-                      }}
-                    />
-                  )}
+                        }}
+                      />
+                    )}
 
                   {import.meta.env.DEV && (
                     <AssetDiagnostics

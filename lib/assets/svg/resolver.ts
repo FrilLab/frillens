@@ -740,7 +740,6 @@ export function inspectSvgSprite(source: string): SvgSprite | null {
     }
     const local = collectIds(root);
     const symbols: SvgSpriteSymbol[] = [];
-    const targets = new Map<string, Element>();
     for (const target of root.querySelectorAll("symbol[id]")) {
       const id = target.getAttribute("id");
       if (
@@ -764,7 +763,6 @@ export function inspectSvgSprite(source: string): SvgSprite | null {
         continue;
       }
       symbols.push({ id, viewBox: box, width, height });
-      targets.set(id, target);
     }
     if (!symbols.length) return null;
     const boxes = new Map(symbols.map((symbol) => [symbol.id, symbol.viewBox]));
@@ -772,7 +770,7 @@ export function inspectSvgSprite(source: string): SvgSprite | null {
       symbols,
       extract(id) {
         const box = boxes.get(id);
-        if (!box || !targets.has(id)) return null;
+        if (!box) return null;
         try {
           const clone = root.ownerDocument.createElementNS(SVG_NS, "svg");
           applyViewport(clone, box, {});
@@ -797,6 +795,11 @@ export function inspectSvgSprite(source: string): SvgSprite | null {
           clone.append(use);
           if (!resolveReferences(clone, local, local).ok) return null;
           const output = new XMLSerializer().serializeToString(clone);
+          if (
+            new TextEncoder().encode(output).length > SVG_BUDGETS.maxInlineBytes
+          ) {
+            return null;
+          }
           const parsed = parseSvgXml(output);
           return auditSvgTree(parsed.root).length ? null : output;
         } catch {
