@@ -6,6 +6,7 @@ import {
 } from "../../lib/assets/dimensions";
 import { imageFormat } from "../../lib/assets/local";
 import { canReadAsset } from "../../lib/assets/resource";
+import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import {
   SVG_BUDGETS,
   SvgStageError,
@@ -182,9 +183,17 @@ export function AssetThumbnail({
         try {
           const blob = await read(latest.current);
           if (cancelled) return;
-          const small = await thumbnail(blob, (width, height) => {
-            if (!cancelled) onDimensions?.(id, width, height);
-          });
+          const sprite =
+            blob.type === "image/svg+xml"
+              ? inspectSvgSprite(await blob.text())
+              : null;
+          const first = sprite?.symbols[0];
+          const symbol = first ? sprite?.extract(first.id) : null;
+          const small = symbol
+            ? new Blob([symbol], { type: "image/svg+xml" })
+            : await thumbnail(blob, (width, height) => {
+                if (!cancelled && !sprite) onDimensions?.(id, width, height);
+              });
           if (cancelled) return;
           url = URL.createObjectURL(small);
           setSrc(url);

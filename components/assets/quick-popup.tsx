@@ -9,7 +9,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   exportName,
   prepareAssetExport,
@@ -27,6 +27,7 @@ import {
   requestQuickDetection,
 } from "../../lib/assets/quick-detection";
 import { canReadAsset } from "../../lib/assets/resource";
+import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import { SVG_BUDGETS } from "../../lib/assets/svg/types";
 import { MAX_BATCH_FILES } from "../../lib/assets/zip";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
@@ -47,6 +48,7 @@ import {
   statusMessageKey,
 } from "./asset-thumbnail";
 import { BatchDownload } from "./batch-download";
+import { SvgSpriteExplorer } from "./svg-sprite-explorer";
 import { VideoPreview } from "./video-preview";
 
 type QuickFilter = "all" | Exclude<AssetCategory, "model">;
@@ -101,6 +103,7 @@ export function QuickAssetExplorer({
   const [batchIds, setBatchIds] = useState<number[]>([]);
   const [preview, setPreview] = useState<string | null>(null);
   const [svgCode, setSvgCode] = useState("");
+  const sprite = useMemo(() => inspectSvgSprite(svgCode), [svgCode]);
   const [originalOpen, setOriginalOpen] = useState(false);
   const [svgCopied, setSvgCopied] = useState(false);
   const [downloadName, setDownloadName] = useState("");
@@ -880,7 +883,12 @@ export function QuickAssetExplorer({
                       }}
                     />
                   )}
-                  {displayPreview && selected.category !== "video" && (
+                  {sprite && (
+                    <SvgSpriteExplorer key={selected.id} sprite={sprite} />
+                  )}
+                  {displayPreview &&
+                    !sprite &&
+                    selected.category !== "video" && (
                     <img
                       key={displayPreview}
                       src={displayPreview}

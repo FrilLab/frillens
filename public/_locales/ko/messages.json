@@ -742,5 +742,23 @@
   },
   "closeAssetDetail": {
     "message": "상세 정보 닫기"
+  },
+  "spriteSymbols": {
+    "message": "심볼"
+  },
+  "spriteSearch": {
+    "message": "심볼 검색"
+  },
+  "spriteLightBackground": {
+    "message": "밝은 배경"
+  },
+  "spriteDarkBackground": {
+    "message": "어두운 배경"
+  },
+  "spritePrevious": {
+    "message": "이전"
+  },
+  "spriteNext": {
+    "message": "다음"
   }
 }

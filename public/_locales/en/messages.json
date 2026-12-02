@@ -742,5 +742,23 @@
   },
   "closeAssetDetail": {
     "message": "Close details"
+  },
+  "spriteSymbols": {
+    "message": "symbols"
+  },
+  "spriteSearch": {
+    "message": "Search symbols"
+  },
+  "spriteLightBackground": {
+    "message": "Light background"
+  },
+  "spriteDarkBackground": {
+    "message": "Dark background"
+  },
+  "spritePrevious": {
+    "message": "Previous"
+  },
+  "spriteNext": {
+    "message": "Next"
   }
 }

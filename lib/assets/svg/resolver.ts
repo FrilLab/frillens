@@ -717,3 +717,94 @@ export function resolveInlineSvgs(
 
   return results;
 }
+
+export interface SvgSpriteSymbol {
+  id: string;
+  viewBox: string;
+  width: number;
+  height: number;
+}
+
+export interface SvgSprite {
+  symbols: SvgSpriteSymbol[];
+  extract: (id: string) => string | null;
+}
+
+/** Index a validated definition-only SVG without expanding every symbol. */
+export function inspectSvgSprite(source: string): SvgSprite | null {
+  if (!source || !/<(?:[\w.-]+:)?symbol[\s>]/.test(source)) return null;
+  try {
+    const { root } = parseSvgXml(source);
+    if (!isDefinitionOnlySprite(root) || auditSvgTree(root).length) {
+      return null;
+    }
+    const local = collectIds(root);
+    const symbols: SvgSpriteSymbol[] = [];
+    const targets = new Map<string, Element>();
+    for (const target of root.querySelectorAll("symbol[id]")) {
+      const id = target.getAttribute("id");
+      if (
+        !id ||
+        target.namespaceURI !== SVG_NS ||
+        local.get(id) !== target ||
+        target.parentElement?.closest("symbol")
+      ) {
+        continue;
+      }
+      const box = viewport(target) ?? viewport(root);
+      if (!box) continue;
+      const [, , width, height] = box.split(" ").map(Number);
+      if (
+        width === undefined ||
+        height === undefined ||
+        width > 16_384 ||
+        height > 16_384 ||
+        width * height > SVG_BUDGETS.maxDecodedPixels
+      ) {
+        continue;
+      }
+      symbols.push({ id, viewBox: box, width, height });
+      targets.set(id, target);
+    }
+    if (!symbols.length) return null;
+    const boxes = new Map(symbols.map((symbol) => [symbol.id, symbol.viewBox]));
+    return {
+      symbols,
+      extract(id) {
+        const box = boxes.get(id);
+        if (!box || !targets.has(id)) return null;
+        try {
+          const clone = root.ownerDocument.createElementNS(SVG_NS, "svg");
+          applyViewport(clone, box, {});
+          for (const key of [
+            "color",
+            "fill",
+            "fill-opacity",
+            "fill-rule",
+            "stroke",
+            "stroke-width",
+            "stroke-linecap",
+            "stroke-linejoin",
+            "stroke-opacity",
+          ]) {
+            const value = root.getAttribute(key);
+            if (value !== null) clone.setAttribute(key, value);
+          }
+          const use = root.ownerDocument.createElementNS(SVG_NS, "use");
+          use.setAttribute("href", `#${id}`);
+          use.setAttribute("width", "100%");
+          use.setAttribute("height", "100%");
+          clone.append(use);
+          if (!resolveReferences(clone, local, local).ok) return null;
+          const output = new XMLSerializer().serializeToString(clone);
+          const parsed = parseSvgXml(output);
+          return auditSvgTree(parsed.root).length ? null : output;
+        } catch {
+          return null;
+        }
+      },
+    };
+  } catch {
+    return null;
+  }
+}
