@@ -104,6 +104,25 @@ describe("tab-scoped detection intent", () => {
     );
   });
 
+  it("rejects stale origin activation and rechecks after injection", async () => {
+    const controller = createQuickDetectionController();
+    expect(
+      await controller.request(1, "start", "https://other.test"),
+    ).toBe(false);
+    expect(inject).not.toHaveBeenCalled();
+    inject.mockImplementationOnce(async () => {
+      tabs.set(1, { url: "https://other.test/", active: true });
+      return [{ result: true }];
+    });
+    expect(
+      await controller.request(1, "start", "https://example.test"),
+    ).toBe(false);
+    expect(storage.has(detectionKey(1))).toBe(false);
+    expect(inject).toHaveBeenLastCalledWith(
+      expect.objectContaining({ args: ["stop", "https://example.test"] }),
+    );
+  });
+
   it("clears intent on a failed grant and tab removal", async () => {
     const controller = createQuickDetectionController();
     await controller.request(1, "start");

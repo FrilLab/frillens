@@ -1,6 +1,7 @@
 import {
   createQuickDetectionController,
   type DetectionAction,
+  detectionOrigin,
 } from "../lib/assets/quick-detection";
 
 import { createResourceBroker } from "../lib/runtime/bridge-broker";
@@ -39,7 +40,10 @@ export default defineBackground(() => {
       message.type !== "frillens-quick-detection" ||
       !Number.isSafeInteger(message.tabId) ||
       message.tabId < 0 ||
-      !["status", "start", "stop"].includes(message.action)
+      !["status", "start", "stop"].includes(message.action) ||
+      (message.action === "start" &&
+        (typeof message.expectedOrigin !== "string" ||
+          detectionOrigin(message.expectedOrigin) !== message.expectedOrigin))
     ) {
       return false;
     }
@@ -50,6 +54,7 @@ export default defineBackground(() => {
       return controller.request(
         message.tabId,
         message.action as DetectionAction,
+        message.action === "start" ? message.expectedOrigin : undefined,
       );
     })().then(
       (enabled) => sendResponse({ enabled }),
