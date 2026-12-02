@@ -13,10 +13,7 @@ export default defineBackground(() => {
   chrome.runtime.onConnect.addListener(broker.connect);
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (
-      isQuickViewSender(sender) &&
-      message?.type === BRIDGE_MESSAGE
-    ) {
+    if (isQuickViewSender(sender) && message?.type === BRIDGE_MESSAGE) {
       void broker
         .request(message.request)
         .then(sendResponse, () => sendResponse(null));

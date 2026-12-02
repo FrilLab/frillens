@@ -60,7 +60,9 @@ export interface PopupSession {
   dispose: () => void;
   read: (asset: Asset) => Promise<Blob>;
   inspectSvg: (asset: Asset) => Promise<SvgPipelineResult | null>;
-  getTabHost: (expectedTabId?: number) => Promise<{ host: string; supported: boolean }>;
+  getTabHost: (
+    expectedTabId?: number,
+  ) => Promise<{ host: string; supported: boolean }>;
   permissionOrigin: (asset: Asset) => string | null;
   previewSource: (asset: Asset) => string | null;
   canDownloadOriginal: (asset: Asset) => boolean;

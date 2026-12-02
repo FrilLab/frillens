@@ -2,7 +2,9 @@ import { detectionOrigin } from "../assets/quick-detection";
 
 const DEVTOOLS_STATUS = "frillens-devtools-status";
 
-export function isQuickViewSender(sender: chrome.runtime.MessageSender): boolean {
+export function isQuickViewSender(
+  sender: chrome.runtime.MessageSender,
+): boolean {
   return (
     sender.id === chrome.runtime.id &&
     (sender.url === chrome.runtime.getURL("popup.html") ||
