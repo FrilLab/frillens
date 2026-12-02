@@ -134,13 +134,13 @@ node scripts/verify-w3schools-chromium.mjs
 
 On Chromium 159.0.8154.6 (macOS arm64), the W3Schools homepage rendered all three resources. Each response was HTTP 200 with `image/svg+xml` and no `Access-Control-Allow-Origin`. Ordinary credentialless page fetches produced no readable response. In one initial run, HAR retained only the failed page-fetch record (status 0), and the exact loaded resource exposed no body. FrilLens still discovered each image and rendered its native URL. Running DevTools early enough to record navigation, including by using **Reload without cache** while inspection was ON, captured usable bodies. The existence of a Network row alone did not prove either API had bytes.
 
-| Live resource | Website rendered and FrilLens discovered | Preview without bytes observed | HAR / loaded resource after reload | Sanitization | Validated file / ZIP |
-| --- | --- | --- | --- | --- | --- |
-| [wood.svg](https://pathfinder.w3schools.com/images/leagues/wood.svg) | Yes | Yes | 9,060 / 9,060 characters | Unnecessary | Completed / completed |
-| [gold.svg](https://pathfinder.w3schools.com/images/leagues/gold.svg) | Yes | Yes | 19,107 / 19,107 characters | Unnecessary | Completed / completed |
-| [diamond.svg](https://pathfinder.w3schools.com/images/leagues/diamond.svg) | Yes | Yes | 29,277 / 29,277 characters | Unnecessary | Completed / completed |
+| Live resource | Website rendered and FrilLens discovered | Preview without bytes observed | HAR / loaded resource after reload | Sanitization | Native original | Validated file / ZIP |
+| --- | --- | --- | --- | --- | --- | --- |
+| [wood.svg](https://pathfinder.w3schools.com/images/leagues/wood.svg) | Yes | Yes | 9,060 / 9,060 characters | Unnecessary | Completed | Completed / completed |
+| [gold.svg](https://pathfinder.w3schools.com/images/leagues/gold.svg) | Yes | Yes | 19,107 / 19,107 characters | Unnecessary | Completed | Completed / completed |
+| [diamond.svg](https://pathfinder.w3schools.com/images/leagues/diamond.svg) | Yes | Yes | 29,277 / 29,277 characters | Unnecessary | Completed | Completed / completed |
 
-The extension-context host prompt and browser-native original downloads of these specific live URLs remain open desktop acceptance items. A separate loopback Chromium fixture verifies **Original download completed** for a discovered cross-origin HTTP image with no readable recorded response. The fixture suite also checks SVG sanitization and preservation of local effects, query-specific identities, same-origin DevTools reload, original MP4 and WebM bytes, and metadata-only stream detection.
+Chrome also reported **Original download completed** for all three live URLs in a run without recorded bodies. The extension-context host prompt remains an open desktop acceptance item. A separate loopback Chromium fixture verifies the same browser-native path for a discovered cross-origin HTTP image. The fixture suite also checks SVG sanitization and preservation of local effects, query-specific identities, same-origin DevTools reload, original MP4 and WebM bytes, and metadata-only stream detection.
 
 ### Interactive acceptance for Popup and Side Panel
 
