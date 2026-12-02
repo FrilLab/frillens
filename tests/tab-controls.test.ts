@@ -63,7 +63,11 @@ describe("popup tab controls", () => {
       devtoolsStatusReply(request, { ...sender, id: "other" }, 7),
     ).toBeUndefined();
     expect(
-      devtoolsStatusReply(request, { ...sender, url: "https://example.test/" }, 7),
+      devtoolsStatusReply(
+        request,
+        { ...sender, url: "https://example.test/" },
+        7,
+      ),
     ).toBeUndefined();
     expect(devtoolsStatusReply(null, sender, 7)).toBeUndefined();
   });

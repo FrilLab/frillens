@@ -1,4 +1,11 @@
-import { Check, Copy, Download, RefreshCw, Search, Terminal } from "lucide-react";
+import {
+  Check,
+  Copy,
+  Download,
+  RefreshCw,
+  Search,
+  Terminal,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   exportName,
@@ -417,10 +424,14 @@ export function QuickPopup() {
             variant="ghost"
             className={`size-7 ${devtoolsConnected ? "text-[#1186ce]" : "text-muted"}`}
             aria-label={msg(
-              devtoolsConnected ? "popupDevtoolsConnected" : "popupDevtoolsHint",
+              devtoolsConnected
+                ? "popupDevtoolsConnected"
+                : "popupDevtoolsHint",
             )}
             title={msg(
-              devtoolsConnected ? "popupDevtoolsConnected" : "popupDevtoolsHint",
+              devtoolsConnected
+                ? "popupDevtoolsConnected"
+                : "popupDevtoolsHint",
             )}
             aria-expanded={devtoolsHelp}
             aria-controls="quick-devtools-help"
