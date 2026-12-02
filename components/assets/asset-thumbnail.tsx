@@ -39,7 +39,10 @@ function enqueue(job: () => Promise<void>) {
   };
 }
 
-async function thumbnail(blob: Blob): Promise<Blob> {
+async function thumbnail(
+  blob: Blob,
+  onDimensions?: (width: number, height: number) => void,
+): Promise<Blob> {
   const fmt = imageFormat(blob.type);
   if (fmt && fmt !== "svg") {
     const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -67,6 +70,7 @@ async function thumbnail(blob: Blob): Promise<Blob> {
         "invalid_decoded_dimensions",
       );
     }
+    onDimensions?.(width, height);
     if (blob.type === "image/svg+xml") return blob;
     const ratio = Math.min(1, 180 / width, 120 / height);
     const canvas = document.createElement("canvas");
@@ -144,12 +148,16 @@ export function previewErrorKey(error: unknown): string {
   return "statusSourceUnavailable";
 }
 
+type DimensionsReporter = (id: number, width: number, height: number) => void;
+
 export function AssetThumbnail({
   asset,
   read,
+  onDimensions,
 }: {
   asset: Asset;
   read: (asset: Asset) => Promise<Blob>;
+  onDimensions?: DimensionsReporter | undefined;
 }) {
   const ref = useRef<HTMLSpanElement | null>(null);
   const [src, setSrc] = useState("");
@@ -174,7 +182,9 @@ export function AssetThumbnail({
         try {
           const blob = await read(latest.current);
           if (cancelled) return;
-          const small = await thumbnail(blob);
+          const small = await thumbnail(blob, (width, height) => {
+            if (!cancelled) onDimensions?.(id, width, height);
+          });
           if (cancelled) return;
           url = URL.createObjectURL(small);
           setSrc(url);
@@ -190,7 +200,7 @@ export function AssetThumbnail({
       cancelQueued?.();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [id, readable, read]);
+  }, [id, readable, read, onDimensions]);
 
   const assetStatusKey =
     asset.status && asset.status !== "ready" && asset.status !== "loading"
@@ -219,14 +229,18 @@ export function QuickAssetThumbnail({
   asset,
   read,
   source,
+  onDimensions,
 }: {
   asset: Asset;
   read: (asset: Asset) => Promise<Blob>;
   source: string | null;
+  onDimensions?: DimensionsReporter | undefined;
 }) {
   const [failedSource, setFailedSource] = useState<string | null>(null);
   if (!source || failedSource === source) {
-    return <AssetThumbnail asset={asset} read={read} />;
+    return (
+      <AssetThumbnail asset={asset} read={read} onDimensions={onDimensions} />
+    );
   }
   return (
     <span
@@ -247,6 +261,8 @@ export function QuickAssetThumbnail({
             naturalWidth * naturalHeight > SVG_BUDGETS.maxDecodedPixels
           ) {
             setFailedSource(source);
+          } else {
+            onDimensions?.(asset.id, naturalWidth, naturalHeight);
           }
         }}
         onError={() => setFailedSource(source)}
