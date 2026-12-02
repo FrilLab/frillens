@@ -60,7 +60,7 @@ export interface PopupSession {
   dispose: () => void;
   read: (asset: Asset) => Promise<Blob>;
   inspectSvg: (asset: Asset) => Promise<SvgPipelineResult | null>;
-  getTabHost: () => Promise<{ host: string; supported: boolean }>;
+  getTabHost: (expectedTabId?: number) => Promise<{ host: string; supported: boolean }>;
   permissionOrigin: (asset: Asset) => string | null;
   previewSource: (asset: Asset) => string | null;
   canDownloadOriginal: (asset: Asset) => boolean;
@@ -303,11 +303,18 @@ export function createPopupSession(
   chrome.tabs.onUpdated.addListener(onTabUpdated);
   chrome.tabs.onRemoved.addListener(onTabRemoved);
 
-  async function getTabHost() {
+  async function getTabHost(expectedTabId?: number) {
+    const op = scope.begin();
     const [tab] = await chrome.tabs.query({
       active: true,
       currentWindow: true,
     });
+    if (
+      !op.isCurrent() ||
+      (expectedTabId !== undefined && tab?.id !== expectedTabId)
+    ) {
+      return { host: "", supported: false };
+    }
     const check = isInspectableTabUrl(tab?.url);
     activeTabId = tab?.id ?? null;
     activeOrigin = check.origin;

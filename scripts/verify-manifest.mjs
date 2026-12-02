@@ -8,10 +8,12 @@ assert.equal(manifest.default_locale, "en");
 assert.equal(manifest.devtools_page, "devtools.html");
 assert.equal(manifest.action?.default_popup, "popup.html");
 assert.ok(existsSync(`${dir}/popup.html`));
+assert.equal(manifest.side_panel?.default_path, "sidepanel.html");
+assert.ok(existsSync(`${dir}/sidepanel.html`));
 assert.ok(existsSync(`${dir}/devtools.html`));
 assert.deepEqual(
   [...(manifest.permissions ?? [])].sort(),
-  ["activeTab", "downloads", "scripting", "storage"],
+  ["activeTab", "downloads", "scripting", "sidePanel", "storage"],
   "Unexpected permissions",
 );
 assert.deepEqual(

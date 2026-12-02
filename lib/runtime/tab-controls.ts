@@ -2,15 +2,39 @@ import { detectionOrigin } from "../assets/quick-detection";
 
 const DEVTOOLS_STATUS = "frillens-devtools-status";
 
-// Only our own popup may query the DevTools page's inspected tab identity.
+export function isQuickViewSender(sender: chrome.runtime.MessageSender): boolean {
+  return (
+    sender.id === chrome.runtime.id &&
+    (sender.url === chrome.runtime.getURL("popup.html") ||
+      sender.url === chrome.runtime.getURL("sidepanel.html"))
+  );
+}
+
+export function devtoolsShortcut(os: string): string | null {
+  if (os === "mac") return "⌘ + ⌥ + I";
+  if (["win", "linux", "cros"].includes(os)) return "Ctrl + Shift + I";
+  return null;
+}
+
+export function openQuickSidePanel(windowId: number): Promise<void> {
+  if (
+    !Number.isSafeInteger(windowId) ||
+    windowId < 0 ||
+    typeof chrome.sidePanel?.open !== "function"
+  ) {
+    return Promise.reject(new Error("unavailable"));
+  }
+  return chrome.sidePanel.open({ windowId });
+}
+
+// Only our own Quick Mode views may query the inspected tab identity.
 export function devtoolsStatusReply(
   message: unknown,
   sender: chrome.runtime.MessageSender,
   tabId: number,
 ): { connected: true; tabId: number } | undefined {
   if (
-    sender.id !== chrome.runtime.id ||
-    sender.url !== chrome.runtime.getURL("popup.html") ||
+    !isQuickViewSender(sender) ||
     typeof message !== "object" ||
     message === null ||
     !("type" in message) ||

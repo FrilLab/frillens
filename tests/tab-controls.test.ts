@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  devtoolsShortcut,
   devtoolsStatusReply,
+  isQuickViewSender,
+  openQuickSidePanel,
   queryDevtoolsStatus,
   reloadCurrentTab,
 } from "../lib/runtime/tab-controls";
@@ -85,5 +88,39 @@ describe("popup tab controls", () => {
       type: "frillens-devtools-status",
       tabId: 7,
     });
+  });
+
+  it("shows only the platform-specific DevTools shortcut", () => {
+    expect(devtoolsShortcut("mac")).toBe("⌘ + ⌥ + I");
+    for (const os of ["win", "linux", "cros"]) {
+      expect(devtoolsShortcut(os)).toBe("Ctrl + Shift + I");
+    }
+    expect(devtoolsShortcut("android")).toBeNull();
+  });
+
+  it("accepts only the own popup or side panel for Quick Mode messages", () => {
+    const sidePanel = {
+      ...sender,
+      url: "chrome-extension://frillens-test/sidepanel.html",
+    };
+    expect(isQuickViewSender(sender)).toBe(true);
+    expect(isQuickViewSender(sidePanel)).toBe(true);
+    expect(isQuickViewSender({ ...sidePanel, id: "other" })).toBe(false);
+    expect(
+      isQuickViewSender({
+        ...sender,
+        url: "chrome-extension://frillens-test/sidepanel.html?other",
+      }),
+    ).toBe(false);
+    expect(isQuickViewSender({ ...sender, url: undefined })).toBe(false);
+  });
+
+  it("opens the global side panel in the selected browser window", async () => {
+    const open = vi.fn(async () => {});
+    Object.assign(chrome, { sidePanel: { open } });
+    await openQuickSidePanel(12);
+    expect(open).toHaveBeenCalledWith({ windowId: 12 });
+    await expect(openQuickSidePanel(-1)).rejects.toThrow("unavailable");
+    expect(open).toHaveBeenCalledTimes(1);
   });
 });

@@ -5,6 +5,7 @@ import {
 
 import { createResourceBroker } from "../lib/runtime/bridge-broker";
 import { BRIDGE_MESSAGE } from "../lib/runtime/resource-bridge";
+import { isQuickViewSender } from "../lib/runtime/tab-controls";
 
 export default defineBackground(() => {
   const controller = createQuickDetectionController();
@@ -13,8 +14,7 @@ export default defineBackground(() => {
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (
-      sender.id === chrome.runtime.id &&
-      sender.url === chrome.runtime.getURL("popup.html") &&
+      isQuickViewSender(sender) &&
       message?.type === BRIDGE_MESSAGE
     ) {
       void broker
@@ -23,8 +23,7 @@ export default defineBackground(() => {
       return true;
     }
     if (
-      sender.id === chrome.runtime.id &&
-      sender.url === chrome.runtime.getURL("popup.html") &&
+      isQuickViewSender(sender) &&
       message?.type === "frillens-devtools-status" &&
       Number.isSafeInteger(message.tabId) &&
       message.tabId >= 0
@@ -35,10 +34,9 @@ export default defineBackground(() => {
       });
       return false;
     }
-    // Only the extension's own popup may change detection intent.
+    // Only the extension's own Quick Mode views may change detection intent.
     if (
-      sender.id !== chrome.runtime.id ||
-      sender.url !== chrome.runtime.getURL("popup.html") ||
+      !isQuickViewSender(sender) ||
       typeof message !== "object" ||
       message === null ||
       message.type !== "frillens-quick-detection" ||
