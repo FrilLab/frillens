@@ -389,6 +389,8 @@ export function createInspectionSession(
             format,
             category: item.category,
             ...(item.duration ? { duration: item.duration } : {}),
+            ...(item.observedSize ? { observedSize: item.observedSize } : {}),
+            ...(item.poster ? { poster: item.poster } : {}),
             name:
               existing?.name ??
               (item.url && !blob

@@ -882,7 +882,17 @@ export function QuickAssetExplorer({
                         className="flex w-full min-w-0 flex-col gap-1 rounded-sm text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {isMediaCategory(asset.category) ? (
-                          <MediaThumbnail asset={asset} />
+                          <MediaThumbnail
+                            key={asset.id}
+                            asset={asset}
+                            source={
+                              session.current?.previewSource(asset) ?? null
+                            }
+                            probe={(item) =>
+                              session.current?.probeMediaMetadata(item) ??
+                              Promise.resolve()
+                            }
+                          />
                         ) : (
                           <QuickAssetThumbnail
                             asset={asset}

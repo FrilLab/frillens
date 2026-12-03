@@ -9,6 +9,7 @@ describe("isolated document URL observer", () => {
     __frillensQuickObservationV1?: {
       urls: Set<string>;
       sizes: Map<string, number>;
+      media: Map<string, unknown>;
     };
   };
 
@@ -23,6 +24,7 @@ describe("isolated document URL observer", () => {
       "document",
       "location",
       "NodeFilter",
+      "Element",
       "HTMLImageElement",
       "HTMLVideoElement",
       "MutationObserver",
@@ -85,6 +87,26 @@ describe("isolated document URL observer", () => {
     expect(quickObserver("start", origin)).toBe(true);
     vi.advanceTimersByTime(30 * 60 * 1000);
     expect(scope.__frillensQuickObservationV1).toBeUndefined();
+  });
+
+  it("retains late and replaced carousel media without fetching", () => {
+    quickObserver("start", origin);
+    const video = document.querySelector("video");
+    if (!video) throw new Error("missing video");
+    for (const name of ["one.mp4", "two.mp4", "three.mov"]) {
+      video.src = `/${name}`;
+      video.dispatchEvent(new dom.window.Event("loadstart"));
+    }
+    expect([
+      ...(scope.__frillensQuickObservationV1?.media.keys() ?? []),
+    ]).toEqual([
+      `${origin}/one.mp4`,
+      `${origin}/two.mp4`,
+      `${origin}/three.mov`,
+    ]);
+    expect(
+      scope.__frillensQuickObservationV1?.urls.has(`${origin}/one.mp4`),
+    ).toBe(false);
   });
 
   it("clears on pagehide", () => {

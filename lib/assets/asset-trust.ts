@@ -25,6 +25,7 @@ export function diagnosticTrust(
 }
 
 export function assetTrust(asset: Asset): AssetTrust {
+  if (asset.mediaStatus === "protected") return "unverified";
   if (asset.diagnostic) return diagnosticTrust(asset.diagnostic);
   if (
     asset.status === "ready" &&

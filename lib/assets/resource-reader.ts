@@ -90,6 +90,7 @@ export async function readObservedResource(
           reason: "oversize",
           mime,
           status: response.status,
+          observedSize: length,
         };
       }
       const reader = response.body.getReader();
@@ -364,5 +365,48 @@ export async function readAuthorizedImage(
       ),
     );
     throw error;
+  }
+}
+
+/** Metadata-only read of a previously observed, user-visible media URL. */
+export async function readObservedMediaMetadata(
+  targetUrl: string,
+  expectedOrigin: string,
+  external: boolean,
+) {
+  try {
+    const url = new URL(targetUrl);
+    if (
+      location.origin !== expectedOrigin ||
+      !["http:", "https:"].includes(url.protocol) ||
+      url.username ||
+      url.password ||
+      (!external && url.origin !== expectedOrigin)
+    )
+      return null;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const response = await fetch(url.href, {
+        method: "HEAD",
+        credentials: "omit",
+        mode: "cors",
+        redirect: "manual",
+        referrerPolicy: "no-referrer",
+        signal: controller.signal,
+      });
+      if (response.status !== 200) return null;
+      const mime = response.headers.get("content-type") ?? "";
+      const size = Number(response.headers.get("content-length"));
+      return /^(?:video|audio)\//i.test(mime) &&
+        Number.isSafeInteger(size) &&
+        size > 0
+        ? { size, mime }
+        : null;
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return null;
   }
 }
