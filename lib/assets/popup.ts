@@ -18,6 +18,7 @@ import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
 import {
   collectDocumentAssets,
   DOM_SCAN_LIMITS,
+  type DomMedia,
   MAX_INLINE_TOTAL,
   parseDomImage,
   parseDomSnapshot,
@@ -31,6 +32,7 @@ import {
   canPreviewNative,
   requestImageDownload,
 } from "./native-download";
+import { quickMediaSnapshot } from "./quick-observer";
 import {
   assetFilename,
   canReadAsset,
@@ -45,6 +47,7 @@ import {
   processFetchedResult,
   readAuthorizedImage,
   readDataImage,
+  readObservedMediaMetadata,
   readObservedResource,
 } from "./resource-reader";
 import { isRasterFormat } from "./signatures";
@@ -72,6 +75,7 @@ export interface PopupSession {
   read: (asset: Asset) => Promise<Blob>;
   readThumbnail: (asset: Asset) => Promise<Blob>;
   verifyPreview: (asset: Asset) => Promise<void>;
+  probeMediaMetadata: (asset: Asset) => Promise<void>;
   hasCachedSvg: (asset: Asset) => boolean;
   inspectSvg: (asset: Asset) => Promise<SvgPipelineResult | null>;
   getTabHost: (
@@ -157,6 +161,9 @@ export function createPopupSession(
   const permissionOrigins = new Map<number, string>();
   const observedHttp = new Map<number, { url: string; dom: boolean }>();
   const previewVerificationAttempts = new Set<number>();
+  const mediaMetadataAttempts = new Set<number>();
+  let activeMediaProbes = 0;
+  let allowExternalMedia = false;
 
   let state: PopupInspectionState = {
     assets: [],
@@ -191,6 +198,8 @@ export function createPopupSession(
     permissionOrigins.clear();
     observedHttp.clear();
     previewVerificationAttempts.clear();
+    mediaMetadataAttempts.clear();
+    allowExternalMedia = false;
     emit({ assets: [], scanned: false, error: null });
   }
 
@@ -258,6 +267,7 @@ export function createPopupSession(
     }
 
     const origin = check.origin;
+    allowExternalMedia = external;
     try {
       const results = await executeScriptWithTimeout(
         chrome.scripting.executeScript({
@@ -470,8 +480,30 @@ export function createPopupSession(
         }
       }
 
-      for (const item of snapshot.media ?? []) {
-        if (assets.size >= MAX_ASSETS) break;
+      const mediaIds = new Map<string, number>();
+      function registerMedia(item: DomMedia): boolean {
+        const knownId = mediaIds.get(item.url);
+        const existing = knownId === undefined ? undefined : assets.get(knownId);
+        if (existing) {
+          const next: Asset = {
+            ...existing,
+            ...(item.duration ? { duration: item.duration } : {}),
+            ...(item.dimensions ? { dimensions: item.dimensions } : {}),
+            ...(item.poster ? { poster: item.poster } : {}),
+            ...(item.observedSize ? { observedSize: item.observedSize } : {}),
+            ...(item.status === "protected" ? { mediaStatus: "protected" as const, readable: false } : {}),
+          };
+          if (item.status === "protected") {
+            readers.delete(existing.id);
+            observedHttp.delete(existing.id);
+            readCache.delete(existing.id);
+            budget.evict(`popup:${existing.id}`);
+          }
+          if (JSON.stringify(next) === JSON.stringify(existing)) return false;
+          assets.set(existing.id, next);
+          return true;
+        }
+        if (assets.size >= MAX_ASSETS) return false;
         const isBlob =
           isLocalBlobUrl(item.url) && new URL(item.url).origin === origin;
         const url = httpUrl(item.url);
@@ -486,6 +518,7 @@ export function createPopupSession(
                 (url.origin === origin || external),
             ));
         const id = ++nextId;
+        mediaIds.set(item.url, id);
         assets.set(id, {
           id,
           name: url
@@ -495,6 +528,8 @@ export function createPopupSession(
           ...(item.duration ? { duration: item.duration } : {}),
           format: item.format,
           size: null,
+          ...(item.observedSize ? { observedSize: item.observedSize } : {}),
+          ...(item.poster ? { poster: item.poster } : {}),
           readable: canAttempt,
           ...(item.status ? { mediaStatus: item.status } : {}),
           ...(item.dimensions ? { dimensions: item.dimensions } : {}),
@@ -556,9 +591,45 @@ export function createPopupSession(
               throw error;
             } finally {
               recordAttempt(id, describeRead("page_cors", outcome, data));
+              const current = assets.get(id);
+              const size = data && "observedSize" in data ? data.observedSize : undefined;
+              if (op.isCurrent() && current && typeof size === "number" && Number.isSafeInteger(size) && size > 0) {
+                assets.set(id, { ...current, observedSize: size });
+              }
             }
           });
+        return true;
       }
+      for (const item of snapshot.media ?? []) registerMedia(item);
+
+      // Poll only metadata retained by the existing opt-in isolated observer.
+      // Keep IDs, cached reads, selections and download history intact.
+      async function pollMedia() {
+        if (!op.isCurrent() || !external) return;
+        try {
+          const response = await executeScriptWithTimeout(
+            chrome.scripting.executeScript({
+              target,
+              func: quickMediaSnapshot,
+              args: [origin],
+            }),
+            5000,
+            op.signal,
+          );
+          if (!op.isCurrent() || !response[0]?.result) return;
+          const result = response[0].result;
+          if (result.origin !== origin) return;
+          let changed = false;
+          for (const item of parseDomSnapshot(result).media ?? []) {
+            if (registerMedia(item)) changed = true;
+          }
+          if (changed) emit({ assets: [...assets.values()] });
+        } catch {
+          // The observer may expire or the inspected document may navigate.
+        }
+        if (op.isCurrent()) op.setTimeout(() => void pollMedia(), 2000);
+      }
+      if (external) op.setTimeout(() => void pollMedia(), 2000);
 
       for (const item of snapshot.locals) {
         const existingId = urls.get(item.url);
@@ -1002,11 +1073,52 @@ export function createPopupSession(
     emit({ assets: [...assets.values()] });
   }
 
+  async function probeMediaMetadata(asset: Asset): Promise<void> {
+    const current = assets.get(asset.id);
+    const entry = observedHttp.get(asset.id);
+    if (!state.scanned || !current || !entry?.dom || !activeOrigin ||
+        activeTabId === null || !isMediaCategory(current.category) ||
+        current.mediaStatus || current.size !== null || current.observedSize ||
+        mediaMetadataAttempts.has(asset.id) || mediaMetadataAttempts.size >= 20 ||
+        activeMediaProbes >= 2) return;
+    mediaMetadataAttempts.add(asset.id);
+    activeMediaProbes++;
+    const op = scope.begin();
+    const origin = activeOrigin;
+    const target = activeDocumentId
+      ? { tabId: activeTabId, documentIds: [activeDocumentId] }
+      : { tabId: activeTabId };
+    try {
+      const results = await executeScriptWithTimeout(
+        chrome.scripting.executeScript({
+          target,
+          func: readObservedMediaMetadata,
+          args: [entry.url, origin, allowExternalMedia],
+        }),
+        6000,
+        op.signal,
+      );
+      const result = results[0]?.result;
+      const latest = assets.get(asset.id);
+      if (!op.isCurrent() || !latest || latest.mediaStatus ||
+          observedHttp.get(asset.id) !== entry || !result ||
+          !Number.isSafeInteger(result.size) || result.size <= 0 ||
+          classifyAssetMimeType(result.mime)?.format !== latest.format) return;
+      assets.set(asset.id, { ...latest, observedSize: result.size });
+      emit({ assets: [...assets.values()] });
+    } catch {
+      // CORS or HEAD support can prevent an advisory size.
+    } finally {
+      activeMediaProbes--;
+      op.cancel();
+    }
+  }
+
   function previewSource(asset: Asset): string | null {
     const entry = observedHttp.get(asset.id);
     // Network-only records are not replayed automatically for thumbnails.
     const current = assets.get(asset.id);
-    return entry?.dom && current && canPreviewNative(current)
+    return entry?.dom && current && !current.mediaStatus && canPreviewNative(current)
       ? entry.url
       : null;
   }
@@ -1063,6 +1175,7 @@ export function createPopupSession(
     read,
     readThumbnail,
     verifyPreview,
+    probeMediaMetadata,
     hasCachedSvg,
     inspectSvg,
     getTabHost,

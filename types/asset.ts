@@ -72,6 +72,7 @@ export interface Asset extends AssetClassification {
   animated?: boolean;
   mediaStatus?: MediaStatus;
   duration?: number;
+  poster?: string;
   readable?: boolean;
   svgOriginal?: string;
   svgReconstructed?: string;

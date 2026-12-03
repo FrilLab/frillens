@@ -553,7 +553,11 @@ export function AssetExplorer() {
                       onClick={() => void select(asset)}
                     >
                       {isMediaCategory(asset.category) && (
-                        <MediaThumbnail asset={asset} />
+                        <MediaThumbnail
+                          key={asset.id}
+                          asset={asset}
+                          source={session.current?.previewSource(asset) ?? null}
+                        />
                       )}
                       {asset.category !== "model" &&
                         !isMediaCategory(asset.category) &&

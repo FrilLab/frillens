@@ -47,6 +47,8 @@ export function collectDocumentAssets(
     type?: string;
     category?: "audio" | "video";
     duration?: number;
+    poster?: string;
+    observedSize?: number;
     status?: "protected" | "stream_or_blob";
     dimensions?: { width: number; height: number };
   }[] = [];
@@ -278,6 +280,7 @@ export function collectDocumentAssets(
               ? { duration: video.duration }
               : {}),
             ...(type ? { type: type.slice(0, 128) } : {}),
+            ...(url === video.currentSrc && video instanceof HTMLVideoElement && video.poster ? { poster: video.poster } : {}),
             ...(status ? { status } : {}),
             ...(video instanceof HTMLVideoElement &&
             video.videoWidth &&
@@ -538,9 +541,13 @@ export function collectDocumentAssets(
       __frillensQuickObservationV1?: {
         urls: Set<string>;
         sizes?: Map<string, number>;
+        media?: Map<string, (typeof media)[number]>;
       };
     };
     const observation = scope.__frillensQuickObservationV1;
+    if (observation?.media instanceof Map) {
+      media.unshift(...[...observation.media.values()].slice(0, 50));
+    }
     const observed = observation?.urls;
     if (observed instanceof Set) {
       for (const url of observed) {
@@ -566,7 +573,13 @@ export function collectDocumentAssets(
   }
   // Only attach timing metadata to discovered URLs; zero can mean withheld.
   for (const entry of resourceEntries) {
-    const size = (entry as PerformanceResourceTiming).decodedBodySize;
+    const resource = entry as PerformanceResourceTiming;
+    const size = resource.decodedBodySize;
+    if (resource.responseStatus === 200 && Number.isSafeInteger(size) && size > 0) {
+      for (const item of media) {
+        if (item.url === resource.name) item.observedSize = size;
+      }
+    }
     if (!Number.isSafeInteger(size) || size <= 0) continue;
     try {
       const url = new URL(entry.name);
@@ -727,6 +740,8 @@ export interface DomMedia {
   format: AssetFormat;
   category: "audio" | "video";
   duration?: number;
+  poster?: string;
+  observedSize?: number;
   status?: MediaStatus;
   dimensions?: { width: number; height: number };
 }
@@ -734,7 +749,7 @@ export interface DomMedia {
 function parseDomMedia(value: unknown): DomMedia[] {
   if (!Array.isArray(value)) return [];
   const results = new Map<string, DomMedia>();
-  for (const item of value.slice(0, 50)) {
+  for (const item of value.slice(0, 100)) {
     if (!item || typeof item !== "object") continue;
     const {
       url: raw,
@@ -743,6 +758,8 @@ function parseDomMedia(value: unknown): DomMedia[] {
       dimensions,
       category,
       duration,
+      poster,
+      observedSize,
     } = item as Record<string, unknown>;
     if (typeof raw !== "string" || raw.length > 8192) continue;
     const url =
@@ -790,13 +807,16 @@ function parseDomMedia(value: unknown): DomMedia[] {
             ? "stream_or_blob"
             : undefined;
     const current = results.get(url);
+    if (!current && results.size >= 50) continue;
     if (
       current?.status === "protected" ||
       (current && mediaStatus !== "protected" && format === "unknown")
     )
       continue;
     const dims = parseDimensions(dimensions);
+    const posterUrl = typeof poster === "string" ? parseDomImage({ url: poster, source: "dom" })?.url : undefined;
     results.set(url, {
+      ...current,
       url,
       format,
       category:
@@ -811,6 +831,8 @@ function parseDomMedia(value: unknown): DomMedia[] {
       duration <= 86400
         ? { duration }
         : {}),
+      ...(posterUrl ? { poster: posterUrl } : {}),
+      ...(typeof observedSize === "number" && Number.isSafeInteger(observedSize) && observedSize > 0 ? { observedSize } : {}),
       ...(mediaStatus ? { status: mediaStatus } : {}),
       ...(dims ? { dimensions: dims } : {}),
     });

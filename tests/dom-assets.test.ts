@@ -57,6 +57,16 @@ describe("DOM asset metadata", () => {
     });
   });
 
+  it("merges observed media size and metadata without overwriting them with a duplicate", () => {
+    const url = "https://example.test/clip.mp4";
+    expect(parseDomSnapshot({
+      media: [
+        { url, category: "video", observedSize: 8000000, duration: 10 },
+        { url, category: "video", poster: "https://example.test/poster.jpg" },
+      ],
+    }).media).toMatchObject([{ url, observedSize: 8000000, duration: 10, poster: "https://example.test/poster.jpg" }]);
+  });
+
   it("bounds untrusted snapshot strings", () => {
     expect(
       parseDomSnapshot({

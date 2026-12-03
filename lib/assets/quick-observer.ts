@@ -8,6 +8,16 @@ export function quickObserver(
   type Observation = {
     urls: Set<string>;
     sizes: Map<string, number>;
+    media: Map<string, {
+      url: string;
+      category: "audio" | "video";
+      type?: string;
+      duration?: number;
+      status?: "protected";
+      poster?: string;
+      dimensions?: { width: number; height: number };
+      observedSize?: number;
+    }>;
     stop: () => void;
   };
   const scope = globalThis as typeof globalThis & {
@@ -22,6 +32,8 @@ export function quickObserver(
 
   const urls = new Set<string>();
   const sizes = new Map<string, number>();
+  const media: Observation["media"] = new Map();
+  let mediaRetained = 0;
   let retained = 0;
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -47,9 +59,54 @@ export function quickObserver(
     } catch {}
   }
 
+  function http(value: string): string | undefined {
+    if (!value || value.length > 8192) return undefined;
+    try {
+      const url = new URL(value, document.baseURI);
+      if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
+        return undefined;
+      url.hash = "";
+      return url.href;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function addMedia(node: HTMLMediaElement) {
+    if (stopped || node.srcObject) return;
+    const current = http(node.currentSrc || node.src);
+    const candidates = [
+      { url: node.currentSrc || node.src, type: "" },
+      ...Array.from(node.children).slice(0, 12).flatMap((child) =>
+        child.localName === "source"
+          ? [{ url: (child as HTMLSourceElement).src, type: (child as HTMLSourceElement).type }]
+          : [],
+      ),
+    ];
+    for (const candidate of candidates) {
+      const url = http(candidate.url);
+      if (!url) continue;
+      const previous = media.get(url);
+      if (!previous && (media.size >= 50 || mediaRetained + url.length > 131072)) continue;
+      if (!previous) mediaRetained += url.length;
+      const video = node instanceof HTMLVideoElement ? node : null;
+      const poster = video ? http(video.poster) : undefined;
+      media.set(url, {
+        ...previous,
+        url,
+        category: video ? "video" : "audio",
+        ...(candidate.type ? { type: candidate.type.slice(0, 128) } : {}),
+        ...(previous?.status === "protected" || node.mediaKeys ? { status: "protected" as const } : {}),
+        ...(url === current && Number.isFinite(node.duration) && node.duration > 0 ? { duration: node.duration } : {}),
+        ...(url === current && poster ? { poster } : {}),
+        ...(url === current && video?.videoWidth && video.videoHeight ? { dimensions: { width: video.videoWidth, height: video.videoHeight } } : {}),
+      });
+    }
+  }
+
   function scan() {
     timer = undefined;
-    if (stopped || urls.size >= 200 || !document.documentElement) return;
+    if (stopped || !document.documentElement) return;
     const walker = document.createTreeWalker(
       document.documentElement,
       NodeFilter.SHOW_ELEMENT,
@@ -58,12 +115,14 @@ export function quickObserver(
     for (let i = 0; node && i < 3000; i++, node = walker.nextNode()) {
       if (node instanceof HTMLImageElement) add(node.currentSrc || node.src);
       if (node instanceof HTMLVideoElement) add(node.poster);
-      if (urls.size >= 200) break;
+      if (node instanceof HTMLVideoElement || (node instanceof Element && node.localName === "audio")) {
+        addMedia(node as HTMLMediaElement);
+      }
     }
   }
 
   function schedule() {
-    if (!stopped && timer === undefined && urls.size < 200) {
+    if (!stopped && timer === undefined) {
       timer = setTimeout(scan, 1000);
     }
   }
@@ -71,6 +130,14 @@ export function quickObserver(
   function loaded(event: Event) {
     if (event.target instanceof HTMLImageElement) {
       add(event.target.currentSrc || event.target.src);
+    } else if (event.target instanceof HTMLVideoElement || (event.target instanceof Element && event.target.localName === "audio")) {
+      const node = event.target as HTMLMediaElement;
+      addMedia(node);
+      if (event.type === "encrypted") {
+        const url = http(node.currentSrc || node.src);
+        const item = url ? media.get(url) : undefined;
+        if (item) item.status = "protected";
+      }
     }
   }
 
@@ -78,6 +145,14 @@ export function quickObserver(
     for (const entry of entries.slice(-1000)) {
       if (entry.entryType !== "resource") continue;
       const resource = entry as PerformanceResourceTiming;
+      const href = http(resource.name);
+      const item = href ? media.get(href) : undefined;
+      // Only a complete 200 response can give an advisory total. Partial
+      // media transfers and TAO-withheld sizes are not full file sizes.
+      if (item && resource.responseStatus === 200 &&
+          Number.isSafeInteger(resource.decodedBodySize) && resource.decodedBodySize > 0) {
+        item.observedSize = resource.decodedBodySize;
+      }
       if (resource.initiatorType !== "img") continue;
       add(resource.name);
       const size = resource.decodedBodySize;
@@ -98,20 +173,27 @@ export function quickObserver(
     mutationObserver?.disconnect();
     performanceObserver?.disconnect();
     document.removeEventListener("load", loaded, true);
+    document.removeEventListener("loadedmetadata", loaded, true);
+    document.removeEventListener("loadstart", loaded, true);
+    document.removeEventListener("encrypted", loaded, true);
     window.removeEventListener("pagehide", stop);
     urls.clear();
     sizes.clear();
+    media.clear();
     if (scope.__frillensQuickObservationV1 === observation) {
       delete scope.__frillensQuickObservationV1;
     }
   }
 
-  const observation = { urls, sizes, stop };
+  const observation = { urls, sizes, media, stop };
   scope.__frillensQuickObservationV1 = observation;
   try {
     // Observe current and subsequent image URL metadata only.
     scan();
     document.addEventListener("load", loaded, true);
+    document.addEventListener("loadedmetadata", loaded, true);
+    document.addEventListener("loadstart", loaded, true);
+    document.addEventListener("encrypted", loaded, true);
     window.addEventListener("pagehide", stop, { once: true });
     mutationObserver = new MutationObserver(schedule);
     mutationObserver.observe(document, {
@@ -137,4 +219,16 @@ export function quickObserver(
     stop();
     return false;
   }
+}
+
+/** Read only the active isolated observer's bounded media metadata. */
+export function quickMediaSnapshot(expectedOrigin: string) {
+  if (location.origin !== expectedOrigin) return null;
+  const scope = globalThis as typeof globalThis & {
+    __frillensQuickObservationV1?: { media?: Map<string, unknown> };
+  };
+  const media = scope.__frillensQuickObservationV1?.media;
+  return media instanceof Map
+    ? { origin: location.origin, media: [...media.values()].slice(0, 50) }
+    : null;
 }
