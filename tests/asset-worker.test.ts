@@ -51,6 +51,7 @@ describe("asset worker lifecycle", () => {
       worker.run(job, signal.signal),
     ).rejects.toMatchObject({ code: "cancelled" });
     signal.abort();
+    await vi.advanceTimersByTimeAsync(100);
     await cancelled;
     const timeout = expect(worker.run(job)).rejects.toMatchObject({
       code: "timeout",
@@ -59,6 +60,24 @@ describe("asset worker lifecycle", () => {
     await timeout;
     expect(create).toHaveBeenCalledTimes(2);
     expect(fake.terminate).toHaveBeenCalledTimes(2);
+  });
+
+  it("allows an active job to acknowledge cancellation", async () => {
+    const { fake, worker } = setup();
+    const controller = new AbortController();
+    const result = worker.run(job, controller.signal);
+    const request = fake.postMessage.mock.calls[0]?.[0];
+    controller.abort();
+    expect(fake.terminate).not.toHaveBeenCalled();
+    expect(fake.postMessage.mock.calls[1]?.[0]).toMatchObject({
+      kind: "cancel",
+      id: request?.id,
+    });
+    fake.onmessage(
+      new MessageEvent("message", { data: { ...request, kind: "cancelled" } }),
+    );
+    await expect(result).rejects.toMatchObject({ code: "cancelled" });
+    expect(fake.terminate).toHaveBeenCalledOnce();
   });
 
   it("reports initialization failures", async () => {

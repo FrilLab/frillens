@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { assetTrust } from "../lib/assets/asset-trust";
 import {
   createPopupSession,
   isInspectableTabUrl,
@@ -51,6 +53,46 @@ describe("Quick Mode popup session", () => {
     tabUpdatedListeners.clear();
     tabRemovedListeners.clear();
     vi.unstubAllGlobals();
+  });
+
+  it("reads a complete 24 MiB MP4 through the normal Quick Mode session", async () => {
+    let current: PopupInspectionState | undefined;
+    const sample = readFileSync(
+      new URL("../scripts/fixtures/fixture.mp4", import.meta.url),
+    );
+    const padded = Buffer.alloc(24 * 1024 * 1024);
+    sample.copy(padded);
+    padded.writeUInt32BE(padded.length - sample.length, sample.length);
+    padded.write("free", sample.length + 4);
+    const url = "https://example.test/large.mp4";
+    executeMock.mockResolvedValueOnce([
+      { result: { media: [{ url, category: "video" }] } },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    try {
+      await session.inspect();
+      const asset = current?.assets[0];
+      if (!asset) throw new Error("missing observed media");
+      executeMock.mockResolvedValueOnce([
+        {
+          result: {
+            mime: "video/mp4",
+            body: padded.toString("base64"),
+            size: padded.length,
+          },
+        },
+      ]);
+      const verified = await session.read(asset);
+      expect(verified.size).toBe(padded.length);
+      expect(current?.assets[0] && assetTrust(current.assets[0])).toBe(
+        "verified",
+      );
+      expect(session.budgetSnapshot?.().pendingBytes).toBe(0);
+    } finally {
+      session.dispose();
+    }
   });
 
   it("retains media IDs while adding later carousel sources", async () => {

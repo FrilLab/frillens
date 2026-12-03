@@ -87,3 +87,55 @@ export function hasJobId(
     Number.isSafeInteger(value.session)
   );
 }
+
+export function matchesResult(job: Job, value: unknown): boolean {
+  if (job.operation === "media.validate" || job.operation === "archive.write")
+    return value === true;
+  if (typeof value !== "object" || value === null) return false;
+  switch (job.operation) {
+    case "media.stream":
+      return (
+        "scope" in value &&
+        value.scope === "container" &&
+        "bytes" in value &&
+        typeof value.bytes === "number" &&
+        Number.isSafeInteger(value.bytes) &&
+        value.bytes >= 0 &&
+        "status" in value &&
+        typeof value.status === "string" &&
+        [
+          "valid",
+          "invalid",
+          "incomplete",
+          "limit",
+          "protected",
+          "unavailable",
+        ].includes(value.status)
+      );
+    case "model.inspect":
+      return (
+        "details" in value &&
+        typeof value.details === "object" &&
+        value.details !== null &&
+        "dependencies" in value &&
+        Array.isArray(value.dependencies) &&
+        value.dependencies.length <= 200
+      );
+    case "texture.inspect":
+      return (
+        "format" in value &&
+        value.format === job.format &&
+        "width" in value &&
+        typeof value.width === "number"
+      );
+    case "shader.inspect":
+      return (
+        "size" in value &&
+        typeof value.size === "number" &&
+        "entryPoints" in value &&
+        Array.isArray(value.entryPoints)
+      );
+    case "media.inspect":
+      return !Array.isArray(value);
+  }
+}

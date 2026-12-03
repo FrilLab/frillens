@@ -463,7 +463,8 @@ function validateModelStructure(
       }
       if (
         alignment !== undefined &&
-        (accOffset % alignment !== 0 ||
+        compSize !== undefined &&
+        (accOffset % compSize !== 0 ||
           ((viewInfo.byteOffset % alignment) + (accOffset % alignment)) %
             alignment !==
             0)
@@ -533,8 +534,10 @@ function validateModelStructure(
           : compSize * elemComponents;
         const trailingPadding = matrixSide ? columnStride - columnBytes : 0;
         if (
-          valOff % alignment !== 0 ||
-          valBv.byteOffset % alignment !== 0 ||
+          valOff % compSize !== 0 ||
+          ((valBv.byteOffset % alignment) + (valOff % alignment)) %
+            alignment !==
+            0 ||
           sparseCount >
             Math.floor(
               (valBv.byteLength - valOff + trailingPadding) / elementBytes,

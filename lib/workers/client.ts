@@ -1,4 +1,10 @@
-import { hasJobId, type Job, type JobResult, type Request } from "./protocol";
+import {
+  hasJobId,
+  type Job,
+  type JobResult,
+  matchesResult,
+  type Request,
+} from "./protocol";
 
 export class ProcessingError extends Error {
   constructor(
@@ -18,6 +24,7 @@ interface Pending {
   resolve: (value: unknown) => void;
   reject: (error: ProcessingError) => void;
   cleanup: () => void;
+  cancelling: boolean;
   progress?: (completed: number, total: number) => void;
 }
 
@@ -51,8 +58,10 @@ export class AssetWorker {
       this.sessions.set(signal, session);
     }
     return new Promise((resolve, reject) => {
+      let cancellationTimer: ReturnType<typeof setTimeout> | undefined;
       const cancel = () => {
         if (this.current === pending) {
+          pending.cancelling = true;
           const { id, session } = pending.request;
           try {
             this.worker?.postMessage({
@@ -63,9 +72,12 @@ export class AssetWorker {
           } catch {
             // A disconnected Worker is handled by the same cleanup path.
           }
-          // A synchronous parser might never receive the cancellation message.
-          this.reset();
-          this.finish(new ProcessingError("cancelled"));
+          // Give chunk readers time to release their sources. A synchronous
+          // parser might never receive the cancellation message.
+          cancellationTimer = setTimeout(() => {
+            this.reset();
+            this.finish(new ProcessingError("cancelled"));
+          }, 100);
         } else {
           this.queue = this.queue.filter((item) => item !== pending);
           pending.cleanup();
@@ -93,8 +105,10 @@ export class AssetWorker {
         request: { kind: "run", id: ++this.nextId, session, job },
         resolve: (value) => resolve(value as JobResult<T>),
         reject,
+        cancelling: false,
         cleanup: () => {
           clearTimeout(timer);
+          clearTimeout(cancellationTimer);
           signal?.removeEventListener("abort", cancel);
         },
         ...(progress ? { progress } : {}),
@@ -154,6 +168,13 @@ export class AssetWorker {
             item.request.session !== data.session
           )
             return;
+          if (item.cancelling) {
+            if (data.kind !== "progress") {
+              this.reset();
+              this.finish(new ProcessingError("cancelled"));
+            }
+            return;
+          }
           if (
             data.kind === "progress" &&
             typeof data.completed === "number" &&
@@ -164,10 +185,7 @@ export class AssetWorker {
             item.progress?.(data.completed, data.total);
           } else if (
             data.kind === "result" &&
-            (item.request.job.operation === "media.validate" ||
-            item.request.job.operation === "archive.write"
-              ? data.result === true
-              : typeof data.result === "object" && data.result !== null)
+            matchesResult(item.request.job, data.result)
           ) {
             this.finish(null, data.result);
           } else if (data.kind === "cancelled") {

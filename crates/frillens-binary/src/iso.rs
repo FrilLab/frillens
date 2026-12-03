@@ -2,6 +2,7 @@ const MAX_MOVIE_METADATA: usize = 2 * 1024 * 1024;
 const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_BOXES: usize = 4096;
 const MAX_NESTED_BOXES: usize = 16384;
+const MAX_CHUNK_OFFSETS: usize = 65536;
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -53,6 +54,7 @@ struct Payload {
     kind: [u8; 4],
     remaining: Option<u64>,
     length: u64,
+    start: u64,
 }
 
 pub struct IsoValidator {
@@ -65,7 +67,8 @@ pub struct IsoValidator {
     metadata: Vec<u8>,
     header_ok: bool,
     movie: bool,
-    samples: bool,
+    sample_ranges: Vec<(u64, u64)>,
+    chunk_offsets: Vec<u64>,
     failure: Option<Status>,
 }
 
@@ -81,7 +84,8 @@ impl IsoValidator {
             metadata: Vec::new(),
             header_ok: false,
             movie: false,
-            samples: false,
+            sample_ranges: Vec::new(),
+            chunk_offsets: Vec::new(),
             failure: None,
         }
     }
@@ -157,6 +161,7 @@ impl IsoValidator {
                 kind,
                 remaining: payload,
                 length: 0,
+                start: self.bytes - bytes.len() as u64,
             });
             if payload == Some(0) {
                 self.close_box()?;
@@ -197,10 +202,16 @@ impl IsoValidator {
                     return Err(Status::Protected);
                 }
                 let mut budget = MAX_NESTED_BOXES;
-                validate_children(&self.metadata, 0, &mut budget)?;
+                validate_children(&self.metadata, 0, &mut budget, &mut self.chunk_offsets)?;
                 self.movie = true;
             }
-            b"mdat" if payload.length > 0 => self.samples = true,
+            b"mdat" if payload.length > 0 => {
+                let end = payload
+                    .start
+                    .checked_add(payload.length)
+                    .ok_or(Status::Invalid)?;
+                self.sample_ranges.push((payload.start, end));
+            }
             _ => {}
         }
         self.metadata.clear();
@@ -221,7 +232,16 @@ impl IsoValidator {
         }
         if self.used != 0 {
             Status::Incomplete
-        } else if self.header_ok && self.movie && self.samples {
+        } else if self.header_ok
+            && self.movie
+            && !self.sample_ranges.is_empty()
+            && self.chunk_offsets.iter().all(|offset| {
+                let index = self.sample_ranges.partition_point(|(_, end)| end <= offset);
+                self.sample_ranges
+                    .get(index)
+                    .is_some_and(|(start, _)| start <= offset)
+            })
+        {
             Status::Valid
         } else {
             Status::Invalid
@@ -229,9 +249,14 @@ impl IsoValidator {
     }
 }
 
-// Only the supported box hierarchy is traversed. Sample tables and codecs
-// remain opaque. A valid result describes this container subset.
-fn validate_children(mut bytes: &[u8], depth: u8, budget: &mut usize) -> Result<(), Status> {
+// Only the supported box hierarchy and chunk offset tables are traversed.
+// Codec payloads and other sample tables remain opaque.
+fn validate_children(
+    mut bytes: &[u8],
+    depth: u8,
+    budget: &mut usize,
+    offsets: &mut Vec<u64>,
+) -> Result<(), Status> {
     if depth > 8 {
         return Err(Status::Limit);
     }
@@ -249,9 +274,38 @@ fn validate_children(mut bytes: &[u8], depth: u8, budget: &mut usize) -> Result<
             &header.kind,
             b"trak" | b"mdia" | b"minf" | b"stbl" | b"edts" | b"dinf"
         ) {
-            validate_children(payload, depth + 1, budget)?;
+            validate_children(payload, depth + 1, budget, offsets)?;
+        } else if matches!(&header.kind, b"stco" | b"co64") {
+            let width = if &header.kind == b"stco" { 4 } else { 8 };
+            read_offsets(payload, width, offsets)?;
         }
         bytes = rest;
+    }
+    Ok(())
+}
+
+fn read_offsets(payload: &[u8], width: usize, offsets: &mut Vec<u64>) -> Result<(), Status> {
+    if payload.get(..4) != Some(&[0; 4]) {
+        return Err(Status::Invalid);
+    }
+    let count = u32::from_be_bytes(
+        payload
+            .get(4..8)
+            .ok_or(Status::Invalid)?
+            .try_into()
+            .map_err(|_| Status::Invalid)?,
+    ) as usize;
+    if count > MAX_CHUNK_OFFSETS - offsets.len() {
+        return Err(Status::Limit);
+    }
+    let body = &payload[8..];
+    if count.checked_mul(width) != Some(body.len()) {
+        return Err(Status::Invalid);
+    }
+    for chunk in body.chunks_exact(width) {
+        let mut bytes = [0; 8];
+        bytes[8 - width..].copy_from_slice(chunk);
+        offsets.push(u64::from_be_bytes(bytes));
     }
     Ok(())
 }
@@ -270,6 +324,24 @@ mod tests {
                 assert_eq!(validator.push(part), Ok(()));
             }
             assert_eq!(validator.finish(), Status::Valid);
+        }
+    }
+
+    #[test]
+    fn requires_chunk_offsets_to_point_into_media_data() {
+        let prefix = b"\0\0\0\x10ftypisom\0\0\0\0\0\0\0\x09mdatX";
+        for (offset, status) in [
+            (24, Status::Valid),
+            (2, Status::Invalid),
+            (255, Status::Invalid),
+        ] {
+            let mut validator = IsoValidator::new(false);
+            validator.push(prefix).unwrap();
+            validator
+                .push(b"\0\0\0\x1cmoov\0\0\0\x14stco\0\0\0\0\0\0\0\x01")
+                .unwrap();
+            validator.push(&[0, 0, 0, offset]).unwrap();
+            assert_eq!(validator.finish(), status);
         }
     }
 

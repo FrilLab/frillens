@@ -518,7 +518,14 @@ export function QuickAssetExplorer({
       );
       if (current !== revision.current) return;
       setLargeProgress(null);
-      if (details) setBinaryDetails({ structure: details });
+      if (!signal.aborted)
+        setBinaryDetails({
+          structure: details ?? {
+            scope: "container",
+            status: "unavailable",
+            bytes: 0,
+          },
+        });
     }
 
     if (

@@ -88,6 +88,43 @@ describe("asset acquisition and independent export", () => {
     });
   });
 
+  it("accepts missing lengths and rejects declared partial, incorrect and interrupted responses", async () => {
+    const origin = "https://example.test";
+    const url = `${origin}/fixture.mp4`;
+    vi.stubGlobal("location", { origin });
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const sample = new Uint8Array([1, 2, 3]);
+    fetch.mockResolvedValueOnce(new Response(sample));
+    await expect(
+      readObservedResource(url, 10, origin, false),
+    ).resolves.toMatchObject({ size: 3, body: "AQID" });
+    fetch.mockResolvedValueOnce(
+      new Response(sample, { headers: { "content-length": "4" } }),
+    );
+    await expect(
+      readObservedResource(url, 10, origin, false),
+    ).resolves.toMatchObject({ failed: true });
+    fetch.mockResolvedValueOnce(
+      new Response(sample, { headers: { "content-range": "bytes 0-2/4" } }),
+    );
+    await expect(
+      readObservedResource(url, 10, origin, false),
+    ).resolves.toMatchObject({ failed: true });
+    fetch.mockResolvedValueOnce(
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.error(new Error("network interrupted"));
+          },
+        }),
+      ),
+    );
+    await expect(
+      readObservedResource(url, 10, origin, false),
+    ).resolves.toMatchObject({ failed: true });
+  });
+
   it("classifies explicit HTTP denials and rejects unexpected MIME and mismatched signatures", () => {
     expect(() => processFetchedResult({ reason: "http_status_403" })).toThrow(
       expect.objectContaining({

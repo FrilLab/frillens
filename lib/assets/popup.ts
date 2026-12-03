@@ -19,6 +19,7 @@ import { MAX_STREAM_MEDIA_BYTES } from "../wasm/iso";
 import { assetWorker } from "../workers/client";
 import type { StreamInspection } from "../workers/protocol";
 import { needsPreviewVerification } from "./asset-trust";
+import { base64Bytes } from "./base64";
 import { BINARY_CHUNK_BYTES } from "./binary-source";
 import { classifyAssetMimeType } from "./classify";
 import { createSvgPipelineFromBytes } from "./content";
@@ -1432,14 +1433,7 @@ export function createPopupSession(
               item.body.length > Math.ceil(BINARY_CHUNK_BYTES / 3) * 4
             )
               throw new Error("incomplete");
-            const native = (
-              Uint8Array as typeof Uint8Array & {
-                fromBase64?: (input: string) => Uint8Array<ArrayBuffer>;
-              }
-            ).fromBase64;
-            const bytes = native
-              ? native(item.body)
-              : Uint8Array.from(atob(item.body), (char) => char.charCodeAt(0));
+            const bytes = base64Bytes(item.body);
             if (
               bytes.length > BINARY_CHUNK_BYTES ||
               (!bytes.length && !item.done)

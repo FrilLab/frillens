@@ -1,5 +1,6 @@
 import type { AcquisitionAttempt, AssetFormat } from "../../types/asset";
 import { hostPermissionPattern } from "../runtime/resource-bridge";
+import { base64Bytes } from "./base64";
 import { inspectExtendedBytes } from "./binary-inspection";
 import { classifyAssetMimeType } from "./classify";
 import {
@@ -119,7 +120,7 @@ export async function readObservedResource(
       // for identity responses, and a missing header supplies no size evidence.
       const encoding = response.headers.get("content-encoding");
       if (
-        !external &&
+        parsed.origin === location.origin &&
         response.headers.has("content-length") &&
         (!encoding || encoding.toLowerCase() === "identity") &&
         Number.isSafeInteger(length) &&
@@ -161,9 +162,9 @@ function decodeBase64Body(
       "base64_oversize",
     );
   }
-  let binary: string;
+  let binary: Uint8Array<ArrayBuffer>;
   try {
-    binary = atob(body);
+    binary = base64Bytes(body);
   } catch {
     throw new SvgStageError(
       "invalid",
@@ -188,7 +189,7 @@ function decodeBase64Body(
       "decoded_oversize",
     );
   }
-  return Uint8Array.from(binary, (c) => c.charCodeAt(0));
+  return binary;
 }
 
 export function processFetchedResult(
