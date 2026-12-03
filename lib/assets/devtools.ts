@@ -5,7 +5,7 @@ import type {
   AssetSource,
 } from "../../types/asset";
 import type { ModelDetails, TextureMetadata } from "../../types/model";
-import { createAssetSessionBudget } from "../runtime/budget";
+import { type BudgetSnapshot, createAssetSessionBudget } from "../runtime/budget";
 import { hostPermissionPattern } from "../runtime/resource-bridge";
 import { createOperationScope } from "../runtime/session";
 import { inspectExtendedBytes } from "./binary-inspection";
@@ -101,7 +101,7 @@ export interface InspectionSession {
     blob: Blob,
   ) => Promise<ExtractedModelTextureFile[]>;
   textureDetails: (asset: Asset, blob: Blob) => Promise<TextureMetadata>;
-  budgetSnapshot?: () => ReturnType<SessionResourceBudget["snapshot"]>;
+  budgetSnapshot?: () => BudgetSnapshot;
 }
 
 export function createInspectionSession(
