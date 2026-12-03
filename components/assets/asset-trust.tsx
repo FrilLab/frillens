@@ -26,13 +26,6 @@ export function TrustHint({
         : "trustUnverified",
   );
 
-  return () => {
-      element.hidePopover();
-      window.removeEventListener("scroll", close, true);
-      window.removeEventListener("resize", close);
-    };
-  }, [open]);
-
   return (
     <Tooltip id={id} text={reason}>
       <button
