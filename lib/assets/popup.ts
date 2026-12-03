@@ -674,7 +674,8 @@ export function createPopupSession(
         } catch {
           // The observer may expire or the inspected document may navigate.
         }
-        if (op.isCurrent()) op.setTimeout(() => void pollObservedAssets(), 2000);
+        if (op.isCurrent())
+          op.setTimeout(() => void pollObservedAssets(), 2000);
       }
       if (external) op.setTimeout(() => void pollObservedAssets(), 2000);
 

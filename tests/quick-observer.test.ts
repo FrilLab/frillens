@@ -1,6 +1,9 @@
 import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { quickMediaSnapshot, quickObserver } from "../lib/assets/quick-observer";
+import {
+  quickMediaSnapshot,
+  quickObserver,
+} from "../lib/assets/quick-observer";
 
 describe("isolated document URL observer", () => {
   let dom: JSDOM;

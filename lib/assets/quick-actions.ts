@@ -26,7 +26,8 @@ export function originalTabBlockReason(
     asset.status === "invalid_svg" ||
     asset.status === "export_restricted" ||
     asset.diagnostic?.status === "invalid_svg" ||
-    asset.diagnostic?.status === "export_restricted"
+    asset.diagnostic?.status === "export_restricted" ||
+    asset.diagnostic?.stage === "security_validation"
   )
     return trustReason(asset);
   if (asset.mediaStatus) return `media_${asset.mediaStatus}`;

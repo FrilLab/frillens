@@ -108,7 +108,9 @@ describe("asset acquisition and independent export", () => {
       processFetchedResult({ mime: "image/tiff", body: png }),
     ).toThrow(
       expect.objectContaining({
-        diagnostic: expect.objectContaining({ reason: "unsupported_image_format" }),
+        diagnostic: expect.objectContaining({
+          reason: "unsupported_image_format",
+        }),
       }),
     );
     expect(() =>
