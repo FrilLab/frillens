@@ -25,7 +25,11 @@ export function crc32(bytes: Uint8Array): number {
 }
 
 export function safeZipName(name: string, used: Set<string>): string {
-  const base = sanitizeLeafFilename(name, "asset");
+  const sanitized = sanitizeLeafFilename(name, "asset").replace(/\.+$/, "");
+  const stemPrefix = sanitized.split(".")[0] ?? "";
+  const base = RESERVED_WINDOWS_STEMS.test(stemPrefix)
+    ? `_${sanitized}`
+    : sanitized;
   const dot = base.lastIndexOf(".");
   const stem = dot > 0 ? base.slice(0, dot) : base;
   const ext = dot > 0 ? base.slice(dot) : "";

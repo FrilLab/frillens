@@ -3,8 +3,31 @@ import { streamChunks } from "../assets/binary-source";
 import { assertMediaStructure, isMediaFile } from "../assets/media";
 import { MAX_MEDIA_BYTES } from "../assets/resource";
 import { SvgStageError } from "../assets/svg/types";
+import { MAX_BATCH_BYTES, MAX_BATCH_FILES } from "../assets/zip";
 import { blobChunks, inspectIso, MAX_STREAM_MEDIA_BYTES } from "../wasm/iso";
-import { hasJobId, type Response } from "./protocol";
+import { writeArchive } from "./archive";
+import { type ArchiveEntry, hasJobId, type Response } from "./protocol";
+
+function isArchiveEntries(entries: unknown): entries is ArchiveEntry[] {
+  if (
+    !Array.isArray(entries) ||
+    !entries.length ||
+    entries.length > MAX_BATCH_FILES
+  )
+    return false;
+  let total = 0;
+  for (const entry of entries) {
+    if (
+      !entry ||
+      typeof entry.name !== "string" ||
+      entry.name.length > 110 ||
+      !(entry.blob instanceof Blob)
+    )
+      return false;
+    total += entry.blob.size;
+  }
+  return total <= MAX_BATCH_BYTES;
+}
 
 let active:
   | { id: number; session: number; controller: AbortController }
@@ -29,6 +52,26 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
   const controller = new AbortController();
   active = { id, session, controller };
   try {
+    if ("operation" in job && job.operation === "archive.write") {
+      if (
+        !("output" in job) ||
+        !(job.output instanceof WritableStream) ||
+        !("entries" in job) ||
+        !isArchiveEntries(job.entries)
+      ) {
+        send({ id, session, kind: "error", code: "limit" });
+        return;
+      }
+      await writeArchive(
+        job.entries,
+        job.output,
+        controller.signal,
+        (completed, total) =>
+          send({ id, session, kind: "progress", completed, total }),
+      );
+      send({ id, session, kind: "result", result: true });
+      return;
+    }
     if ("operation" in job && job.operation === "media.stream") {
       if (
         !("stream" in job) ||

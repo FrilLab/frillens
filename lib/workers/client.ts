@@ -83,7 +83,7 @@ export class AssetWorker {
             reject(new ProcessingError("timeout"));
           }
         },
-        job.operation === "media.stream"
+        job.operation === "media.stream" || job.operation === "archive.write"
           ? 30_000
           : job.operation === "media.inspect"
             ? 20_000
@@ -164,7 +164,8 @@ export class AssetWorker {
             item.progress?.(data.completed, data.total);
           } else if (
             data.kind === "result" &&
-            (item.request.job.operation === "media.validate"
+            (item.request.job.operation === "media.validate" ||
+            item.request.job.operation === "archive.write"
               ? data.result === true
               : typeof data.result === "object" && data.result !== null)
           ) {
@@ -187,6 +188,8 @@ export class AssetWorker {
       const request = this.current?.request;
       if (request?.job.operation === "media.stream") {
         this.worker.postMessage(request, [request.job.stream]);
+      } else if (request?.job.operation === "archive.write") {
+        this.worker.postMessage(request, [request.job.output]);
       } else {
         this.worker.postMessage(request);
       }

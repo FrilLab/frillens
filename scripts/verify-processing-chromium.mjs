@@ -89,6 +89,20 @@ try {
       const repeated = await job(2, { operation: "media.validate", format: "mp4", blob });
       const warmWorkerMs = performance.now() - warm;
       const details = await job(3, { operation: "media.inspect", blob });
+      const archiveStarted = performance.now();
+      let archiveBytes = 0;
+      const archive = new WritableStream({ write(chunk) { archiveBytes += chunk.byteLength; } });
+      const css = new Blob([".fixture { color: red; }\n".repeat(1024)], { type: "text/css" });
+      const archiveResult = await job(4, { operation: "archive.write", output: archive, entries: [
+        { name: "fixture.mp4", blob }, { name: "fixture.css", blob: css },
+      ] }, [archive]);
+      const archiveMs = performance.now() - archiveStarted;
+      const zipChunks = [];
+      const zipOutput = new WritableStream({ write(chunk) { zipChunks.push(chunk); } });
+      const smallZip = await job(5, { operation: "archive.write", output: zipOutput, entries: [
+        { name: "fixture.bin", blob: new Blob(["123456789"]) }, { name: "fixture.css", blob: css },
+      ] }, [zipOutput]);
+      const sampleZip = btoa(String.fromCharCode(...new Uint8Array(await new Blob(zipChunks).arrayBuffer())));
       const streams = [];
       for (const [index, size] of [31.5, 32.5, 50, 100].entries()) {
         const response = await fetch(new URL(`/${size}.mp4`, url));
@@ -101,7 +115,7 @@ try {
       const response = await fetch(new URL("/50.mp4", url));
       const stream = bounded(response.body);
       const incorrectLength = await job(20, { operation: "media.stream", stream, format: "mp4", size: 50 }, [stream]);
-      return { streams, incorrectLength, abi: wasm.abi_version(), bytes: blob.size, playback, validated, repeated, details, wasmInitMs, coldWorkerMs, warmWorkerMs };
+      return { streams, incorrectLength, archiveResult, archiveMs, archiveBytes, smallZip, sampleZip, abi: wasm.abi_version(), bytes: blob.size, playback, validated, repeated, details, wasmInitMs, coldWorkerMs, warmWorkerMs };
     } finally {
       worker.terminate();
     }
@@ -118,8 +132,16 @@ try {
   assert.ok(results.streams[0].length < 32 * 1024 * 1024);
   assert.ok(results.streams[1].length > 32 * 1024 * 1024);
   assert.equal(results.incorrectLength.result.status, "incomplete");
-  writeFileSync(".output/processing-chromium.json", JSON.stringify(results, null, 2));
-  console.log(results);
+  assert.equal(results.archiveResult.result, true);
+  assert.equal(results.smallZip.result, true);
+  assert.ok(results.archiveBytes < results.bytes + 1024);
+  const zipPath = resolve(fixtures, "streamed.zip");
+  writeFileSync(zipPath, Buffer.from(results.sampleZip, "base64"));
+  const archiveCheck = spawnSync("unzip", ["-t", zipPath], { encoding: "utf8" });
+  assert.equal(archiveCheck.status, 0, archiveCheck.stdout + archiveCheck.stderr);
+  const { sampleZip: _sampleZip, ...evidence } = results;
+  writeFileSync(".output/processing-chromium.json", JSON.stringify(evidence, null, 2));
+  console.log(evidence);
 } finally {
   await context?.close();
   server.close();

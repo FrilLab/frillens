@@ -1,6 +1,13 @@
 interface CoreBindings {
   default: () => Promise<unknown>;
   abi_version: () => number;
+  ZipArchive: new () => {
+    begin: (name: string, size: number, deflate: boolean) => Uint8Array;
+    append: (chunk: Uint8Array) => Uint8Array;
+    end: () => Uint8Array;
+    finish: () => Uint8Array;
+    free: () => void;
+  };
   IsoValidation: new (
     quicktime: boolean,
   ) => {

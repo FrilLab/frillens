@@ -11,3 +11,4 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 wasm-bindgen.workspace = true
 frillens-binary = { path = "../frillens-binary" }
+frillens-archive = { path = "../frillens-archive" }

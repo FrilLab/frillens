@@ -886,6 +886,7 @@ export function QuickAssetExplorer({
 
             {state.assets.length > 0 && (
               <BatchDownload
+                fileDestination={layout === "expanded"}
                 selected={state.assets.filter((asset) =>
                   batchIds.includes(asset.id),
                 )}

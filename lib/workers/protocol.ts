@@ -8,7 +8,17 @@ export interface StreamInspection {
   bytes: number;
 }
 
+export interface ArchiveEntry {
+  name: string;
+  blob: Blob;
+}
+
 export type Job =
+  | {
+      operation: "archive.write";
+      entries: ArchiveEntry[];
+      output: WritableStream<Uint8Array>;
+    }
   | { operation: "media.inspect"; blob: Blob }
   | { operation: "media.validate"; blob: Blob; format: MediaFormat }
   | {
