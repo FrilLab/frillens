@@ -104,6 +104,7 @@ export type DependencyResolver = (
 interface ParsedModelContainer {
   jsonBytes: Uint8Array;
   binChunk: Uint8Array | null;
+  binLength?: number | null;
 }
 
 export function isModelFormat(format: AssetFormat): format is ModelFormat {
@@ -316,6 +317,7 @@ function safeIdentifierList(value: unknown): string[] {
 function validateModelStructure(
   bytes: Uint8Array,
   format: ModelFormat,
+  metadata?: ParsedModelContainer,
 ): {
   model: Record<string, unknown>;
   assetInfo: Record<string, unknown>;
@@ -336,7 +338,11 @@ function validateModelStructure(
   extensionsUsed: string[];
   extensionsRequired: string[];
 } {
-  const { jsonBytes, binChunk } = parseContainer(bytes, format);
+  const {
+    jsonBytes,
+    binChunk,
+    binLength = binChunk?.length ?? null,
+  } = metadata ?? parseContainer(bytes, format);
   const text = new TextDecoder("utf-8", { fatal: true }).decode(jsonBytes);
   const model = object(JSON.parse(text));
   const assetInfo = object(model.asset);
@@ -365,7 +371,7 @@ function validateModelStructure(
       }
       bufferBytesByIndex.push(parsed.bytes);
     } else if (format === "glb" && i === 0 && buffer.uri === undefined) {
-      if (!binChunk || binChunk.length < byteLength) {
+      if (binLength === null || binLength < byteLength) {
         throw new Error("truncated GLB binary chunk");
       }
       bufferBytesByIndex.push(binChunk);
@@ -926,6 +932,7 @@ export function inspectModel(
   matchOrOptions?:
     | ((uri: string) => string | null)
     | { resolveDependency?: DependencyResolver },
+  metadataBinLength?: number | null,
 ): ModelDetails {
   const resolveDep: DependencyResolver =
     typeof matchOrOptions === "function"
@@ -942,7 +949,18 @@ export function inspectModel(
       : (matchOrOptions?.resolveDependency ??
         (() => ({ status: "missing", matchedAsset: null })));
 
-  const parsed = validateModelStructure(bytes, format);
+  const metadataOnly = metadataBinLength !== undefined;
+  const parsed = validateModelStructure(
+    bytes,
+    format,
+    metadataOnly
+      ? {
+          jsonBytes: bytes,
+          binChunk: null,
+          binLength: metadataBinLength,
+        }
+      : undefined,
+  );
   const generator =
     typeof parsed.assetInfo.generator === "string" &&
     parsed.assetInfo.generator.trim()
@@ -1002,7 +1020,11 @@ export function inspectModel(
         mimeType: "application/octet-stream",
         byteLength,
         matchedAsset: null,
-        status: parsed.bufferBytesByIndex[index] ? "validated" : "missing",
+        status: parsed.bufferBytesByIndex[index]
+          ? "validated"
+          : metadataOnly && index === 0 && metadataBinLength !== null
+            ? "present"
+            : "missing",
       });
       return {
         index,
@@ -1013,7 +1035,9 @@ export function inspectModel(
     });
 
   const extractedByImageIndex = new Map<number, ExtractedModelTextureFile>();
-  for (const extracted of extractEmbeddedModelTextures(bytes, format)) {
+  for (const extracted of metadataOnly
+    ? []
+    : extractEmbeddedModelTextures(bytes, format)) {
     extractedByImageIndex.set(extracted.index, extracted);
   }
 
@@ -1164,6 +1188,14 @@ export function inspectModel(
     version: "2.0",
     geometry: geometrySummary(parsed),
     skins: collection(parsed.model.skins).length,
+    joints: collection(parsed.model.skins).reduce<number>(
+      (count, skin) => count + collection(object(skin).joints).length,
+      0,
+    ),
+    declaredBufferBytes: buffers.reduce(
+      (total, buffer) => total + buffer.byteLength,
+      0,
+    ),
     bufferCount: parsed.rawBuffers.length,
     generator,
     scenes: collection(parsed.model.scenes).length,
@@ -1181,7 +1213,9 @@ export function inspectModel(
     extensionsRequired: parsed.extensionsRequired,
     notes,
     references,
-    ...modelCoverage(dependencies, parsed.extensionsRequired),
+    ...(metadataOnly
+      ? { validationCoverage: "metadata_only", packageReady: false }
+      : modelCoverage(dependencies, parsed.extensionsRequired)),
     checksPerformed,
     dependencies,
     embeddedTextures,

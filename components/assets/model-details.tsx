@@ -26,6 +26,8 @@ export function ModelDetails({
     ["modelVertexEntries", details.geometry.vertices ?? "—"],
     ["modelDeclaredTriangles", details.geometry.triangles ?? "—"],
     ["modelSkins", details.skins],
+    ["modelJoints", details.joints],
+    ["modelBufferBytes", formatAssetBytes(details.declaredBufferBytes)],
     ["modelBuffers", details.bufferCount],
     ["modelMaterials", details.materials],
     ["modelTextures", details.textures],

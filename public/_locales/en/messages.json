@@ -971,5 +971,12 @@
   },
   "mediaFileDestinationUnavailable": {
     "message": "File saving is unavailable in this view."
-  }
+  },
+  "modelChooseLocal": { "message": "Inspect a local model" },
+  "modelLocalUnavailable": {
+    "message": "This model is invalid or exceeds the inspection limits."
+  },
+  "modelJoints": { "message": "Joint entries" },
+  "modelBufferBytes": { "message": "Declared buffer bytes" },
+  "source_file": { "message": "Local file" }
 }

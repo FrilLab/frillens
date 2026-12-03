@@ -1,6 +1,6 @@
 import type { ShaderStage } from "../../types/shader";
 import { inspectBinaryDetails } from "../assets/binary-inspection";
-import { blobSource, readStream, streamChunks } from "../assets/binary-source";
+import { readStream, streamChunks } from "../assets/binary-source";
 import { assertMediaStructure, isMediaFile } from "../assets/media";
 import {
   type DependencyResolutionRequest,
@@ -19,8 +19,8 @@ import {
   MAX_SHADER_BYTES,
   validateShaderSource,
 } from "../shaders/analyze";
+import { glbHeaders, readGlbMetadata } from "../wasm/glb";
 import { blobChunks, inspectIso, MAX_STREAM_MEDIA_BYTES } from "../wasm/iso";
-import { loadCore } from "../wasm/loader";
 import { writeArchive } from "./archive";
 import { type ArchiveEntry, hasJobId, type Response } from "./protocol";
 
@@ -184,6 +184,24 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       send({ id, session, kind: "result", result });
       return;
     }
+    if ("operation" in job && job.operation === "model.metadata") {
+      if (!("blob" in job) || !(job.blob instanceof Blob)) {
+        send({ id, session, kind: "error", code: "invalid" });
+        return;
+      }
+      const { jsonBytes, binLength } = await readGlbMetadata(
+        job.blob,
+        controller.signal,
+      );
+      const details = inspectModel(jsonBytes, "glb", undefined, binLength);
+      send({
+        id,
+        session,
+        kind: "result",
+        result: { details, dependencies: [] },
+      });
+      return;
+    }
     if (
       !("blob" in job) ||
       !(job.blob instanceof Blob) ||
@@ -200,26 +218,7 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       (job.format === "glb" || job.format === "gltf") &&
       blob.size <= MAX_MODEL_BYTES
     ) {
-      if (job.format === "glb") {
-        const core = await loadCore().catch(() => null);
-        if (core) {
-          const source = blobSource(blob);
-          const layout = new core.GlbHeaders(
-            await source.read(0, 12, controller.signal),
-            blob.size,
-          );
-          try {
-            let offset = 12;
-            while (!layout.finished()) {
-              offset = layout.chunk(
-                await source.read(offset, 8, controller.signal),
-              );
-            }
-          } finally {
-            layout.free();
-          }
-        }
-      }
+      if (job.format === "glb") await glbHeaders(blob, controller.signal);
       const dependencies: DependencyResolutionRequest[] = [];
       const bytes = new Uint8Array(await blob.arrayBuffer());
       const details = inspectModel(bytes, job.format, {

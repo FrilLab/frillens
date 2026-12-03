@@ -971,5 +971,12 @@
   },
   "mediaFileDestinationUnavailable": {
     "message": "이 화면에서는 파일 저장을 사용할 수 없습니다."
-  }
+  },
+  "modelChooseLocal": { "message": "로컬 모델 검사" },
+  "modelLocalUnavailable": {
+    "message": "모델이 유효하지 않거나 검사 한도를 초과했습니다."
+  },
+  "modelJoints": { "message": "조인트 항목" },
+  "modelBufferBytes": { "message": "선언된 버퍼 크기" },
+  "source_file": { "message": "로컬 파일" }
 }

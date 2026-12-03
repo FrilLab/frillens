@@ -62,6 +62,8 @@ export interface GeometrySummary {
 export interface ModelDetails {
   geometry: GeometrySummary;
   skins: number;
+  joints: number;
+  declaredBufferBytes: number;
   bufferCount: number;
   version: string;
   generator: string | null;

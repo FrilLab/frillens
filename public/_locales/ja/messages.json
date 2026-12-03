@@ -971,5 +971,12 @@
   },
   "mediaFileDestinationUnavailable": {
     "message": "この画面ではファイルを保存できません。"
-  }
+  },
+  "modelChooseLocal": { "message": "ローカルモデルを検査" },
+  "modelLocalUnavailable": {
+    "message": "モデルが無効か、検査の上限を超えています。"
+  },
+  "modelJoints": { "message": "ジョイント項目" },
+  "modelBufferBytes": { "message": "宣言されたバッファサイズ" },
+  "source_file": { "message": "ローカルファイル" }
 }

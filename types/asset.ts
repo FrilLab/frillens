@@ -76,6 +76,7 @@ export interface AssetClassification {
 }
 
 export type AssetSource =
+  | "file"
   | "network"
   | "dom"
   | "background"

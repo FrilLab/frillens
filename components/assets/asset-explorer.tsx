@@ -24,7 +24,11 @@ import { isMediaCategory } from "../../lib/assets/media";
 import { assetMetadata } from "../../lib/assets/metadata";
 import { watchImageDownload } from "../../lib/assets/native-download";
 import type { PreviewBackground } from "../../lib/assets/preview-background";
-import { canReadAsset, MAX_ASSETS } from "../../lib/assets/resource";
+import {
+  canReadAsset,
+  MAX_ASSETS,
+  MAX_MODEL_BYTES,
+} from "../../lib/assets/resource";
 import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import { SVG_BUDGETS } from "../../lib/assets/svg/types";
 import { isTextureFormat } from "../../lib/assets/texture";
@@ -84,7 +88,11 @@ export function AssetExplorer() {
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const selected = assets.find((asset) => asset.id === selectedId) ?? null;
+  const [localAsset, setLocalAsset] = useState<Asset | null>(null);
+  const selected =
+    selectedId === -1
+      ? localAsset
+      : (assets.find((asset) => asset.id === selectedId) ?? null);
   const [batchIds, setBatchIds] = useState<number[]>([]);
   const quickActionLock = useRef<AbortController | null>(null);
   const [handedOff, setHandedOff] = useState<ReadonlySet<number>>(
@@ -139,6 +147,7 @@ export function AssetExplorer() {
         urls.clear();
         previewUrl.current = null;
         setSelectedId(null);
+        setLocalAsset(null);
         setBatchIds([]);
         setHandedOff(new Set());
         setPreview(null);
@@ -186,6 +195,7 @@ export function AssetExplorer() {
   );
 
   function resetSelection(clearBatch = true) {
+    setLocalAsset(null);
     detailInspection.current?.abort();
     revision.current += 1;
     stopDownloadWatch.current?.();
@@ -231,7 +241,42 @@ export function AssetExplorer() {
     }
   }
 
+  async function inspectLocalModel(file: File) {
+    resetSelection(false);
+    const controller = new AbortController();
+    detailInspection.current = controller;
+    const current = revision.current;
+    const format = /\.gltf$/i.test(file.name) ? "gltf" : "glb";
+    setLocalAsset({
+      id: -1,
+      name: file.name,
+      category: "model",
+      format,
+      size: file.size,
+      sources: ["file"],
+      readable: true,
+    });
+    setSelectedId(-1);
+    setLoading(true);
+    try {
+      const result = await assetWorker.run(
+        format === "glb" && file.size > MAX_MODEL_BYTES
+          ? { operation: "model.metadata", blob: file }
+          : { operation: "model.inspect", blob: file, format },
+        controller.signal,
+      );
+      if (current !== revision.current) return;
+      setModel(result.details);
+      setExportRestricted(true);
+    } catch {
+      if (current === revision.current) setError("modelLocalUnavailable");
+    } finally {
+      if (current === revision.current) setLoading(false);
+    }
+  }
+
   async function select(asset: Asset) {
+    setLocalAsset(null);
     detailInspection.current?.abort();
     detailInspection.current = new AbortController();
     const signal = detailInspection.current.signal;
@@ -506,6 +551,24 @@ export function AssetExplorer() {
           ))}
         </div>
       </div>
+      {filter === "model" && (
+        <label
+          htmlFor="local-model-file"
+          className="flex w-fit items-center gap-2 text-xs text-muted"
+        >
+          {message("modelChooseLocal")}
+          <Input
+            type="file"
+            id="local-model-file"
+            accept=".glb,.gltf"
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void inspectLocalModel(file);
+            }}
+          />
+        </label>
+      )}
       <div
         className="flex items-center justify-between text-xs text-muted"
         role="status"
@@ -746,10 +809,15 @@ export function AssetExplorer() {
               {model && (
                 <ModelDetails
                   details={model}
-                  onDownloadPackage={() => void downloadModelPackage()}
-                  onDownloadEmbeddedTexture={(idx) =>
-                    void downloadEmbeddedTexture(idx)
-                  }
+                  {...(selectedId !== -1
+                    ? { onDownloadPackage: () => void downloadModelPackage() }
+                    : {})}
+                  {...(selectedId !== -1
+                    ? {
+                        onDownloadEmbeddedTexture: (idx: number) =>
+                          void downloadEmbeddedTexture(idx),
+                      }
+                    : {})}
                 />
               )}
               {texture && <TextureDetails texture={texture} />}

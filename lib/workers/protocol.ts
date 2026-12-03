@@ -27,6 +27,7 @@ export interface ModelInspection {
 }
 
 export type Job =
+  | { operation: "model.metadata"; blob: Blob }
   | { operation: "model.inspect"; blob: Blob; format: ModelFormat }
   | { operation: "texture.inspect"; blob: Blob; format: TextureFormat }
   | {
@@ -58,7 +59,7 @@ export type JobResult<T extends Job> = T extends { operation: "media.inspect" }
   ? BinaryDetails
   : T extends { operation: "media.stream" }
     ? StreamInspection
-    : T extends { operation: "model.inspect" }
+    : T extends { operation: "model.inspect" | "model.metadata" }
       ? ModelInspection
       : T extends { operation: "texture.inspect" }
         ? TextureMetadata
@@ -122,6 +123,7 @@ export function matchesResult(job: Job, value: unknown): boolean {
         ].includes(value.status)
       );
     case "model.inspect":
+    case "model.metadata":
       return (
         "details" in value &&
         typeof value.details === "object" &&

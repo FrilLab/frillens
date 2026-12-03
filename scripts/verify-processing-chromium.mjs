@@ -162,6 +162,17 @@ try {
       const modelStart = performance.now();
       const model = await job(32, { operation: "model.inspect", format: "glb", blob: glb });
       const modelMs = performance.now() - modelStart;
+      const largeBinBytes = 96 * 1024 * 1024;
+      const largeFileBytes = prefix.length + padded.length + 8 + largeBinBytes;
+      const largeHeader = prefix.slice();
+      new DataView(largeHeader.buffer).setUint32(8, largeFileBytes, true);
+      const largeBinHeader = binHeader.slice();
+      new DataView(largeBinHeader.buffer).setUint32(0, largeBinBytes, true);
+      const largeModel = new Blob([largeHeader, padded, largeBinHeader, ...Array(8).fill(new Blob([bin]))], { type: "model/gltf-binary" });
+      const largeModelStart = performance.now();
+      const boundedModel = await job(34, { operation: "model.metadata", blob: largeModel });
+      const largeModelMs = performance.now() - largeModelStart;
+
       const shader = await job(33, { operation: "shader.inspect", language: "wgsl", stage: "unknown",
         source: "@compute @workgroup_size(8, 4) fn main() {}" });
       const mediaCoverage = {};
@@ -253,7 +264,7 @@ try {
         observer.disconnect();
         timings = { originalMedia, originalArchive, queuedMedia, originalModel, originalTexture, originalHeaders, workerHeaders };
       }
-      return { mediaCoverage, mismatch, overLimit, unknownLength, incomplete, cancelled, cancellationMs, sourceCancelled, raster, texture, model, modelMs, shader, timings, streams, incorrectLength, archiveResult, archiveMs, archiveBytes, smallZip, sampleZip, abi: wasm.abi_version(), bytes: blob.size, playback, validated, repeated, details, wasmInitMs, coldWorkerMs, warmWorkerMs };
+      return { mediaCoverage, mismatch, overLimit, boundedModel, largeModelMs, unknownLength, incomplete, cancelled, cancellationMs, sourceCancelled, raster, texture, model, modelMs, shader, timings, streams, incorrectLength, archiveResult, archiveMs, archiveBytes, smallZip, sampleZip, abi: wasm.abi_version(), bytes: blob.size, playback, validated, repeated, details, wasmInitMs, coldWorkerMs, warmWorkerMs };
     } finally {
       worker.terminate();
     }
@@ -281,6 +292,9 @@ try {
   assert.equal(results.raster.result.alpha, true);
   assert.equal(results.texture.result.decodedBytes, 12);
   assert.equal(results.model.result.details.geometry.triangles, 1);
+  assert.equal(results.boundedModel.result.details.geometry.triangles, 1);
+  assert.equal(results.boundedModel.result.details.validationCoverage, "metadata_only");
+  assert.equal(results.boundedModel.result.details.packageReady, false);
   assert.deepEqual(results.shader.result.workgroups, ["8, 4"]);
   assert.equal(results.archiveResult.result, true);
   assert.equal(results.smallZip.result, true);
