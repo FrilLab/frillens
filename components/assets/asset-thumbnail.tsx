@@ -187,10 +187,9 @@ export function AssetThumbnail({
             blob.type === "image/svg+xml"
               ? inspectSvgSprite(await blob.text())
               : null;
-          const first = sprite?.symbols[0];
-          const symbol = first ? sprite?.extract(first.id) : null;
-          const small = symbol
-            ? new Blob([symbol], { type: "image/svg+xml" })
+          const grid = sprite?.preview(12, 6);
+          const small = grid
+            ? new Blob([grid.source], { type: "image/svg+xml" })
             : await thumbnail(blob, (width, height) => {
                 if (!cancelled && !sprite) onDimensions?.(id, width, height);
               });
@@ -246,7 +245,11 @@ export function QuickAssetThumbnail({
   onDimensions?: DimensionsReporter | undefined;
 }) {
   const [failedSource, setFailedSource] = useState<string | null>(null);
-  if (!source || failedSource === source) {
+  if (
+    !source ||
+    failedSource === source ||
+    (asset.format === "svg" && canReadAsset(asset))
+  ) {
     return (
       <AssetThumbnail asset={asset} read={read} onDimensions={onDimensions} />
     );

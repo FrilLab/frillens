@@ -351,8 +351,7 @@ async function runExtensionTest() {
         "embedded-raster.svg",
         "animated-standalone.svg",
         "fixture.svg",
-        "sprite-arrow-drop-down.svg",
-        "sprite-sprite-check.svg",
+        "sprite.svg",
       ]) {
         const card = svgThumbCheck.find((c) => c.title === expectedName);
         assert.ok(card, `Missing SVG card in DevTools: ${expectedName}`);

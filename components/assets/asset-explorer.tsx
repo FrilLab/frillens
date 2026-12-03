@@ -40,7 +40,7 @@ import {
 } from "./asset-thumbnail";
 import { BatchDownload } from "./batch-download";
 import { ModelDetails, TextureDetails } from "./model-details";
-import { SvgSpriteExplorer } from "./svg-sprite-explorer";
+import { SvgSpritePreview } from "./svg-sprite-preview";
 import { VideoPreview } from "./video-preview";
 
 type Filter = "all" | AssetCategory;
@@ -580,7 +580,7 @@ export function AssetExplorer() {
                 />
               )}
               {sprite && (
-                <SvgSpriteExplorer key={selected.id} sprite={sprite} />
+                <SvgSpritePreview sprite={sprite} />
               )}
               {displayPreview &&
                 !sprite &&
@@ -638,7 +638,9 @@ export function AssetExplorer() {
               {texture && <TextureDetails texture={texture} />}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs text-muted">
-                  {sprite ? "" : dimensions}
+                  {sprite
+                    ? `SVG · ${sprite.count} ${message("spriteSymbols")}`
+                    : dimensions}
                 </span>
                 <Button
                   type="button"

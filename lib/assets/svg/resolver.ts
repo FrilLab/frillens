@@ -674,106 +674,88 @@ export function resolveInlineSvgs(
       continue;
     }
 
-    // Definition-only sprite library: extract individual standalone icons.
-    const candidates = [
-      ...root.querySelectorAll("defs > [id], symbol[id], svg > g[id]"),
-    ];
-    for (const target of candidates) {
-      if (results.length >= SVG_BUDGETS.maxInlineResults) break;
-      const id = target.getAttribute("id");
-      if (
-        !id ||
-        local.get(id) !== target ||
-        (!DRAWABLE.has(target.localName) && target.localName !== "symbol")
-      ) {
-        continue;
-      }
-      if (target.closest("symbol") && target.localName !== "symbol") continue;
-      const clone = root.ownerDocument.createElementNS(SVG_NS, "svg");
-      applyViewport(
-        clone,
-        viewport(target) ?? viewport(root) ?? "0 0 24 24",
-        hint,
-      );
-      const use = root.ownerDocument.createElementNS(SVG_NS, "use");
-      use.setAttribute("href", `#${id}`);
-      if (target.localName === "symbol") {
-        use.setAttribute("width", "100%");
-        use.setAttribute("height", "100%");
-      }
-      clone.append(use);
-      const refOutcome = resolveReferences(clone, local, global);
-      if (!refOutcome.ok) {
-        continue;
-      }
-      add({
-        code: new XMLSerializer().serializeToString(clone),
-        original: code,
-        name: `sprite-${id.replace(/^\.+/, "").slice(0, 80)}.svg`,
-        reconstructed: true,
-      });
+    // A definition library is one asset. Consumer SVGs still resolve their
+    // own references through the shared index above.
+    if (spriteTargets(root, local).length) {
+      add({ code, name: "sprite.svg", reconstructed: false });
     }
   }
 
   return results;
 }
 
-export interface SvgSpriteSymbol {
+interface SpriteTarget {
   id: string;
-  viewBox: string;
-  width: number;
-  height: number;
+  box: string;
+  symbol: boolean;
+}
+
+function spriteTargets(
+  root: Element,
+  local: Map<string, Element | null>,
+): SpriteTarget[] {
+  const targets: SpriteTarget[] = [];
+  for (const target of root.querySelectorAll(
+    "defs > [id], symbol[id], svg > g[id]",
+  )) {
+    const id = target.getAttribute("id");
+    if (
+      !id ||
+      target.namespaceURI !== SVG_NS ||
+      local.get(id) !== target ||
+      target.parentElement?.closest("symbol") ||
+      (!DRAWABLE.has(target.localName) && target.localName !== "symbol")
+    ) {
+      continue;
+    }
+    const box = viewport(target) ?? viewport(root) ?? "0 0 24 24";
+    const [, , width, height] = box.split(" ").map(Number);
+    if (
+      width === undefined ||
+      height === undefined ||
+      width > 16_384 ||
+      height > 16_384 ||
+      width * height > SVG_BUDGETS.maxDecodedPixels
+    ) {
+      continue;
+    }
+    targets.push({ id, box, symbol: target.localName === "symbol" });
+  }
+  return targets;
 }
 
 export interface SvgSprite {
-  symbols: SvgSpriteSymbol[];
-  extract: (id: string) => string | null;
+  count: number;
+  preview: (
+    limit?: number,
+    columns?: number,
+  ) => { source: string; count: number } | null;
 }
 
-/** Index a validated definition-only SVG without expanding every symbol. */
+/** Render definitions together, solely for display. Never export this grid. */
 export function inspectSvgSprite(source: string): SvgSprite | null {
-  if (!source || !/<(?:[\w.-]+:)?symbol[\s>]/.test(source)) return null;
+  if (!/<(?:[\w.-]+:)?(?:symbol|defs|g)\b/.test(source)) return null;
   try {
     const { root } = parseSvgXml(source);
     if (!isDefinitionOnlySprite(root) || auditSvgTree(root).length) {
       return null;
     }
     const local = collectIds(root);
-    const symbols: SvgSpriteSymbol[] = [];
-    for (const target of root.querySelectorAll("symbol[id]")) {
-      const id = target.getAttribute("id");
-      if (
-        !id ||
-        target.namespaceURI !== SVG_NS ||
-        local.get(id) !== target ||
-        target.parentElement?.closest("symbol")
-      ) {
-        continue;
-      }
-      const box = viewport(target) ?? viewport(root);
-      if (!box) continue;
-      const [, , width, height] = box.split(" ").map(Number);
-      if (
-        width === undefined ||
-        height === undefined ||
-        width > 16_384 ||
-        height > 16_384 ||
-        width * height > SVG_BUDGETS.maxDecodedPixels
-      ) {
-        continue;
-      }
-      symbols.push({ id, viewBox: box, width, height });
-    }
-    if (!symbols.length) return null;
-    const boxes = new Map(symbols.map((symbol) => [symbol.id, symbol.viewBox]));
+    const targets = spriteTargets(root, local);
+    if (!targets.length) return null;
+
     return {
-      symbols,
-      extract(id) {
-        const box = boxes.get(id);
-        if (!box) return null;
+      count: targets.length,
+      preview(limit = targets.length, columns = 12) {
+        const count = Math.min(targets.length, Math.max(0, Math.floor(limit)));
+        const cols = Math.min(count, Math.max(1, Math.floor(columns)), 24);
+        if (!count || !cols) return null;
         try {
-          const clone = root.ownerDocument.createElementNS(SVG_NS, "svg");
-          applyViewport(clone, box, {});
+          const cell = 32;
+          const width = cols * cell;
+          const height = Math.ceil(count / cols) * cell;
+          const grid = root.ownerDocument.createElementNS(SVG_NS, "svg");
+          applyViewport(grid, `0 0 ${width} ${height}`, {});
           for (const key of [
             "color",
             "fill",
@@ -786,22 +768,29 @@ export function inspectSvgSprite(source: string): SvgSprite | null {
             "stroke-opacity",
           ]) {
             const value = root.getAttribute(key);
-            if (value !== null) clone.setAttribute(key, value);
+            if (value !== null) grid.setAttribute(key, value);
           }
-          const use = root.ownerDocument.createElementNS(SVG_NS, "use");
-          use.setAttribute("href", `#${id}`);
-          use.setAttribute("width", "100%");
-          use.setAttribute("height", "100%");
-          clone.append(use);
-          if (!resolveReferences(clone, local, local).ok) return null;
-          const output = new XMLSerializer().serializeToString(clone);
-          if (
-            new TextEncoder().encode(output).length > SVG_BUDGETS.maxInlineBytes
-          ) {
-            return null;
+          for (const [index, target] of targets.slice(0, count).entries()) {
+            const tile = root.ownerDocument.createElementNS(SVG_NS, "svg");
+            tile.setAttribute("viewBox", target.box);
+            tile.setAttribute("x", String((index % cols) * cell + 4));
+            tile.setAttribute("y", String(Math.floor(index / cols) * cell + 4));
+            tile.setAttribute("width", "24");
+            tile.setAttribute("height", "24");
+            const use = root.ownerDocument.createElementNS(SVG_NS, "use");
+            use.setAttribute("href", `#${target.id}`);
+            if (target.symbol) {
+              use.setAttribute("width", "100%");
+              use.setAttribute("height", "100%");
+            }
+            tile.append(use);
+            grid.append(tile);
           }
+          if (!resolveReferences(grid, local, local).ok) return null;
+          const output = new XMLSerializer().serializeToString(grid);
           const parsed = parseSvgXml(output);
-          return auditSvgTree(parsed.root).length ? null : output;
+          if (auditSvgTree(parsed.root).length) return null;
+          return { source: output, count };
         } catch {
           return null;
         }

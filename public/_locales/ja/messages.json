@@ -745,20 +745,5 @@
   },
   "spriteSymbols": {
     "message": "シンボル"
-  },
-  "spriteSearch": {
-    "message": "シンボルを検索"
-  },
-  "spriteLightBackground": {
-    "message": "明るい背景"
-  },
-  "spriteDarkBackground": {
-    "message": "暗い背景"
-  },
-  "spritePrevious": {
-    "message": "前へ"
-  },
-  "spriteNext": {
-    "message": "次へ"
   }
 }

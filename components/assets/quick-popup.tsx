@@ -48,7 +48,7 @@ import {
   statusMessageKey,
 } from "./asset-thumbnail";
 import { BatchDownload } from "./batch-download";
-import { SvgSpriteExplorer } from "./svg-sprite-explorer";
+import { SvgSpritePreview } from "./svg-sprite-preview";
 import { VideoPreview } from "./video-preview";
 
 type QuickFilter = "all" | Exclude<AssetCategory, "model">;
@@ -805,7 +805,9 @@ export function QuickAssetExplorer({
                   {selected.name}
                 </span>
                 <span className="min-w-0 text-right text-[11px] text-muted">
-                  {assetMetadata(selected, sprite ? "—" : dimensions)}
+                  {sprite
+                    ? `SVG · ${sprite.count} ${msg("spriteSymbols")} · ${formatAssetBytes(displayAssetSize(selected) ?? 0)}`
+                    : assetMetadata(selected, dimensions)}
                 </span>
                 <Button
                   type="button"
@@ -884,7 +886,7 @@ export function QuickAssetExplorer({
                     />
                   )}
                   {sprite && (
-                    <SvgSpriteExplorer key={selected.id} sprite={sprite} />
+                    <SvgSpritePreview sprite={sprite} />
                   )}
                   {displayPreview &&
                     !sprite &&
