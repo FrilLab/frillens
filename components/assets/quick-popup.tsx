@@ -885,8 +885,13 @@ export function QuickAssetExplorer({
                           <MediaThumbnail
                             key={asset.id}
                             asset={asset}
-                            source={session.current?.previewSource(asset) ?? null}
-                            probe={(item) => session.current?.probeMediaMetadata(item) ?? Promise.resolve()}
+                            source={
+                              session.current?.previewSource(asset) ?? null
+                            }
+                            probe={(item) =>
+                              session.current?.probeMediaMetadata(item) ??
+                              Promise.resolve()
+                            }
                           />
                         ) : (
                           <QuickAssetThumbnail

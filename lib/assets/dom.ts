@@ -280,7 +280,11 @@ export function collectDocumentAssets(
               ? { duration: video.duration }
               : {}),
             ...(type ? { type: type.slice(0, 128) } : {}),
-            ...(url === video.currentSrc && video instanceof HTMLVideoElement && video.poster ? { poster: video.poster } : {}),
+            ...(url === video.currentSrc &&
+            video instanceof HTMLVideoElement &&
+            video.poster
+              ? { poster: video.poster }
+              : {}),
             ...(status ? { status } : {}),
             ...(video instanceof HTMLVideoElement &&
             video.videoWidth &&
@@ -575,7 +579,11 @@ export function collectDocumentAssets(
   for (const entry of resourceEntries) {
     const resource = entry as PerformanceResourceTiming;
     const size = resource.decodedBodySize;
-    if (resource.responseStatus === 200 && Number.isSafeInteger(size) && size > 0) {
+    if (
+      resource.responseStatus === 200 &&
+      Number.isSafeInteger(size) &&
+      size > 0
+    ) {
       for (const item of media) {
         if (item.url === resource.name) item.observedSize = size;
       }
@@ -814,7 +822,10 @@ function parseDomMedia(value: unknown): DomMedia[] {
     )
       continue;
     const dims = parseDimensions(dimensions);
-    const posterUrl = typeof poster === "string" ? parseDomImage({ url: poster, source: "dom" })?.url : undefined;
+    const posterUrl =
+      typeof poster === "string"
+        ? parseDomImage({ url: poster, source: "dom" })?.url
+        : undefined;
     results.set(url, {
       ...current,
       url,
@@ -832,7 +843,11 @@ function parseDomMedia(value: unknown): DomMedia[] {
         ? { duration }
         : {}),
       ...(posterUrl ? { poster: posterUrl } : {}),
-      ...(typeof observedSize === "number" && Number.isSafeInteger(observedSize) && observedSize > 0 ? { observedSize } : {}),
+      ...(typeof observedSize === "number" &&
+      Number.isSafeInteger(observedSize) &&
+      observedSize > 0
+        ? { observedSize }
+        : {}),
       ...(mediaStatus ? { status: mediaStatus } : {}),
       ...(dims ? { dimensions: dims } : {}),
     });

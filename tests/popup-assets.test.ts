@@ -53,6 +53,45 @@ describe("Quick Mode popup session", () => {
     vi.unstubAllGlobals();
   });
 
+  it("retains media IDs while adding later carousel sources", async () => {
+    vi.useFakeTimers();
+    let current: PopupInspectionState | undefined;
+    const url = "https://example.test/first.mp4";
+    executeMock.mockResolvedValueOnce([
+      { result: { media: [{ url, category: "video" }] } },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    try {
+      await session.inspect(true);
+      const first = current?.assets[0];
+      expect(first?.name).toBe("first.mp4");
+      executeMock.mockResolvedValueOnce([
+        {
+          result: {
+            origin: "https://example.test",
+            media: [
+              { url, category: "video", observedSize: 8000000 },
+              { url: "https://example.test/second.mp4", category: "video" },
+            ],
+          },
+        },
+      ]);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(current?.assets.map((asset) => asset.name)).toEqual([
+        "first.mp4",
+        "second.mp4",
+      ]);
+      expect(current?.assets[0]?.id).toBe(first?.id);
+      expect(current?.assets[0]?.observedSize).toBe(8000000);
+      expect(current?.scanned).toBe(true);
+    } finally {
+      session.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it("recognizes HTTP/HTTPS pages and rejects restricted schemes", () => {
     expect(isInspectableTabUrl("https://example.test/a")).toEqual({
       supported: true,

@@ -97,12 +97,16 @@ describe("isolated document URL observer", () => {
       video.src = `/${name}`;
       video.dispatchEvent(new dom.window.Event("loadstart"));
     }
-    expect([...scope.__frillensQuickObservationV1?.media.keys() ?? []]).toEqual([
+    expect([
+      ...(scope.__frillensQuickObservationV1?.media.keys() ?? []),
+    ]).toEqual([
       `${origin}/one.mp4`,
       `${origin}/two.mp4`,
       `${origin}/three.mov`,
     ]);
-    expect(scope.__frillensQuickObservationV1?.urls.has(`${origin}/one.mp4`)).toBe(false);
+    expect(
+      scope.__frillensQuickObservationV1?.urls.has(`${origin}/one.mp4`),
+    ).toBe(false);
   });
 
   it("clears on pagehide", () => {

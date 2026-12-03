@@ -8,16 +8,19 @@ export function quickObserver(
   type Observation = {
     urls: Set<string>;
     sizes: Map<string, number>;
-    media: Map<string, {
-      url: string;
-      category: "audio" | "video";
-      type?: string;
-      duration?: number;
-      status?: "protected";
-      poster?: string;
-      dimensions?: { width: number; height: number };
-      observedSize?: number;
-    }>;
+    media: Map<
+      string,
+      {
+        url: string;
+        category: "audio" | "video";
+        type?: string;
+        duration?: number;
+        status?: "protected";
+        poster?: string;
+        dimensions?: { width: number; height: number };
+        observedSize?: number;
+      }
+    >;
     stop: () => void;
   };
   const scope = globalThis as typeof globalThis & {
@@ -63,7 +66,11 @@ export function quickObserver(
     if (!value || value.length > 8192) return undefined;
     try {
       const url = new URL(value, document.baseURI);
-      if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
+      if (
+        !["http:", "https:"].includes(url.protocol) ||
+        url.username ||
+        url.password
+      )
         return undefined;
       url.hash = "";
       return url.href;
@@ -77,17 +84,28 @@ export function quickObserver(
     const current = http(node.currentSrc || node.src);
     const candidates = [
       { url: node.currentSrc || node.src, type: "" },
-      ...Array.from(node.children).slice(0, 12).flatMap((child) =>
-        child.localName === "source"
-          ? [{ url: (child as HTMLSourceElement).src, type: (child as HTMLSourceElement).type }]
-          : [],
-      ),
+      ...Array.from(node.children)
+        .slice(0, 12)
+        .flatMap((child) =>
+          child.localName === "source"
+            ? [
+                {
+                  url: (child as HTMLSourceElement).src,
+                  type: (child as HTMLSourceElement).type,
+                },
+              ]
+            : [],
+        ),
     ];
     for (const candidate of candidates) {
       const url = http(candidate.url);
       if (!url) continue;
       const previous = media.get(url);
-      if (!previous && (media.size >= 50 || mediaRetained + url.length > 131072)) continue;
+      if (
+        !previous &&
+        (media.size >= 50 || mediaRetained + url.length > 131072)
+      )
+        continue;
       if (!previous) mediaRetained += url.length;
       const video = node instanceof HTMLVideoElement ? node : null;
       const poster = video ? http(video.poster) : undefined;
@@ -96,10 +114,23 @@ export function quickObserver(
         url,
         category: video ? "video" : "audio",
         ...(candidate.type ? { type: candidate.type.slice(0, 128) } : {}),
-        ...(previous?.status === "protected" || node.mediaKeys ? { status: "protected" as const } : {}),
-        ...(url === current && Number.isFinite(node.duration) && node.duration > 0 ? { duration: node.duration } : {}),
+        ...(previous?.status === "protected" || node.mediaKeys
+          ? { status: "protected" as const }
+          : {}),
+        ...(url === current &&
+        Number.isFinite(node.duration) &&
+        node.duration > 0
+          ? { duration: node.duration }
+          : {}),
         ...(url === current && poster ? { poster } : {}),
-        ...(url === current && video?.videoWidth && video.videoHeight ? { dimensions: { width: video.videoWidth, height: video.videoHeight } } : {}),
+        ...(url === current && video?.videoWidth && video.videoHeight
+          ? {
+              dimensions: {
+                width: video.videoWidth,
+                height: video.videoHeight,
+              },
+            }
+          : {}),
       });
     }
   }
@@ -115,7 +146,10 @@ export function quickObserver(
     for (let i = 0; node && i < 3000; i++, node = walker.nextNode()) {
       if (node instanceof HTMLImageElement) add(node.currentSrc || node.src);
       if (node instanceof HTMLVideoElement) add(node.poster);
-      if (node instanceof HTMLVideoElement || (node instanceof Element && node.localName === "audio")) {
+      if (
+        node instanceof HTMLVideoElement ||
+        (node instanceof Element && node.localName === "audio")
+      ) {
         addMedia(node as HTMLMediaElement);
       }
     }
@@ -130,7 +164,10 @@ export function quickObserver(
   function loaded(event: Event) {
     if (event.target instanceof HTMLImageElement) {
       add(event.target.currentSrc || event.target.src);
-    } else if (event.target instanceof HTMLVideoElement || (event.target instanceof Element && event.target.localName === "audio")) {
+    } else if (
+      event.target instanceof HTMLVideoElement ||
+      (event.target instanceof Element && event.target.localName === "audio")
+    ) {
       const node = event.target as HTMLMediaElement;
       addMedia(node);
       if (event.type === "encrypted") {
@@ -149,8 +186,12 @@ export function quickObserver(
       const item = href ? media.get(href) : undefined;
       // Only a complete 200 response can give an advisory total. Partial
       // media transfers and TAO-withheld sizes are not full file sizes.
-      if (item && resource.responseStatus === 200 &&
-          Number.isSafeInteger(resource.decodedBodySize) && resource.decodedBodySize > 0) {
+      if (
+        item &&
+        resource.responseStatus === 200 &&
+        Number.isSafeInteger(resource.decodedBodySize) &&
+        resource.decodedBodySize > 0
+      ) {
         item.observedSize = resource.decodedBodySize;
       }
       if (resource.initiatorType !== "img") continue;

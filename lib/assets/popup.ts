@@ -483,7 +483,8 @@ export function createPopupSession(
       const mediaIds = new Map<string, number>();
       function registerMedia(item: DomMedia): boolean {
         const knownId = mediaIds.get(item.url);
-        const existing = knownId === undefined ? undefined : assets.get(knownId);
+        const existing =
+          knownId === undefined ? undefined : assets.get(knownId);
         if (existing) {
           const next: Asset = {
             ...existing,
@@ -491,7 +492,13 @@ export function createPopupSession(
             ...(item.dimensions ? { dimensions: item.dimensions } : {}),
             ...(item.poster ? { poster: item.poster } : {}),
             ...(item.observedSize ? { observedSize: item.observedSize } : {}),
-            ...(item.status === "protected" ? { mediaStatus: "protected" as const, readable: false } : {}),
+            ...(item.status === "protected"
+              ? {
+                  mediaStatus: "protected" as const,
+                  readable: false,
+                  status: "source_unavailable" as const,
+                }
+              : {}),
           };
           if (item.status === "protected") {
             readers.delete(existing.id);
@@ -592,8 +599,15 @@ export function createPopupSession(
             } finally {
               recordAttempt(id, describeRead("page_cors", outcome, data));
               const current = assets.get(id);
-              const size = data && "observedSize" in data ? data.observedSize : undefined;
-              if (op.isCurrent() && current && typeof size === "number" && Number.isSafeInteger(size) && size > 0) {
+              const size =
+                data && "observedSize" in data ? data.observedSize : undefined;
+              if (
+                op.isCurrent() &&
+                current &&
+                typeof size === "number" &&
+                Number.isSafeInteger(size) &&
+                size > 0
+              ) {
                 assets.set(id, { ...current, observedSize: size });
               }
             }
@@ -881,7 +895,11 @@ export function createPopupSession(
       }
       pending = reader()
         .then((result) => {
-          if (!op.isCurrent()) throw new Error("unavailable");
+          if (
+            !op.isCurrent() ||
+            assets.get(asset.id)?.mediaStatus === "protected"
+          )
+            throw new Error("unavailable");
           const derivedBytes = result.svg
             ? result.svg.previewBlob.size +
               (result.svg.exportDecision.svgText?.length ?? 0) +
@@ -929,7 +947,8 @@ export function createPopupSession(
       readCache.set(asset.id, pending);
     }
     const result = await pending;
-    if (!op.isCurrent()) throw new Error("unavailable");
+    if (!op.isCurrent() || assets.get(asset.id)?.mediaStatus === "protected")
+      throw new Error("unavailable");
     const { blob, svg } = result;
     if (svg) svgPipelines.set(asset.id, svg);
     const current = assets.get(asset.id);
@@ -1076,11 +1095,21 @@ export function createPopupSession(
   async function probeMediaMetadata(asset: Asset): Promise<void> {
     const current = assets.get(asset.id);
     const entry = observedHttp.get(asset.id);
-    if (!state.scanned || !current || !entry?.dom || !activeOrigin ||
-        activeTabId === null || !isMediaCategory(current.category) ||
-        current.mediaStatus || current.size !== null || current.observedSize ||
-        mediaMetadataAttempts.has(asset.id) || mediaMetadataAttempts.size >= 20 ||
-        activeMediaProbes >= 2) return;
+    if (
+      !state.scanned ||
+      !current ||
+      !entry?.dom ||
+      !activeOrigin ||
+      activeTabId === null ||
+      !isMediaCategory(current.category) ||
+      current.mediaStatus ||
+      current.size !== null ||
+      current.observedSize ||
+      mediaMetadataAttempts.has(asset.id) ||
+      mediaMetadataAttempts.size >= 20 ||
+      activeMediaProbes >= 2
+    )
+      return;
     mediaMetadataAttempts.add(asset.id);
     activeMediaProbes++;
     const op = scope.begin();
@@ -1100,10 +1129,17 @@ export function createPopupSession(
       );
       const result = results[0]?.result;
       const latest = assets.get(asset.id);
-      if (!op.isCurrent() || !latest || latest.mediaStatus ||
-          observedHttp.get(asset.id) !== entry || !result ||
-          !Number.isSafeInteger(result.size) || result.size <= 0 ||
-          classifyAssetMimeType(result.mime)?.format !== latest.format) return;
+      if (
+        !op.isCurrent() ||
+        !latest ||
+        latest.mediaStatus ||
+        observedHttp.get(asset.id) !== entry ||
+        !result ||
+        !Number.isSafeInteger(result.size) ||
+        result.size <= 0 ||
+        classifyAssetMimeType(result.mime)?.format !== latest.format
+      )
+        return;
       assets.set(asset.id, { ...latest, observedSize: result.size });
       emit({ assets: [...assets.values()] });
     } catch {
@@ -1118,7 +1154,10 @@ export function createPopupSession(
     const entry = observedHttp.get(asset.id);
     // Network-only records are not replayed automatically for thumbnails.
     const current = assets.get(asset.id);
-    return entry?.dom && current && !current.mediaStatus && canPreviewNative(current)
+    return entry?.dom &&
+      current &&
+      !current.mediaStatus &&
+      canPreviewNative(current)
       ? entry.url
       : null;
   }

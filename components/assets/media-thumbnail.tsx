@@ -23,7 +23,9 @@ export function MediaThumbnail({
   const [ready, setReady] = useState(false);
   const latest = useRef({ asset, probe });
   latest.current = { asset, probe };
-  const allowed = Boolean(source && !asset.mediaStatus && assetTrust(asset) !== "unsafe");
+  const allowed = Boolean(
+    source && !asset.mediaStatus && assetTrust(asset) !== "unsafe",
+  );
 
   useEffect(() => {
     const element = anchor.current;
@@ -43,12 +45,23 @@ export function MediaThumbnail({
   }, [visible, allowed]);
 
   const poster = allowed && !posterFailed ? asset.poster : undefined;
-  const frame = visible && allowed && asset.category === "video" && !poster && !frameFailed && source;
+  const frame =
+    visible &&
+    allowed &&
+    asset.category === "video" &&
+    !poster &&
+    !frameFailed &&
+    source;
   return (
-    <span ref={anchor} className="asset-preview-background relative flex aspect-[3/2] w-full flex-col items-center justify-center gap-1 overflow-hidden rounded-sm text-muted">
+    <span
+      ref={anchor}
+      className="asset-preview-background relative flex aspect-[3/2] w-full flex-col items-center justify-center gap-1 overflow-hidden rounded-sm text-muted"
+    >
       <Icon size={24} aria-hidden="true" />
       <span className="text-[11px] font-medium">
-        {asset.duration ? formatMediaDuration(asset.duration) : asset.format.toUpperCase()}
+        {asset.duration
+          ? formatMediaDuration(asset.duration)
+          : asset.format.toUpperCase()}
       </span>
       {visible && poster && (
         <img
@@ -60,22 +73,26 @@ export function MediaThumbnail({
         />
       )}
       {frame && (
-        // biome-ignore lint/a11y/useMediaCaption: Static preview with no audio or controls.
         <video
           src={source}
           muted
           playsInline
           preload="metadata"
           disablePictureInPicture
-          aria-hidden="true"
+          tabIndex={-1}
           className={`pointer-events-none absolute inset-0 size-full object-contain ${ready ? "opacity-100" : "opacity-0"}`}
           onLoadedMetadata={({ currentTarget: video }) => {
-            if (!Number.isFinite(video.duration) || video.videoWidth * video.videoHeight > 40_000_000) {
+            if (
+              !Number.isFinite(video.duration) ||
+              video.videoWidth * video.videoHeight > 40_000_000
+            ) {
               setFrameFailed(true);
               return;
             }
-            if (video.readyState < 2 && video.duration > 0) video.currentTime = Math.min(0.01, video.duration / 2);
+            if (video.readyState < 2 && video.duration > 0)
+              video.currentTime = Math.min(0.01, video.duration / 2);
           }}
+          onLoadStart={() => setReady(false)}
           onLoadedData={({ currentTarget: video }) => {
             video.pause();
             setReady(true);
