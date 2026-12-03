@@ -168,12 +168,15 @@ try {
       const model = await job(32, { operation: "model.inspect", format: "glb", blob: glb });
       const modelMs = performance.now() - modelStart;
       const largeBinBytes = 96 * 1024 * 1024;
-      const largeFileBytes = prefix.length + padded.length + 8 + largeBinBytes;
+      const largeJson = json.replace(String(bin.length), String(largeBinBytes));
+      const largePadded = new TextEncoder().encode(largeJson.padEnd(Math.ceil(largeJson.length / 4) * 4));
+      const largeFileBytes = prefix.length + largePadded.length + 8 + largeBinBytes;
       const largeHeader = prefix.slice();
       new DataView(largeHeader.buffer).setUint32(8, largeFileBytes, true);
+      new DataView(largeHeader.buffer).setUint32(12, largePadded.length, true);
       const largeBinHeader = binHeader.slice();
       new DataView(largeBinHeader.buffer).setUint32(0, largeBinBytes, true);
-      const largeModel = new Blob([largeHeader, padded, largeBinHeader, ...Array(8).fill(new Blob([bin]))], { type: "model/gltf-binary" });
+      const largeModel = new Blob([largeHeader, largePadded, largeBinHeader, ...Array(8).fill(new Blob([bin]))], { type: "model/gltf-binary" });
       const largeModelStart = performance.now();
       const boundedModel = await job(34, { operation: "model.metadata", blob: largeModel });
       const largeModelMs = performance.now() - largeModelStart;
@@ -186,8 +189,10 @@ try {
         const sample = await response.blob();
         mediaCoverage[format] = (await job(200 + index, { operation: "media.validate", format, blob: sample })).result;
       }
-      const mismatch = await job(210, { operation: "media.validate", format: "mp4",
-        blob: await (await fetch(new URL("/sample.wav", url))).blob() });
+      const wave = await (await fetch(new URL("/sample.wav", url))).blob();
+      const waveStream = wave.stream();
+      const waveResult = await job(212, { operation: "media.stream", format: "wav", size: null, stream: waveStream }, [waveStream]);
+      const mismatch = await job(210, { operation: "media.validate", format: "mp4", blob: wave });
       const overLimit = await job(211, { operation: "media.validate", format: "mp4",
         blob: new Blob([new Uint8Array(32 * 1024 * 1024 + 1)]) });
       const archiveStarted = performance.now();
@@ -312,7 +317,7 @@ try {
         observer.disconnect();
         timings = { originalMedia, originalArchive, queuedMedia, originalModel, originalTexture, originalHeaders, workerHeaders };
       }
-      return { destinations, mediaCoverage, mismatch, overLimit, boundedModel, largeModelMs, unknownLength, incomplete, cancelled, cancellationMs, sourceCancelled, raster, texture, model, modelMs, shader, timings, streams, incorrectLength, archiveResult, archiveMs, archiveBytes, smallZip, sampleZip, abi: wasm.abi_version(), bytes: blob.size, playback, validated, repeated, details, wasmInitMs, coldWorkerMs, warmWorkerMs };
+      return { destinations, mediaCoverage, waveResult, mismatch, overLimit, boundedModel, largeModelMs, unknownLength, incomplete, cancelled, cancellationMs, sourceCancelled, raster, texture, model, modelMs, shader, timings, streams, incorrectLength, archiveResult, archiveMs, archiveBytes, smallZip, sampleZip, abi: wasm.abi_version(), bytes: blob.size, playback, validated, repeated, details, wasmInitMs, coldWorkerMs, warmWorkerMs };
     } finally {
       worker.terminate();
     }
@@ -331,6 +336,8 @@ try {
   assert.equal(results.incorrectLength.result.status, "incomplete");
   assert.ok(Object.values(results.mediaCoverage).every((valid) => valid === true), JSON.stringify(results.mediaCoverage));
   assert.equal(results.mismatch.kind, "error");
+  assert.equal(results.mismatch.code, "invalid");
+  assert.equal(results.waveResult.result.status, "valid");
   assert.equal(results.overLimit.code, "limit");
   assert.equal(results.unknownLength.result.status, "valid");
   assert.equal(results.incomplete.result.status, "incomplete");

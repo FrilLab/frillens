@@ -374,6 +374,9 @@ function validateModelStructure(
       if (binLength === null || binLength < byteLength) {
         throw new Error("truncated GLB binary chunk");
       }
+      if (binChunk === null && binLength - byteLength > 3) {
+        throw new Error("GLB binary chunk exceeds declared buffer length");
+      }
       bufferBytesByIndex.push(binChunk);
     } else {
       bufferBytesByIndex.push(null);
