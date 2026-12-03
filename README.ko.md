@@ -21,7 +21,7 @@ Node.js 22 (22.12 이상), pnpm 12.21.0을 사용합니다. `pnpm install --froz
 
 에셋 탐색(Data/Blob, 최대 200개·25 MiB 단위 ZIP 및 검증 완료된 glTF 오프라인 패키지 ZIP, 16 MiB GLB/glTF 구조 검증·내장 텍스처 추출 및 KTX2/HDR 페이로드 검증, 오픈 Shadow DOM·동일 출처 iframe 탐색), 요소 분석(확장된 CSS, CSS 변수, 상속 스타일, HTML/CSS 재구성 및 복사/저장), 모션 인스펙터(CSS/WAAPI 타임라인 및 이징 곡선; GSAP/rAF 미지원 명시), 셰이더 인스펙터(GLSL ES/WGSL 및 트랜잭션 기반 런타임 훅), GPU 인스펙터(Canvas 2D/WebGL/WebGL2/WebGPU 읽기 전용 스캔, rAF 주기 및 실시간 드로우/컴퓨트 카운터 캡처)를 제공합니다. 필수 호스트 권한 없이 작동합니다. `pnpm fixture` 또는 `pnpm test:e2e`로 [브라우저 검증](docs/ASSET_TESTING.md)을 실행할 수 있습니다.
 
-DevTools에서는 최대 256 MiB 로컬 GLB의 레이아웃과 메타데이터를 검사할 수 있습니다. 최대 16 MiB의 지원되는 자체 포함 GLB/glTF에서 회전, 확대, 와이어프레임, 메시 표시 및 애니메이션 재생을 사용할 수 있습니다. 텍스처 미리보기는 래스터 채널, HDR 노출, 비압축 RGBA8 KTX2 밉 레벨을 지원합니다. 기록된 TTF, OTF, WOFF 글꼴은 메타데이터 및 미리보기를 제공합니다. 사이드 패널에서 지원되는 MP4/MOV/M4A/WAV를 구조 검증한 뒤 파일로 저장하거나 최대 256 MiB의 검증된 ZIP 입력을 내보낼 수 있습니다.
+빠른 모드에서 같은 출처의 3D 모델, 텍스처, 글꼴을 선택해 검사할 수 있습니다. 안정적인 바이트 범위를 지원하는 사이트의 GLB는 최대 256 MiB까지 메타데이터를 읽습니다. 사이드 패널은 지원되는 작은 모델을 렌더링하며, 최대 512 MiB ZIP에 구조 검사를 마친 미디어 스트림을 저장할 수 있습니다. DevTools는 리소스 예산 내에서 최대 32 MiB GLB, 기록된 외부 glTF 리소스, 지원되는 Meshopt 모델을 렌더링합니다. TTF, OTF, WOFF 및 지원되는 WOFF2 글꼴은 격리된 미리보기와 사용 가능한 가변 축을 제공합니다.
 
 ### 빠른 이미지 탐색
 

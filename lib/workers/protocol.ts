@@ -7,12 +7,13 @@ import type { FontDetails } from "../../types/font";
 import type { ModelDetails, TextureMetadata } from "../../types/model";
 import type { ShaderLanguage, ShaderStage } from "../../types/shader";
 import type { BinaryDetails } from "../assets/binary-inspection";
+import type { GlbRangeSample } from "../assets/glb-range";
 import type {
   DependencyResolutionRequest,
   RenderAdmission,
 } from "../assets/model";
 import type { analyzeShaderMetadata } from "../shaders/analyze";
-import type { IsoStatus } from "../wasm/iso";
+import type { IsoStatus, StreamMediaFormat } from "../wasm/iso";
 
 export interface StreamInspection {
   scope: "container";
@@ -25,6 +26,17 @@ export interface ArchiveEntry {
   blob: Blob;
 }
 
+export type ArchivePart =
+  | ArchiveEntry
+  | {
+      kind: "media";
+      name: string;
+      size: number;
+      format: StreamMediaFormat;
+    }
+  | { kind: "chunk"; bytes: Uint8Array }
+  | { kind: "end" };
+
 export interface ModelInspection {
   details: ModelDetails;
   dependencies: DependencyResolutionRequest[];
@@ -34,6 +46,7 @@ export type Job =
   | { operation: "model.render-admission"; blob: Blob; format: ModelFormat }
   | { operation: "font.inspect"; blob: Blob; format: FontDetails["format"] }
   | { operation: "model.metadata"; blob: Blob }
+  | { operation: "model.metadata.ranges"; sample: GlbRangeSample }
   | { operation: "model.inspect"; blob: Blob; format: ModelFormat }
   | { operation: "texture.inspect"; blob: Blob; format: TextureFormat }
   | {
@@ -49,7 +62,7 @@ export type Job =
     }
   | {
       operation: "archive.stream";
-      entries: ReadableStream<ArchiveEntry>;
+      entries: ReadableStream<ArchivePart>;
       output: WritableStream<Uint8Array>;
     }
   | { operation: "media.inspect"; blob: Blob }
@@ -57,7 +70,7 @@ export type Job =
   | {
       operation: "media.stream";
       stream: ReadableStream<Uint8Array>;
-      format: "mp4" | "mov" | "m4a" | "wav";
+      format: StreamMediaFormat;
       size: number | null;
     };
 
@@ -69,7 +82,12 @@ export type JobResult<T extends Job> = T extends { operation: "media.inspect" }
       ? FontDetails
       : T extends { operation: "model.render-admission" }
         ? RenderAdmission
-        : T extends { operation: "model.inspect" | "model.metadata" }
+        : T extends {
+              operation:
+                | "model.inspect"
+                | "model.metadata"
+                | "model.metadata.ranges";
+            }
           ? ModelInspection
           : T extends { operation: "texture.inspect" }
             ? TextureMetadata
@@ -143,6 +161,7 @@ export function matchesResult(job: Job, value: unknown): boolean {
       return "allowed" in value && typeof value.allowed === "boolean";
     case "model.inspect":
     case "model.metadata":
+    case "model.metadata.ranges":
       return (
         "details" in value &&
         typeof value.details === "object" &&

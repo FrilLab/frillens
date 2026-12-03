@@ -15,11 +15,14 @@ import {
   SessionOperationError,
   sleepWithSignal,
 } from "../runtime/session";
-import { MAX_STREAM_MEDIA_BYTES } from "../wasm/iso";
-import type { StreamInspection } from "../workers/protocol";
+import { MAX_STREAM_MEDIA_BYTES, type StreamMediaFormat } from "../wasm/iso";
+import { assetWorker } from "../workers/client";
+import type { ArchivePart, StreamInspection } from "../workers/protocol";
+import { isAdvancedAsset } from "./advanced-format";
+import { inspectAdvancedAsset } from "./advanced-inspection";
 import { needsPreviewVerification } from "./asset-trust";
 import { base64Bytes } from "./base64";
-import { BINARY_CHUNK_BYTES } from "./binary-source";
+import { BINARY_CHUNK_BYTES, streamChunks } from "./binary-source";
 import { classifyAssetMimeType } from "./classify";
 import { createSvgPipelineFromBytes } from "./content";
 import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
@@ -34,6 +37,8 @@ import {
 } from "./dom";
 import { exportName } from "./export";
 import { extendedFormat } from "./extended-formats";
+import { FileDestinationError } from "./file-destination";
+import { fetchObservedGlbRange, sampleGlbRanges } from "./glb-range";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
 import { isMediaCategory, isMediaFile, MEDIA_MIME } from "./media";
 import { type AssetSourceDetails, assetSourceDetails } from "./metadata";
@@ -100,12 +105,21 @@ export interface PopupSession {
   reportDimensions: (id: number, width: number, height: number) => void;
   canDownloadOriginal: (asset: Asset) => boolean;
   downloadOriginal: (asset: Asset) => Promise<number>;
+  inspectLargeGlb: (
+    asset: Asset,
+    signal: AbortSignal,
+  ) => Promise<import("../workers/protocol").ModelInspection>;
   inspectLargeMedia: (
     asset: Asset,
     signal: AbortSignal,
     progress: (bytes: number, total: number) => void,
     destination?: FileSystemFileHandle,
   ) => Promise<StreamInspection | null>;
+  canStreamArchive: (asset: Asset) => boolean;
+  archiveMediaParts: (
+    asset: Asset,
+    signal: AbortSignal,
+  ) => AsyncIterable<ArchivePart>;
   budgetSnapshot?: () => BudgetSnapshot;
 }
 
@@ -178,6 +192,7 @@ export function createPopupSession(
   >();
   const svgPipelines = new Map<number, SvgPipelineResult>();
   const permissionOrigins = new Map<number, string>();
+  const glbSources = new Map<number, string>();
   const mediaSources = new Map<number, string>();
   let streaming = false;
   const observedHttp = new Map<number, { url: string; dom: boolean }>();
@@ -226,6 +241,7 @@ export function createPopupSession(
     permissionOrigins.clear();
     observedHttp.clear();
     mediaSources.clear();
+    glbSources.clear();
     previewVerificationAttempts.clear();
     mediaMetadataAttempts.clear();
     mediaProbeTail = Promise.resolve();
@@ -358,6 +374,15 @@ export function createPopupSession(
       ];
 
       function registerImage(item: DomImage): boolean {
+        const advanced =
+          item.classification && isAdvancedAsset(item.classification);
+        if (
+          advanced &&
+          (!documentId ||
+            new URL(item.url).origin !== origin ||
+            !observed.has(item.url))
+        )
+          return false;
         const observedSize = recordedUrls.get(item.url) ?? item.observedSize;
         const itemSources: AssetSource[] = observed.has(item.url)
           ? [...(item.sources ?? [item.source])]
@@ -420,6 +445,58 @@ export function createPopupSession(
             url: item.url,
             dom: observed.has(item.url),
           });
+        }
+        if (advanced) {
+          if (asset.format === "glb") glbSources.set(id, item.url);
+          readers.set(id, async () => {
+            const limit = maxBytesForFormat(asset.format);
+            const response = await executeScriptWithTimeout(
+              chrome.scripting.executeScript({
+                target,
+                func: readObservedResource,
+                args: [item.url, limit, origin, false],
+              }),
+              10000,
+              op.signal,
+            );
+            const body = response[0]?.result;
+            if (!op.isCurrent()) throw new Error("unavailable");
+            if (!body?.body) return processFetchedResult(body ?? {});
+            const mime =
+              body.mime?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+            const known = classifyAssetMimeType(mime);
+            const format = asset.format;
+            if (
+              known?.format !== format &&
+              !(!known && mime === "application/octet-stream")
+            ) {
+              throw new SvgStageError(
+                "unsupported",
+                "mime_classification",
+                "export_restricted",
+                "unsupported_mime",
+              );
+            }
+            if (body.body.length > Math.ceil(limit / 3) * 4)
+              throw new RangeError("body size");
+            const bytes = base64Bytes(body.body);
+            if (!bytes.length || bytes.length > limit)
+              throw new RangeError("body size");
+            const canonical =
+              format === "glb"
+                ? "model/gltf-binary"
+                : format === "gltf"
+                  ? "model/gltf+json"
+                  : format === "ktx2"
+                    ? "image/ktx2"
+                    : format === "hdr"
+                      ? "image/vnd.radiance"
+                      : `font/${format}`;
+            const blob = new Blob([bytes], { type: canonical });
+            await inspectAdvancedAsset(blob, format, op.signal);
+            return { blob };
+          });
+          return true;
         }
         const imageHost =
           !sameOrigin && external ? hostPermissionPattern(item.url) : null;
@@ -1311,12 +1388,75 @@ export function createPopupSession(
     return requestImageDownload(url.href, current);
   }
 
-  async function inspectLargeMedia(
+  async function inspectLargeGlb(asset: Asset, userSignal: AbortSignal) {
+    const url = glbSources.get(asset.id);
+    const tabId = activeTabId;
+    const documentId = activeDocumentId;
+    const origin = activeOrigin;
+    if (
+      asset.format !== "glb" ||
+      !url ||
+      tabId === null ||
+      !documentId ||
+      !origin
+    )
+      throw new Error("unavailable");
+    const op = scope.begin();
+    const signal = AbortSignal.any([
+      op.signal,
+      userSignal,
+      AbortSignal.timeout(30000),
+    ]);
+    const reservation = budget.reserveRead(
+      `glb:${asset.id}`,
+      4 * BINARY_CHUNK_BYTES,
+    );
+    try {
+      if (!reservation) throw new Error("limit");
+      const [tab] = await chrome.tabs.query({
+        active: true,
+        currentWindow: true,
+      });
+      if (tab?.id !== tabId || isInspectableTabUrl(tab.url).origin !== origin)
+        throw new Error("unavailable");
+      const sample = await sampleGlbRanges(async (start, length, tag) => {
+        const [reply] = await executeScriptWithTimeout(
+          chrome.scripting.executeScript({
+            target: { tabId, documentIds: [documentId] },
+            func: fetchObservedGlbRange,
+            args: [url, origin, start, length, tag],
+          }),
+          8000,
+          signal,
+        );
+        return reply?.result ?? null;
+      }, signal);
+      return await assetWorker.run(
+        { operation: "model.metadata.ranges", sample },
+        signal,
+      );
+    } finally {
+      reservation?.release();
+      op.cancel();
+    }
+  }
+
+  async function openObservedMedia(
     asset: Asset,
     userSignal: AbortSignal,
-    progress: (bytes: number, total: number) => void,
-    destination?: FileSystemFileHandle,
-  ): Promise<StreamInspection | null> {
+  ): Promise<
+    | {
+        stream: ReadableStream<Uint8Array>;
+        format: StreamMediaFormat;
+        size: number | null;
+        signal: AbortSignal;
+        close: () => Promise<void>;
+        current: () => boolean;
+        block: (reason: string) => void;
+      }
+    | StreamInspection
+    | null
+  > {
     const current = assets.get(asset.id);
     const url = mediaSources.get(asset.id);
     const { format } = current ?? asset;
@@ -1325,7 +1465,8 @@ export function createPopupSession(
       format === "mp4" ||
       format === "mov" ||
       format === "m4a" ||
-      format === "wav"
+      format === "wav" ||
+      format === "mp3"
         ? format
         : null;
     const expectedMime = streamFormat ? MEDIA_MIME[streamFormat] : null;
@@ -1402,6 +1543,19 @@ export function createPopupSession(
     }
     streaming = true;
     let opened = false;
+    let retained = false;
+    const close = async () => {
+      op.cancel();
+      if (opened) {
+        await executeScriptWithTimeout(
+          execute("close"),
+          1000,
+          new AbortController().signal,
+        ).catch(() => {});
+      }
+      reservation.release();
+      streaming = false;
+    };
     try {
       const [tab] = await chrome.tabs.query({
         active: true,
@@ -1443,7 +1597,8 @@ export function createPopupSession(
         (declared !== "mp4" &&
           declared !== "mov" &&
           declared !== "m4a" &&
-          declared !== "wav") ||
+          declared !== "wav" &&
+          declared !== "mp3") ||
         (streamFormat && streamFormat !== declared)
       )
         return null;
@@ -1476,40 +1631,100 @@ export function createPopupSession(
         },
         { highWaterMark: 0 },
       );
-      const result = await inspectMediaStream(
+      retained = true;
+      return {
         stream,
-        declared,
         size,
+        format: declared,
         signal,
-        (bytes, total) => {
-          if (isCurrent()) progress(bytes, total);
-        },
-        destination,
-      );
-      if (!isCurrent()) return null;
-      if (result.status === "protected" || result.status === "invalid")
-        block(
-          result.status === "protected"
-            ? "protected_media_container"
-            : "invalid_media_container",
-        );
-      return result;
+        close,
+        current: isCurrent,
+        block,
+      };
     } catch {
       return signal.aborted
         ? null
         : { scope: "container", status: "unavailable", bytes: 0 };
     } finally {
-      op.cancel();
-      if (opened) {
-        // The document also releases its own reader after navigation or expiry.
-        await executeScriptWithTimeout(
-          execute("close"),
-          1000,
-          new AbortController().signal,
-        ).catch(() => {});
-      }
-      reservation.release();
-      streaming = false;
+      if (!retained) await close();
+    }
+  }
+
+  async function inspectLargeMedia(
+    asset: Asset,
+    userSignal: AbortSignal,
+    progress: (bytes: number, total: number) => void,
+    destination?: FileSystemFileHandle,
+  ): Promise<StreamInspection | null> {
+    const source = await openObservedMedia(asset, userSignal);
+    if (!source || !("stream" in source)) return source;
+    try {
+      const result = await inspectMediaStream(
+        source.stream,
+        source.format,
+        source.size,
+        source.signal,
+        (bytes, total) => {
+          if (source.current()) progress(bytes, total);
+        },
+        destination,
+      );
+      if (!source.current()) return null;
+      if (result.status === "protected" || result.status === "invalid")
+        source.block(
+          result.status === "protected"
+            ? "protected_media_container"
+            : "invalid_media_container",
+        );
+      return result;
+    } catch (error) {
+      if (error instanceof FileDestinationError) throw error;
+      return source.signal.aborted
+        ? null
+        : { scope: "container", status: "unavailable", bytes: 0 };
+    } finally {
+      await source.close();
+    }
+  }
+
+  function canStreamArchive(asset: Asset) {
+    const current = assets.get(asset.id);
+    const url = mediaSources.get(asset.id);
+    return Boolean(
+      current &&
+        url &&
+        activeOrigin &&
+        new URL(url).origin === activeOrigin &&
+        !current.mediaStatus &&
+        current.status !== "export_restricted" &&
+        current.status !== "invalid_svg" &&
+        ["mp4", "mov", "m4a", "wav", "mp3"].includes(current.format) &&
+        (current.size ?? current.observedSize ?? 0) > MAX_MEDIA_BYTES,
+    );
+  }
+
+  async function* archiveMediaParts(
+    asset: Asset,
+    signal: AbortSignal,
+  ): AsyncIterable<ArchivePart> {
+    if (!canStreamArchive(asset)) throw new Error("media source unavailable");
+    const source = await openObservedMedia(asset, signal);
+    if (!source || !("stream" in source))
+      throw new Error("media source unavailable");
+    try {
+      if (source.size === null) throw new Error("media size unavailable");
+      yield {
+        kind: "media",
+        name: asset.name,
+        size: source.size,
+        format: source.format,
+      };
+      for await (const bytes of streamChunks(source.stream, source.signal))
+        yield { kind: "chunk", bytes };
+      source.signal.throwIfAborted();
+      yield { kind: "end" };
+    } finally {
+      await source.close();
     }
   }
 
@@ -1529,6 +1744,9 @@ export function createPopupSession(
     verifyPreview,
     probeMediaMetadata,
     inspectLargeMedia,
+    inspectLargeGlb,
+    canStreamArchive,
+    archiveMediaParts,
     hasCachedSvg,
     inspectSvg,
     getTabHost,

@@ -23,11 +23,16 @@ pub struct FontAxis {
 pub struct FontDetails {
     pub format: &'static str,
     pub family: String,
+    pub full_name: String,
+    pub postscript: String,
     pub style: String,
     pub license: String,
     pub weight: u16,
     pub glyphs: u16,
     pub units_per_em: u16,
+    pub ascent: i16,
+    pub descent: i16,
+    pub width: u16,
     pub axes: Vec<FontAxis>,
     pub sample_coverage: String,
 }
@@ -185,6 +190,24 @@ pub fn inspect_font(bytes: &[u8]) -> Result<FontDetails, FontError> {
     }
     let (data, format) = if bytes.starts_with(b"wOFF") {
         (Cow::Owned(unzip_woff(bytes)?), "woff")
+    } else if bytes.starts_with(b"wOF2") {
+        sfnt_format(bytes.get(4..8).ok_or(FontError::Invalid)?)?;
+        table_count(u16_at(bytes, 12))?;
+        if u32_at(bytes, 8) != Some(bytes.len()) || u16_at(bytes, 14) != Some(0) {
+            return Err(FontError::Invalid);
+        }
+        let expanded = u32_at(bytes, 16).ok_or(FontError::Invalid)?;
+        if expanded > MAX_SFNT {
+            return Err(FontError::Limit);
+        }
+        let data =
+            otf_fonts_woff::decode_with(bytes, &otf_fonts_woff::Options::new().max_size(MAX_SFNT))
+                .map_err(|error| match error {
+                    otf_fonts_woff::Error::TooLarge { .. } => FontError::Limit,
+                    otf_fonts_woff::Error::Unsupported(_) => FontError::Unsupported,
+                    _ => FontError::Invalid,
+                })?;
+        (Cow::Owned(data), "woff2")
     } else {
         (Cow::Borrowed(bytes), sfnt_format(bytes)?)
     };
@@ -192,7 +215,7 @@ pub fn inspect_font(bytes: &[u8]) -> Result<FontDetails, FontError> {
     let face = FontRef::new(&data).map_err(|_| FontError::Invalid)?;
     let glyphs = face.maxp().map_err(|_| FontError::Invalid)?.num_glyphs();
     let units_per_em = face.head().map_err(|_| FontError::Invalid)?.units_per_em();
-    face.hhea().map_err(|_| FontError::Invalid)?;
+    let horizontal = face.hhea().map_err(|_| FontError::Invalid)?;
     if !(16..=16_384).contains(&units_per_em) {
         return Err(FontError::Invalid);
     }
@@ -242,11 +265,16 @@ pub fn inspect_font(bytes: &[u8]) -> Result<FontDetails, FontError> {
     Ok(FontDetails {
         format,
         family,
+        full_name: name(&face, 4),
+        postscript: name(&face, 6),
         style,
         license: name(&face, 13),
         weight: face.os2().map_or(400, |table| table.us_weight_class()),
         glyphs,
         units_per_em,
+        ascent: horizontal.ascender().to_i16(),
+        descent: horizontal.descender().to_i16(),
+        width: face.os2().map_or(5, |table| table.us_width_class()),
         axes,
         sample_coverage,
     })
@@ -266,6 +294,10 @@ mod tests {
                 include_bytes!("../../../scripts/fixtures/fixture.woff").as_slice(),
                 "woff",
             ),
+            (
+                include_bytes!("../../../scripts/fixtures/fixture.woff2").as_slice(),
+                "woff2",
+            ),
         ] {
             let parsed = inspect_font(bytes).unwrap();
             assert_eq!(parsed.format, format);
@@ -273,6 +305,11 @@ mod tests {
             assert_eq!(parsed.weight, 400);
             assert_eq!(parsed.glyphs, 5);
             assert_eq!(parsed.sample_coverage, "A0");
+            if format == "woff2" {
+                assert_eq!(parsed.axes.len(), 1);
+                assert_eq!(parsed.axes[0].tag, "wght");
+                assert_eq!(parsed.axes[0].maximum, 900.0);
+            }
         }
     }
 
