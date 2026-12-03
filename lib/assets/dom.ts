@@ -543,7 +543,11 @@ export function collectDocumentAssets(
     if (observation?.sizes instanceof Map) {
       for (const item of urls) {
         const size = observation.sizes.get(item.url);
-        if (typeof size === "number" && Number.isSafeInteger(size) && size > 0) {
+        if (
+          typeof size === "number" &&
+          Number.isSafeInteger(size) &&
+          size > 0
+        ) {
           item.observedSize = size;
         }
       }
