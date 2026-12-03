@@ -488,10 +488,11 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await panelFrame.getByRole("searchbox").fill("");
       await panelFrame.locator('button:has-text("recovered-effects.svg")').first().evaluate((el) => el.click());
       const safeSvgButton = panelFrame.getByRole("button", { name: "Download sanitized SVG", exact: true });
-      await safeSvgButton.waitFor();
+      const readySvgButton = safeSvgButton.and(panelFrame.locator("button:enabled"));
+      await readySvgButton.waitFor();
       const [safeSvg] = await Promise.all([
         dtPage.waitForEvent("download"),
-        safeSvgButton.evaluate((el) => el.click()),
+        readySvgButton.evaluate((el) => el.click()),
       ]);
       assert.equal(safeSvg.suggestedFilename(), "recovered-effects.sanitized.svg");
       const sanitized = readFileSync(await safeSvg.path(), "utf8");
@@ -512,15 +513,17 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await panelFrame.getByRole("button", { name: "Video", exact: true }).evaluate((el) => el.click());
       await panelFrame.locator('button:has-text("fixture.webm")').first().evaluate((el) => el.click());
       await panelFrame.locator("video").first().waitFor();
+      const webmButton = panelFrame.getByRole("button", { name: "Download", exact: true }).last().and(panelFrame.locator("button:enabled"));
+      await webmButton.waitFor();
       const [webm] = await Promise.all([
         dtPage.waitForEvent("download"),
-        panelFrame.getByRole("button", { name: "Download", exact: true }).last().evaluate((el) => el.click()),
+        webmButton.evaluate((el) => el.click()),
       ]);
       assert.equal(webm.suggestedFilename(), "fixture.webm");
       assert.equal(sha256Bytes(readFileSync(await webm.path())), sha256Bytes(readFileSync(new URL("./fixtures/fixture.webm", import.meta.url))));
       const mp4Tile = panelFrame.locator('button:has-text("fixture.mp4")').first();
       await mp4Tile.evaluate((el) => el.click());
-      const mp4Button = panelFrame.getByRole("button", { name: "Download", exact: true }).last();
+      const mp4Button = panelFrame.getByRole("button", { name: "Download", exact: true }).last().and(panelFrame.locator("button:enabled"));
       await mp4Button.waitFor();
       await panelFrame.locator('video[src^="blob:"]').first().waitFor();
       const [mp4] = await Promise.all([
