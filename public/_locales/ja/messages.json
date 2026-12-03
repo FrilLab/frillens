@@ -928,5 +928,11 @@
   },
   "detailChannels": {
     "message": "チャンネル"
-  }
+  },
+  "mediaStructureProcessing": { "message": "コンテナを検査中" },
+  "mediaStructureLabel": { "message": "コンテナ構造" },
+  "mediaStructureComplete": {
+    "message": "ファイル末尾まで対応する構造を検査済み"
+  },
+  "mediaStructureUnavailable": { "message": "構造の検査が利用できないか未完了" }
 }

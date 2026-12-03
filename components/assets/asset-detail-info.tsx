@@ -55,6 +55,16 @@ export function AssetDetailInfo({
     { label: "detailMime", value: source?.mime },
     { label: "detailDetectedFormat", value: binaryDetails?.detected },
     { label: "detailContainer", value: binaryDetails?.container },
+    {
+      label: "mediaStructureLabel",
+      value: binaryDetails?.structure
+        ? msg(
+            binaryDetails.structure.status === "valid"
+              ? "mediaStructureComplete"
+              : "mediaStructureUnavailable",
+          )
+        : null,
+    },
     { label: "detailVideoCodec", value: binaryDetails?.videoCodec },
     { label: "detailAudioCodec", value: binaryDetails?.audioCodec },
     {

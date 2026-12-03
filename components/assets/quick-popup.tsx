@@ -35,9 +35,9 @@ import {
   detectionOrigin,
   requestQuickDetection,
 } from "../../lib/assets/quick-detection";
-import { canReadAsset } from "../../lib/assets/resource";
+import { canReadAsset, MAX_MEDIA_BYTES } from "../../lib/assets/resource";
 import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
-import { SVG_BUDGETS } from "../../lib/assets/svg/types";
+import { SVG_BUDGETS, SvgStageError } from "../../lib/assets/svg/types";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
 import {
   authorizeQuickTab,
@@ -128,6 +128,7 @@ export function QuickAssetExplorer({
   const [svgCopied, setSvgCopied] = useState(false);
   const [downloadName, setDownloadName] = useState("");
   const [dimensions, setDimensions] = useState("");
+  const [largeProgress, setLargeProgress] = useState<number | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
   const [nativeFailed, setNativeFailed] = useState(false);
@@ -166,6 +167,7 @@ export function QuickAssetExplorer({
     setSvgCopied(false);
     setDownloadName("");
     setDimensions("");
+    setLargeProgress(null);
     setPreviewLoading(false);
     setPreviewError("");
     setNativeFailed(false);
@@ -198,6 +200,7 @@ export function QuickAssetExplorer({
         setSvgCopied(false);
         setDownloadName("");
         setDimensions("");
+        setLargeProgress(null);
         setPreviewLoading(false);
         setPreviewError("");
         setNativeFailed(false);
@@ -497,15 +500,40 @@ export function QuickAssetExplorer({
     setPreviewError("");
     setNativeFailed(false);
     setDownloadStatus("");
+    setLargeProgress(null);
     setPreviewLoading(false);
     setExportRestricted(false);
-    if (!canReadAsset(asset) || !session.current) return;
+    const instance = session.current;
+    const signal = detailInspection.current.signal;
+    if (!instance) return;
 
+    async function inspectLarge() {
+      setLargeProgress(0);
+      const details = await instance?.inspectLargeMedia(
+        asset,
+        signal,
+        (bytes) => {
+          if (current === revision.current) setLargeProgress(bytes);
+        },
+      );
+      if (current !== revision.current) return;
+      setLargeProgress(null);
+      if (details) setBinaryDetails({ structure: details });
+    }
+
+    if (
+      isMediaCategory(asset.category) &&
+      (displayAssetSize(asset) ?? 0) > MAX_MEDIA_BYTES
+    ) {
+      await inspectLarge();
+      return;
+    }
+    if (!canReadAsset(asset)) return;
     setPreviewLoading(true);
     try {
-      const blob = await session.current.read(asset);
+      const blob = await instance.read(asset);
       const isSvg = blob.type === "image/svg+xml";
-      const svgInfo = isSvg ? await session.current.inspectSvg(asset) : null;
+      const svgInfo = isSvg ? await instance.inspectSvg(asset) : null;
       const code = svgInfo
         ? (svgInfo.exportDecision.svgText ??
           svgInfo.reconstructedSource ??
@@ -535,7 +563,21 @@ export function QuickAssetExplorer({
       previewUrl.current = url;
       setPreview(url);
     } catch (error) {
-      if (current === revision.current) setPreviewError(previewErrorKey(error));
+      if (current === revision.current) {
+        setPreviewError(previewErrorKey(error));
+        if (
+          isMediaCategory(asset.category) &&
+          error instanceof SvgStageError &&
+          [
+            "response_oversize",
+            "decoded_oversize",
+            "source_bytes_exceeded",
+          ].includes(error.diagnostic.reason ?? "")
+        ) {
+          setPreviewLoading(false);
+          await inspectLarge();
+        }
+      }
     } finally {
       if (current === revision.current) setPreviewLoading(false);
     }
@@ -1013,6 +1055,21 @@ export function QuickAssetExplorer({
                     </p>
                   )}
 
+                  {largeProgress !== null && (
+                    <div className="flex items-center gap-2 text-xs text-muted">
+                      <span role="status">
+                        {msg("mediaStructureProcessing")} ·{" "}
+                        {formatAssetBytes(largeProgress)}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => detailInspection.current?.abort()}
+                      >
+                        {msg("cancelBatch")}
+                      </Button>
+                    </div>
+                  )}
                   {previewLoading && (
                     <p role="status" className="text-xs text-muted">
                       {msg("previewLoading")}

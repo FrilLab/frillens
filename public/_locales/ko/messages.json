@@ -928,5 +928,13 @@
   },
   "detailChannels": {
     "message": "채널"
+  },
+  "mediaStructureProcessing": { "message": "컨테이너 검사 중" },
+  "mediaStructureLabel": { "message": "컨테이너 구조" },
+  "mediaStructureComplete": {
+    "message": "파일 끝까지 지원되는 구조 검사 완료"
+  },
+  "mediaStructureUnavailable": {
+    "message": "구조 검사가 불가능하거나 완료되지 않음"
   }
 }

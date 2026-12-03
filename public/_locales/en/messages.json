@@ -928,5 +928,13 @@
   },
   "detailChannels": {
     "message": "Channels"
+  },
+  "mediaStructureProcessing": { "message": "Inspecting container" },
+  "mediaStructureLabel": { "message": "Container structure" },
+  "mediaStructureComplete": {
+    "message": "Supported structure checked through end of file"
+  },
+  "mediaStructureUnavailable": {
+    "message": "Structure check unavailable or incomplete"
   }
 }

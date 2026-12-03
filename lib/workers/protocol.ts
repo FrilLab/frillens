@@ -1,13 +1,28 @@
 import type { MediaFormat } from "../../types/asset";
 import type { BinaryDetails } from "../assets/binary-inspection";
+import type { IsoStatus } from "../wasm/iso";
+
+export interface StreamInspection {
+  scope: "container";
+  status: IsoStatus;
+  bytes: number;
+}
 
 export type Job =
   | { operation: "media.inspect"; blob: Blob }
-  | { operation: "media.validate"; blob: Blob; format: MediaFormat };
+  | { operation: "media.validate"; blob: Blob; format: MediaFormat }
+  | {
+      operation: "media.stream";
+      stream: ReadableStream<Uint8Array>;
+      format: "mp4" | "mov" | "m4a";
+      size: number | null;
+    };
 
 export type JobResult<T extends Job> = T extends { operation: "media.inspect" }
   ? BinaryDetails
-  : true;
+  : T extends { operation: "media.stream" }
+    ? StreamInspection
+    : true;
 
 export interface JobId {
   id: number;

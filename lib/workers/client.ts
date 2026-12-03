@@ -53,11 +53,16 @@ export class AssetWorker {
     return new Promise((resolve, reject) => {
       const cancel = () => {
         if (this.current === pending) {
-          this.worker?.postMessage({
-            ...pending.request,
-            kind: "cancel",
-            job: undefined,
-          });
+          const { id, session } = pending.request;
+          try {
+            this.worker?.postMessage({
+              id,
+              session,
+              kind: "cancel",
+            } satisfies Request);
+          } catch {
+            // A disconnected Worker is handled by the same cleanup path.
+          }
           // A synchronous parser might never receive the cancellation message.
           this.reset();
           this.finish(new ProcessingError("cancelled"));
@@ -78,7 +83,11 @@ export class AssetWorker {
             reject(new ProcessingError("timeout"));
           }
         },
-        job.operation === "media.inspect" ? 20_000 : 10_000,
+        job.operation === "media.stream"
+          ? 30_000
+          : job.operation === "media.inspect"
+            ? 20_000
+            : 10_000,
       );
       const pending: Pending = {
         request: { kind: "run", id: ++this.nextId, session, job },
@@ -175,7 +184,12 @@ export class AssetWorker {
           }
         };
       }
-      this.worker.postMessage(this.current?.request);
+      const request = this.current?.request;
+      if (request?.job.operation === "media.stream") {
+        this.worker.postMessage(request, [request.job.stream]);
+      } else {
+        this.worker.postMessage(request);
+      }
     } catch {
       this.reset();
       this.finish(new ProcessingError("unavailable"));

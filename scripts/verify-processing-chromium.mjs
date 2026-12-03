@@ -9,13 +9,13 @@ const extension = resolve(".output/chrome-mv3");
 const fixtures = resolve(".output/processing-fixtures");
 mkdirSync(fixtures, { recursive: true });
 const media = new Map();
-for (const size of [24]) {
+for (const size of [24, 31.5, 32.5, 50, 100]) {
   const path = resolve(fixtures, `${size}-mib.mp4`);
   const ffmpeg = spawnSync("ffmpeg", [
     "-v", "error", "-y", "-f", "lavfi", "-i",
     "testsrc2=size=640x360:rate=30,noise=alls=100:allf=t+u:all_seed=1234",
     "-c:v", "libx264", "-preset", "ultrafast", "-qp", "12", "-pix_fmt", "yuv420p",
-    "-threads", "2", "-fs", String(size * 1024 * 1024), path,
+    "-threads", "2", "-fs", String(Math.floor(size * 1024 * 1024)), path,
   ], { stdio: "inherit" });
   assert.equal(ffmpeg.status, 0, "Generate playable deterministic H.264 fixtures with ffmpeg");
   media.set(`/${size}.mp4`, path);
@@ -48,7 +48,7 @@ try {
   await page.goto(`${origin}/popup.html`);
   const results = await page.evaluate(async ({ url, workerName }) => {
     const worker = new Worker(`/assets/${workerName}`, { type: "module" });
-    const job = (id, payload) => new Promise((resolve, reject) => {
+    const job = (id, payload, transfer = []) => new Promise((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error("Worker timed out")), 20_000);
       worker.onmessage = ({ data }) => {
         if (data.id !== id || data.kind === "progress") return;
@@ -56,8 +56,19 @@ try {
         resolve(data);
       };
       worker.onerror = (event) => { clearTimeout(timeout); reject(new Error(event.message)); };
-      worker.postMessage({ kind: "run", id, session: 1, job: payload });
+      worker.postMessage({ kind: "run", id, session: 1, job: payload }, transfer);
     });
+    function bounded(body) {
+      const reader = body.getReader({ mode: "byob" });
+      return new ReadableStream({
+        async pull(controller) {
+          const { done, value } = await reader.read(new Uint8Array(1024 * 1024));
+          if (value?.length) controller.enqueue(value);
+          if (done) controller.close();
+        },
+        cancel: () => reader.cancel(),
+      }, { highWaterMark: 0 });
+    }
     try {
       const started = performance.now();
       const wasm = await import("/wasm/frillens.js");
@@ -78,7 +89,19 @@ try {
       const repeated = await job(2, { operation: "media.validate", format: "mp4", blob });
       const warmWorkerMs = performance.now() - warm;
       const details = await job(3, { operation: "media.inspect", blob });
-      return { abi: wasm.abi_version(), bytes: blob.size, playback, validated, repeated, details, wasmInitMs, coldWorkerMs, warmWorkerMs };
+      const streams = [];
+      for (const [index, size] of [31.5, 32.5, 50, 100].entries()) {
+        const response = await fetch(new URL(`/${size}.mp4`, url));
+        const length = Number(response.headers.get("content-length"));
+        const started = performance.now();
+        const stream = bounded(response.body);
+        const result = await job(10 + index, { operation: "media.stream", stream, format: "mp4", size: length }, [stream]);
+        streams.push({ size, result, ms: performance.now() - started, length });
+      }
+      const response = await fetch(new URL("/50.mp4", url));
+      const stream = bounded(response.body);
+      const incorrectLength = await job(20, { operation: "media.stream", stream, format: "mp4", size: 50 }, [stream]);
+      return { streams, incorrectLength, abi: wasm.abi_version(), bytes: blob.size, playback, validated, repeated, details, wasmInitMs, coldWorkerMs, warmWorkerMs };
     } finally {
       worker.terminate();
     }
@@ -89,6 +112,12 @@ try {
   assert.equal(results.validated.result, true);
   assert.equal(results.repeated.result, true);
   assert.equal(results.details.result?.videoCodec, "AVC");
+  for (const { length, result } of results.streams) {
+    assert.deepEqual(result.result, { scope: "container", status: "valid", bytes: length }, JSON.stringify(result));
+  }
+  assert.ok(results.streams[0].length < 32 * 1024 * 1024);
+  assert.ok(results.streams[1].length > 32 * 1024 * 1024);
+  assert.equal(results.incorrectLength.result.status, "incomplete");
   writeFileSync(".output/processing-chromium.json", JSON.stringify(results, null, 2));
   console.log(results);
 } finally {

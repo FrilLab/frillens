@@ -1,8 +1,9 @@
 import { inspectBinaryDetails } from "../assets/binary-inspection";
+import { streamChunks } from "../assets/binary-source";
 import { assertMediaStructure, isMediaFile } from "../assets/media";
 import { MAX_MEDIA_BYTES } from "../assets/resource";
 import { SvgStageError } from "../assets/svg/types";
-import { blobChunks, inspectIso } from "../wasm/iso";
+import { blobChunks, inspectIso, MAX_STREAM_MEDIA_BYTES } from "../wasm/iso";
 import { hasJobId, type Response } from "./protocol";
 
 let active:
@@ -25,18 +26,69 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
   )
     return;
   const { job } = data;
-  if (
-    !("blob" in job) ||
-    !(job.blob instanceof Blob) ||
-    job.blob.size > MAX_MEDIA_BYTES
-  ) {
-    send({ id, session, kind: "error", code: "limit" });
-    return;
-  }
-  const blob = job.blob;
   const controller = new AbortController();
   active = { id, session, controller };
   try {
+    if ("operation" in job && job.operation === "media.stream") {
+      if (
+        !("stream" in job) ||
+        !(job.stream instanceof ReadableStream) ||
+        !("format" in job) ||
+        !["mp4", "mov", "m4a"].includes(String(job.format)) ||
+        !("size" in job) ||
+        !(
+          job.size === null ||
+          (typeof job.size === "number" &&
+            Number.isSafeInteger(job.size) &&
+            job.size >= 0 &&
+            job.size <= MAX_STREAM_MEDIA_BYTES)
+        )
+      ) {
+        send({ id, session, kind: "error", code: "limit" });
+        return;
+      }
+      let lastReport = -Infinity;
+      const size = job.size;
+      const result = await inspectIso(
+        streamChunks(job.stream, controller.signal),
+        job.format === "mov",
+        controller.signal,
+        (completed) => {
+          if (performance.now() - lastReport < 100) return;
+          lastReport = performance.now();
+          send({
+            id,
+            session,
+            kind: "progress",
+            completed,
+            total: Math.max(completed, size ?? MAX_STREAM_MEDIA_BYTES),
+          });
+        },
+      );
+      send({
+        id,
+        session,
+        kind: "result",
+        result: {
+          scope: "container",
+          ...result,
+          status:
+            result.status === "valid" && size !== null && size !== result.bytes
+              ? "incomplete"
+              : result.status,
+        },
+      });
+      return;
+    }
+    if (
+      !("blob" in job) ||
+      !(job.blob instanceof Blob) ||
+      job.blob.size > MAX_MEDIA_BYTES
+    ) {
+      send({ id, session, kind: "error", code: "limit" });
+      return;
+    }
+    const blob = job.blob;
     if ("operation" in job && job.operation === "media.inspect") {
       const result = await inspectBinaryDetails(job.blob, controller.signal);
       send(

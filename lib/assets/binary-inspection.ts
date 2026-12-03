@@ -1,9 +1,11 @@
 import type { AssetFormat } from "../../types/asset";
+import type { StreamInspection } from "../workers/protocol";
 import { extendedFormat } from "./extended-formats";
 import { MAX_MEDIA_BYTES, maxBytesForFormat } from "./resource";
 import { SvgStageError } from "./svg/types";
 
 export interface BinaryDetails {
+  structure?: StreamInspection;
   detected?: string;
   container?: string;
   videoCodec?: string;
@@ -131,7 +133,7 @@ export async function inspectBinaryDetails(
       };
       for (const [key, value] of Object.entries(fields)) {
         const safe = boundedText(value);
-        if (safe) details[key as keyof BinaryDetails] = safe;
+        if (safe) details[key as keyof typeof fields] = safe;
       }
     } finally {
       info.close();

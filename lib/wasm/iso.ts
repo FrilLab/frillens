@@ -1,6 +1,5 @@
+import { BINARY_CHUNK_BYTES, blobSource } from "../assets/binary-source";
 import { loadCore } from "./loader";
-
-export const BINARY_CHUNK_BYTES = 1024 * 1024;
 export const MAX_STREAM_MEDIA_BYTES = 512 * BINARY_CHUNK_BYTES;
 export type IsoStatus =
   | "valid"
@@ -52,10 +51,8 @@ export async function inspectIso(
 }
 
 export async function* blobChunks(blob: Blob, signal: AbortSignal) {
-  for (let offset = 0; offset < blob.size; offset += BINARY_CHUNK_BYTES) {
-    signal.throwIfAborted();
-    yield new Uint8Array(
-      await blob.slice(offset, offset + BINARY_CHUNK_BYTES).arrayBuffer(),
-    );
+  const source = blobSource(blob);
+  for (let offset = 0; offset < source.size; offset += BINARY_CHUNK_BYTES) {
+    yield await source.read(offset, BINARY_CHUNK_BYTES, signal);
   }
 }
