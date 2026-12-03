@@ -34,6 +34,7 @@ import type {
 } from "../../types/model";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { AssetCardActions } from "./asset-card-actions";
 import { AssetDetailHeader } from "./asset-detail-header";
 import { AssetDetailInfo } from "./asset-detail-info";
 import { AssetDiagnostics } from "./asset-diagnostics";
@@ -78,6 +79,7 @@ export function AssetExplorer() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const selected = assets.find((asset) => asset.id === selectedId) ?? null;
   const [batchIds, setBatchIds] = useState<number[]>([]);
+  const quickActionLock = useRef<AbortController | null>(null);
   const [handedOff, setHandedOff] = useState<ReadonlySet<number>>(
     () => new Set(),
   );
@@ -114,6 +116,7 @@ export function AssetExplorer() {
     const instance = createInspectionSession(setAssets, (running) => {
       setActive(running);
       if (!running) {
+        quickActionLock.current?.abort();
         timers.clear(reloadTimer.current);
         reloadTimer.current = null;
         setReloadBusy(false);
@@ -531,7 +534,7 @@ export function AssetExplorer() {
                     }}
                   />
                   <div
-                    className={`flex min-w-0 flex-1 flex-col gap-1 rounded-md border p-2 ${selected?.id === asset.id ? "border-[#1186ce]" : "border-border hover:bg-accent"}`}
+                    className={`relative flex min-w-0 flex-1 flex-col gap-1 rounded-md border p-2 ${selected?.id === asset.id ? "border-[#1186ce]" : "border-border hover:bg-accent"}`}
                   >
                     <button
                       type="button"
@@ -566,6 +569,23 @@ export function AssetExplorer() {
                           .join(" · ")}
                       </span>
                     </button>
+                    <AssetCardActions
+                      asset={asset}
+                      source={session.current?.sourceDetails(asset)?.url ?? null}
+                      read={readAsset}
+                      inspectSvg={inspectSvg}
+                      canDownloadOriginal={(item) =>
+                        session.current?.canDownloadOriginal(item) ?? false
+                      }
+                      downloadOriginal={(item) =>
+                        session.current?.downloadOriginal(item) ??
+                        Promise.reject(new Error("unavailable"))
+                      }
+                      onDownloaded={(id) =>
+                        setHandedOff((previous) => new Set([...previous, id]))
+                      }
+                      lock={quickActionLock}
+                    />
                     <AssetTrustLabel asset={asset} />
                   </div>
                 </li>

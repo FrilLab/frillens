@@ -51,6 +51,7 @@ import type { Asset, AssetCategory } from "../../types/asset";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
+import { AssetCardActions } from "./asset-card-actions";
 import { AssetDetailHeader } from "./asset-detail-header";
 import { AssetDetailInfo } from "./asset-detail-info";
 import { AssetDiagnostics } from "./asset-diagnostics";
@@ -104,6 +105,7 @@ export function QuickAssetExplorer({
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const selected = state.assets.find((asset) => asset.id === selectedId);
   const [batchIds, setBatchIds] = useState<number[]>([]);
+  const quickActionLock = useRef<AbortController | null>(null);
   const [handedOff, setHandedOff] = useState<ReadonlySet<number>>(
     () => new Set(),
   );
@@ -166,6 +168,7 @@ export function QuickAssetExplorer({
       if (disposed) return;
       setState(next);
       if (!next.scanned) {
+        quickActionLock.current?.abort();
         revision.current += 1;
         stopDownloadWatch.current?.();
         urls.clear();
@@ -899,6 +902,23 @@ export function QuickAssetExplorer({
                           {assetMetadata(asset)}
                         </span>
                       </button>
+                      <AssetCardActions
+                        asset={asset}
+                        source={session.current?.sourceDetails(asset)?.url ?? null}
+                        read={readAsset}
+                        inspectSvg={inspectSvg}
+                        canDownloadOriginal={(item) =>
+                          session.current?.canDownloadOriginal(item) ?? false
+                        }
+                        downloadOriginal={(item) =>
+                          session.current?.downloadOriginal(item) ??
+                          Promise.reject(new Error("unavailable"))
+                        }
+                        onDownloaded={(id) =>
+                          setHandedOff((previous) => new Set([...previous, id]))
+                        }
+                        lock={quickActionLock}
+                      />
                       <AssetTrustLabel asset={asset} />
                     </li>
                   );

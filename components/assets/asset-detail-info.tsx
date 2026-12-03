@@ -1,13 +1,12 @@
 import { Check, Copy, ExternalLink, Search } from "lucide-react";
 import { useState } from "react";
-import { assetTrust } from "../../lib/assets/asset-trust";
 import {
   type AssetSourceDetails,
   aspectRatio,
   displayAssetSize,
   formatAssetBytes,
-  googleLensSearchUrl,
 } from "../../lib/assets/metadata";
+import { openLensTab, openOriginalTab, originalTabUrl } from "../../lib/assets/quick-actions";
 import { httpUrl } from "../../lib/runtime/resource-bridge";
 import type { Asset } from "../../types/asset";
 import { Button } from "../ui/button";
@@ -28,7 +27,6 @@ export function AssetDetailInfo({
   const ratio = asset.dimensions
     ? aspectRatio(asset.dimensions.width, asset.dimensions.height)
     : null;
-  const trust = assetTrust(asset);
   const rows = [
     {
       label: asset.size === null ? "detailObservedSize" : "detailFileSize",
@@ -54,33 +52,12 @@ export function AssetDetailInfo({
     }
   }
 
-  async function openTab(target: string) {
-    try {
-      await chrome.tabs.create({ url: target });
-    } catch {
-      setError(true);
-    }
-  }
-
   function openSource() {
-    if (!url || trust === "unsafe") return;
-    if (
-      (trust !== "verified" || asset.format === "svg") &&
-      !window.confirm(msg("detailOpenSourceConfirm"))
-    ) {
-      return;
-    }
-    void openTab(url.href);
+    void openOriginalTab(asset, url?.href).catch(() => setError(true));
   }
 
   function searchImage() {
-    const target = googleLensSearchUrl(url?.href ?? null);
-    if (target) {
-      if (!window.confirm(msg("detailLensConfirm"))) return;
-      void openTab(target);
-    } else if (window.confirm(msg("detailLensManual"))) {
-      void openTab("https://images.google.com/");
-    }
+    void openLensTab(url?.href ?? null).catch(() => setError(true));
   }
 
   return (
@@ -110,7 +87,7 @@ export function AssetDetailInfo({
                 variant="ghost"
                 size="icon"
                 className="size-6"
-                disabled={trust === "unsafe"}
+                disabled={!originalTabUrl(asset, url.href)}
                 title={msg("detailOpenSource")}
                 aria-label={msg("detailOpenSource")}
                 onClick={openSource}
