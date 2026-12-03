@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main, mors119/feat-rust-wasm-large]
+    branches: [main]
 
 permissions:
   contents: read

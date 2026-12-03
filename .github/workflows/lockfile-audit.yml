@@ -2,7 +2,7 @@ name: Lockfile audit
 
 on:
   pull_request:
-    branches: [main, mors119/feat-rust-wasm-large]
+    branches: [main]
   push:
     branches: [main]
   schedule:

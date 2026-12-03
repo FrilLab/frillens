@@ -1056,5 +1056,8 @@
   "shaderWarning_unbalanced_braces": { "message": "波括弧の対応が不正" },
   "shaderWarning_no_entry_point_detected": {
     "message": "宣言されたエントリーポイントが見つかりません"
+  },
+  "mediaFileDestinationWriteFailed": {
+    "message": "選択したファイルに書き込めませんでした。"
   }
 }

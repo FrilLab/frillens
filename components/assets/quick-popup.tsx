@@ -19,6 +19,7 @@ import {
 import { extendedFormat } from "../../lib/assets/extended-formats";
 import {
   chooseFileDestination,
+  FileDestinationError,
   supportsFileDestination,
 } from "../../lib/assets/file-destination";
 import { isMediaCategory } from "../../lib/assets/media";
@@ -636,7 +637,11 @@ export function QuickAssetExplorer({
         current === revision.current &&
         !(error instanceof DOMException && error.name === "AbortError")
       )
-        setDownloadStatus("mediaFileSaveFailed");
+        setDownloadStatus(
+          error instanceof FileDestinationError
+            ? "mediaFileDestinationWriteFailed"
+            : "mediaFileSaveFailed",
+        );
     } finally {
       if (current === revision.current) setLargeProgress(null);
     }

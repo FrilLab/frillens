@@ -1060,5 +1060,8 @@
   "shaderWarning_unbalanced_braces": { "message": "Unbalanced braces" },
   "shaderWarning_no_entry_point_detected": {
     "message": "No declared entry point found"
+  },
+  "mediaFileDestinationWriteFailed": {
+    "message": "Could not write to the selected file."
   }
 }

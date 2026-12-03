@@ -34,6 +34,7 @@ import {
 } from "./dom";
 import { exportName } from "./export";
 import { extendedFormat } from "./extended-formats";
+import { FileDestinationError } from "./file-destination";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
 import { isMediaCategory, isMediaFile, MEDIA_MIME } from "./media";
 import { type AssetSourceDetails, assetSourceDetails } from "./metadata";
@@ -1494,7 +1495,8 @@ export function createPopupSession(
             : "invalid_media_container",
         );
       return result;
-    } catch {
+    } catch (error) {
+      if (error instanceof FileDestinationError) throw error;
       return signal.aborted
         ? null
         : { scope: "container", status: "unavailable", bytes: 0 };
