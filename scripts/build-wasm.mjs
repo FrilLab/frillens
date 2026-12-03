@@ -1,8 +1,15 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-const version = "0.2.126";
+// Cargo.toml is the single source of truth for the exact crate/CLI pair.
+const manifest = readFileSync(new URL("../Cargo.toml", import.meta.url), "utf8");
+const version = /^wasm-bindgen\s*=\s*"=(\d+\.\d+\.\d+)"\s*$/m.exec(manifest)?.[1];
+if (!version) throw new Error("Expected an exact wasm-bindgen version in Cargo.toml");
+if (process.argv.includes("--version")) {
+  console.log(version);
+  process.exit(0);
+}
 let installed;
 try {
   installed = execFileSync("wasm-bindgen", ["--version"], { encoding: "utf8" }).trim();
