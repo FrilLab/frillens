@@ -19,7 +19,9 @@ Node.js 22 (22.12 以上) と pnpm 12.21.0 を使用します。`pnpm install --
 
 ## インスペクター機能
 
-アセット検査（Data/Blob、最大20件・25 MiB ZIPおよび検証済みglTFオフラインパッケージZIP、16 MiB GLB/glTF構造検証・埋め込みテクスチャ抽出、KTX2/HDRペイロード検証、オープンShadow DOM・同一オリジンiframe走査）、要素インスペクター（拡張CSS、CSS変数、継承スタイル、安全なHTML/CSS再構成とコピー/保存）、モーションインスペクター（CSS/WAAPIタイムラインとイージング曲線、GSAP/rAF非対応を明記）、シェーダーインスペクター（GLSL ES/WGSLおよびトランザクション型ランタイムフック）、GPUインスペクター（Canvas 2D/WebGL/WebGL2/WebGPU読み取り専用スキャン、rAF計測、リアルタイムドロー/コンピュートカウンター取得）を提供します。ホスト権限は不要で、モデル描画や元コンポーネントの復元は行いません。`pnpm fixture` や `pnpm test:e2e` と [ブラウザ検証手順](docs/ASSET_TESTING.md) をご利用ください。
+アセット検査（Data/Blob、最大200件・25 MiBごとの分割ZIPおよび検証済みglTFオフラインパッケージZIP、16 MiB GLB/glTF構造検証・埋め込みテクスチャ抽出、KTX2/HDRペイロード検証、オープンShadow DOM・同一オリジンiframe走査）、要素インスペクター（拡張CSS、CSS変数、継承スタイル、安全なHTML/CSS再構成とコピー/保存）、モーションインスペクター（CSS/WAAPIタイムラインとイージング曲線、GSAP/rAF非対応を明記）、シェーダーインスペクター（GLSL ES/WGSLおよびトランザクション型ランタイムフック）、GPUインスペクター（Canvas 2D/WebGL/WebGL2/WebGPU読み取り専用スキャン、rAF計測、リアルタイムドロー/コンピュートカウンター取得）を提供します。必須のホスト権限なしで動作します。`pnpm fixture` や `pnpm test:e2e` と [ブラウザ検証手順](docs/ASSET_TESTING.md) をご利用ください。
+
+DevTools では最大 256 MiB のローカル GLB のレイアウトとメタデータを確認できます。最大 16 MiB の対応する自己完結型 GLB/glTF では回転、拡大、ワイヤーフレーム、メッシュの表示切り替え、アニメーション再生が可能です。テクスチャプレビューはラスターの各チャンネル、HDR の露出、非圧縮 RGBA8 KTX2 のミップレベルに対応しています。記録された TTF、OTF、WOFF の情報やサンプルを確認できます。サイドパネルでは対応する MP4/MOV/M4A/WAV を構造検証して保存でき、最大 256 MiB の検証済み入力を ZIP に出力できます。
 
 ### クイック画像検査
 
