@@ -192,3 +192,19 @@ The mixed ZIP shrank from 25,317,490 to 25,292,033 bytes. WASM initialization to
 Run `pnpm test:processing --phase2 --benchmark` for the 250/500 MiB playable MP4 fixtures, WAV stream validation, a 96 MiB GLB metadata read, and file-backed output. The extension harness writes a 50 MiB MP4 to a private test file and checks SHA-256 against the original. It attempts a truncated overwrite and checks the prior file survives. It writes 50, 100, and 250 MiB archives with entries over 25 MiB and 1 MiB of compressible text, then runs `unzip -t` on each. The file harness uses browser-managed test storage for deterministic automation. Manually check that the real Side Panel save picker opens from the user gesture and that cancellation, tab changes, and destination write failures abort a pending save.
 
 Run `pnpm test:e2e` for Popup, Side Panel, and DevTools coverage. DevTools renders an animated textured GLB to real WebGL2 pixels, switches wireframe and mesh visibility, scrubs animation, releases the viewer after context loss, opens embedded texture channels, previews HDR and uncompressed KTX2, and checks isolated WOFF preview and original download. Shader search and GPU capture diagnostics are exercised in DevTools. The harness records browser evidence under ignored `.output/`.
+
+Sample Phase 2 run on Apple Silicon macOS with Playwright Chromium. Each time in the table comes from one observation. File-backed timing includes writes and file close. The mixed ZIP counting-sink row measures computation and transfer without file writes.
+
+| Workload | TypeScript reference | Phase 2 |
+| --- | ---: | ---: |
+| 24 MiB MP4 validation | 18.5 ms | 14.9 ms warm Worker |
+| 20 PNG header inspections | 0.4 ms for dimensions | 6.5 ms for richer metadata and 20 Worker replies |
+| 12 MiB complete GLB detail | 3.2 ms | 15.6 ms Worker |
+| 96 MiB GLB layout and JSON | Complete-body cap | 5.4 ms |
+| Playable MP4, 100 and 500 MiB sequential | Complete-body cap | 520 and 1,501 ms |
+| 50 MiB MP4 transactional file | — | 492 ms |
+| 24 MiB MP4 and repeated CSS ZIP, counting sink | 1,596 ms, including a 1,580 ms main-thread long task | 54.6 ms |
+| 50, 100, and 250 MiB file-backed ZIPs | 25 MiB input per part | 127, 228, and 607 ms |
+| Textured, animated GLB first pixels | — | 1,082 ms in the DevTools harness, including UI settling |
+
+The bundled core WASM is 198,325 bytes. The unpacked extension is about 4.90 MB and the ZIP is 1,658,384 bytes. Core WASM initialization took 15.3 ms, cold Worker media validation took 49.5 ms, and cancellation took 0.6 ms. A separate run wrote the 250 MiB ZIP in 1,200 ms. Disk and browser cache state can affect those figures. The app's 1 MiB slices, parser state, and session reservations describe active input budgets. Peak browser process and GPU memory were not measured.

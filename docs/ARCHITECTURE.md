@@ -104,19 +104,7 @@ Batch ZIP parts use the existing Chrome downloads permission and wait for the re
 
 ```text
 Popup / Side Panel / DevTools
-  │  Chrome APIs, acquisition, permission and export policy
-  ▼
-Typed asset Worker client
-  │  immutable Blobs or transferable streams
-  ▼
-Dedicated Worker
-  ├─ TypeScript validators, file-type, MediaInfo and shader analysis
-  └─ wasm-bindgen → frillens-binary / frillens-archive
-```
-
-```text
-Popup / Side Panel / DevTools
-    → authorized TypeScript acquisition and export policy
+    → authorized acquisition, permission and export policy
       → interactive Worker → Rust/WASM, MediaInfo, file-type and static inspection
       → bulk Worker → incremental media validation and ZIP32 writing
       → extension previews → browser surfaces and lazy Three.js WebGL2
@@ -132,7 +120,6 @@ Popup / Side Panel / DevTools
 - Large media reports supported container inspection through EOF, incomplete input or unavailable inspection. In the expanded Side Panel, a user-selected file destination commits only after the Worker accepts the staged byte sequence through EOF. The existing badge still represents the complete-body verification path. Existing browser-native downloads keep their consent and URL restrictions. Known protected media, MIME contradictions and rejected exports cannot use that fallback.
 - Batch ZIP writing uses a transferable writable stream. Where the expanded Side Panel can open the Chrome save picker, it writes up to 256 MiB of input with a 2 MiB output overhead allowance. It prepares one immutable validated Blob at a time, writes its slices under backpressure, and commits only after ZIP32 finalization. Otherwise, Chrome downloads takes one bounded Blob per part (25 MiB input plus a 128 KiB output allowance). Archive input Blob references and the central directory remain bounded. No OPFS, service, or extra permission is required.
 - GLB and glTF details show declared per-primitive vertex entries and triangle counts, topology, index types, sparse accessor presence and mesh-local accessor bounds where calculable. Renderer output, node transforms and compressed geometry are outside those counts. Raster details show estimates for one RGBA8 frame. Texture details estimate known Vulkan format allocations and HDR RGB32F memory. Explicit inspection still uses the browser-native preview and Copy image paths. GLSL and WGSL inspection reports declared workgroups in addition to existing static metadata. It never compiles or runs captured shaders.
-
 - DevTools local GLB inspection reads at most 2 MiB of JSON and bounded chunk headers for files up to 256 MiB. It verifies declared layout and ranges without reading BIN bytes and labels the result metadata-only. Recorded bodies and complete model render admission remain bounded to 16 MiB.
 - The lazy Three.js WebGL2 renderer uses a single active viewer per view. Geometry, scene depth and textures have separate admission limits. The loader resolves only browser-local, approved resources. Preview jobs release controls, animation frames, texture and geometry allocations, and temporary URLs. HDR uses a bounded bundled decoder and exposure display. KTX2 channel preview accepts 2D uncompressed RGBA8 mip levels.
 - Recorded TTF, OTF and WOFF fonts use Rust table, decompression and metadata limits. Preview registers a generated name in a script-disabled iframe and removes the font on closure. Unicode coverage is sampled and character axes are source metadata.
