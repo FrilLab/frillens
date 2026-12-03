@@ -1039,5 +1039,11 @@
   "fontLicense": { "message": "포함된 라이선스" },
   "fontWoff2Unavailable": {
     "message": "WOFF2가 감지되었습니다. 검사 및 내보내기에 지원되는 디코더가 필요합니다."
-  }
+  },
+  "gpuFrameCadence": { "message": "메인 스레드 프레임 간격" },
+  "gpuAttemptedDraws": { "message": "드로 호출 시도" },
+  "gpuInstancedDraws": { "message": "인스턴스 드로 호출" },
+  "gpuIndirectDraws": { "message": "간접 드로 호출" },
+  "gpuComputeDispatches": { "message": "컴퓨트 디스패치" },
+  "gpuContextRestored": { "message": "컨텍스트 복구" }
 }

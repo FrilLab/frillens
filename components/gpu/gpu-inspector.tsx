@@ -8,6 +8,35 @@ import { Button } from "../ui/button";
 
 const msg = (key: string, sub?: string) => chrome.i18n.getMessage(key, sub);
 
+function CaptureCadence({
+  frames,
+}: {
+  frames: NonNullable<GpuSnapshot["capture"]>["frames"];
+}) {
+  const samples = frames.slice(-120).filter((frame) => frame.deltaMs > 0);
+  if (!samples.length) return null;
+  const sorted = samples.map((frame) => frame.deltaMs).sort((a, b) => a - b);
+  const p95 = sorted[Math.ceil(sorted.length * 0.95) - 1] ?? 0;
+  const max = Math.max(16.7, sorted.at(-1) ?? 0);
+  return (
+    <figure className="space-y-1">
+      <figcaption className="flex flex-wrap justify-between gap-1 text-xs text-muted">
+        <span>{msg("gpuFrameCadence")}</span>
+        <span>p95 {p95.toFixed(1)} ms</span>
+      </figcaption>
+      <div className="flex h-8 items-end gap-px" aria-hidden="true">
+        {samples.map(({ frame, deltaMs }) => (
+          <span
+            key={frame}
+            className="flex-1 rounded-t-sm bg-current opacity-60"
+            style={{ height: `${Math.max(3, (deltaMs / max) * 100)}%` }}
+          />
+        ))}
+      </div>
+    </figure>
+  );
+}
+
 export function GpuInspector() {
   const [snapshot, setSnapshot] = useState<GpuSnapshot | null>(null);
   const [busy, setBusy] = useState(false);
@@ -228,7 +257,34 @@ export function GpuInspector() {
                   <dt className="text-muted">{msg("gpuFramesRecorded")}</dt>
                   <dd>{snapshot.capture.framesRecorded}</dd>
                 </div>
+                {(
+                  [
+                    ["gpuAttemptedDraws", snapshot.capture.attemptedDrawCalls],
+                    ["gpuInstancedDraws", snapshot.capture.instancedDraws],
+                    ["gpuIndirectDraws", snapshot.capture.indirectDraws],
+                    [
+                      "gpuComputeDispatches",
+                      snapshot.capture.computeDispatches,
+                    ],
+                    ["gpuContextLost", snapshot.capture.contextLostEvents],
+                    [
+                      "gpuContextRestored",
+                      snapshot.capture.contextRestoredEvents,
+                    ],
+                  ] as const
+                ).map(([key, value]) =>
+                  value === undefined ? null : (
+                    <div
+                      key={key}
+                      className="flex justify-between gap-2 border-b border-border py-1"
+                    >
+                      <dt className="text-muted">{msg(key)}</dt>
+                      <dd>{value}</dd>
+                    </div>
+                  ),
+                )}
               </dl>
+              <CaptureCadence frames={snapshot.capture.frames} />
             </div>
           )}
         </div>

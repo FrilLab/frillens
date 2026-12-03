@@ -1039,5 +1039,11 @@
   "fontLicense": { "message": "埋め込みライセンス" },
   "fontWoff2Unavailable": {
     "message": "WOFF2が検出されました。検査とエクスポートには対応デコーダーが必要です。"
-  }
+  },
+  "gpuFrameCadence": { "message": "メインスレッドのフレーム間隔" },
+  "gpuAttemptedDraws": { "message": "描画呼び出しの試行" },
+  "gpuInstancedDraws": { "message": "インスタンス描画" },
+  "gpuIndirectDraws": { "message": "間接描画" },
+  "gpuComputeDispatches": { "message": "コンピュートディスパッチ" },
+  "gpuContextRestored": { "message": "コンテキスト復元" }
 }

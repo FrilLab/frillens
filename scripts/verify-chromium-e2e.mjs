@@ -527,6 +527,8 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await dtPage.waitForTimeout(300);
       const gpuText = await panelFrame.locator("section").textContent();
       assert.ok(gpuText?.includes("Draw calls"), "GPU Inspector summary missing");
+      assert.ok(gpuText?.includes("Compute dispatches"), "GPU dispatch counter missing");
+      assert.ok(gpuText?.includes("Main-thread frame cadence"), "Capture cadence missing");
       const leakedGpuHook = await page.evaluate(() => Boolean(window.__frillens_gpu_capture__));
       assert.equal(leakedGpuHook, false, "GPU capture hook leaked after Stop capture!");
 

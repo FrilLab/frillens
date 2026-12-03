@@ -1045,5 +1045,11 @@
   "fontLicense": { "message": "Embedded license" },
   "fontWoff2Unavailable": {
     "message": "WOFF2 was observed. This format needs a supported decoder for inspection and export."
-  }
+  },
+  "gpuFrameCadence": { "message": "Main-thread frame cadence" },
+  "gpuAttemptedDraws": { "message": "Draw attempts" },
+  "gpuInstancedDraws": { "message": "Instanced draws" },
+  "gpuIndirectDraws": { "message": "Indirect draws" },
+  "gpuComputeDispatches": { "message": "Compute dispatches" },
+  "gpuContextRestored": { "message": "Context restores" }
 }
