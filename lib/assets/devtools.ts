@@ -33,7 +33,7 @@ import {
   sniffModelFormat,
 } from "./model";
 import {
-  canDownloadUnverifiedImage,
+  canDownloadUnverifiedOriginal,
   canPreviewNative,
   requestImageDownload,
 } from "./native-download";
@@ -48,6 +48,7 @@ import {
   canReadAsset,
   MAX_ASSET_BYTES,
   MAX_ASSETS,
+  MAX_MEDIA_BYTES,
   MAX_MODEL_BYTES,
   MAX_SESSION_MS,
   maxBytesForFormat,
@@ -951,7 +952,7 @@ export function createInspectionSession(
       const { content, encoding } = body;
       if (isMediaFile(asset.format)) {
         const blob = validateMediaBytes(
-          decodeAssetBytes(content, encoding, "png"),
+          decodeAssetBytes(content, encoding, "png", MAX_MEDIA_BYTES),
           asset.format,
         );
         commitBlobToBudget(asset.id, blob);
@@ -1258,14 +1259,14 @@ export function createInspectionSession(
       active &&
         current &&
         observedUrls.has(asset.id) &&
-        canDownloadUnverifiedImage(current),
+        canDownloadUnverifiedOriginal(current, observedUrls.get(asset.id)),
     );
   }
 
   async function downloadOriginal(asset: Asset): Promise<number> {
     const url = observedUrls.get(asset.id);
     if (!url || !canDownloadOriginal(asset)) throw new Error("unavailable");
-    return requestImageDownload(url);
+    return requestImageDownload(url, assets.get(asset.id));
   }
 
   return {

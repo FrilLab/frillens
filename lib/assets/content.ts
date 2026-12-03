@@ -26,6 +26,7 @@ export function decodeAssetBytes(
   content: string,
   encoding: string,
   format: ImageFormat,
+  maxBytes = MAX_ASSET_BYTES,
 ): Uint8Array<ArrayBuffer> {
   if (typeof content !== "string" || content.length === 0) {
     throw new SvgStageError(
@@ -36,11 +37,11 @@ export function decodeAssetBytes(
     );
   }
   if (format === "svg") {
-    return decodeSvgContent(content, encoding, MAX_ASSET_BYTES).bytes;
+    return decodeSvgContent(content, encoding, maxBytes).bytes;
   }
   if (encoding === "base64") {
     const compact = content.replace(/\s+/g, "");
-    if (compact.length > Math.ceil(MAX_ASSET_BYTES / 3) * 4) {
+    if (compact.length > Math.ceil(maxBytes / 3) * 4) {
       throw new SvgStageError(
         "oversize",
         "decoding",
@@ -49,7 +50,7 @@ export function decodeAssetBytes(
       );
     }
     const binary = atob(compact);
-    if (binary.length === 0 || binary.length > MAX_ASSET_BYTES) {
+    if (binary.length === 0 || binary.length > maxBytes) {
       throw new SvgStageError(
         "oversize",
         "decoding",

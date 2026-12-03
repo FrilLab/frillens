@@ -27,7 +27,7 @@ import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
 import { isMediaCategory, isMediaFile } from "./media";
 import { type AssetSourceDetails, assetSourceDetails } from "./metadata";
 import {
-  canDownloadUnverifiedImage,
+  canDownloadUnverifiedOriginal,
   canPreviewNative,
   requestImageDownload,
 } from "./native-download";
@@ -36,6 +36,8 @@ import {
   canReadAsset,
   MAX_ASSET_BYTES,
   MAX_ASSETS,
+  MAX_MEDIA_BYTES,
+  maxBytesForFormat,
 } from "./resource";
 import {
   describeRead,
@@ -509,7 +511,7 @@ export function createPopupSession(
                 chrome.scripting.executeScript({
                   target,
                   func: readObservedResource,
-                  args: [item.url, MAX_ASSET_BYTES, origin, false],
+                  args: [item.url, MAX_MEDIA_BYTES, origin, false],
                 }),
                 10000,
                 op.signal,
@@ -537,7 +539,7 @@ export function createPopupSession(
               chrome.scripting.executeScript({
                 target,
                 func: readObservedResource,
-                args: [url.href, MAX_ASSET_BYTES, origin, external],
+                args: [url.href, MAX_MEDIA_BYTES, origin, external],
               }),
               10000,
               op.signal,
@@ -796,7 +798,7 @@ export function createPopupSession(
     } else {
       const reservation = budget.reserveRead(
         `popup:${asset.id}`,
-        asset.size ?? MAX_ASSET_BYTES,
+        asset.size ?? maxBytesForFormat(asset.format),
       );
       if (!reservation) {
         throw new SvgStageError(
@@ -1014,7 +1016,7 @@ export function createPopupSession(
     return Boolean(
       current &&
         observedHttp.has(asset.id) &&
-        canDownloadUnverifiedImage(current),
+        canDownloadUnverifiedOriginal(current, observedHttp.get(asset.id)?.url),
     );
   }
 
@@ -1044,7 +1046,7 @@ export function createPopupSession(
     ) {
       throw new Error("unavailable");
     }
-    return requestImageDownload(url.href);
+    return requestImageDownload(url.href, current);
   }
 
   function dispose() {

@@ -4,7 +4,7 @@ import { isWithinRasterBounds, parseRasterDimensions } from "./dimensions";
 import { imageFormat } from "./local";
 import { assertPlayableMedia, isMediaFile, validateMediaBytes } from "./media";
 import { inspectModel, modelFormat } from "./model";
-import { MAX_ASSET_BYTES } from "./resource";
+import { MAX_ASSET_BYTES, MAX_MEDIA_BYTES } from "./resource";
 import { matchesRasterSignature } from "./signatures";
 import { resolveSvgExportArtifact } from "./svg/export";
 import { prepareSvgPipelineFromSource } from "./svg/preview";
@@ -43,7 +43,7 @@ export function exportName(asset: Asset, blob: Blob): string {
 export async function assertExportable(blob: Blob): Promise<void> {
   const type = classifyAssetMimeType(blob.type)?.format ?? "unknown";
   if (isMediaFile(type)) {
-    if (blob.size > MAX_ASSET_BYTES)
+    if (blob.size > MAX_MEDIA_BYTES)
       throw new SvgStageError(
         "oversize",
         "decoding",

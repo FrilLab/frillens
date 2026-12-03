@@ -3,13 +3,17 @@ import { classifyAssetMimeType } from "./classify";
 
 export const MAX_ASSETS = 200;
 export const MAX_ASSET_BYTES = 5 * 1024 * 1024;
+export const MAX_MEDIA_BYTES = 16 * 1024 * 1024;
 export const MAX_MODEL_BYTES = 16 * 1024 * 1024;
 export const MAX_SESSION_MS = 10 * 60 * 1000;
 
 export function maxBytesForFormat(format: Asset["format"]): number {
-  return format === "glb" || format === "gltf"
-    ? MAX_MODEL_BYTES
-    : MAX_ASSET_BYTES;
+  if (format === "glb" || format === "gltf") return MAX_MODEL_BYTES;
+  if (
+    ["mp4", "webm", "mov", "mp3", "wav", "m4a", "ogg", "flac"].includes(format)
+  )
+    return MAX_MEDIA_BYTES;
+  return MAX_ASSET_BYTES;
 }
 
 const AMBIGUOUS_IMAGE_MIMES = new Set([

@@ -1,14 +1,16 @@
 import type { Asset } from "../../types/asset";
 import { httpUrl } from "../runtime/resource-bridge";
-import { maxBytesForFormat, sanitizeLeafFilename } from "./resource";
+import { assetTrust } from "./asset-trust";
+import { isMediaCategory, isMediaFile } from "./media";
+import { assetFilename, maxBytesForFormat, sanitizeLeafFilename } from "./resource";
 import { SvgStageError } from "./svg/types";
 
 export function canPreviewNative(asset: Asset): boolean {
   const { width, height } = asset.dimensions ?? { width: 0, height: 0 };
   return (
-    asset.status !== "size_limit_exceeded" &&
+    (asset.status !== "size_limit_exceeded" || isMediaCategory(asset.category)) &&
     (asset.size === null ||
-      asset.category === "video" ||
+      isMediaCategory(asset.category) ||
       asset.size <= maxBytesForFormat(asset.format)) &&
     width <= 16_384 &&
     height <= 16_384 &&
@@ -32,18 +34,52 @@ export function canDownloadUnverifiedImage(asset: Asset): boolean {
   );
 }
 
-export async function requestImageDownload(value: string): Promise<number> {
+/** Browser-native media saves do not buffer the whole file in the extension. */
+export function canDownloadUnverifiedMedia(
+  asset: Asset,
+  source: unknown,
+): boolean {
+  const url = httpUrl(source);
+  if (!url || !isMediaCategory(asset.category) || !isMediaFile(asset.format))
+    return false;
+  if (asset.mediaStatus || assetTrust(asset) === "unsafe") return false;
+  if (
+    asset.status &&
+    !["ready", "loading", "source_unavailable", "size_limit_exceeded"].includes(asset.status)
+  )
+    return false;
+  const reason = asset.diagnostic?.reason ?? "";
+  if (
+    /^(?:http_status_|redirect_requires|permission_revoked|origin_not_allowed|document_changed)/.test(reason)
+  )
+    return false;
+  const ext = url.pathname.split(".").pop()?.toLowerCase();
+  return ext === asset.format || (asset.format === "ogg" && ext === "opus");
+}
+
+export function canDownloadUnverifiedOriginal(asset: Asset, source: unknown) {
+  return isMediaCategory(asset.category)
+    ? canDownloadUnverifiedMedia(asset, source)
+    : canDownloadUnverifiedImage(asset);
+}
+
+export async function requestImageDownload(
+  value: string,
+  asset?: Asset,
+): Promise<number> {
   const url = httpUrl(value);
   if (!url) throw new Error("unavailable");
   const filename = sanitizeLeafFilename(url.pathname.split("/").pop() ?? "");
+  const media = asset && isMediaCategory(asset.category);
+  if (media && !canDownloadUnverifiedMedia(asset, url.href)) throw new Error("unavailable");
   try {
     return await chrome.downloads.download({
       url: url.href,
-      filename: /\.(?:png|apng|jpe?g|webp|avif|gif|svg|bmp|ico)$/i.test(
-        filename,
-      )
-        ? filename
-        : `${filename.slice(0, 90)}.download`,
+      filename: media
+        ? assetFilename(url, asset.format)
+        : /\.(?:png|apng|jpe?g|webp|avif|gif|svg|bmp|ico)$/i.test(filename)
+          ? filename
+          : `${filename.slice(0, 90)}.download`,
       conflictAction: "uniquify",
     });
   } catch {
@@ -96,10 +132,11 @@ export function watchImageDownload(
 export function waitForDownloadCompletion(
   id: number,
   signal: AbortSignal,
+  timeoutMs = 120_000,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     let settled = false;
-    const timer = setTimeout(abort, 120_000);
+    const timer = setTimeout(abort, timeoutMs);
 
     function finish(error?: Error) {
       if (settled) return;

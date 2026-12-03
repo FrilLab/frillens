@@ -3,7 +3,7 @@ import type {
   AssetFormat,
   MediaFormat,
 } from "../../types/asset";
-import { MAX_ASSET_BYTES } from "./resource";
+import { MAX_MEDIA_BYTES } from "./resource";
 import { SvgStageError } from "./svg/types";
 
 export function isMediaFile(format: AssetFormat): format is MediaFormat {
@@ -272,7 +272,7 @@ export function validateMediaBytes(
   bytes: Uint8Array<ArrayBuffer>,
   format: MediaFormat,
 ): Blob {
-  if (bytes.length > MAX_ASSET_BYTES) {
+  if (bytes.length > MAX_MEDIA_BYTES) {
     throw new SvgStageError(
       "oversize",
       "decoding",

@@ -6,11 +6,12 @@ import { assertExportable } from "../lib/assets/export";
 import { validateMediaBytes } from "../lib/assets/media";
 import {
   canDownloadUnverifiedImage,
+  canDownloadUnverifiedMedia,
   requestImageDownload,
   waitForDownloadCompletion,
   watchImageDownload,
 } from "../lib/assets/native-download";
-import { MAX_ASSET_BYTES } from "../lib/assets/resource";
+import { MAX_ASSET_BYTES, MAX_MEDIA_BYTES } from "../lib/assets/resource";
 import {
   processFetchedResult,
   readAuthorizedImage,
@@ -275,6 +276,22 @@ describe("asset acquisition and independent export", () => {
     );
   });
 
+  it("allows size-limited ordinary media but not protected or rejected media", () => {
+    const video = {
+      ...image,
+      format: "mp4" as const,
+      category: "video" as const,
+      size: 60 * 1024 * 1024,
+      status: "size_limit_exceeded" as const,
+    };
+    const url = "https://example.test/clip.mp4";
+    expect(canDownloadUnverifiedMedia(video, url)).toBe(true);
+    expect(canDownloadUnverifiedMedia({ ...video, mediaStatus: "protected" }, url)).toBe(false);
+    expect(canDownloadUnverifiedMedia({ ...video, status: "export_restricted" }, url)).toBe(false);
+    expect(canDownloadUnverifiedMedia(video, "https://example.test/clip.m3u8")).toBe(false);
+    expect(canDownloadUnverifiedMedia(video, "blob:https://example.test/id")).toBe(false);
+  });
+
   it("detects audio separately and preserves bounded PCM WAV bytes", async () => {
     const snapshot = parseDomSnapshot({
       urls: [],
@@ -330,7 +347,7 @@ describe("asset acquisition and independent export", () => {
         validateMediaBytes(bytes.subarray(0, bytes.length - 1), format),
       ).toThrow();
       expect(() =>
-        validateMediaBytes(new Uint8Array(MAX_ASSET_BYTES + 1), format),
+        validateMediaBytes(new Uint8Array(MAX_MEDIA_BYTES + 1), format),
       ).toThrow("oversize");
     }
   });
