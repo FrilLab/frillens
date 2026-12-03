@@ -279,9 +279,7 @@ export function QuickAssetThumbnail({
     );
   }
   return (
-    <span
-      className="asset-preview-background flex aspect-[3/2] w-full items-center justify-center overflow-hidden rounded-sm"
-    >
+    <span className="asset-preview-background flex aspect-[3/2] w-full items-center justify-center overflow-hidden rounded-sm">
       <img
         src={source}
         alt=""

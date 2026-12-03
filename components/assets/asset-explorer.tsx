@@ -7,14 +7,7 @@ import {
   ScanLine,
   Search,
 } from "lucide-react";
-import {
-  type CSSProperties,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createInspectionSession,
   type InspectionSession,
@@ -25,6 +18,7 @@ import {
   saveBlobUrl,
 } from "../../lib/assets/export";
 import { watchImageDownload } from "../../lib/assets/native-download";
+import type { PreviewBackground } from "../../lib/assets/preview-background";
 import { canReadAsset, MAX_ASSETS } from "../../lib/assets/resource";
 import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import { SVG_BUDGETS } from "../../lib/assets/svg/types";
@@ -80,7 +74,8 @@ export function AssetExplorer() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const selected = assets.find((asset) => asset.id === selectedId) ?? null;
   const [batchIds, setBatchIds] = useState<number[]>([]);
-  const [previewBackground, setPreviewBackground] = useState("#a3a3a3");
+  const [previewBackground, setPreviewBackground] =
+    useState<PreviewBackground>("checkerboard");
   const [preview, setPreview] = useState<string | null>(null);
   const [svgCode, setSvgCode] = useState("");
   const sprite = useMemo(() => inspectSvgSprite(svgCode), [svgCode]);
@@ -386,9 +381,7 @@ export function AssetExplorer() {
   return (
     <section
       className="space-y-3"
-      style={
-        { "--asset-preview-background": previewBackground } as CSSProperties
-      }
+      data-preview-background={previewBackground}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
         <h2 className="font-medium">{message("assetExplorerTitle")}</h2>

@@ -9,14 +9,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import {
-  type CSSProperties,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   exportName,
   prepareAssetExport,
@@ -34,6 +27,7 @@ import {
   detectionOrigin,
   requestQuickDetection,
 } from "../../lib/assets/quick-detection";
+import type { PreviewBackground } from "../../lib/assets/preview-background";
 import { canReadAsset } from "../../lib/assets/resource";
 import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import { SVG_BUDGETS } from "../../lib/assets/svg/types";
@@ -116,7 +110,8 @@ export function QuickAssetExplorer({
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const selected = state.assets.find((asset) => asset.id === selectedId);
   const [batchIds, setBatchIds] = useState<number[]>([]);
-  const [previewBackground, setPreviewBackground] = useState("#a3a3a3");
+  const [previewBackground, setPreviewBackground] =
+    useState<PreviewBackground>("checkerboard");
   const [preview, setPreview] = useState<string | null>(null);
   const [svgCode, setSvgCode] = useState("");
   const sprite = useMemo(() => inspectSvgSprite(svgCode), [svgCode]);
@@ -623,9 +618,7 @@ export function QuickAssetExplorer({
 
   return (
     <main
-      style={
-        { "--asset-preview-background": previewBackground } as CSSProperties
-      }
+      data-preview-background={previewBackground}
       className={`p-3 ${selected ? "flex flex-col gap-2.5 overflow-hidden" : "space-y-2.5 overflow-y-auto"} ${expanded ? `w-full min-w-0 ${selected ? "h-dvh" : ""}` : `w-[400px] max-h-[580px] ${selected ? "h-[580px]" : ""}`}`}
     >
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border pb-2">

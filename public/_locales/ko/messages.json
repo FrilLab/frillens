@@ -748,5 +748,23 @@
   },
   "previewBackground": {
     "message": "미리보기 배경색"
+  },
+  "previewCheckerboard": {
+    "message": "체크무늬"
+  },
+  "previewWhite": {
+    "message": "흰색"
+  },
+  "previewGray": {
+    "message": "진한 회색"
+  },
+  "previewBlack": {
+    "message": "검정"
+  },
+  "previewBlue": {
+    "message": "파란색"
+  },
+  "previewYellow": {
+    "message": "노란색"
   }
 }
