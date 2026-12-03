@@ -1,4 +1,4 @@
-import { CheckCircle, CircleHelp, LoaderCircle } from "lucide-react";
+import { CircleHelp, LoaderCircle } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   assetTrust,
@@ -61,11 +61,11 @@ export function TrustHint({
   }, [open]);
 
   return (
-    <span className="inline-flex min-w-0">
+    <span className="inline-flex shrink-0">
       <button
         ref={trigger}
         type="button"
-        className={`inline-flex items-center gap-1 rounded-sm text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${pending ? "text-muted" : trust === "unsafe" ? "text-red-600 dark:text-red-400" : "text-amber-700 dark:text-amber-400"}`}
+        className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-sm text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${pending ? "text-muted" : trust === "unsafe" ? "font-semibold text-red-700 dark:text-red-400" : "text-amber-700 dark:text-amber-400"}`}
         aria-describedby={id}
         onPointerEnter={() => setOpen(true)}
         onPointerLeave={() => setOpen(false)}
@@ -92,25 +92,12 @@ export function TrustHint({
   );
 }
 
-export function AssetTrustLabel({
-  asset,
-  showVerified = false,
-}: {
-  asset: Asset;
-  showVerified?: boolean;
-}) {
+export function AssetTrustLabel({ asset }: { asset: Asset }) {
   const trust = assetTrust(asset);
-  if (trust === "verified") {
-    return showVerified ? (
-      <span className="inline-flex items-center gap-1 text-xs text-green-700 dark:text-green-400">
-        <CheckCircle size={12} aria-hidden="true" />
-        {chrome.i18n.getMessage("trustVerified")}
-      </span>
-    ) : null;
-  }
+  if (trust === "verified") return null;
   if (asset.status === "loading" && trust === "unverified") {
     return (
-      <span className="inline-flex items-center gap-1 text-xs text-muted">
+      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-muted">
         <LoaderCircle size={12} className="animate-spin" aria-hidden="true" />
         {chrome.i18n.getMessage("trustChecking")}
       </span>
