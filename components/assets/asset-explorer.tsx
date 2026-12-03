@@ -17,6 +17,7 @@ import {
   prepareAssetExport,
   saveBlobUrl,
 } from "../../lib/assets/export";
+import { assetMetadata } from "../../lib/assets/metadata";
 import { watchImageDownload } from "../../lib/assets/native-download";
 import type { PreviewBackground } from "../../lib/assets/preview-background";
 import { canReadAsset, MAX_ASSETS } from "../../lib/assets/resource";
@@ -33,6 +34,7 @@ import type {
 } from "../../types/model";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { AssetDetailHeader } from "./asset-detail-header";
 import { AssetDetailInfo } from "./asset-detail-info";
 import { AssetDiagnostics } from "./asset-diagnostics";
 import {
@@ -162,14 +164,14 @@ export function AssetExplorer() {
     [],
   );
 
-  function resetSelection() {
+  function resetSelection(clearBatch = true) {
     revision.current += 1;
     stopDownloadWatch.current?.();
     setOriginalDownloadStatus("");
     urlsRef.current.revoke(previewUrl.current);
     previewUrl.current = null;
     setSelectedId(null);
-    setBatchIds([]);
+    if (clearBatch) setBatchIds([]);
     setPreview(null);
     setSvgCode("");
     setSvgCopied(false);
@@ -569,8 +571,11 @@ export function AssetExplorer() {
             <p className="py-6 text-sm text-muted">{message("selectAsset")}</p>
           ) : (
             <>
-              <p className="break-all text-xs text-muted">{selected.name}</p>
-              <AssetTrustLabel asset={selected} showVerified />
+              <AssetDetailHeader
+                asset={selected}
+                metadata={assetMetadata(selected, dimensions)}
+                onClose={() => resetSelection(false)}
+              />
               {loading && (
                 <p role="status" className="py-6 text-sm text-muted">
                   {message("previewLoading")}

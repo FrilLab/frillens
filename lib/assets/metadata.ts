@@ -90,3 +90,15 @@ export function googleLensSearchUrl(source: string | null): string | null {
   url.searchParams.set("url", image.href);
   return url.href;
 }
+
+export function assetMetadata(asset: Asset, dimensions?: string) {
+  const format = asset.format === "unknown" ? "—" : asset.format.toUpperCase();
+  const pixels =
+    dimensions ||
+    (asset.dimensions
+      ? `${asset.dimensions.width} × ${asset.dimensions.height}`
+      : "");
+  const size = displayAssetSize(asset);
+  const bytes = size === null ? "—" : formatAssetBytes(size);
+  return `${format} · ${pixels ? `${pixels} px` : "—"} · ${bytes}`;
+}

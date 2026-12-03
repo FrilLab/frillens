@@ -7,7 +7,6 @@ import {
   PanelRight,
   RefreshCw,
   Search,
-  X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -15,7 +14,11 @@ import {
   prepareAssetExport,
   saveBlobUrl,
 } from "../../lib/assets/export";
-import { displayAssetSize, formatAssetBytes } from "../../lib/assets/metadata";
+import {
+  assetMetadata,
+  displayAssetSize,
+  formatAssetBytes,
+} from "../../lib/assets/metadata";
 import { watchImageDownload } from "../../lib/assets/native-download";
 import {
   createPopupSession,
@@ -48,6 +51,7 @@ import type { Asset, AssetCategory } from "../../types/asset";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
+import { AssetDetailHeader } from "./asset-detail-header";
 import { AssetDetailInfo } from "./asset-detail-info";
 import { AssetDiagnostics } from "./asset-diagnostics";
 import {
@@ -71,18 +75,6 @@ const filters: { key: QuickFilter; label: string }[] = [
 ];
 
 const msg = (key: string, sub?: string) => chrome.i18n.getMessage(key, sub);
-
-function assetMetadata(asset: Asset, dimensions?: string) {
-  const format = asset.format === "unknown" ? "—" : asset.format.toUpperCase();
-  const pixels =
-    dimensions ||
-    (asset.dimensions
-      ? `${asset.dimensions.width} × ${asset.dimensions.height}`
-      : "");
-  const size = displayAssetSize(asset);
-  const bytes = size === null ? "—" : formatAssetBytes(size);
-  return `${format} · ${pixels ? `${pixels} px` : "—"} · ${bytes}`;
-}
 
 export function QuickAssetExplorer({
   layout = "compact",
@@ -621,7 +613,6 @@ export function QuickAssetExplorer({
     msg("downloadAsset") ||
     "Download";
   const pngLabel = msg("downloadSvgPng") || "Save PNG snapshot";
-  const closeLabel = msg("closeAssetDetail") || "Close details";
   const canDownloadOriginal =
     selected &&
     enabled &&
@@ -915,31 +906,15 @@ export function QuickAssetExplorer({
 
           {selected && (
             <section className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
-              <div className="flex shrink-0 items-center justify-between gap-2 text-xs">
-                <span className="truncate font-medium" title={selected.name}>
-                  {selected.name}
-                </span>
-                <span className="min-w-0 text-right text-[11px] text-muted">
-                  {sprite
-                    ? `SVG · ${sprite.count} ${msg("spriteSymbols")} · ${formatAssetBytes(displayAssetSize(selected) ?? 0)}`
-                    : assetMetadata(selected, dimensions)}
-                </span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-7 shrink-0"
-                  aria-label={closeLabel}
-                  title={closeLabel}
-                  onClick={resetPreview}
-                >
-                  <X size={15} aria-hidden="true" />
-                </Button>
-              </div>
-
-              <div className="shrink-0">
-                <AssetTrustLabel asset={selected} showVerified />
-              </div>
+              <AssetDetailHeader
+                asset={selected}
+                metadata={
+                  sprite
+                    ? `SVG · ${sprite.count} ${msg("spriteSymbols")} · ${displayAssetSize(selected) === null ? "—" : formatAssetBytes(displayAssetSize(selected) ?? 0)}`
+                    : assetMetadata(selected, dimensions)
+                }
+                onClose={resetPreview}
+              />
 
               <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-0.5">
                 <div
