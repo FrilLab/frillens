@@ -7,7 +7,7 @@ import {
   ScanLine,
   Search,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createInspectionSession,
   type InspectionSession,
@@ -19,6 +19,7 @@ import {
 } from "../../lib/assets/export";
 import { watchImageDownload } from "../../lib/assets/native-download";
 import { canReadAsset, MAX_ASSETS } from "../../lib/assets/resource";
+import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import { SVG_BUDGETS } from "../../lib/assets/svg/types";
 import { isTextureFormat } from "../../lib/assets/texture";
 import { MAX_BATCH_FILES } from "../../lib/assets/zip";
@@ -39,6 +40,7 @@ import {
 } from "./asset-thumbnail";
 import { BatchDownload } from "./batch-download";
 import { ModelDetails, TextureDetails } from "./model-details";
+import { SvgSpritePreview } from "./svg-sprite-preview";
 import { VideoPreview } from "./video-preview";
 
 type Filter = "all" | AssetCategory;
@@ -73,6 +75,7 @@ export function AssetExplorer() {
   const [batchIds, setBatchIds] = useState<number[]>([]);
   const [preview, setPreview] = useState<string | null>(null);
   const [svgCode, setSvgCode] = useState("");
+  const sprite = useMemo(() => inspectSvgSprite(svgCode), [svgCode]);
   const [svgCopied, setSvgCopied] = useState(false);
   const [model, setModel] = useState<Details | null>(null);
   const [texture, setTexture] = useState<TextureMetadata | null>(null);
@@ -576,7 +579,9 @@ export function AssetExplorer() {
                   onError={() => setPreviewFailed(true)}
                 />
               )}
+              {sprite && <SvgSpritePreview sprite={sprite} />}
               {displayPreview &&
+                !sprite &&
                 selected.category !== "video" &&
                 !model &&
                 !texture && (
@@ -630,7 +635,11 @@ export function AssetExplorer() {
               )}
               {texture && <TextureDetails texture={texture} />}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs text-muted">{dimensions}</span>
+                <span className="text-xs text-muted">
+                  {sprite
+                    ? `SVG · ${sprite.count} ${message("spriteSymbols")}`
+                    : dimensions}
+                </span>
                 <Button
                   type="button"
                   size="sm"

@@ -9,7 +9,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   exportName,
   prepareAssetExport,
@@ -28,6 +28,7 @@ import {
   requestQuickDetection,
 } from "../../lib/assets/quick-detection";
 import { canReadAsset } from "../../lib/assets/resource";
+import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import { SVG_BUDGETS } from "../../lib/assets/svg/types";
 import { MAX_BATCH_FILES } from "../../lib/assets/zip";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
@@ -53,6 +54,7 @@ import {
   statusMessageKey,
 } from "./asset-thumbnail";
 import { BatchDownload } from "./batch-download";
+import { SvgSpritePreview } from "./svg-sprite-preview";
 import { VideoPreview } from "./video-preview";
 
 type QuickFilter = "all" | Exclude<AssetCategory, "model">;
@@ -109,6 +111,7 @@ export function QuickAssetExplorer({
   const [batchIds, setBatchIds] = useState<number[]>([]);
   const [preview, setPreview] = useState<string | null>(null);
   const [svgCode, setSvgCode] = useState("");
+  const sprite = useMemo(() => inspectSvgSprite(svgCode), [svgCode]);
   const [originalOpen, setOriginalOpen] = useState(false);
   const [svgCopied, setSvgCopied] = useState(false);
   const [downloadName, setDownloadName] = useState("");
@@ -878,7 +881,9 @@ export function QuickAssetExplorer({
                   {selected.name}
                 </span>
                 <span className="min-w-0 text-right text-[11px] text-muted">
-                  {assetMetadata(selected, dimensions)}
+                  {sprite
+                    ? `SVG · ${sprite.count} ${msg("spriteSymbols")} · ${formatAssetBytes(displayAssetSize(selected) ?? 0)}`
+                    : assetMetadata(selected, dimensions)}
                 </span>
                 <Button
                   type="button"
@@ -956,40 +961,43 @@ export function QuickAssetExplorer({
                       }}
                     />
                   )}
-                  {displayPreview && selected.category !== "video" && (
-                    <img
-                      key={displayPreview}
-                      src={displayPreview}
-                      referrerPolicy="no-referrer"
-                      alt={msg("previewTitle")}
-                      className={`max-h-36 w-full rounded-sm object-contain ${selected.format === "svg" ? "bg-[#a3a3a3]" : "bg-accent"}`}
-                      onLoad={(event) => {
-                        const img = event.currentTarget;
-                        if (
-                          !img.naturalWidth ||
-                          !img.naturalHeight ||
-                          img.naturalWidth * img.naturalHeight >
-                            SVG_BUDGETS.maxDecodedPixels
-                        ) {
+                  {sprite && <SvgSpritePreview sprite={sprite} />}
+                  {displayPreview &&
+                    !sprite &&
+                    selected.category !== "video" && (
+                      <img
+                        key={displayPreview}
+                        src={displayPreview}
+                        referrerPolicy="no-referrer"
+                        alt={msg("previewTitle")}
+                        className={`max-h-36 w-full rounded-sm object-contain ${selected.format === "svg" ? "bg-[#a3a3a3]" : "bg-accent"}`}
+                        onLoad={(event) => {
+                          const img = event.currentTarget;
+                          if (
+                            !img.naturalWidth ||
+                            !img.naturalHeight ||
+                            img.naturalWidth * img.naturalHeight >
+                              SVG_BUDGETS.maxDecodedPixels
+                          ) {
+                            if (!preview) setNativeFailed(true);
+                            else setPreviewError("statusRenderingFailed");
+                            return;
+                          }
+                          reportDimensions(
+                            selected.id,
+                            img.naturalWidth,
+                            img.naturalHeight,
+                          );
+                          setDimensions(
+                            `${img.naturalWidth} × ${img.naturalHeight}`,
+                          );
+                        }}
+                        onError={() => {
                           if (!preview) setNativeFailed(true);
                           else setPreviewError("statusRenderingFailed");
-                          return;
-                        }
-                        reportDimensions(
-                          selected.id,
-                          img.naturalWidth,
-                          img.naturalHeight,
-                        );
-                        setDimensions(
-                          `${img.naturalWidth} × ${img.naturalHeight}`,
-                        );
-                      }}
-                      onError={() => {
-                        if (!preview) setNativeFailed(true);
-                        else setPreviewError("statusRenderingFailed");
-                      }}
-                    />
-                  )}
+                        }}
+                      />
+                    )}
 
                   {import.meta.env.DEV && (
                     <AssetDiagnostics

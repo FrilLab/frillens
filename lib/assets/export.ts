@@ -8,6 +8,7 @@ import { MAX_ASSET_BYTES } from "./resource";
 import { matchesRasterSignature } from "./signatures";
 import { resolveSvgExportArtifact } from "./svg/export";
 import { prepareSvgPipelineFromSource } from "./svg/preview";
+import { inspectSvgSprite } from "./svg/resolver";
 import { evaluateSvgExportPolicy } from "./svg/security";
 import {
   SVG_BUDGETS,
@@ -76,6 +77,9 @@ export async function assertExportable(blob: Blob): Promise<void> {
         decision.reason ?? "svg_requires_sanitization",
       );
     }
+    // Definition-only SVGs may legitimately have no intrinsic image size.
+    // They have already passed the same XML, reference and export policy.
+    if (inspectSvgSprite(text)) return;
   } else {
     const bytes = new Uint8Array(await blob.arrayBuffer());
     if (!matchesRasterSignature(bytes, format)) {

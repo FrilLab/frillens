@@ -742,5 +742,8 @@
   },
   "closeAssetDetail": {
     "message": "Close details"
+  },
+  "spriteSymbols": {
+    "message": "symbols"
   }
 }

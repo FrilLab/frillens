@@ -742,5 +742,8 @@
   },
   "closeAssetDetail": {
     "message": "상세 정보 닫기"
+  },
+  "spriteSymbols": {
+    "message": "심볼"
   }
 }

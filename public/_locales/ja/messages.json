@@ -742,5 +742,8 @@
   },
   "closeAssetDetail": {
     "message": "詳細を閉じる"
+  },
+  "spriteSymbols": {
+    "message": "シンボル"
   }
 }

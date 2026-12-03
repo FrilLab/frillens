@@ -98,7 +98,7 @@ describe("SVG resolver and reconstruction", () => {
     expect(resolved[0]?.reconstructed).toBe(false);
   });
 
-  it("extracts definition-only sprites and resolves cross-root symbol use references", () => {
+  it("keeps definition-only sprites intact and resolves cross-root references", () => {
     const sprite =
       '<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0"><defs><g id="arrow-drop-down"><path d="M12,15.7L5.6,9.4l0.7-0.7l5.6,5.6l5.6-5.6l0.7,0.7L12,15.7z"/></g><symbol id="sprite-check" viewBox="0 0 24 24"><path d="M4 12L9 17L20 6" fill="none" stroke="currentColor" stroke-width="2"/></symbol></defs></svg>';
     const consumer =
@@ -108,8 +108,8 @@ describe("SVG resolver and reconstruction", () => {
       [sprite, consumer],
       [{}, { color: "rgb(17, 134, 206)" }],
     );
-    expect(resolved.map((r) => r.name)).toContain("sprite-arrow-drop-down.svg");
-    expect(resolved.map((r) => r.name)).toContain("sprite-sprite-check.svg");
+    expect(resolved).toHaveLength(2);
+    expect(resolved.find((r) => r.name === "sprite.svg")?.code).toBe(sprite);
     const consumerResolved = resolved.find((r) => !r.name);
     expect(consumerResolved?.code).toContain("sprite-check");
     expect(consumerResolved?.original).toBe(consumer);
