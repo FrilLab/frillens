@@ -66,3 +66,7 @@ Support, 지원, サポート – [FrilLab issue tracker](https://github.com/Fri
 This build extends Quick Mode to supported same-origin model, texture, and font resources. It adds bounded website GLB metadata reads, transactional archives with streamed entries, larger local GLB rendering, selected glTF material extensions, bounded Meshopt preview, supported WOFF2, shader interface declarations, and observed GPU resource call counters.
 
 Known limitations include capability differences between Chrome views, required stable HTTP ranges for large observed GLB, known lengths for streamed archive entries, and the unsupported codecs and decoders documented in the [roadmap](ROADMAP.md). Native dialog checks remain a manual release gate.
+
+## Release browser gate
+
+Before publication, dispatch Browser QA against the exact release candidate commit/ref, verify that the run's head SHA matches the release commit, and require successful large-file processing and desktop Chromium E2E results. Fast required PR checks and nightly results for a different commit do not satisfy this gate. Keep native Chrome acceptance separate.
