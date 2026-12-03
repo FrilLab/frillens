@@ -241,3 +241,6 @@ The baseline is the merged Phase 2 main commit. Values below are individual loca
 | Core WASM | 198,325 B | 514,737 B |
 
 The observed cancellation round trip was 0.2 ms. CDP sampled approximately 9.37 MB of main-page JavaScript heap before the run and 5.12 MB after it. The separately initialized WASM benchmark instance started with 1.25 MB of linear memory. These are samples of specific contexts, with no inference about peak browser memory, GPU memory, or Worker heap. Keep the full evidence in `.output/processing-chromium.json` and `.output/chromium-evidence.json`.
+
+
+The public-site smoke harness inspected the existing W3Schools SVG examples in desktop Chromium. Native preview and recorded-body safe export were available. The harness did not confirm completion of the direct original downloads in this run. Public formats and host permission behavior depend on the current site and browser state.
