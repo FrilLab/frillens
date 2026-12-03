@@ -39,9 +39,11 @@ export async function requestImageDownload(value: string): Promise<number> {
   try {
     return await chrome.downloads.download({
       url: url.href,
-      ...(/\.(?:png|apng|jpe?g|webp|avif|gif|svg|bmp|ico)$/i.test(filename)
-        ? { filename }
-        : {}),
+      filename: /\.(?:png|apng|jpe?g|webp|avif|gif|svg|bmp|ico)$/i.test(
+        filename,
+      )
+        ? filename
+        : `${filename.slice(0, 90)}.download`,
       conflictAction: "uniquify",
     });
   } catch {

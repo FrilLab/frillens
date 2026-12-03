@@ -24,12 +24,18 @@ import {
 import { exportName } from "./export";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
 import { isMediaFile } from "./media";
+import { displayAssetSize } from "./metadata";
 import {
   canDownloadUnverifiedImage,
   canPreviewNative,
   requestImageDownload,
 } from "./native-download";
-import { assetFilename, MAX_ASSET_BYTES, MAX_ASSETS } from "./resource";
+import {
+  assetFilename,
+  canReadAsset,
+  MAX_ASSET_BYTES,
+  MAX_ASSETS,
+} from "./resource";
 import {
   describeRead,
   hasHostPermission,
@@ -62,6 +68,7 @@ export interface PopupSession {
   dispose: () => void;
   read: (asset: Asset) => Promise<Blob>;
   readThumbnail: (asset: Asset) => Promise<Blob>;
+  resolvePreviewSize: (asset: Asset) => Promise<void>;
   hasCachedSvg: (asset: Asset) => boolean;
   inspectSvg: (asset: Asset) => Promise<SvgPipelineResult | null>;
   getTabHost: (
@@ -145,6 +152,7 @@ export function createPopupSession(
   const svgPipelines = new Map<number, SvgPipelineResult>();
   const permissionOrigins = new Map<number, string>();
   const observedHttp = new Map<number, { url: string; dom: boolean }>();
+  const previewSizeAttempts = new Set<number>();
 
   let state: PopupInspectionState = {
     assets: [],
@@ -178,6 +186,7 @@ export function createPopupSession(
     svgPipelines.clear();
     permissionOrigins.clear();
     observedHttp.clear();
+    previewSizeAttempts.clear();
     emit({ assets: [], scanned: false, error: null });
   }
 
@@ -897,6 +906,33 @@ export function createPopupSession(
     return read(current);
   }
 
+  async function resolvePreviewSize(asset: Asset): Promise<void> {
+    const current = assets.get(asset.id);
+    // Only after Quick Mode ON and a visible native image preview. Bound
+    // automatic body reads per inspection; never prompt for host permissions.
+    if (
+      !state.scanned ||
+      !activeOrigin ||
+      !current ||
+      !observedHttp.get(asset.id)?.dom ||
+      !canReadAsset(current) ||
+      !canPreviewNative(current) ||
+      current.category === "video" ||
+      current.format === "unknown" ||
+      displayAssetSize(current) !== null ||
+      previewSizeAttempts.has(asset.id) ||
+      previewSizeAttempts.size >= 20
+    ) {
+      return;
+    }
+    previewSizeAttempts.add(asset.id);
+    try {
+      await read(current);
+    } catch {
+      // Native preview and unknown size remain usable after a blocked read.
+    }
+  }
+
   async function inspectSvg(asset: Asset): Promise<SvgPipelineResult | null> {
     const cached = svgPipelines.get(asset.id);
     if (cached) return cached;
@@ -982,6 +1018,7 @@ export function createPopupSession(
     dispose,
     read,
     readThumbnail,
+    resolvePreviewSize,
     hasCachedSvg,
     inspectSvg,
     getTabHost,

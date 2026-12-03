@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { batchSelection, buildBatchZip } from "../lib/assets/batch";
+import {
+  batchSelection,
+  buildBatchZip,
+  reviewBatch,
+  reviewedZip,
+} from "../lib/assets/batch";
 import { MAX_BATCH_FILES } from "../lib/assets/zip";
 import type { Asset } from "../types/asset";
 
@@ -74,5 +79,34 @@ describe("one-step ZIP construction", () => {
       await buildBatchZip([asset(1), asset(2)], read, () => active, validate),
     ).toBeNull();
     expect(read).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("download review", () => {
+  it("reviews the actual export and excludes unverified files from verified-only ZIPs", async () => {
+    const prepare = vi.fn(async (item: Asset) => {
+      if (item.id === 2) throw new Error("unavailable");
+      return {
+        blob: new Blob(["GIF89a"], { type: "image/gif" }),
+        filename: item.name,
+      };
+    });
+    const items = await reviewBatch(
+      [asset(1), asset(2)],
+      async () => new Blob(),
+      () => true,
+      undefined,
+      () => true,
+      prepare,
+    );
+    expect(items?.map((item) => item.trust)).toEqual([
+      "verified",
+      "unverified",
+    ]);
+    expect(items?.[1]?.native).toBe(true);
+    const zip = reviewedZip(items ?? [], true);
+    const contents = new TextDecoder().decode(await zip?.arrayBuffer());
+    expect(contents).toContain("image-1.gif");
+    expect(contents).not.toContain("image-2.gif");
   });
 });

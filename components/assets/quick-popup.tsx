@@ -54,6 +54,7 @@ import {
   QuickAssetThumbnail,
   statusMessageKey,
 } from "./asset-thumbnail";
+import { AssetTrustLabel } from "./asset-trust";
 import { BatchDownload } from "./batch-download";
 import { SvgSpritePreview } from "./svg-sprite-preview";
 import { VideoPreview } from "./video-preview";
@@ -339,6 +340,12 @@ export function QuickAssetExplorer({
     [],
   );
 
+  const resolvePreviewSize = useCallback(
+    (asset: Asset) =>
+      session.current?.resolvePreviewSize(asset) ?? Promise.resolve(),
+    [],
+  );
+
   const reportDimensions = useCallback(
     (id: number, width: number, height: number) =>
       session.current?.reportDimensions(id, width, height),
@@ -553,6 +560,7 @@ export function QuickAssetExplorer({
   async function downloadOriginal() {
     const instance = session.current;
     if (!selected || !instance || !enabled || downloadBusy) return;
+    if (!window.confirm(msg("trustNativeConfirm"))) return;
     const current = revision.current;
     setDownloadBusy(true);
     setDownloadStatus("");
@@ -793,7 +801,18 @@ export function QuickAssetExplorer({
                 selected={state.assets.filter((asset) =>
                   batchIds.includes(asset.id),
                 )}
-                visible={visible.filter(canReadAsset)}
+                visible={visible.filter(
+                  (asset) =>
+                    canReadAsset(asset) ||
+                    session.current?.canDownloadOriginal(asset),
+                )}
+                canDownloadOriginal={(asset) =>
+                  session.current?.canDownloadOriginal(asset) ?? false
+                }
+                downloadOriginal={(asset) =>
+                  session.current?.downloadOriginal(asset) ??
+                  Promise.reject(new Error("unavailable"))
+                }
                 onSelect={setBatchIds}
                 read={readAsset}
                 inspectSvg={inspectSvg}
@@ -812,7 +831,9 @@ export function QuickAssetExplorer({
                 className={`grid grid-cols-2 gap-2 ${expanded ? "sm:grid-cols-3" : "max-h-72 overflow-y-auto pr-0.5"}`}
               >
                 {visible.map((asset) => {
-                  const readable = canReadAsset(asset);
+                  const readable =
+                    canReadAsset(asset) ||
+                    Boolean(session.current?.canDownloadOriginal(asset));
                   return (
                     <li key={asset.id} className="relative min-w-0">
                       <input
@@ -847,6 +868,7 @@ export function QuickAssetExplorer({
                         <QuickAssetThumbnail
                           asset={asset}
                           read={readThumbnail}
+                          resolveSize={resolvePreviewSize}
                           preferValidated={
                             session.current?.hasCachedSvg(asset) ?? false
                           }
@@ -872,6 +894,7 @@ export function QuickAssetExplorer({
                         >
                           {assetMetadata(asset)}
                         </span>
+                        <AssetTrustLabel asset={asset} />
                       </button>
                     </li>
                   );
