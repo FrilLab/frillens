@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { assetTrust, trustReason } from "../lib/assets/asset-trust";
 import {
   allowQuickNativeFallback,
   originalTabBlockReason,
   originalTabUrl,
   supportsImageActions,
 } from "../lib/assets/quick-actions";
-import { assetTrust, trustReason } from "../lib/assets/asset-trust";
 import { SvgStageError } from "../lib/assets/svg/types";
 import type { Asset } from "../types/asset";
 

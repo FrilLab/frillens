@@ -152,13 +152,27 @@ export function AssetCardActions({
           type="button"
           variant="ghost"
           size="icon"
-          className={unsafe ? "size-6 text-red-700 disabled:opacity-100 dark:text-red-400" : "size-6"}
+          className={
+            unsafe
+              ? "size-6 text-red-700 disabled:opacity-100 dark:text-red-400"
+              : "size-6"
+          }
           disabled={busy || Boolean(blockedReason)}
-          aria-label={blockedReason ? msg("detailOpenBlocked") : msg("detailOpenSource")}
-          tooltip={blockedReason ? `${msg("detailOpenBlocked")}: ${msg(blockedReason)}` : msg("detailOpenSource")}
+          aria-label={
+            blockedReason ? msg("detailOpenBlocked") : msg("detailOpenSource")
+          }
+          tooltip={
+            blockedReason
+              ? `${msg("detailOpenBlocked")}: ${msg(blockedReason)}`
+              : msg("detailOpenSource")
+          }
           onClick={() => void run(() => openOriginalTab(asset, source))}
         >
-          {unsafe ? <Lock size={13} aria-hidden="true" /> : <ExternalLink size={13} aria-hidden="true" />}
+          {unsafe ? (
+            <Lock size={13} aria-hidden="true" />
+          ) : (
+            <ExternalLink size={13} aria-hidden="true" />
+          )}
         </Button>
         {imageActions && (
           <>

@@ -51,8 +51,10 @@ export function trustReason(asset: Asset): string {
   if (diagnostic?.stage === "sanitization") return "trustSanitizedReason";
   if (diagnostic?.reason === "signature_mismatch")
     return "trustSignatureMismatchReason";
-  if (diagnostic?.reason === "unsupported_mime" ||
-      diagnostic?.reason === "unexpected_mime")
+  if (
+    diagnostic?.reason === "unsupported_mime" ||
+    diagnostic?.reason === "unexpected_mime"
+  )
     return "trustMimeMismatchReason";
   if (diagnostic?.reason === "unrecognized_image_format")
     return "trustUnrecognizedReason";

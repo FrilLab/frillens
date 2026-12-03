@@ -98,10 +98,22 @@ export function AssetDetailInfo({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className={unsafe ? "h-6 w-auto px-1 text-red-700 disabled:opacity-100 dark:text-red-400" : "size-6"}
+                className={
+                  unsafe
+                    ? "h-6 w-auto px-1 text-red-700 disabled:opacity-100 dark:text-red-400"
+                    : "size-6"
+                }
                 disabled={Boolean(blockedReason)}
-                tooltip={blockedReason ? `${msg("detailOpenBlocked")}: ${msg(blockedReason)}` : msg("detailOpenSource")}
-                aria-label={blockedReason ? msg("detailOpenBlocked") : msg("detailOpenSource")}
+                tooltip={
+                  blockedReason
+                    ? `${msg("detailOpenBlocked")}: ${msg(blockedReason)}`
+                    : msg("detailOpenSource")
+                }
+                aria-label={
+                  blockedReason
+                    ? msg("detailOpenBlocked")
+                    : msg("detailOpenSource")
+                }
                 onClick={openSource}
               >
                 {unsafe ? (

@@ -17,7 +17,10 @@ export function supportsImageActions(asset: Asset): boolean {
   );
 }
 
-export function originalTabBlockReason(asset: Asset, source: unknown): string | null {
+export function originalTabBlockReason(
+  asset: Asset,
+  source: unknown,
+): string | null {
   if (assetTrust(asset) === "unsafe") return trustReason(asset);
   if (asset.mediaStatus) return `media_${asset.mediaStatus}`;
   return httpUrl(source) ? null : "detailNoSourceUrl";
