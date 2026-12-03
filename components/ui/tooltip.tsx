@@ -17,6 +17,25 @@ export function Tooltip({
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
+    const target = anchor.current;
+    if (!target) return;
+    // Observe the real button's focus and pointer presence, without turning
+    // the surrounding span into another interactive control.
+    const show = () => setOpen(true);
+    const hide = () => setOpen(false);
+    target.addEventListener("pointerenter", show);
+    target.addEventListener("pointerleave", hide);
+    target.addEventListener("focusin", show);
+    target.addEventListener("focusout", hide);
+    return () => {
+      target.removeEventListener("pointerenter", show);
+      target.removeEventListener("pointerleave", hide);
+      target.removeEventListener("focusin", show);
+      target.removeEventListener("focusout", hide);
+    };
+  }, []);
+
+  useEffect(() => {
     const element = popover.current;
     const target = anchor.current;
     if (!open || !element || !target) return;
@@ -39,29 +58,22 @@ export function Tooltip({
     element.style.top = `${top}px`;
 
     const close = () => setOpen(false);
-    const escape = (event: KeyboardEvent) => {
+    const handleEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") close();
     };
     window.addEventListener("scroll", close, true);
     window.addEventListener("resize", close);
-    window.addEventListener("keydown", escape);
+    window.addEventListener("keydown", handleEscape);
     return () => {
       element.hidePopover();
       window.removeEventListener("scroll", close, true);
       window.removeEventListener("resize", close);
-      window.removeEventListener("keydown", escape);
+      window.removeEventListener("keydown", handleEscape);
     };
   }, [open]);
 
   return (
-    <span
-      ref={anchor}
-      className="inline-flex shrink-0"
-      onPointerEnter={() => setOpen(true)}
-      onPointerLeave={() => setOpen(false)}
-      onFocus={() => setOpen(true)}
-      onBlur={() => setOpen(false)}
-    >
+    <span ref={anchor} className="inline-flex shrink-0">
       {children}
       <span
         ref={popover}
