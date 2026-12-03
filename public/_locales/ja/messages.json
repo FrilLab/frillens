@@ -883,5 +883,8 @@
   },
   "detailDuration": {
     "message": "再生時間"
+  },
+  "trustMediaNativeConfirm": {
+    "message": "メディア全体は未検証です。Chromeが元のURLを直接ダウンロードし、Cookieやリダイレクトが使われる場合があります。続行しますか？"
   }
 }

@@ -883,5 +883,8 @@
   },
   "detailDuration": {
     "message": "Duration"
+  },
+  "trustMediaNativeConfirm": {
+    "message": "The full media file is not verified. Chrome will download the original URL directly; cookies or redirects may be used. Continue?"
   }
 }

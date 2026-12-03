@@ -3,6 +3,7 @@ import { httpUrl } from "../runtime/resource-bridge";
 import { assetTrust, diagnosticTrust } from "./asset-trust";
 import { prepareAssetExport } from "./export";
 import { imageFormat } from "./local";
+import { isMediaCategory } from "./media";
 import { googleLensSearchUrl } from "./metadata";
 import { SvgStageError } from "./svg/types";
 
@@ -17,7 +18,7 @@ export function supportsImageActions(asset: Asset): boolean {
 }
 
 export function originalTabUrl(asset: Asset, source: unknown): string | null {
-  return assetTrust(asset) === "unsafe"
+  return asset.mediaStatus || assetTrust(asset) === "unsafe"
     ? null
     : (httpUrl(source)?.href ?? null);
 }
@@ -52,9 +53,9 @@ export function allowQuickNativeFallback(
     !(
       error instanceof SvgStageError &&
       (diagnosticTrust(error.diagnostic) === "unsafe" ||
-        ["invalid_svg", "export_restricted", "size_limit_exceeded"].includes(
-          error.diagnostic.status,
-        ))
+        ["invalid_svg", "export_restricted"].includes(error.diagnostic.status) ||
+        (error.diagnostic.status === "size_limit_exceeded" &&
+          !isMediaCategory(asset.category)))
     )
   );
 }
