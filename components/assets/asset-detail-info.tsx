@@ -1,5 +1,5 @@
 import { Check, Copy, ExternalLink, Search } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { BinaryDetails } from "../../lib/assets/binary-inspection";
 import {
   type AssetSourceDetails,
@@ -9,10 +9,14 @@ import {
   formatMediaDuration,
 } from "../../lib/assets/metadata";
 import {
+  copyAssetImage,
   openLensTab,
   openOriginalTab,
   originalTabBlockReason,
+  supportsImageActions,
 } from "../../lib/assets/quick-actions";
+import { canReadAsset } from "../../lib/assets/resource";
+import type { SvgPipelineResult } from "../../lib/assets/svg/types";
 import { httpUrl } from "../../lib/runtime/resource-bridge";
 import type { Asset } from "../../types/asset";
 import { Button } from "../ui/button";
@@ -23,12 +27,19 @@ export function AssetDetailInfo({
   asset,
   source,
   binaryDetails,
+  read,
+  inspectSvg,
 }: {
   asset: Asset;
   source: AssetSourceDetails | null;
   binaryDetails?: BinaryDetails | null;
+  read: (asset: Asset) => Promise<Blob>;
+  inspectSvg: (asset: Asset) => Promise<SvgPipelineResult | null>;
 }) {
   const [copied, setCopied] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const copyOperation = useRef<AbortController | null>(null);
+  useEffect(() => () => copyOperation.current?.abort(), []);
   const [error, setError] = useState(false);
   const url = httpUrl(source?.url);
   const blockedReason = originalTabBlockReason(asset, url?.href);
@@ -71,14 +82,23 @@ export function AssetDetailInfo({
     },
   ].filter((row) => row.value);
 
-  async function copySource() {
-    if (!url) return;
+  async function copyImage() {
+    if (copyOperation.current || !canReadAsset(asset)) return;
+    const controller = new AbortController();
+    copyOperation.current = controller;
+    setCopying(true);
+    setCopied(false);
     try {
-      await navigator.clipboard.writeText(url.href);
-      setCopied(true);
-      setError(false);
+      await copyAssetImage(asset, read, inspectSvg, controller.signal);
+      if (!controller.signal.aborted) {
+        setCopied(true);
+        setError(false);
+      }
     } catch {
-      setError(true);
+      if (!controller.signal.aborted) setError(true);
+    } finally {
+      copyOperation.current = null;
+      if (!controller.signal.aborted) setCopying(false);
     }
   }
 
@@ -95,43 +115,44 @@ export function AssetDetailInfo({
       <div className="flex items-center justify-between gap-1">
         <span className="text-xs font-medium">{msg("detailSourceUrl")}</span>
         <div className="flex shrink-0 items-center gap-0.5">
+          {supportsImageActions(asset) && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-6"
+              disabled={copying || !canReadAsset(asset)}
+              title={msg("quickCopyImage")}
+              aria-label={msg("quickCopyImage")}
+              onClick={() => void copyImage()}
+            >
+              {copied ? (
+                <Check size={13} aria-hidden="true" />
+              ) : (
+                <Copy size={13} aria-hidden="true" />
+              )}
+            </Button>
+          )}
           {url && (
-            <>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-6"
-                title={msg("detailCopyUrl")}
-                aria-label={msg("detailCopyUrl")}
-                onClick={() => void copySource()}
-              >
-                {copied ? (
-                  <Check size={13} aria-hidden="true" />
-                ) : (
-                  <Copy size={13} aria-hidden="true" />
-                )}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-6"
-                disabled={Boolean(blockedReason)}
-                tooltip={
-                  blockedReason ? msg("detailBlocked") : msg("detailOpenSource")
-                }
-                dangerTooltip={Boolean(blockedReason)}
-                aria-label={
-                  blockedReason
-                    ? msg("detailOpenBlocked")
-                    : msg("detailOpenSource")
-                }
-                onClick={openSource}
-              >
-                <ExternalLink size={13} aria-hidden="true" />
-              </Button>
-            </>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-6"
+              disabled={Boolean(blockedReason)}
+              tooltip={
+                blockedReason ? msg("detailBlocked") : msg("detailOpenSource")
+              }
+              dangerTooltip={Boolean(blockedReason)}
+              aria-label={
+                blockedReason
+                  ? msg("detailOpenBlocked")
+                  : msg("detailOpenSource")
+              }
+              onClick={openSource}
+            >
+              <ExternalLink size={13} aria-hidden="true" />
+            </Button>
           )}
           {["image", "animation", "vector"].includes(asset.category) && (
             <Button

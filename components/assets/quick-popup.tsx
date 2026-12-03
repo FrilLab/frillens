@@ -1118,6 +1118,8 @@ export function QuickAssetExplorer({
                   key={selected.id}
                   asset={selected}
                    binaryDetails={binaryDetails}
+                   read={readAsset}
+                   inspectSvg={inspectSvg}
                   source={session.current?.sourceDetails(selected) ?? null}
                 />
 

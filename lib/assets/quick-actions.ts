@@ -122,3 +122,15 @@ export async function prepareClipboardImage(
     URL.revokeObjectURL(url);
   }
 }
+
+/** Retain the user gesture by passing a promised PNG directly to ClipboardItem. */
+export async function copyAssetImage(
+  asset: Asset,
+  read: Read,
+  inspectSvg: InspectSvg,
+  signal: AbortSignal,
+): Promise<void> {
+  const png = prepareClipboardImage(asset, read, inspectSvg, signal);
+  void png.catch(() => {});
+  await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+}
