@@ -11,7 +11,14 @@ import {
 import { SvgStageError } from "./svg/types";
 
 export function canPreviewNative(asset: Asset): boolean {
-  if (extendedFormat(asset.format)) return false;
+  if (
+    extendedFormat(asset.format) ||
+    asset.category === "model" ||
+    asset.category === "font" ||
+    asset.format === "ktx2" ||
+    asset.format === "hdr"
+  )
+    return false;
   const { width, height } = asset.dimensions ?? { width: 0, height: 0 };
   return (
     (asset.status !== "size_limit_exceeded" ||

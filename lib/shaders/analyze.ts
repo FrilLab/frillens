@@ -353,8 +353,20 @@ function analyzeWgsl(
     ]
       .filter(Boolean)
       .join(" ");
+    const resource = /^sampler(?:_comparison)?$/.test(type)
+      ? "sampler"
+      : type.startsWith("texture_storage_")
+        ? "storageTexture"
+        : type.startsWith("texture_")
+          ? "texture"
+          : /^storage(?:,|$)/.test(space ?? "")
+            ? "storageBuffer"
+            : space === "uniform"
+              ? "uniformBuffer"
+              : undefined;
     uniforms.push({
       kind: "binding",
+      ...(resource ? { resource } : {}),
       type,
       name,
       ...(bindingStr ? { binding: bindingStr } : {}),
@@ -369,6 +381,20 @@ function analyzeWgsl(
       type: "struct",
       name: m[1] ?? "",
     });
+  }
+
+  const interfacePattern =
+    /@(?:location|builtin)\s*\(\s*([a-zA-Z_][a-zA-Z0-9_]*|\d+)\s*\)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*([a-zA-Z_][a-zA-Z0-9_]*(?:<[^>\r\n]{1,48}>)?)/g;
+  for (const match of stripped.matchAll(interfacePattern)) {
+    if (uniforms.length >= 60) break;
+    const [, location, name, type] = match;
+    if (location && name && type)
+      uniforms.push({
+        kind: "interface",
+        name,
+        type,
+        binding: match[0].slice(0, match[0].indexOf(")") + 1),
+      });
   }
 
   for (const m of wgslFunctions(stripped)) {
@@ -388,7 +414,15 @@ function workgroupDeclarations(
       ? /@workgroup_size\s*\(([^()]{1,96})\)/g
       : /\blayout\s*\(([^()]{1,160})\)\s*in\s*;/g;
   const groups = new Set<string>();
-  for (const match of code.matchAll(pattern)) {
+  const regions =
+    language === "wgsl"
+      ? [...wgslFunctions(code)].flatMap((entry) =>
+          /@compute\b/.test(entry[1] ?? "") ? [entry[1] ?? ""] : [],
+        )
+      : [code];
+  for (const match of regions.flatMap((region) => [
+    ...region.matchAll(pattern),
+  ])) {
     const declaration = match[1];
     if (
       !declaration ||

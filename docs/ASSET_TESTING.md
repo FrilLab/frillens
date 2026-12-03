@@ -208,3 +208,39 @@ Sample Phase 2 run on Apple Silicon macOS with Playwright Chromium. Each time in
 | Textured, animated GLB first pixels | — | 1,082 ms in the DevTools harness, including UI settling |
 
 The bundled core WASM is 198,325 bytes. The unpacked extension is about 4.90 MB and the ZIP is 1,658,384 bytes. Core WASM initialization took 15.3 ms, cold Worker media validation took 49.5 ms, and cancellation took 0.6 ms. A separate run wrote the 250 MiB ZIP in 1,200 ms. Disk and browser cache state can affect those figures. The app's 1 MiB slices, parser state, and session reservations describe active input budgets. Peak browser process and GPU memory were not measured.
+
+## Phase 3 integration and release checks
+
+Run `pnpm test:processing --phase3 --benchmark` for the actual packaged Worker, bounded MP3, a 100 MiB HTTP GLB and same-origin byte ranges, and transactional files. The GLB test reads through a real browser page and sends those exact samples to the packaged extension Worker. It rejects a changed precondition and verifies metadata-only coverage. `unzip -t` independently checks archives up to 512 MiB of input, plus an archive containing independently streamed 50 and 100 MiB MP4 entries. The latter test verifies both entry SHA-256 digests against the originals and checks rollback after a truncated second entry. The browsers use private test storage as the file destination.
+
+Desktop `pnpm test:e2e` renders the original animated fixture, a 24 MiB local GLB with physical material extensions, and a Meshopt fixture whose degenerate fallback cannot produce visible triangles. It opens an external glTF using recorded BIN and texture responses, previews a variable WOFF2 in the isolated font document, confirms original download, and checks observed buffer calls and instrument cleanup. Renderer and source test assets are synthesized locally.
+
+### Native Side Panel picker acceptance
+
+1. Generate the playable fixtures with `pnpm test:processing --phase3`. Run `pnpm fixture`, load the build in regular Chrome, and visit `http://127.0.0.1:4178/large-media.html`.
+2. Open the docked FrilLens Side Panel, activate Quick Mode, and select the 50 MiB file. Choose **Save structure-checked file**. Confirm the system dialog opens on the click, save to a temporary directory, and compare SHA-256 with `.output/processing-fixtures/50-mib.mp4`.
+3. Select both videos and choose **Download (ZIP)**. Verify one ZIP with both entries using `unzip -t` and compare the extracted hashes. Repeat and cancel the dialog. Confirm no completion message appears.
+4. Repeat with an existing throwaway destination. Cancel or navigate to another origin during transfer, then confirm the prior file remains intact. Repeat with tab switching and closing the Side Panel. Exercise denied write access, disk-full or write failure in a disposable directory, and browser shutdown when practical. The application handles create, write, and commit failures separately from content validity.
+5. Repeat ordinary image, SVG, and 24 MiB video exports. Check both themes, keyboard navigation, and en/ko/ja. Separately exercise the trusted toolbar and host permission dialogs.
+
+### Comparable local benchmark sample
+
+The baseline is the merged Phase 2 main commit. Values below are individual local measurements with Playwright Chromium on Apple Silicon. File times include the test file write and commit, and transfer includes loopback HTTP.
+
+| Workload | Phase 2 | Phase 3 |
+| --- | ---: | ---: |
+| Warm 24 MiB MP4 Worker validation | 18.6 ms | 14.0 ms |
+| 100 MiB MP4, sequential | 379 ms | 366 ms |
+| 500 MiB MP4, sequential | 1,012 ms | 1,102 ms |
+| 50 MiB exact-byte file save | 287 ms | 337 ms |
+| 20 PNG metadata jobs | 4.7 ms | 6.9 ms |
+| 100 MiB website GLB | no range path | 1,772 bytes transferred for layout and JSON |
+| 512 MiB input to file-backed ZIP | above cap | 1,090 ms |
+| Two streamed MP4s to one file-backed ZIP | no streamed entries | 1,063 ms |
+| Extension ZIP | 1,658,559 B | 1,794,355 B |
+| Core WASM | 198,325 B | 514,737 B |
+
+The observed cancellation round trip was 0.2 ms. CDP sampled approximately 9.37 MB of main-page JavaScript heap before the run and 5.12 MB after it. The separately initialized WASM benchmark instance started with 1.25 MB of linear memory. These are samples of specific contexts, with no inference about peak browser memory, GPU memory, or Worker heap. Keep the full evidence in `.output/processing-chromium.json` and `.output/chromium-evidence.json`.
+
+
+The public-site smoke harness inspected the existing W3Schools SVG examples in desktop Chromium. Native preview and recorded-body safe export were available. The harness did not confirm completion of the direct original downloads in this run. Public formats and host permission behavior depend on the current site and browser state.

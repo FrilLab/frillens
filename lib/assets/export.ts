@@ -1,4 +1,5 @@
 import type { Asset } from "../../types/asset";
+import { assetWorker } from "../workers/client";
 import { classifyAssetMimeType } from "./classify";
 import { isWithinRasterBounds, parseRasterDimensions } from "./dimensions";
 import { extendedFormat } from "./extended-formats";
@@ -55,12 +56,26 @@ export async function assertExportable(blob: Blob): Promise<void> {
   }
   const model = modelFormat(blob.type);
   if (model) {
-    inspectModel(new Uint8Array(await blob.arrayBuffer()), model);
+    if (typeof Worker === "undefined")
+      inspectModel(new Uint8Array(await blob.arrayBuffer()), model);
+    else
+      await assetWorker.run({
+        operation: "model.inspect",
+        blob,
+        format: model,
+      });
     return;
   }
   const texture = textureFormat(blob.type);
   if (texture) {
-    inspectTexture(new Uint8Array(await blob.arrayBuffer()), texture);
+    if (typeof Worker === "undefined")
+      inspectTexture(new Uint8Array(await blob.arrayBuffer()), texture);
+    else
+      await assetWorker.run({
+        operation: "texture.inspect",
+        blob,
+        format: texture,
+      });
     return;
   }
   const format = imageFormat(blob.type);
