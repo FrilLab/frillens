@@ -91,6 +91,16 @@ export function googleLensSearchUrl(source: string | null): string | null {
   return url.href;
 }
 
+export function formatMediaDuration(seconds: number): string {
+  const whole = Math.floor(seconds);
+  const hours = Math.floor(whole / 3600);
+  const minutes = Math.floor((whole % 3600) / 60);
+  const remainder = String(whole % 60).padStart(2, "0");
+  return hours
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${remainder}`
+    : `${minutes}:${remainder}`;
+}
+
 export function assetMetadata(asset: Asset, dimensions?: string) {
   const format = asset.format === "unknown" ? "—" : asset.format.toUpperCase();
   const pixels =
@@ -100,5 +110,8 @@ export function assetMetadata(asset: Asset, dimensions?: string) {
       : "");
   const size = displayAssetSize(asset);
   const bytes = size === null ? "—" : formatAssetBytes(size);
+  if (asset.category === "audio") {
+    return `${format} · ${asset.duration ? formatMediaDuration(asset.duration) : "—"} · ${bytes}`;
+  }
   return `${format} · ${pixels ? `${pixels} px` : "—"} · ${bytes}`;
 }

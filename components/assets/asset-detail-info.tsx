@@ -5,6 +5,7 @@ import {
   aspectRatio,
   displayAssetSize,
   formatAssetBytes,
+  formatMediaDuration,
 } from "../../lib/assets/metadata";
 import {
   openLensTab,
@@ -39,6 +40,10 @@ export function AssetDetailInfo({
     { label: "detailMime", value: source?.mime },
     { label: "detailHttpStatus", value: source?.httpStatus?.toString() },
     { label: "detailAspectRatio", value: ratio },
+    {
+      label: "detailDuration",
+      value: asset.duration ? formatMediaDuration(asset.duration) : null,
+    },
     {
       label: "detailSource",
       value: asset.sources.map((item) => msg(`source_${item}`)).join(" · "),

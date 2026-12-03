@@ -877,5 +877,11 @@
   },
   "quickSanitizedConfirm": {
     "message": "원본 SVG에 제한된 요소가 있습니다. 정제된 버전을 다운로드할까요?"
+  },
+  "filterAudio": {
+    "message": "오디오"
+  },
+  "detailDuration": {
+    "message": "재생 시간"
   }
 }

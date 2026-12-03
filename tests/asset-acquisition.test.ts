@@ -275,6 +275,44 @@ describe("asset acquisition and independent export", () => {
     );
   });
 
+  it("detects audio separately and preserves bounded PCM WAV bytes", async () => {
+    const snapshot = parseDomSnapshot({
+      urls: [],
+      media: [
+        { url: "https://example.test/song.mp3", category: "audio", duration: 12 },
+        { url: "https://example.test/movie.mov", category: "video" },
+      ],
+    });
+    expect(snapshot.media).toMatchObject([
+      { format: "mp3", category: "audio", duration: 12 },
+      { format: "mov", category: "video" },
+    ]);
+    const bytes = new Uint8Array(46);
+    const view = new DataView(bytes.buffer);
+    for (const [offset, value] of [
+      [0, "RIFF"],
+      [8, "WAVE"],
+      [12, "fmt "],
+      [36, "data"],
+    ] as const) {
+      bytes.set(new TextEncoder().encode(value), offset);
+    }
+    view.setUint32(4, 38, true);
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, 8000, true);
+    view.setUint32(28, 16000, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    view.setUint32(40, 2, true);
+    const blob = validateMediaBytes(bytes, "wav");
+    expect(blob.type).toBe("audio/wav");
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(bytes);
+    expect(() => validateMediaBytes(bytes.slice(0, -1), "wav")).toThrow();
+    expect(() => validateMediaBytes(bytes, "mp3")).toThrow();
+  });
+
   it("preserves original WebM and MP4 bytes and rejects partial or oversized media", async () => {
     for (const format of ["mp4", "webm"] as const) {
       const bytes = Uint8Array.from(

@@ -34,7 +34,7 @@ export function exportName(asset: Asset, blob: Blob): string {
   if (!format || asset.format === format) return asset.name;
   if (format === "png" && /\.apng$/i.test(asset.name)) return asset.name;
   const stem = asset.name.replace(
-    /\.(?:png|apng|jpe?g|webp|avif|gif|svg|bmp|ico|ktx2|hdr|glb|gltf|mp4|webm|mov|unknown)$/i,
+    /\.(?:png|apng|jpe?g|webp|avif|gif|svg|bmp|ico|ktx2|hdr|glb|gltf|mp4|webm|mov|mp3|wav|m4a|ogg|opus|flac|unknown)$/i,
     "",
   );
   return `${stem}.${format === "jpeg" ? "jpg" : format}`;

@@ -7,6 +7,10 @@ export function diagnosticTrust(
   diagnostic: SvgDiagnostic | undefined,
 ): AssetTrust {
   if (!diagnostic) return "unverified";
+  // An incomplete or unsupported media container is not evidence of malice.
+  if (diagnostic.reason === "unsupported_or_incomplete_media_container") {
+    return "unverified";
+  }
   if (
     diagnostic.stage === "sanitization" ||
     diagnostic.stage === "security_validation" ||
@@ -45,9 +49,10 @@ export function trustReason(asset: Asset): string {
   const diagnostic = asset.diagnostic;
   if (diagnostic?.stage === "sanitization") return "trustSanitizedReason";
   if (assetTrust(asset) === "unsafe") return "trustUnsafeReason";
+  if (asset.mediaStatus) return `media_${asset.mediaStatus}`;
   if (asset.format === "unknown") return "trustUnknownReason";
   if (asset.status === "size_limit_exceeded") return "trustLimitReason";
-  if (diagnostic || asset.status === "source_unavailable") {
+  if (diagnostic || asset.status === "source_unavailable" || asset.readable === false) {
     return "trustUnavailableReason";
   }
   return "trustPendingReason";

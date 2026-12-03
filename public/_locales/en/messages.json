@@ -877,5 +877,11 @@
   },
   "quickSanitizedConfirm": {
     "message": "The original SVG contains restricted features. Download the sanitized version instead?"
+  },
+  "filterAudio": {
+    "message": "Audio"
+  },
+  "detailDuration": {
+    "message": "Duration"
   }
 }

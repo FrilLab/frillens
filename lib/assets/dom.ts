@@ -755,30 +755,26 @@ function parseDomMedia(value: unknown): DomMedia[] {
       typeof type === "string" && type.length <= 128
         ? classifyAssetMimeType(type)
         : null;
+    const extension = path.split(".").pop() ?? "";
+    const formats: Record<string, AssetFormat> = {
+      mp3: "mp3",
+      wav: "wav",
+      m4a: "m4a",
+      ogg: "ogg",
+      opus: "ogg",
+      flac: "flac",
+      mp4: "mp4",
+      webm: "webm",
+      mov: "mov",
+      m3u8: "hls",
+      mpd: "dash",
+    };
     const format =
-      (classification?.category === "video" || classification?.category === "audio")
+      classification?.category === "video" ||
+      classification?.category === "audio"
         ? classification.format
-        : path.endsWith(".mp3")
-          ? "mp3"
-          : path.endsWith(".wav")
-            ? "wav"
-            : path.endsWith(".m4a")
-              ? "m4a"
-              : /\.(?:ogg|opus)$/.test(path)
-                ? "ogg"
-                : path.endsWith(".flac")
-                  ? "flac"
-                  : path.endsWith(".mp4")
-          ? "mp4"
-          : path.endsWith(".webm")
-            ? "webm"
-            : path.endsWith(".mov")
-              ? "mov"
-              : path.endsWith(".m3u8")
-                ? "hls"
-                : path.endsWith(".mpd")
-                  ? "dash"
-                  : "unknown";
+        : (Object.hasOwn(formats, extension) ? formats[extension] : undefined) ??
+          "unknown";
     const mediaStatus =
       status === "protected"
         ? "protected"
