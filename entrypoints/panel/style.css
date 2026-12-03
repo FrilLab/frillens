@@ -47,3 +47,25 @@ body {
   background: var(--background);
   color: var(--foreground);
 }
+
+[data-preview-background="checkerboard"] {
+  --asset-preview-background:
+    conic-gradient(#e5e7eb 25%, #d1d5db 0 50%, #e5e7eb 0 75%, #d1d5db 0) 0 0 /
+    16px 16px;
+}
+
+[data-preview-background="white"] {
+  --asset-preview-background: #ffffff;
+}
+
+[data-preview-background="gray"] {
+  --asset-preview-background: #262626;
+}
+
+[data-preview-background="black"] {
+  --asset-preview-background: #000000;
+}
+
+.asset-preview-background {
+  background: var(--asset-preview-background, #a3a3a3);
+}

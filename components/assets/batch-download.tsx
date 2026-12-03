@@ -7,6 +7,10 @@ import {
 } from "../../lib/assets/batch";
 import { assertExportable, saveBlobUrl } from "../../lib/assets/export";
 import { selectedAssetBytes } from "../../lib/assets/metadata";
+import {
+  PREVIEW_BACKGROUNDS,
+  type PreviewBackground,
+} from "../../lib/assets/preview-background";
 import type { SvgPipelineResult } from "../../lib/assets/svg/types";
 import { MAX_BATCH_FILES } from "../../lib/assets/zip";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
@@ -21,6 +25,8 @@ interface Props {
   read: (asset: Asset) => Promise<Blob>;
   inspectSvg?: (asset: Asset) => Promise<SvgPipelineResult | null>;
   compact?: boolean;
+  previewBackground: PreviewBackground;
+  onPreviewBackgroundChange: (color: PreviewBackground) => void;
 }
 
 const msg = (key: string, values?: string[]) =>
@@ -33,6 +39,8 @@ export function BatchDownload({
   read,
   inspectSvg,
   compact = false,
+  previewBackground,
+  onPreviewBackgroundChange,
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -132,7 +140,7 @@ export function BatchDownload({
 
   return (
     <div className="space-y-1 border-b border-border pb-2">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <label
           className="mr-auto flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted"
           title={msg("batchLimit")}
@@ -160,6 +168,22 @@ export function BatchDownload({
             {msg("cancelBatch")}
           </Button>
         )}
+        <fieldset
+          aria-label={msg("previewBackground")}
+          className="flex min-w-0 shrink-0 items-center gap-1"
+        >
+          {PREVIEW_BACKGROUNDS.map(({ value, label }) => (
+            <button
+              key={value}
+              type="button"
+              aria-label={msg(label)}
+              aria-pressed={previewBackground === value}
+              data-preview-background={value}
+              className="asset-preview-background size-5 shrink-0 rounded-sm border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:ring-2 aria-pressed:ring-ring"
+              onClick={() => onPreviewBackgroundChange(value)}
+            />
+          ))}
+        </fieldset>
         <Button
           type="button"
           size="sm"

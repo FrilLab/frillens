@@ -745,5 +745,20 @@
   },
   "spriteSymbols": {
     "message": "シンボル"
+  },
+  "previewBackground": {
+    "message": "プレビューの背景色"
+  },
+  "previewCheckerboard": {
+    "message": "市松模様"
+  },
+  "previewWhite": {
+    "message": "白"
+  },
+  "previewGray": {
+    "message": "濃いグレー"
+  },
+  "previewBlack": {
+    "message": "黒"
   }
 }

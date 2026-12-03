@@ -17,7 +17,7 @@ export function VideoPreview({
       disablePictureInPicture
       playsInline
       preload="metadata"
-      className="max-h-80 w-full rounded-sm bg-accent object-contain"
+      className="asset-preview-background max-h-80 w-full rounded-sm object-contain"
       onLoadedMetadata={({ currentTarget: video }) => {
         if (
           Number.isFinite(video.duration) &&

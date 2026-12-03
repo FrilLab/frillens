@@ -155,14 +155,17 @@ export function AssetThumbnail({
   asset,
   read,
   onDimensions,
+  fallbackSource,
 }: {
   asset: Asset;
   read: (asset: Asset) => Promise<Blob>;
   onDimensions?: DimensionsReporter | undefined;
+  fallbackSource?: string | null | undefined;
 }) {
   const ref = useRef<HTMLSpanElement | null>(null);
   const [src, setSrc] = useState("");
   const [failed, setFailed] = useState("");
+  const [failedFallback, setFailedFallback] = useState<string | null>(null);
   const readable = canReadAsset(asset);
   const id = asset.id;
   const latest = useRef(asset);
@@ -218,10 +221,28 @@ export function AssetThumbnail({
   return (
     <span
       ref={ref}
-      className={`flex aspect-[3/2] w-full items-center justify-center overflow-hidden rounded-sm ${asset.format === "svg" ? "bg-[#a3a3a3]" : "bg-accent"}`}
+      className="asset-preview-background flex aspect-[3/2] w-full items-center justify-center overflow-hidden rounded-sm"
     >
       {src ? (
-        <img src={src} alt="" className="h-full w-full object-contain" />
+        <img
+          src={src}
+          alt=""
+          className="h-full w-full object-contain"
+          onError={() => {
+            setSrc("");
+            setFailed("statusRenderingFailed");
+          }}
+        />
+      ) : failed && fallbackSource && failedFallback !== fallbackSource ? (
+        <img
+          src={fallbackSource}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          className="h-full w-full object-contain"
+          onError={() => setFailedFallback(fallbackSource)}
+        />
       ) : (
         <span className="flex flex-col items-center gap-1 p-1 text-center text-[10px] text-muted">
           <ImageIcon size={18} aria-hidden="true" />
@@ -238,26 +259,27 @@ export function QuickAssetThumbnail({
   read,
   source,
   onDimensions,
+  preferValidated = false,
 }: {
   asset: Asset;
   read: (asset: Asset) => Promise<Blob>;
   source: string | null;
   onDimensions?: DimensionsReporter | undefined;
+  preferValidated?: boolean;
 }) {
   const [failedSource, setFailedSource] = useState<string | null>(null);
-  if (
-    !source ||
-    failedSource === source ||
-    (asset.format === "svg" && canReadAsset(asset))
-  ) {
+  if (!source || failedSource === source || preferValidated) {
     return (
-      <AssetThumbnail asset={asset} read={read} onDimensions={onDimensions} />
+      <AssetThumbnail
+        asset={asset}
+        read={read}
+        onDimensions={onDimensions}
+        fallbackSource={failedSource === source ? null : source}
+      />
     );
   }
   return (
-    <span
-      className={`flex aspect-[3/2] w-full items-center justify-center overflow-hidden rounded-sm ${asset.format === "svg" ? "bg-[#a3a3a3]" : "bg-accent"}`}
-    >
+    <span className="asset-preview-background flex aspect-[3/2] w-full items-center justify-center overflow-hidden rounded-sm">
       <img
         src={source}
         alt=""

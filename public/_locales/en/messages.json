@@ -745,5 +745,20 @@
   },
   "spriteSymbols": {
     "message": "symbols"
+  },
+  "previewBackground": {
+    "message": "Preview background color"
+  },
+  "previewCheckerboard": {
+    "message": "Checkerboard"
+  },
+  "previewWhite": {
+    "message": "White"
+  },
+  "previewGray": {
+    "message": "Dark gray"
+  },
+  "previewBlack": {
+    "message": "Black"
   }
 }

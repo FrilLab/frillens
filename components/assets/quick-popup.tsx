@@ -22,6 +22,7 @@ import {
   type PopupInspectionState,
   type PopupSession,
 } from "../../lib/assets/popup";
+import type { PreviewBackground } from "../../lib/assets/preview-background";
 import {
   detectionKey,
   detectionOrigin,
@@ -109,6 +110,8 @@ export function QuickAssetExplorer({
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const selected = state.assets.find((asset) => asset.id === selectedId);
   const [batchIds, setBatchIds] = useState<number[]>([]);
+  const [previewBackground, setPreviewBackground] =
+    useState<PreviewBackground>("checkerboard");
   const [preview, setPreview] = useState<string | null>(null);
   const [svgCode, setSvgCode] = useState("");
   const sprite = useMemo(() => inspectSvgSprite(svgCode), [svgCode]);
@@ -331,12 +334,9 @@ export function QuickAssetExplorer({
 
   const readThumbnail = useCallback(
     (asset: Asset) =>
-      asset.sources.includes("dom") || asset.sources.includes("background")
-        ? asset.sources.includes("data") || asset.sources.includes("blob")
-          ? readAsset(asset)
-          : Promise.reject(new Error("unavailable"))
-        : readAsset(asset),
-    [readAsset],
+      session.current?.readThumbnail(asset) ??
+      Promise.reject(new Error("unavailable")),
+    [],
   );
 
   const reportDimensions = useCallback(
@@ -618,6 +618,7 @@ export function QuickAssetExplorer({
 
   return (
     <main
+      data-preview-background={previewBackground}
       className={`p-3 ${selected ? "flex flex-col gap-2.5 overflow-hidden" : "space-y-2.5 overflow-y-auto"} ${expanded ? `w-full min-w-0 ${selected ? "h-dvh" : ""}` : `w-[400px] max-h-[580px] ${selected ? "h-[580px]" : ""}`}`}
     >
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border pb-2">
@@ -796,6 +797,8 @@ export function QuickAssetExplorer({
                 onSelect={setBatchIds}
                 read={readAsset}
                 inspectSvg={inspectSvg}
+                previewBackground={previewBackground}
+                onPreviewBackgroundChange={setPreviewBackground}
                 compact
               />
             )}
@@ -844,6 +847,9 @@ export function QuickAssetExplorer({
                         <QuickAssetThumbnail
                           asset={asset}
                           read={readThumbnail}
+                          preferValidated={
+                            session.current?.hasCachedSvg(asset) ?? false
+                          }
                           onDimensions={reportDimensions}
                           source={
                             enabled
@@ -970,7 +976,7 @@ export function QuickAssetExplorer({
                         src={displayPreview}
                         referrerPolicy="no-referrer"
                         alt={msg("previewTitle")}
-                        className={`max-h-36 w-full rounded-sm object-contain ${selected.format === "svg" ? "bg-[#a3a3a3]" : "bg-accent"}`}
+                        className="max-h-36 w-full rounded-sm object-contain asset-preview-background"
                         onLoad={(event) => {
                           const img = event.currentTarget;
                           if (

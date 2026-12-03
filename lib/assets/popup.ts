@@ -61,6 +61,8 @@ export interface PopupSession {
   clear: () => void;
   dispose: () => void;
   read: (asset: Asset) => Promise<Blob>;
+  readThumbnail: (asset: Asset) => Promise<Blob>;
+  hasCachedSvg: (asset: Asset) => boolean;
   inspectSvg: (asset: Asset) => Promise<SvgPipelineResult | null>;
   getTabHost: (
     expectedTabId?: number,
@@ -868,6 +870,32 @@ export function createPopupSession(
     return blob;
   }
 
+  function hasCachedSvg(asset: Asset): boolean {
+    return (
+      Boolean(activeOrigin) &&
+      assets.has(asset.id) &&
+      readCache.has(asset.id) &&
+      svgPipelines.has(asset.id)
+    );
+  }
+
+  async function readThumbnail(asset: Asset): Promise<Blob> {
+    const current = assets.get(asset.id);
+    if (!current || !activeOrigin) throw new Error("unavailable");
+    // DOM/CSS HTTP thumbnails must not trigger an additional body fetch.
+    // Reuse validated bytes already acquired by an explicit detail read.
+    if (
+      (current.sources.includes("dom") ||
+        current.sources.includes("background")) &&
+      !current.sources.includes("data") &&
+      !current.sources.includes("blob") &&
+      !readCache.has(current.id)
+    ) {
+      throw new Error("unavailable");
+    }
+    return read(current);
+  }
+
   async function inspectSvg(asset: Asset): Promise<SvgPipelineResult | null> {
     const cached = svgPipelines.get(asset.id);
     if (cached) return cached;
@@ -952,6 +980,8 @@ export function createPopupSession(
     clear,
     dispose,
     read,
+    readThumbnail,
+    hasCachedSvg,
     inspectSvg,
     getTabHost,
     permissionOrigin: (asset) =>

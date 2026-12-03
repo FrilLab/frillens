@@ -10,7 +10,7 @@ export function SvgSpritePreview({ sprite }: { sprite: SvgSprite }) {
 
   return (
     <div className="space-y-1">
-      <div className="max-h-80 overflow-auto rounded-sm bg-[#a3a3a3]">
+      <div className="asset-preview-background max-h-80 overflow-auto rounded-sm">
         {grid ? (
           <img
             alt={msg("previewTitle")}
