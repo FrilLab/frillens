@@ -23,7 +23,11 @@ describe("tab-scoped detection intent", () => {
       },
       storage: {
         session: {
-          get: vi.fn(async (key: string) => ({ [key]: storage.get(key) })),
+          get: vi.fn(async (key: string | null) =>
+            key === null
+              ? Object.fromEntries(storage)
+              : { [key]: storage.get(key) },
+          ),
           set: vi.fn(async (values: Record<string, unknown>) => {
             for (const [key, value] of Object.entries(values)) {
               storage.set(key, value);
@@ -102,6 +106,34 @@ describe("tab-scoped detection intent", () => {
     expect(inject).toHaveBeenLastCalledWith(
       expect.objectContaining({ args: ["stop", "https://example.test"] }),
     );
+  });
+
+  it("rejects stale origin activation and rechecks after injection", async () => {
+    const controller = createQuickDetectionController();
+    expect(await controller.request(1, "start", "https://other.test")).toBe(
+      false,
+    );
+    expect(inject).not.toHaveBeenCalled();
+    inject.mockImplementationOnce(async () => {
+      tabs.set(1, { url: "https://other.test/", active: true });
+      return [{ result: true }];
+    });
+    expect(await controller.request(1, "start", "https://example.test")).toBe(
+      false,
+    );
+    expect(storage.has(detectionKey(1))).toBe(false);
+    expect(inject).toHaveBeenLastCalledWith(
+      expect.objectContaining({ args: ["stop", "https://example.test"] }),
+    );
+  });
+
+  it("clears inaccessible intent after permission removal without an open view", async () => {
+    const controller = createQuickDetectionController();
+    await controller.request(1, "start");
+    tabs.set(1, { active: true });
+    await controller.permissionsRemoved();
+    expect(storage.has(detectionKey(1))).toBe(false);
+    expect(storage.has(detectionKey(2))).toBe(false);
   });
 
   it("clears intent on a failed grant and tab removal", async () => {

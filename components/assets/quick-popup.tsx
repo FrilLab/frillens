@@ -24,12 +24,18 @@ import {
 } from "../../lib/assets/popup";
 import {
   detectionKey,
+  detectionOrigin,
   requestQuickDetection,
 } from "../../lib/assets/quick-detection";
 import { canReadAsset } from "../../lib/assets/resource";
 import { SVG_BUDGETS } from "../../lib/assets/svg/types";
 import { MAX_BATCH_FILES } from "../../lib/assets/zip";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
+import {
+  authorizeQuickTab,
+  type QuickTabAccess,
+  quickTabAccess,
+} from "../../lib/runtime/quick-access";
 import { createTrackedTimers } from "../../lib/runtime/session";
 import {
   devtoolsShortcut,
@@ -89,6 +95,8 @@ export function QuickAssetExplorer({
   const [busy, setBusy] = useState(false);
   const [enabled, setEnabled] = useState(false);
   const [controlBusy, setControlBusy] = useState(true);
+  const [tabAccess, setTabAccess] = useState<QuickTabAccess>("unsupported");
+  const [activationError, setActivationError] = useState("");
   const [shortcut, setShortcut] = useState<string | null>(null);
   const [sidePanelError, setSidePanelError] = useState(false);
   const [reloadBusy, setReloadBusy] = useState(false);
@@ -121,6 +129,8 @@ export function QuickAssetExplorer({
   const scanRevision = useRef(0);
   const controlRevision = useRef(0);
   const tabIdRef = useRef<number | null>(null);
+  const tabOriginRef = useRef<string | null>(null);
+  const activationPending = useRef(false);
   const windowIdRef = useRef<number | null>(null);
   const timersRef = useRef(createTrackedTimers());
   const urlsRef = useRef(new ObjectUrlRegistry());
@@ -186,6 +196,7 @@ export function QuickAssetExplorer({
       setControlBusy(true);
       setBusy(true);
       setSidePanelError(false);
+      setActivationError("");
       instance.clear();
       try {
         const [tab] = await chrome.tabs.query({
@@ -195,6 +206,8 @@ export function QuickAssetExplorer({
         if (disposed || current !== controlRevision.current) return;
         tabIdRef.current = tab?.id ?? null;
         windowIdRef.current = tab?.windowId ?? null;
+        tabOriginRef.current = detectionOrigin(tab?.url);
+        setTabAccess(quickTabAccess(tab));
         const host = await instance.getTabHost(tab?.id);
         if (disposed || current !== controlRevision.current) return;
         const active =
@@ -269,6 +282,16 @@ export function QuickAssetExplorer({
     function permissionsRemoved() {
       if (!disposed && tabIdRef.current !== null) void sync();
     }
+    function permissionsAdded() {
+      if (
+        !disposed &&
+        !activationPending.current &&
+        tabOriginRef.current === null
+      ) {
+        void sync();
+      }
+    }
+    chrome.permissions?.onAdded?.addListener(permissionsAdded);
     chrome.permissions?.onRemoved?.addListener(permissionsRemoved);
     chrome.tabs.onUpdated.addListener(updated);
     chrome.tabs.onActivated.addListener(activated);
@@ -281,6 +304,7 @@ export function QuickAssetExplorer({
       stopDownloadWatch.current?.();
       controlRevision.current += 1;
       scanRevision.current += 1;
+      chrome.permissions?.onAdded?.removeListener(permissionsAdded);
       chrome.permissions?.onRemoved?.removeListener(permissionsRemoved);
       chrome.tabs.onUpdated.removeListener(updated);
       chrome.tabs.onActivated.removeListener(activated);
@@ -353,11 +377,20 @@ export function QuickAssetExplorer({
   async function toggleDetection(next: boolean) {
     const instance = session.current;
     const tabId = tabIdRef.current;
-    if (!instance || tabId === null) return;
+    const windowId = windowIdRef.current;
+    if (
+      !instance ||
+      tabId === null ||
+      windowId === null ||
+      activationPending.current
+    ) {
+      return;
+    }
     const control = ++controlRevision.current;
     const scan = ++scanRevision.current;
     setControlBusy(true);
     setBusy(next);
+    setActivationError("");
     if (!next) {
       setEnabled(false);
       resetPreview();
@@ -365,17 +398,54 @@ export function QuickAssetExplorer({
       instance.clear();
     }
     try {
+      let origin: string | undefined;
+      if (next) {
+        activationPending.current = true;
+        const access = await authorizeQuickTab(
+          tabId,
+          windowId,
+          tabAccess,
+          tabOriginRef.current,
+          () =>
+            control === controlRevision.current && session.current === instance,
+        ).finally(() => {
+          activationPending.current = false;
+        });
+        if (control !== controlRevision.current) return;
+        if (access.status !== "ready") {
+          if (access.status !== "stale") {
+            setActivationError(
+              access.status === "denied"
+                ? "popupHostPermissionDenied"
+                : "popupScanFailed",
+            );
+          }
+          return;
+        }
+        origin = access.origin;
+        tabOriginRef.current = origin;
+        setTabAccess("available");
+        const host = await instance.getTabHost(tabId);
+        if (control !== controlRevision.current) return;
+        if (!host.supported) {
+          setActivationError("popupScanFailed");
+          return;
+        }
+      }
       const active = await requestQuickDetection(
         tabId,
         next ? "start" : "stop",
+        origin,
       );
       if (control !== controlRevision.current) return;
       setEnabled(active);
       setControlBusy(false);
       if (active) await instance.inspect(true, tabId);
+      else if (next) setActivationError("popupScanFailed");
     } catch {
       if (control === controlRevision.current) {
         setEnabled(false);
+        setActivationError("popupScanFailed");
         instance.clear();
       }
     } finally {
@@ -614,7 +684,7 @@ export function QuickAssetExplorer({
           <Switch
             aria-label={msg("popupDetection")}
             checked={enabled}
-            disabled={controlBusy || !state.supported}
+            disabled={controlBusy || tabAccess === "unsupported"}
             onCheckedChange={(next) => void toggleDetection(next)}
           />
         </div>
@@ -631,13 +701,19 @@ export function QuickAssetExplorer({
         </p>
       )}
 
-      {!state.supported && (
-        <p className="py-4 text-xs text-muted">
-          {msg(expanded ? "sidePanelTabAccess" : "popupUnsupportedPage")}
+      {tabAccess === "unsupported" && !controlBusy && (
+        <p className="py-4 text-xs text-muted">{msg("popupUnsupportedPage")}</p>
+      )}
+      {tabAccess === "permission" && !enabled && (
+        <p className="py-4 text-xs text-muted">{msg("sidePanelTabAccess")}</p>
+      )}
+      {activationError && (
+        <p role="status" className="text-xs text-muted">
+          {msg(activationError)}
         </p>
       )}
 
-      {state.supported && !enabled && (
+      {tabAccess === "available" && state.supported && !enabled && (
         <p className="py-6 text-center text-xs text-muted">
           {msg("popupPaused")}
         </p>

@@ -14,7 +14,7 @@ Node.js 22 (22.12 이상), pnpm 12.21.0을 사용합니다. `pnpm install --froz
 
 ## 실행 방법
 
-- **빠른 모드 (툴바 팝업):** 툴바 아이콘을 누르고 **탭 검사**를 클릭하면 `activeTab`과 `scripting` 권한으로 활성 HTTP/HTTPS 탭의 DOM 이미지, CSS 배경, 인라인 SVG, Data URL 및 동일 출처 Blob URL을 검사할 수 있습니다 (교차 출처는 메타데이터만 표시).
+- **빠른 모드 (팝업 및 사이드 패널):** 어느 화면에서든 **ON**을 눌러 현재 HTTP(S) 탭의 에셋을 탐지합니다. 기존 접근 권한을 재사용하며, 탭 URL을 읽을 권한이 없으면 안내 후 선택적 전체 HTTP(S) 호스트 권한을 요청합니다. 거절하면 OFF 상태를 유지하며 직접 ON으로 전환한 탭에서만 탐지합니다.
 - **고급 모드 (Chrome DevTools):** macOS는 `Cmd+Option+I`, Windows/Linux는 `Ctrl+Shift+I`로 DevTools를 열고 **FrilLens** 탭(숨겨져 있으면 더보기 메뉴)을 선택하세요. 확장 설치·새로고침 후에는 DevTools를 닫았다가 다시 여세요.
 
 ## 인스펙터 기능

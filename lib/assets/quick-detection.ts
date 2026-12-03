@@ -65,10 +65,17 @@ export function createQuickDetectionController() {
     }
   }
 
-  async function reconcile(tabId: number, action: DetectionAction) {
+  async function reconcile(
+    tabId: number,
+    action: DetectionAction,
+    expectedOrigin?: string,
+  ) {
     const previous = await savedOrigin(tabId);
     const tab = await chrome.tabs.get(tabId).catch(() => undefined);
     const origin = detectionOrigin(tab?.url);
+    if (action === "start" && expectedOrigin && origin !== expectedOrigin) {
+      return false;
+    }
     if (action === "stop") {
       await remove(tabId);
       if (previous) await inject(tabId, previous, "stop");
@@ -95,13 +102,21 @@ export function createQuickDetectionController() {
       await remove(tabId);
       return false;
     }
+    if (action === "start") {
+      const current = await chrome.tabs.get(tabId).catch(() => undefined);
+      if (!current?.active || detectionOrigin(current.url) !== origin) {
+        await remove(tabId);
+        await inject(tabId, origin, "stop");
+        return false;
+      }
+    }
     await chrome.storage.session.set({ [detectionKey(tabId)]: origin });
     return true;
   }
 
   return {
-    request(tabId: number, action: DetectionAction) {
-      return queue(tabId, () => reconcile(tabId, action));
+    request(tabId: number, action: DetectionAction, expectedOrigin?: string) {
+      return queue(tabId, () => reconcile(tabId, action, expectedOrigin));
     },
     updated(tabId: number, change: chrome.tabs.OnUpdatedInfo) {
       if (change.status !== "complete" && !change.url) return Promise.resolve();
@@ -123,17 +138,30 @@ export function createQuickDetectionController() {
     removed(tabId: number) {
       return queue(tabId, () => remove(tabId));
     },
+    async permissionsRemoved() {
+      const values = await chrome.storage.session.get(null);
+      const tabIds = Object.keys(values).flatMap((key) => {
+        const match = /^quick-detection:(\d+)$/.exec(key);
+        const id = match ? Number(match[1]) : NaN;
+        return Number.isSafeInteger(id) && id >= 0 ? [id] : [];
+      });
+      await Promise.all(
+        tabIds.map((tabId) => queue(tabId, () => reconcile(tabId, "status"))),
+      );
+    },
   };
 }
 
 export async function requestQuickDetection(
   tabId: number,
   action: DetectionAction,
+  expectedOrigin?: string,
 ): Promise<boolean> {
   const result: unknown = await chrome.runtime.sendMessage({
     type: "frillens-quick-detection",
     tabId,
     action,
+    ...(expectedOrigin ? { expectedOrigin } : {}),
   });
   return (
     typeof result === "object" &&
