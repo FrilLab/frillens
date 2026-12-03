@@ -207,10 +207,14 @@ export const ELEMENT_SCAN = String.raw`(() => {
         } catch {
           inaccessible += 1;
         }
-      } else if (rule instanceof CSSMediaRule && matchMedia(rule.conditionText).matches) {
-        visit(rule.cssRules, depth + 1, [...contextStack, cleanCtx("@media " + rule.conditionText)]);
-      } else if (rule instanceof CSSSupportsRule && CSS.supports(rule.conditionText)) {
-        visit(rule.cssRules, depth + 1, [...contextStack, cleanCtx("@supports " + rule.conditionText)]);
+      } else if (rule instanceof CSSMediaRule) {
+        if (matchMedia(rule.conditionText).matches) {
+          visit(rule.cssRules, depth + 1, [...contextStack, cleanCtx("@media " + rule.conditionText)]);
+        }
+      } else if (rule instanceof CSSSupportsRule) {
+        if (CSS.supports(rule.conditionText)) {
+          visit(rule.cssRules, depth + 1, [...contextStack, cleanCtx("@supports " + rule.conditionText)]);
+        }
       } else if (typeof CSSLayerBlockRule !== "undefined" && rule instanceof CSSLayerBlockRule) {
         const layerLabel = rule.name ? "@layer " + rule.name : "@layer";
         visit(rule.cssRules, depth + 1, [...contextStack, cleanCtx(layerLabel)]);
