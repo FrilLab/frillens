@@ -62,6 +62,29 @@ describe("asset worker lifecycle", () => {
     expect(fake.terminate).toHaveBeenCalledTimes(2);
   });
 
+  it("enforces the large-stream timeout and transfers stream ownership", async () => {
+    vi.useFakeTimers();
+    const { fake, worker } = setup();
+    const stream = new ReadableStream<Uint8Array>();
+    const waiting = expect(
+      worker.run({
+        operation: "media.stream",
+        stream,
+        format: "mp4",
+        size: 100 * 1024 * 1024,
+      }),
+    ).rejects.toMatchObject({ code: "timeout" });
+    expect(fake.postMessage.mock.calls[0]).toEqual([
+      expect.objectContaining({ job: expect.objectContaining({ stream }) }),
+      [stream],
+    ]);
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(fake.terminate).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await waiting;
+    expect(fake.terminate).toHaveBeenCalledOnce();
+  });
+
   it("allows an active job to acknowledge cancellation", async () => {
     const { fake, worker } = setup();
     const controller = new AbortController();

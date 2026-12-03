@@ -406,6 +406,24 @@ describe("asset acquisition and independent export", () => {
     expect(validateMediaBytes(bytes, "mp4").size).toBe(bytes.length);
   });
 
+  it("enforces the byte immediately below and above the complete-media cap", () => {
+    const sample = readFileSync(
+      new URL("../scripts/fixtures/fixture.mp4", import.meta.url),
+    );
+    for (const length of [MAX_MEDIA_BYTES - 1, MAX_MEDIA_BYTES + 1]) {
+      const bytes = new Uint8Array(length);
+      bytes.set(sample);
+      new DataView(bytes.buffer).setUint32(
+        sample.length,
+        length - sample.length,
+      );
+      bytes.set(new TextEncoder().encode("free"), sample.length + 4);
+      if (length <= MAX_MEDIA_BYTES)
+        expect(validateMediaBytes(bytes, "mp4").size).toBe(length);
+      else expect(() => validateMediaBytes(bytes, "mp4")).toThrow("oversize");
+    }
+  });
+
   it("preserves original WebM and MP4 bytes and rejects partial or oversized media", async () => {
     for (const format of ["mp4", "webm"] as const) {
       const bytes = Uint8Array.from(

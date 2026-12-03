@@ -1325,6 +1325,8 @@ export function createPopupSession(
       streaming ||
       !current ||
       current.mediaStatus ||
+      current.status === "export_restricted" ||
+      current.status === "invalid_svg" ||
       !url ||
       tabId === null ||
       !documentId ||
@@ -1359,10 +1361,14 @@ export function createPopupSession(
         ],
       });
     function isCurrent() {
+      const latest = assets.get(asset.id);
       return (
         !signal.aborted &&
         mediaSources.get(asset.id) === url &&
-        assets.get(asset.id)?.mediaStatus === undefined
+        latest !== undefined &&
+        !latest.mediaStatus &&
+        latest.status !== "export_restricted" &&
+        latest.status !== "invalid_svg"
       );
     }
     function block(reason: string) {
