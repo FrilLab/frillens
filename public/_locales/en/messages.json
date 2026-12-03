@@ -978,5 +978,52 @@
   },
   "modelJoints": { "message": "Joint entries" },
   "modelBufferBytes": { "message": "Declared buffer bytes" },
-  "source_file": { "message": "Local file" }
+  "source_file": { "message": "Local file" },
+  "modelViewerTitle": { "message": "3D view" },
+  "modelViewerFit": { "message": "Fit view" },
+  "modelViewerWireframe": { "message": "Wireframe" },
+  "modelViewerGrid": { "message": "Grid" },
+  "modelViewerPlay": { "message": "Play" },
+  "modelViewerPause": { "message": "Pause" },
+  "modelViewerRestart": { "message": "Restart" },
+  "modelViewerLoop": { "message": "Loop" },
+  "modelViewerTimeline": { "message": "Animation timeline" },
+  "modelViewerScene": { "message": "Scene meshes" },
+  "modelViewerVisible": { "message": "Visible" },
+  "modelViewer_budget": {
+    "message": "The model exceeds the rendering budget."
+  },
+  "modelViewer_dependencies": {
+    "message": "The 3D view needs a self-contained model with supported textures."
+  },
+  "modelViewer_extensions": {
+    "message": "The model uses an extension unavailable in the 3D view."
+  },
+  "modelViewer_structure": {
+    "message": "The model contains unsupported or invalid rendering data."
+  },
+  "modelViewerUnavailable": {
+    "message": "The model could not be rendered with WebGL2."
+  },
+  "modelViewerContextLost": {
+    "message": "The WebGL context was lost. Reopen the 3D view to retry."
+  },
+  "textureViewerTitle": { "message": "Inspect texture" },
+  "textureViewerRepresentation": {
+    "message": "Texture display representation"
+  },
+  "textureViewerChannel": { "message": "Channel" },
+  "textureViewerZoom": { "message": "Zoom" },
+  "textureViewerExposure": { "message": "Exposure" },
+  "textureViewerUnavailable": {
+    "message": "This texture cannot be previewed within the supported rendering limits."
+  },
+  "textureViewerKtx2Unavailable": {
+    "message": "KTX2 preview requires an uncompressed 2D RGBA8 texture."
+  },
+  "textureChannel_rgb": { "message": "RGB" },
+  "textureChannel_red": { "message": "Red" },
+  "textureChannel_green": { "message": "Green" },
+  "textureChannel_blue": { "message": "Blue" },
+  "textureChannel_alpha": { "message": "Alpha" }
 }

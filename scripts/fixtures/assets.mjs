@@ -415,14 +415,30 @@ function buildValidGltfAndBin(albedoPng) {
 
   // GLB with embedded BIN chunk containing geometry + albedoPng image
   const imgPad = (4 - (albedoPng.length % 4)) % 4;
-  const glbBin = Buffer.concat([bin, albedoPng, Buffer.alloc(imgPad, 0)]);
+  const motionOffset = bin.length + albedoPng.length + imgPad;
+  const animationBytes = Buffer.alloc(32);
+  [0, 1, 0, 0, 0, 0.25, 0, 0].forEach((value, index) => animationBytes.writeFloatLE(value, index * 4));
+  const glbBin = Buffer.concat([bin, albedoPng, Buffer.alloc(imgPad, 0), animationBytes]);
   const glbObj = {
     ...gltfObj,
     images: [{ bufferView: 3, mimeType: "image/png", name: "embedded-albedo" }],
+    scenes: [{ nodes: [0, 1] }],
+    nodes: [{ name: "Animated triangle", mesh: 0 }, { name: "Reference triangle", mesh: 0, translation: [-0.3, -0.3, -0.4] }],
+    accessors: [
+      ...gltfObj.accessors,
+      { bufferView: 4, componentType: 5126, count: 2, type: "SCALAR", min: [0], max: [1] },
+      { bufferView: 5, componentType: 5126, count: 2, type: "VEC3" },
+    ],
+    animations: [
+      { name: "Move", samplers: [{ input: 3, output: 4 }], channels: [{ sampler: 0, target: { node: 0, path: "translation" } }] },
+      { name: "Move reference", samplers: [{ input: 3, output: 4 }], channels: [{ sampler: 0, target: { node: 1, path: "translation" } }] },
+    ],
     buffers: [{ byteLength: glbBin.length }],
     bufferViews: [
       ...gltfObj.bufferViews,
       { buffer: 0, byteOffset: bin.length, byteLength: albedoPng.length },
+      { buffer: 0, byteOffset: motionOffset, byteLength: 8 },
+      { buffer: 0, byteOffset: motionOffset + 8, byteLength: 24 },
     ],
   };
 

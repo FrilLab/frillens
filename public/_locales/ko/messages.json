@@ -978,5 +978,48 @@
   },
   "modelJoints": { "message": "조인트 항목" },
   "modelBufferBytes": { "message": "선언된 버퍼 크기" },
-  "source_file": { "message": "로컬 파일" }
+  "source_file": { "message": "로컬 파일" },
+  "modelViewerTitle": { "message": "3D 보기" },
+  "modelViewerFit": { "message": "화면에 맞추기" },
+  "modelViewerWireframe": { "message": "와이어프레임" },
+  "modelViewerGrid": { "message": "격자" },
+  "modelViewerPlay": { "message": "재생" },
+  "modelViewerPause": { "message": "일시 정지" },
+  "modelViewerRestart": { "message": "처음으로" },
+  "modelViewerLoop": { "message": "반복" },
+  "modelViewerTimeline": { "message": "애니메이션 타임라인" },
+  "modelViewerScene": { "message": "장면 메시" },
+  "modelViewerVisible": { "message": "표시" },
+  "modelViewer_budget": { "message": "모델이 렌더링 한도를 초과했습니다." },
+  "modelViewer_dependencies": {
+    "message": "3D 보기에는 지원되는 텍스처를 내장한 모델이 필요합니다."
+  },
+  "modelViewer_extensions": {
+    "message": "3D 보기에서 지원되지 않는 확장 기능을 사용하는 모델입니다."
+  },
+  "modelViewer_structure": {
+    "message": "모델에 지원되지 않거나 유효하지 않은 렌더링 데이터가 있습니다."
+  },
+  "modelViewerUnavailable": {
+    "message": "WebGL2로 모델을 렌더링할 수 없습니다."
+  },
+  "modelViewerContextLost": {
+    "message": "WebGL 컨텍스트 연결이 끊어졌습니다. 3D 보기를 다시 열어 주세요."
+  },
+  "textureViewerTitle": { "message": "텍스처 검사" },
+  "textureViewerRepresentation": { "message": "텍스처 표시 결과" },
+  "textureViewerChannel": { "message": "채널" },
+  "textureViewerZoom": { "message": "확대" },
+  "textureViewerExposure": { "message": "노출" },
+  "textureViewerUnavailable": {
+    "message": "지원되는 렌더링 한도에서 이 텍스처를 미리 볼 수 없습니다."
+  },
+  "textureViewerKtx2Unavailable": {
+    "message": "KTX2 미리 보기에는 압축되지 않은 2D RGBA8 텍스처가 필요합니다."
+  },
+  "textureChannel_rgb": { "message": "RGB" },
+  "textureChannel_red": { "message": "빨강" },
+  "textureChannel_green": { "message": "초록" },
+  "textureChannel_blue": { "message": "파랑" },
+  "textureChannel_alpha": { "message": "알파" }
 }

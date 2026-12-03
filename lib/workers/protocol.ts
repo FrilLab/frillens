@@ -6,7 +6,10 @@ import type {
 import type { ModelDetails, TextureMetadata } from "../../types/model";
 import type { ShaderLanguage, ShaderStage } from "../../types/shader";
 import type { BinaryDetails } from "../assets/binary-inspection";
-import type { DependencyResolutionRequest } from "../assets/model";
+import type {
+  DependencyResolutionRequest,
+  RenderAdmission,
+} from "../assets/model";
 import type { analyzeShaderMetadata } from "../shaders/analyze";
 import type { IsoStatus } from "../wasm/iso";
 
@@ -27,6 +30,7 @@ export interface ModelInspection {
 }
 
 export type Job =
+  | { operation: "model.render-admission"; blob: Blob; format: ModelFormat }
   | { operation: "model.metadata"; blob: Blob }
   | { operation: "model.inspect"; blob: Blob; format: ModelFormat }
   | { operation: "texture.inspect"; blob: Blob; format: TextureFormat }
@@ -59,13 +63,15 @@ export type JobResult<T extends Job> = T extends { operation: "media.inspect" }
   ? BinaryDetails
   : T extends { operation: "media.stream" }
     ? StreamInspection
-    : T extends { operation: "model.inspect" | "model.metadata" }
-      ? ModelInspection
-      : T extends { operation: "texture.inspect" }
-        ? TextureMetadata
-        : T extends { operation: "shader.inspect" }
-          ? ReturnType<typeof analyzeShaderMetadata>
-          : true;
+    : T extends { operation: "model.render-admission" }
+      ? RenderAdmission
+      : T extends { operation: "model.inspect" | "model.metadata" }
+        ? ModelInspection
+        : T extends { operation: "texture.inspect" }
+          ? TextureMetadata
+          : T extends { operation: "shader.inspect" }
+            ? ReturnType<typeof analyzeShaderMetadata>
+            : true;
 
 export interface JobId {
   id: number;
@@ -122,6 +128,8 @@ export function matchesResult(job: Job, value: unknown): boolean {
           "unavailable",
         ].includes(value.status)
       );
+    case "model.render-admission":
+      return "allowed" in value && typeof value.allowed === "boolean";
     case "model.inspect":
     case "model.metadata":
       return (

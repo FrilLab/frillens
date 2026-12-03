@@ -978,5 +978,48 @@
   },
   "modelJoints": { "message": "ジョイント項目" },
   "modelBufferBytes": { "message": "宣言されたバッファサイズ" },
-  "source_file": { "message": "ローカルファイル" }
+  "source_file": { "message": "ローカルファイル" },
+  "modelViewerTitle": { "message": "3Dビュー" },
+  "modelViewerFit": { "message": "表示に合わせる" },
+  "modelViewerWireframe": { "message": "ワイヤーフレーム" },
+  "modelViewerGrid": { "message": "グリッド" },
+  "modelViewerPlay": { "message": "再生" },
+  "modelViewerPause": { "message": "一時停止" },
+  "modelViewerRestart": { "message": "先頭に戻る" },
+  "modelViewerLoop": { "message": "ループ" },
+  "modelViewerTimeline": { "message": "アニメーションタイムライン" },
+  "modelViewerScene": { "message": "シーンのメッシュ" },
+  "modelViewerVisible": { "message": "表示" },
+  "modelViewer_budget": { "message": "モデルが描画の上限を超えています。" },
+  "modelViewer_dependencies": {
+    "message": "3Dビューには対応テクスチャを内蔵したモデルが必要です。"
+  },
+  "modelViewer_extensions": {
+    "message": "モデルが3Dビューで利用できない拡張を使用しています。"
+  },
+  "modelViewer_structure": {
+    "message": "モデルに未対応または無効な描画データが含まれています。"
+  },
+  "modelViewerUnavailable": {
+    "message": "WebGL2でモデルを描画できませんでした。"
+  },
+  "modelViewerContextLost": {
+    "message": "WebGLコンテキストが失われました。3Dビューを開き直してください。"
+  },
+  "textureViewerTitle": { "message": "テクスチャを検査" },
+  "textureViewerRepresentation": { "message": "テクスチャの表示結果" },
+  "textureViewerChannel": { "message": "チャンネル" },
+  "textureViewerZoom": { "message": "ズーム" },
+  "textureViewerExposure": { "message": "露出" },
+  "textureViewerUnavailable": {
+    "message": "対応する描画の上限内でこのテクスチャをプレビューできません。"
+  },
+  "textureViewerKtx2Unavailable": {
+    "message": "KTX2のプレビューには非圧縮の2D RGBA8テクスチャが必要です。"
+  },
+  "textureChannel_rgb": { "message": "RGB" },
+  "textureChannel_red": { "message": "赤" },
+  "textureChannel_green": { "message": "緑" },
+  "textureChannel_blue": { "message": "青" },
+  "textureChannel_alpha": { "message": "アルファ" }
 }

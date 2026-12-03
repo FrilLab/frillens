@@ -5,6 +5,7 @@ import { assertMediaStructure, isMediaFile } from "../assets/media";
 import {
   type DependencyResolutionRequest,
   inspectModel,
+  modelRenderAdmission,
 } from "../assets/model";
 import {
   MAX_ASSET_BYTES,
@@ -211,6 +212,23 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       return;
     }
     const blob = job.blob;
+    if (
+      "operation" in job &&
+      job.operation === "model.render-admission" &&
+      "format" in job &&
+      (job.format === "glb" || job.format === "gltf")
+    ) {
+      const result =
+        blob.size > MAX_MODEL_BYTES
+          ? ({ allowed: false, reason: "budget" } as const)
+          : modelRenderAdmission(
+              new Uint8Array(await blob.arrayBuffer()),
+              job.format,
+            );
+      send({ id, session, kind: "result", result });
+      return;
+    }
+
     if (
       "operation" in job &&
       job.operation === "model.inspect" &&

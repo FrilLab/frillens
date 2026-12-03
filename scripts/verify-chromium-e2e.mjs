@@ -263,6 +263,67 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
         `Expected extracted embedded texture on fixture.glb, got: ${glbPanelText}`,
       );
 
+      const open3d = panelFrame.getByRole("button", { name: "3D view", exact: true });
+      const start3d = performance.now();
+      await open3d.evaluate((el) => el.click());
+      const modelCanvas = panelFrame.getByRole("region", { name: "3D view" }).locator("canvas");
+      await modelCanvas.waitFor({ timeout: 15000 });
+      await modelCanvas.scrollIntoViewIfNeeded();
+      await dtPage.waitForTimeout(200);
+      const viewerMs = performance.now() - start3d;
+      assert.match(await modelCanvas.evaluate((canvas) => {
+        const gl = canvas.getContext("webgl2");
+        return gl?.getParameter(gl.VERSION);
+      }), /WebGL 2/);
+      const renderedPixels = await modelCanvas.evaluate((canvas) => new Promise((resolve) => {
+        const section = canvas.closest("section");
+        const grid = [...section.parentElement.parentElement.querySelectorAll("button")].find((el) => el.textContent === "Fit view");
+        grid.click();
+        requestAnimationFrame(() => {
+          const gl = canvas.getContext("webgl2");
+          const pixels = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
+          gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+          resolve(pixels.filter((value, index) => index % 4 === 3 && value > 0).length);
+        });
+      }));
+      await modelCanvas.screenshot({ path: resolve(ARTIFACT_DIR, "model-viewer.png") });
+      assert.ok(renderedPixels > 100, `The GLB viewer must render nonempty pixels (observed ${renderedPixels})`);
+      const timeline = panelFrame.getByRole("slider", { name: "Animation timeline" });
+      await panelFrame.getByRole("button", { name: "Play", exact: true }).evaluate((el) => el.click());
+      await panelFrame.getByRole("button", { name: "Pause", exact: true }).waitFor();
+      await dtPage.waitForTimeout(250);
+      assert.ok(Number(await timeline.inputValue()) > 0);
+      await panelFrame.getByRole("button", { name: "Pause", exact: true }).evaluate((el) => el.click());
+      await timeline.fill("0.8");
+      assert.equal(Number(await timeline.inputValue()), 0.8);
+      const wireframe = panelFrame.getByRole("button", { name: "Wireframe" });
+      await wireframe.evaluate((el) => el.click());
+      assert.equal(await wireframe.getAttribute("aria-pressed"), "true");
+      await panelFrame.getByText("Scene meshes", { exact: true }).evaluate((el) => el.click());
+      assert.equal(await panelFrame.getByRole("combobox", { name: "Meshes", exact: true }).locator("option").count(), 2);
+      await panelFrame.getByRole("checkbox", { name: "Visible", exact: true }).evaluate((el) => el.click());
+      await modelCanvas.evaluate((canvas) => {
+        const extension = canvas.getContext("webgl2").getExtension("WEBGL_lose_context");
+        extension.loseContext();
+      });
+      await panelFrame.getByText("The WebGL context was lost. Reopen the 3D view to retry.", { exact: true }).waitFor();
+      assert.equal(await modelCanvas.count(), 0);
+      console.log(`3D viewer ready in ${viewerMs.toFixed(1)} ms; ${renderedPixels} nonempty pixels.`);
+
+      await panelFrame.getByRole("button", { name: "Inspect texture", exact: true }).evaluate((el) => el.click());
+      const embeddedCanvas = panelFrame.getByRole("region", { name: "Inspect texture" }).locator("canvas");
+      await embeddedCanvas.waitFor();
+      await panelFrame.getByRole("combobox", { name: "Channel" }).selectOption("red");
+      assert.ok(await embeddedCanvas.evaluate((canvas) => {
+        const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+        let nonzero = false;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i] !== pixels[i + 1] || pixels[i] !== pixels[i + 2]) return false;
+          nonzero ||= pixels[i] > 0;
+        }
+        return nonzero;
+      }), "The embedded red channel must render as grayscale");
+
       // Inspect fixture.ktx2 for Validated payload
       await panelFrame.locator('button:has-text("fixture.ktx2")').first().evaluate((el) => el.click());
       await dtPage.waitForTimeout(500);
@@ -271,6 +332,12 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
         ktxPanelText?.includes("Validated payload"),
         `Expected Validated payload on fixture.ktx2, got: ${ktxPanelText}`,
       );
+
+      await panelFrame.getByRole("button", { name: "Inspect texture", exact: true }).evaluate((el) => el.click());
+      await panelFrame.getByRole("region", { name: "Inspect texture" }).locator("canvas").waitFor();
+      await panelFrame.locator('button:has-text("fixture.hdr")').first().evaluate((el) => el.click());
+      await panelFrame.getByRole("button", { name: "Inspect texture", exact: true }).evaluate((el) => el.click());
+      await panelFrame.getByRole("slider", { name: "Exposure" }).waitFor();
 
       // Stop clears results
       await panelFrame.getByRole("button", { name: /^Stop$/i }).evaluate((el) => el.click());

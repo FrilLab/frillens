@@ -7,7 +7,15 @@ import {
   ScanLine,
   Search,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { orderBatchAssets } from "../../lib/assets/batch";
 import type { BinaryDetails } from "../../lib/assets/binary-inspection";
 import {
@@ -59,6 +67,9 @@ import { ModelDetails, TextureDetails } from "./model-details";
 import { SvgSpritePreview } from "./svg-sprite-preview";
 import { VideoPreview } from "./video-preview";
 
+const InteractiveModel = lazy(() => import("./model-viewer"));
+const TextureViewer = lazy(() => import("./texture-viewer"));
+
 type Filter = "all" | AssetCategory;
 const filters: { key: Filter; label: string }[] = [
   { key: "all", label: "filterAll" },
@@ -108,6 +119,12 @@ export function AssetExplorer() {
   const sprite = useMemo(() => inspectSvgSprite(svgCode), [svgCode]);
   const [svgCopied, setSvgCopied] = useState(false);
   const [model, setModel] = useState<Details | null>(null);
+  const [modelBlob, setModelBlob] = useState<Blob | null>(null);
+  const [showModelViewer, setShowModelViewer] = useState(false);
+  const [embeddedPreview, setEmbeddedPreview] = useState<{
+    blob: Blob;
+    name: string;
+  } | null>(null);
   const [texture, setTexture] = useState<TextureMetadata | null>(null);
   const [downloadName, setDownloadName] = useState("");
   const [dimensions, setDimensions] = useState("");
@@ -155,6 +172,9 @@ export function AssetExplorer() {
         setSvgCode("");
         setSvgCopied(false);
         setModel(null);
+        setModelBlob(null);
+        setShowModelViewer(false);
+        setEmbeddedPreview(null);
         setTexture(null);
         setDimensions("");
         setPreviewFailed(false);
@@ -209,6 +229,9 @@ export function AssetExplorer() {
     setSvgCode("");
     setSvgCopied(false);
     setModel(null);
+    setModelBlob(null);
+    setShowModelViewer(false);
+    setEmbeddedPreview(null);
     setTexture(null);
     setDownloadName("");
     setDimensions("");
@@ -267,6 +290,7 @@ export function AssetExplorer() {
       );
       if (current !== revision.current) return;
       setModel(result.details);
+      if (file.size <= MAX_MODEL_BYTES) setModelBlob(file);
       setExportRestricted(true);
     } catch {
       if (current === revision.current) setError("modelLocalUnavailable");
@@ -291,6 +315,9 @@ export function AssetExplorer() {
     setSvgCode("");
     setSvgCopied(false);
     setModel(null);
+    setModelBlob(null);
+    setShowModelViewer(false);
+    setEmbeddedPreview(null);
     setTexture(null);
     setDimensions("");
     setPreviewFailed(false);
@@ -324,6 +351,7 @@ export function AssetExplorer() {
       setSvgCode(code);
       setExportRestricted(Boolean(svgInfo && !svgInfo.exportDecision.allowed));
       setModel(details);
+      if (details) setModelBlob(blob);
       setTexture(texDetails);
       if (texDetails) {
         setDimensions(`${texDetails.width} × ${texDetails.height}`);
@@ -430,7 +458,10 @@ export function AssetExplorer() {
     }
   }
 
-  async function downloadEmbeddedTexture(imageIndex: number) {
+  async function downloadEmbeddedTexture(
+    imageIndex: number,
+    previewOnly = false,
+  ) {
     if (!selected || !session.current?.extractModelTextures) return;
     const current = revision.current;
     try {
@@ -441,6 +472,10 @@ export function AssetExplorer() {
       if (!target) return;
       const texBlob = new Blob([target.bytes], { type: target.mimeType });
       if (current !== revision.current) return;
+      if (previewOnly) {
+        setEmbeddedPreview({ blob: texBlob, name: target.name });
+        return;
+      }
       const url = urlsRef.current.create(texBlob);
       try {
         saveBlobUrl(url, target.name);
@@ -806,6 +841,32 @@ export function AssetExplorer() {
                   download={originalDownloadStatus || downloadError}
                 />
               )}
+              {modelBlob &&
+                (selected.format === "glb" || selected.format === "gltf") && (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-pressed={showModelViewer}
+                      onClick={() => setShowModelViewer((value) => !value)}
+                    >
+                      {message("modelViewerTitle")}
+                    </Button>
+                    {showModelViewer && (
+                      <Suspense
+                        fallback={
+                          <p role="status">{message("previewLoading")}</p>
+                        }
+                      >
+                        <InteractiveModel
+                          key={selected.id}
+                          blob={modelBlob}
+                          format={selected.format}
+                        />
+                      </Suspense>
+                    )}
+                  </>
+                )}
               {model && (
                 <ModelDetails
                   details={model}
@@ -816,9 +877,22 @@ export function AssetExplorer() {
                     ? {
                         onDownloadEmbeddedTexture: (idx: number) =>
                           void downloadEmbeddedTexture(idx),
+                        onPreviewEmbeddedTexture: (idx: number) =>
+                          void downloadEmbeddedTexture(idx, true),
                       }
                     : {})}
                 />
+              )}
+              {embeddedPreview && (
+                <Suspense
+                  fallback={<p role="status">{message("previewLoading")}</p>}
+                >
+                  <TextureViewer
+                    key={embeddedPreview.name}
+                    {...embeddedPreview}
+                    onClose={() => setEmbeddedPreview(null)}
+                  />
+                </Suspense>
               )}
               {texture && <TextureDetails texture={texture} />}
               <div className="flex flex-wrap items-center justify-between gap-2">
