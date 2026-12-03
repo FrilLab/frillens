@@ -579,9 +579,7 @@ export function AssetExplorer() {
                   onError={() => setPreviewFailed(true)}
                 />
               )}
-              {sprite && (
-                <SvgSpritePreview sprite={sprite} />
-              )}
+              {sprite && <SvgSpritePreview sprite={sprite} />}
               {displayPreview &&
                 !sprite &&
                 selected.category !== "video" &&

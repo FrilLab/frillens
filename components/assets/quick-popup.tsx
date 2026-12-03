@@ -961,9 +961,7 @@ export function QuickAssetExplorer({
                       }}
                     />
                   )}
-                  {sprite && (
-                    <SvgSpritePreview sprite={sprite} />
-                  )}
+                  {sprite && <SvgSpritePreview sprite={sprite} />}
                   {displayPreview &&
                     !sprite &&
                     selected.category !== "video" && (
