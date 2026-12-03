@@ -8,3 +8,9 @@ pub use model::{GlbLayout, InvalidGlb};
 
 mod image;
 pub use image::{RasterHeader, raster_header};
+
+mod font;
+pub use font::{FontDetails, FontError, inspect_font};
+
+mod wave;
+pub use wave::WaveValidator;

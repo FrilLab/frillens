@@ -10,6 +10,8 @@ export type ImageFormat =
   | "bmp"
   | "ico";
 
+export type FontFormat = "ttf" | "otf" | "woff" | "woff2";
+
 export type TextureFormat = "ktx2" | "hdr";
 
 export type ModelFormat = "glb" | "gltf";
@@ -56,6 +58,7 @@ export type AssetFormat =
   | ExtendedAssetFormat
   | ImageFormat
   | TextureFormat
+  | FontFormat
   | ModelFormat
   | MediaFormat
   | "hls"
@@ -67,6 +70,7 @@ export type AssetCategory =
   | "animation"
   | "vector"
   | "model"
+  | "font"
   | "video"
   | "audio";
 

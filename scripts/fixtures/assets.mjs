@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { deflateSync } from "node:zlib";
 
@@ -645,6 +646,8 @@ export function createFixtureAssets() {
       ],
     },
     models: {
+      "fixture.ttf": ["font/ttf", readFileSync(new URL("./fixture.ttf", import.meta.url))],
+      "fixture.woff": ["font/woff", readFileSync(new URL("./fixture.woff", import.meta.url))],
       "fixture.gltf": ["model/gltf+json", gltfJson],
       "fixture.bin": ["application/octet-stream", bin],
       "textures/albedo.png": ["image/png", pngRgba],

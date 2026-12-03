@@ -1321,9 +1321,14 @@ export function createPopupSession(
     const url = mediaSources.get(asset.id);
     const { format } = current ?? asset;
     const localBlob = url !== undefined && isLocalBlobUrl(url);
-    const isoFormat =
-      format === "mp4" || format === "mov" || format === "m4a" ? format : null;
-    const expectedMime = isoFormat ? MEDIA_MIME[isoFormat] : null;
+    const streamFormat =
+      format === "mp4" ||
+      format === "mov" ||
+      format === "m4a" ||
+      format === "wav"
+        ? format
+        : null;
+    const expectedMime = streamFormat ? MEDIA_MIME[streamFormat] : null;
     const tabId = activeTabId;
     const documentId = activeDocumentId;
     const origin = activeOrigin;
@@ -1339,7 +1344,7 @@ export function createPopupSession(
       !documentId ||
       !origin ||
       userSignal.aborted ||
-      (!isoFormat && !(localBlob && format === "unknown"))
+      (!streamFormat && !(localBlob && format === "unknown"))
     )
       return null;
     const op = scope.begin();
@@ -1435,8 +1440,11 @@ export function createPopupSession(
           ? classifyAssetMimeType(source.mime)?.format
           : undefined;
       if (
-        (declared !== "mp4" && declared !== "mov" && declared !== "m4a") ||
-        (isoFormat && isoFormat !== declared)
+        (declared !== "mp4" &&
+          declared !== "mov" &&
+          declared !== "m4a" &&
+          declared !== "wav") ||
+        (streamFormat && streamFormat !== declared)
       )
         return null;
       const size = source.size ?? null;

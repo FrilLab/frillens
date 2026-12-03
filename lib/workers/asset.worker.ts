@@ -20,6 +20,7 @@ import {
   MAX_SHADER_BYTES,
   validateShaderSource,
 } from "../shaders/analyze";
+import { inspectFontCore } from "../wasm/font";
 import { glbHeaders, readGlbMetadata } from "../wasm/glb";
 import { blobChunks, inspectIso, MAX_STREAM_MEDIA_BYTES } from "../wasm/iso";
 import { writeArchive } from "./archive";
@@ -115,7 +116,7 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
         !("stream" in job) ||
         !(job.stream instanceof ReadableStream) ||
         !("format" in job) ||
-        !["mp4", "mov", "m4a"].includes(String(job.format)) ||
+        !["mp4", "mov", "m4a", "wav"].includes(String(job.format)) ||
         !("size" in job) ||
         !(
           job.size === null ||
@@ -132,7 +133,7 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       const size = job.size;
       const result = await inspectIso(
         streamChunks(job.stream, controller.signal),
-        job.format === "mov",
+        job.format === "wav" ? "wav" : job.format === "mov",
         controller.signal,
         (completed) => {
           if (performance.now() - lastReport < 100) return;
@@ -212,6 +213,24 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       return;
     }
     const blob = job.blob;
+    if ("operation" in job && job.operation === "font.inspect") {
+      if (
+        !("format" in job) ||
+        blob.size > MAX_ASSET_BYTES ||
+        !["ttf", "otf", "woff"].includes(String(job.format))
+      ) {
+        send({ id, session, kind: "error", code: "invalid" });
+        return;
+      }
+      const result = await inspectFontCore(
+        new Uint8Array(await blob.arrayBuffer()),
+      );
+      if (!result || result.format !== job.format)
+        send({ id, session, kind: "error", code: "invalid" });
+      else send({ id, session, kind: "result", result });
+      return;
+    }
+
     if (
       "operation" in job &&
       job.operation === "model.render-admission" &&
@@ -279,12 +298,13 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       if (
         job.format === "mp4" ||
         job.format === "mov" ||
-        job.format === "m4a"
+        job.format === "m4a" ||
+        job.format === "wav"
       ) {
         let lastReport = -Infinity;
         const result = await inspectIso(
           blobChunks(blob, controller.signal),
-          job.format === "mov",
+          job.format === "wav" ? "wav" : job.format === "mov",
           controller.signal,
           (completed) => {
             if (performance.now() - lastReport < 100) return;

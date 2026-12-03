@@ -339,6 +339,24 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await panelFrame.getByRole("button", { name: "Inspect texture", exact: true }).evaluate((el) => el.click());
       await panelFrame.getByRole("slider", { name: "Exposure" }).waitFor();
 
+      await panelFrame.getByRole("button", { name: "Fonts", exact: true }).evaluate((el) => el.click());
+      await panelFrame.locator('button:has-text("fixture.woff")').first().evaluate((el) => el.click());
+      await panelFrame.getByText("FrilLens Fixture", { exact: true }).waitFor();
+      const fontIframe = panelFrame.locator('iframe[title="Font preview"]');
+      await fontIframe.waitFor();
+      await panelFrame.getByRole("textbox", { name: "Sample text" }).fill("ABBA 00");
+      const sampleLocator = panelFrame.frameLocator('iframe[title="Font preview"]').locator("body");
+      await sampleLocator.getByText("ABBA 00", { exact: true }).waitFor();
+      assert.equal(await fontIframe.evaluate((frame) => frame.contentDocument.fonts.size), 1);
+      assert.equal(await panelFrame.locator('iframe[title="Font preview"]').evaluate((frame) => frame.ownerDocument.fonts.size), 0);
+      const [fontDownload] = await Promise.all([
+        dtPage.waitForEvent("download"),
+        panelFrame.getByRole("button", { name: "Download", exact: true }).last().evaluate((el) => el.click()),
+      ]);
+      assert.equal(fontDownload.suggestedFilename(), "fixture.woff");
+      assert.deepEqual(readFileSync(await fontDownload.path()), readFileSync(new URL("./fixtures/fixture.woff", import.meta.url)));
+      await panelFrame.getByRole("button", { name: "All", exact: true }).evaluate((el) => el.click());
+
       // Stop clears results
       await panelFrame.getByRole("button", { name: /^Stop$/i }).evaluate((el) => el.click());
       await dtPage.waitForTimeout(300);

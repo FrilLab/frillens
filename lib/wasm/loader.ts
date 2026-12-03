@@ -1,6 +1,22 @@
 interface CoreBindings {
   default: () => Promise<unknown>;
   abi_version: () => number;
+  inspect_font: (bytes: Uint8Array) =>
+    | {
+        format: () => string;
+        family: () => string;
+        style: () => string;
+        license: () => string;
+        glyphs: () => number;
+        weight: () => number;
+        units_per_em: () => number;
+        sample_coverage: () => string;
+        axes_count: () => number;
+        axis_values: (index: number) => Float32Array;
+        axis_tag: (index: number) => string;
+        free: () => void;
+      }
+    | undefined;
   raster_header: (bytes: Uint8Array) => Uint32Array;
   GlbHeaders: new (
     prefix: Uint8Array,
@@ -17,6 +33,11 @@ interface CoreBindings {
     append: (chunk: Uint8Array) => Uint8Array;
     end: () => Uint8Array;
     finish: () => Uint8Array;
+    free: () => void;
+  };
+  WaveValidation: new () => {
+    push: (chunk: Uint8Array) => number;
+    finish: () => number;
     free: () => void;
   };
   IsoValidation: new (

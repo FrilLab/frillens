@@ -4,3 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+
+[dependencies]
+miniz_oxide = "=0.8.9"
+ttf-parser = { version = "=0.25.1", default-features = false, features = ["std", "variable-fonts"] }

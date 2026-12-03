@@ -1025,5 +1025,25 @@
   "textureChannel_red": { "message": "Red" },
   "textureChannel_green": { "message": "Green" },
   "textureChannel_blue": { "message": "Blue" },
-  "textureChannel_alpha": { "message": "Alpha" }
+  "textureChannel_alpha": { "message": "Alpha" },
+  "filterFont": { "message": "Fonts" },
+  "fontPreview": { "message": "Font preview" },
+  "fontPreviewUnavailable": {
+    "message": "The browser could not load this font."
+  },
+  "fontSample": {
+    "message": "The quick brown fox jumps over the lazy dog. 0123456789"
+  },
+  "fontSampleLabel": { "message": "Sample text" },
+  "fontSize": { "message": "Font size" },
+  "fontFamily": { "message": "Family" },
+  "fontStyle": { "message": "Style" },
+  "fontWeight": { "message": "Weight" },
+  "fontGlyphs": { "message": "Glyphs" },
+  "fontUnits": { "message": "Units per em" },
+  "fontCoverage": { "message": "Supported sample characters" },
+  "fontLicense": { "message": "Embedded license" },
+  "fontWoff2Unavailable": {
+    "message": "WOFF2 was observed. This format needs a supported decoder for inspection and export."
+  }
 }

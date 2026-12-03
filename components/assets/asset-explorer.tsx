@@ -28,6 +28,7 @@ import {
   saveBlobUrl,
 } from "../../lib/assets/export";
 import { extendedFormat } from "../../lib/assets/extended-formats";
+import { inspectFontBlob, isFontFormat } from "../../lib/assets/font";
 import { isMediaCategory } from "../../lib/assets/media";
 import { assetMetadata } from "../../lib/assets/metadata";
 import { watchImageDownload } from "../../lib/assets/native-download";
@@ -44,6 +45,7 @@ import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
 import { createTrackedTimers } from "../../lib/runtime/session";
 import { assetWorker } from "../../lib/workers/client";
 import type { Asset, AssetCategory } from "../../types/asset";
+import type { FontDetails } from "../../types/font";
 import type {
   ModelDetails as Details,
   TextureMetadata,
@@ -67,6 +69,7 @@ import { ModelDetails, TextureDetails } from "./model-details";
 import { SvgSpritePreview } from "./svg-sprite-preview";
 import { VideoPreview } from "./video-preview";
 
+const LocalFontPreview = lazy(() => import("./font-preview"));
 const InteractiveModel = lazy(() => import("./model-viewer"));
 const TextureViewer = lazy(() => import("./texture-viewer"));
 
@@ -79,6 +82,7 @@ const filters: { key: Filter; label: string }[] = [
   { key: "video", label: "filterVideo" },
   { key: "audio", label: "filterAudio" },
   { key: "model", label: "filterModel" },
+  { key: "font", label: "filterFont" },
 ];
 const message = (key: string, substitution?: string) =>
   chrome.i18n.getMessage(key, substitution);
@@ -126,6 +130,9 @@ export function AssetExplorer() {
     name: string;
   } | null>(null);
   const [texture, setTexture] = useState<TextureMetadata | null>(null);
+  const [font, setFont] = useState<{ blob: Blob; details: FontDetails } | null>(
+    null,
+  );
   const [downloadName, setDownloadName] = useState("");
   const [dimensions, setDimensions] = useState("");
   const [previewFailed, setPreviewFailed] = useState(false);
@@ -176,6 +183,7 @@ export function AssetExplorer() {
         setShowModelViewer(false);
         setEmbeddedPreview(null);
         setTexture(null);
+        setFont(null);
         setDimensions("");
         setPreviewFailed(false);
         setDownloadError("");
@@ -233,6 +241,7 @@ export function AssetExplorer() {
     setShowModelViewer(false);
     setEmbeddedPreview(null);
     setTexture(null);
+    setFont(null);
     setDownloadName("");
     setDimensions("");
     setPreviewFailed(false);
@@ -319,18 +328,27 @@ export function AssetExplorer() {
     setShowModelViewer(false);
     setEmbeddedPreview(null);
     setTexture(null);
+    setFont(null);
     setDimensions("");
     setPreviewFailed(false);
     setDownloadError("");
     setError("");
     setLoading(false);
     setExportRestricted(false);
-    if (!canReadAsset(asset) || !session.current) return;
+    if (asset.format === "woff2" || !canReadAsset(asset) || !session.current)
+      return;
 
     setLoading(true);
     try {
       const instance = session.current;
       const blob = await instance.read(asset, true);
+      if (isFontFormat(asset.format)) {
+        const details = await inspectFontBlob(blob, asset.format, signal);
+        if (current !== revision.current) return;
+        setFont({ blob, details });
+        setDownloadName(exportName(asset, blob));
+        return;
+      }
       const isSvg = blob.type === "image/svg+xml";
       const svgInfo = isSvg ? await instance.inspectSvg(asset) : null;
       const code = svgInfo
@@ -379,7 +397,7 @@ export function AssetExplorer() {
   }
 
   async function download(representation?: "png") {
-    if (!selected || !preview || exportRestricted) return;
+    if (!selected || (!preview && !font) || exportRestricted) return;
     const current = revision.current;
     setDownloadError("");
     try {
@@ -684,6 +702,7 @@ export function AssetExplorer() {
                         />
                       )}
                       {asset.category !== "model" &&
+                        asset.category !== "font" &&
                         !isMediaCategory(asset.category) &&
                         !isTextureFormat(asset.format) && (
                           <AssetThumbnail asset={asset} read={readThumbnail} />
@@ -841,6 +860,18 @@ export function AssetExplorer() {
                   download={originalDownloadStatus || downloadError}
                 />
               )}
+              {font && (
+                <Suspense
+                  fallback={<p role="status">{message("previewLoading")}</p>}
+                >
+                  <LocalFontPreview key={selected.id} {...font} />
+                </Suspense>
+              )}
+              {selected.format === "woff2" && (
+                <p role="status" className="text-xs text-muted">
+                  {message("fontWoff2Unavailable")}
+                </p>
+              )}
               {modelBlob &&
                 (selected.format === "glb" || selected.format === "gltf") && (
                   <>
@@ -905,7 +936,7 @@ export function AssetExplorer() {
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={!preview || exportRestricted}
+                  disabled={(!preview && !font) || exportRestricted}
                   onClick={() => void download()}
                 >
                   <Download size={14} aria-hidden="true" />

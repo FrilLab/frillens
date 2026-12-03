@@ -3,6 +3,7 @@ import type {
   ModelFormat,
   TextureFormat,
 } from "../../types/asset";
+import type { FontDetails } from "../../types/font";
 import type { ModelDetails, TextureMetadata } from "../../types/model";
 import type { ShaderLanguage, ShaderStage } from "../../types/shader";
 import type { BinaryDetails } from "../assets/binary-inspection";
@@ -31,6 +32,7 @@ export interface ModelInspection {
 
 export type Job =
   | { operation: "model.render-admission"; blob: Blob; format: ModelFormat }
+  | { operation: "font.inspect"; blob: Blob; format: FontDetails["format"] }
   | { operation: "model.metadata"; blob: Blob }
   | { operation: "model.inspect"; blob: Blob; format: ModelFormat }
   | { operation: "texture.inspect"; blob: Blob; format: TextureFormat }
@@ -55,7 +57,7 @@ export type Job =
   | {
       operation: "media.stream";
       stream: ReadableStream<Uint8Array>;
-      format: "mp4" | "mov" | "m4a";
+      format: "mp4" | "mov" | "m4a" | "wav";
       size: number | null;
     };
 
@@ -63,15 +65,17 @@ export type JobResult<T extends Job> = T extends { operation: "media.inspect" }
   ? BinaryDetails
   : T extends { operation: "media.stream" }
     ? StreamInspection
-    : T extends { operation: "model.render-admission" }
-      ? RenderAdmission
-      : T extends { operation: "model.inspect" | "model.metadata" }
-        ? ModelInspection
-        : T extends { operation: "texture.inspect" }
-          ? TextureMetadata
-          : T extends { operation: "shader.inspect" }
-            ? ReturnType<typeof analyzeShaderMetadata>
-            : true;
+    : T extends { operation: "font.inspect" }
+      ? FontDetails
+      : T extends { operation: "model.render-admission" }
+        ? RenderAdmission
+        : T extends { operation: "model.inspect" | "model.metadata" }
+          ? ModelInspection
+          : T extends { operation: "texture.inspect" }
+            ? TextureMetadata
+            : T extends { operation: "shader.inspect" }
+              ? ReturnType<typeof analyzeShaderMetadata>
+              : true;
 
 export interface JobId {
   id: number;
@@ -127,6 +131,13 @@ export function matchesResult(job: Job, value: unknown): boolean {
           "protected",
           "unavailable",
         ].includes(value.status)
+      );
+    case "font.inspect":
+      return (
+        "format" in value &&
+        value.format === job.format &&
+        "family" in value &&
+        typeof value.family === "string"
       );
     case "model.render-admission":
       return "allowed" in value && typeof value.allowed === "boolean";

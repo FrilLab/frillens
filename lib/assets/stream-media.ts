@@ -3,7 +3,7 @@ import { assetWorker } from "../workers/client";
 import { BINARY_CHUNK_BYTES, streamChunks } from "./binary-source";
 import { withFileDestination } from "./file-destination";
 
-export type StreamMediaFormat = "mp4" | "mov" | "m4a";
+export type StreamMediaFormat = "mp4" | "mov" | "m4a" | "wav";
 
 export function inspectMediaStream(
   stream: ReadableStream<Uint8Array>,

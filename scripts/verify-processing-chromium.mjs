@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cpSync, createReadStream, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -10,7 +11,8 @@ import { chromium } from "playwright-core";
 
 const packaged = resolve(".output/chrome-mv3");
 const baseline = process.argv.includes("--benchmark");
-const temporary = baseline ? mkdtempSync(resolve(tmpdir(), "frillens-processing-")) : null;
+const phase2 = process.argv.includes("--phase2");
+const temporary = baseline || phase2 ? mkdtempSync(resolve(tmpdir(), "frillens-processing-")) : null;
 const extension = temporary ?? packaged;
 if (temporary) {
   cpSync(packaged, temporary, { recursive: true });
@@ -23,18 +25,20 @@ if (temporary) {
     ["inspectModel", "model"],
     ["inspectTexture", "texture"],
     ["parseRasterDimensions", "dimensions"],
+    ["inspectMediaStream", "stream-media"],
+    ["saveArchiveToFile", "archive-export"],
   ];
   writeFileSync(entry, exports.map(([name, module]) =>
     `export { ${name} } from ${JSON.stringify(resolve(`lib/assets/${module}.ts`))};`).join("\n"));
   await build({
-    configFile: false, publicDir: false,
+    configFile: false, publicDir: false, base: "./", worker: { format: "es" },
     build: { outDir: resolve(temporary, "bench"), lib: { entry, formats: ["es"], fileName: "baseline" } },
   });
 }
 const fixtures = resolve(".output/processing-fixtures");
 mkdirSync(fixtures, { recursive: true });
 const media = new Map();
-for (const size of [24, 31.5, 32.5, 50, 100]) {
+for (const size of [24, 31.5, 32.5, 50, 100, ...(phase2 ? [250, 500] : [])]) {
   const path = resolve(fixtures, `${size}-mib.mp4`);
   const ffmpeg = spawnSync("ffmpeg", [
     "-v", "error", "-y", "-f", "lavfi", "-i",
@@ -82,6 +86,7 @@ let context;
 try {
   context = await chromium.launchPersistentContext("", {
     channel: "chromium",
+    acceptDownloads: true,
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
   });
   const service = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
@@ -93,7 +98,7 @@ try {
   await page.goto(`${origin}/popup.html`);
   await page.getByRole("heading", { name: "FrilLens" }).waitFor();
   assert.equal(await page.getByRole("switch").getAttribute("aria-checked"), "false");
-  const results = await page.evaluate(async ({ url, workerName, baseline }) => {
+  const results = await page.evaluate(async ({ url, workerName, baseline, phase2 }) => {
     const worker = new Worker(`/assets/${workerName}`, { type: "module" });
     const job = (id, payload, transfer = []) => new Promise((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error("Worker timed out")), 20_000);
@@ -200,7 +205,7 @@ try {
       ] }, [zipOutput]);
       const sampleZip = btoa(String.fromCharCode(...new Uint8Array(await new Blob(zipChunks).arrayBuffer())));
       const streams = [];
-      for (const [index, size] of [31.5, 32.5, 50, 100].entries()) {
+      for (const [index, size] of [31.5, 32.5, 50, 100, ...(phase2 ? [250, 500] : [])].entries()) {
         const response = await fetch(new URL(`/${size}.mp4`, url));
         const length = Number(response.headers.get("content-length"));
         const started = performance.now();
@@ -226,6 +231,49 @@ try {
       }, { highWaterMark: 0 });
       const cancelled = await job(23, { operation: "media.stream", stream: stalled, format: "mp4", size: null }, [stalled]);
       const cancellationMs = performance.now() - cancelStarted;
+      let destinations;
+      if (phase2) {
+        const toolkit = await import("/bench/baseline.js");
+        // OPFS is used only by this extension test profile in place of the OS picker.
+        const directory = await navigator.storage.getDirectory();
+        const file = await directory.getFileHandle("media.mp4", { create: true });
+        const response = await fetch(new URL("/50.mp4", url));
+        const length = Number(response.headers.get("content-length"));
+        const start = performance.now();
+        const saved = await toolkit.inspectMediaStream(
+          bounded(response.body), "mp4", length, new AbortController().signal, () => {}, file,
+        );
+        const mediaMs = performance.now() - start;
+        const committed = await file.getFile();
+        const hashBytes = await crypto.subtle.digest("SHA-256", await committed.arrayBuffer());
+        const hash = Array.from(new Uint8Array(hashBytes), (value) => value.toString(16).padStart(2, "0")).join("");
+        const bad = await fetch(new URL("/sample.mp4?unknown&truncated", url));
+        const rejected = await toolkit.inspectMediaStream(
+          bounded(bad.body), "mp4", null, new AbortController().signal, () => {}, file,
+        );
+        const unmodified = await file.getFile();
+        const largerEntry = await (await fetch(new URL("/31.5.mp4", url))).blob();
+        const archives = [];
+        for (const target of [50, 100, 250]) {
+          const name = `archive-${target}.zip`;
+          const destination = await directory.getFileHandle(name, { create: true });
+          async function* inputs() {
+            yield { name: "large.mp4", blob: largerEntry };
+            let remaining = target * 1024 * 1024 - largerEntry.size;
+            let index = 0;
+            while (remaining > 0) {
+              const chunk = Math.min(remaining, blob.size);
+              yield { name: `payload-${++index}.bin`, blob: blob.slice(0, chunk) };
+              remaining -= chunk;
+            }
+            yield { name: "text.css", blob: new Blob([".sample { color: red; }\n".repeat(60_000)]) };
+          }
+          const started = performance.now();
+          await toolkit.saveArchiveToFile(inputs(), destination, new AbortController().signal);
+          archives.push({ name, bytes: (await destination.getFile()).size, ms: performance.now() - started });
+        }
+        destinations = { archives, mediaMs, hash, saved, rejected, preserved: unmodified.size === committed.size };
+      }
       let timings;
       if (baseline) {
         const original = await import("/bench/baseline.js");
@@ -264,11 +312,11 @@ try {
         observer.disconnect();
         timings = { originalMedia, originalArchive, queuedMedia, originalModel, originalTexture, originalHeaders, workerHeaders };
       }
-      return { mediaCoverage, mismatch, overLimit, boundedModel, largeModelMs, unknownLength, incomplete, cancelled, cancellationMs, sourceCancelled, raster, texture, model, modelMs, shader, timings, streams, incorrectLength, archiveResult, archiveMs, archiveBytes, smallZip, sampleZip, abi: wasm.abi_version(), bytes: blob.size, playback, validated, repeated, details, wasmInitMs, coldWorkerMs, warmWorkerMs };
+      return { destinations, mediaCoverage, mismatch, overLimit, boundedModel, largeModelMs, unknownLength, incomplete, cancelled, cancellationMs, sourceCancelled, raster, texture, model, modelMs, shader, timings, streams, incorrectLength, archiveResult, archiveMs, archiveBytes, smallZip, sampleZip, abi: wasm.abi_version(), bytes: blob.size, playback, validated, repeated, details, wasmInitMs, coldWorkerMs, warmWorkerMs };
     } finally {
       worker.terminate();
     }
-  }, { url: `http://127.0.0.1:${server.address().port}/24.mp4`, workerName, baseline });
+  }, { url: `http://127.0.0.1:${server.address().port}/24.mp4`, workerName, baseline, phase2 });
   assert.equal(results.abi, 1);
   assert.equal(results.playback.width, 640);
   assert.ok(results.playback.duration > 0);
@@ -303,6 +351,30 @@ try {
   writeFileSync(zipPath, Buffer.from(results.sampleZip, "base64"));
   const archiveCheck = spawnSync("unzip", ["-t", zipPath], { encoding: "utf8" });
   assert.equal(archiveCheck.status, 0, archiveCheck.stdout + archiveCheck.stderr);
+  if (phase2) {
+    const expectedHash = createHash("sha256");
+    for await (const chunk of createReadStream(media.get("/50.mp4"))) expectedHash.update(chunk);
+    assert.equal(results.destinations.hash, expectedHash.digest("hex"));
+    assert.equal(results.destinations.saved.status, "valid");
+    assert.equal(results.destinations.rejected.status, "incomplete");
+    assert.equal(results.destinations.preserved, true);
+    for (const archive of results.destinations.archives) {
+      const downloaded = page.waitForEvent("download");
+      await page.evaluate(async (name) => {
+        const directory = await navigator.storage.getDirectory();
+        const file = await (await directory.getFileHandle(name)).getFile();
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(file);
+        link.download = name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30_000);
+      }, archive.name);
+      const download = await downloaded;
+      const tested = spawnSync("unzip", ["-t", await download.path()], { encoding: "utf8" });
+      assert.equal(tested.status, 0, tested.stdout + tested.stderr);
+      await page.evaluate(async (name) => (await navigator.storage.getDirectory()).removeEntry(name), archive.name);
+    }
+  }
   const { sampleZip: _sampleZip, ...evidence } = results;
   writeFileSync(".output/processing-chromium.json", JSON.stringify(evidence, null, 2));
   console.log(evidence);

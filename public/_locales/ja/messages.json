@@ -1021,5 +1021,23 @@
   "textureChannel_red": { "message": "赤" },
   "textureChannel_green": { "message": "緑" },
   "textureChannel_blue": { "message": "青" },
-  "textureChannel_alpha": { "message": "アルファ" }
+  "textureChannel_alpha": { "message": "アルファ" },
+  "filterFont": { "message": "フォント" },
+  "fontPreview": { "message": "フォントのプレビュー" },
+  "fontPreviewUnavailable": {
+    "message": "ブラウザでこのフォントを読み込めませんでした。"
+  },
+  "fontSample": { "message": "いろはにほへと 0123456789" },
+  "fontSampleLabel": { "message": "サンプルテキスト" },
+  "fontSize": { "message": "フォントサイズ" },
+  "fontFamily": { "message": "ファミリー" },
+  "fontStyle": { "message": "スタイル" },
+  "fontWeight": { "message": "ウェイト" },
+  "fontGlyphs": { "message": "グリフ" },
+  "fontUnits": { "message": "emあたりの単位" },
+  "fontCoverage": { "message": "対応サンプル文字" },
+  "fontLicense": { "message": "埋め込みライセンス" },
+  "fontWoff2Unavailable": {
+    "message": "WOFF2が検出されました。検査とエクスポートには対応デコーダーが必要です。"
+  }
 }
