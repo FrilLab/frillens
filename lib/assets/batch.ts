@@ -183,8 +183,7 @@ async function reviewAsset(
     const diagnostic =
       error instanceof SvgStageError ? error.diagnostic : undefined;
     const trust =
-      diagnosticTrust(diagnostic) === "unsafe" ||
-      assetTrust(asset) === "unsafe"
+      diagnosticTrust(diagnostic) === "unsafe" || assetTrust(asset) === "unsafe"
         ? "unsafe"
         : "unverified";
     return {

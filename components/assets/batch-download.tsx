@@ -149,7 +149,9 @@ export function BatchDownload({
           try {
             saveBlobUrl(
               url,
-              part === 1 ? "frillens-assets.zip" : `frillens-assets-${part}.zip`,
+              part === 1
+                ? "frillens-assets.zip"
+                : `frillens-assets-${part}.zip`,
             );
             // Track handoff immediately; allow Chrome to acquire the Blob
             // before releasing this part and constructing the next archive.
