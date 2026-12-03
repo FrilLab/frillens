@@ -13,6 +13,7 @@ export class ProcessingError extends Error {
       | "limit"
       | "unavailable"
       | "timeout"
+      | "queue_timeout"
       | "cancelled",
   ) {
     super(code);
@@ -24,6 +25,7 @@ interface Pending {
   resolve: (value: unknown) => void;
   reject: (error: ProcessingError) => void;
   cleanup: () => void;
+  start: () => void;
   cancelling: boolean;
   progress?: (completed: number, total: number) => void;
 }
@@ -84,29 +86,38 @@ export class AssetWorker {
           reject(new ProcessingError("cancelled"));
         }
       };
-      const timer = setTimeout(
-        () => {
-          if (this.current === pending) {
-            this.reset();
-            this.finish(new ProcessingError("timeout"));
-          } else {
-            this.queue = this.queue.filter((item) => item !== pending);
-            pending.cleanup();
-            reject(new ProcessingError("timeout"));
-          }
-        },
-        job.operation === "media.stream" || job.operation === "archive.write"
-          ? 30_000
-          : job.operation === "media.inspect"
-            ? 20_000
-            : 10_000,
-      );
+      const queueTimer = setTimeout(() => {
+        this.queue = this.queue.filter((item) => item !== pending);
+        pending.cleanup();
+        reject(new ProcessingError("queue_timeout"));
+      }, 20_000);
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const pending: Pending = {
         request: { kind: "run", id: ++this.nextId, session, job },
         resolve: (value) => resolve(value as JobResult<T>),
         reject,
         cancelling: false,
+        start: () => {
+          clearTimeout(queueTimer);
+          timer = setTimeout(
+            () => {
+              this.reset();
+              this.finish(
+                new ProcessingError(
+                  pending.cancelling ? "cancelled" : "timeout",
+                ),
+              );
+            },
+            job.operation === "media.stream" ||
+              job.operation === "archive.write"
+              ? 30_000
+              : job.operation === "media.inspect"
+                ? 20_000
+                : 10_000,
+          );
+        },
         cleanup: () => {
+          clearTimeout(queueTimer);
           clearTimeout(timer);
           clearTimeout(cancellationTimer);
           signal?.removeEventListener("abort", cancel);
@@ -147,6 +158,7 @@ export class AssetWorker {
   private pump() {
     if (this.current || !this.queue.length) return;
     this.current = this.queue.shift();
+    this.current?.start();
     try {
       if (!this.worker) {
         const worker = this.create();
@@ -218,6 +230,26 @@ export class AssetWorker {
   }
 }
 
-export const assetWorker = new AssetWorker();
+const interactive = new AssetWorker();
+const bulk = new AssetWorker();
+
+export const assetWorker = {
+  run<T extends Job>(
+    job: T,
+    signal?: AbortSignal,
+    progress?: Pending["progress"],
+  ): Promise<JobResult<T>> {
+    const lane =
+      job.operation === "media.stream" || job.operation === "archive.write"
+        ? bulk
+        : interactive;
+    return lane.run(job, signal, progress);
+  },
+  close() {
+    interactive.close();
+    bulk.close();
+  },
+};
+
 if (typeof window !== "undefined")
   window.addEventListener("pagehide", () => assetWorker.close());

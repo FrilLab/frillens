@@ -10,7 +10,7 @@ import {
 } from "./content";
 import { extendedFormat } from "./extended-formats";
 import { decodeDataImage, imageFormat } from "./local";
-import { isMediaFile, validateMediaBytes } from "./media";
+import { isMediaFile } from "./media";
 import { validatedMediaBlob } from "./media-processing";
 import {
   isAmbiguousImageMime,
@@ -244,21 +244,12 @@ export function processFetchedResult(
   }
   const mime = typeof data.mime === "string" ? data.mime : "";
   if (kind === "media") {
-    const format = classifyAssetMimeType(mime)?.format ?? "unknown";
-    if (!isMediaFile(format)) {
-      throw new SvgStageError(
-        "unsupported",
-        "mime_classification",
-        "export_restricted",
-        "unrecognized_media_type",
-      );
-    }
-    return {
-      blob: validateMediaBytes(
-        decodeBase64Body(data.body, MAX_MEDIA_BYTES),
-        format,
-      ),
-    };
+    throw new SvgStageError(
+      "unsupported",
+      "mime_classification",
+      "export_restricted",
+      "unrecognized_media_type",
+    );
   }
   const mimeFmt = imageFormat(mime);
   if (!mimeFmt && !isAmbiguousImageMime(mime)) {

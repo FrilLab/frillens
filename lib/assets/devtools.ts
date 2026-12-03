@@ -393,6 +393,7 @@ export function createInspectionSession(
                     item.url,
                     () => active && scanOp.isCurrent(),
                     "media",
+                    scanOp.signal,
                   )
                 ).blob,
             );

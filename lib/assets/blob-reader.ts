@@ -1,7 +1,7 @@
 import { DOM_SCAN } from "./dom";
 import { isLocalBlobUrl } from "./local";
 import { MAX_ASSET_BYTES, MAX_MEDIA_BYTES } from "./resource";
-import { processFetchedResult, readObservedResource } from "./resource-reader";
+import { processObservedResult, readObservedResource } from "./resource-reader";
 
 // DevTools eval returns JSON, not promises. A short-lived page-local job is
 // polled only for a selected, observed, same-origin Blob URL.
@@ -23,6 +23,7 @@ export async function readLocalBlob(
   url: string,
   valid: () => boolean,
   kind: "image" | "media" = "image",
+  signal?: AbortSignal,
 ) {
   if (!isLocalBlobUrl(url) || !valid()) throw new Error("unavailable");
   const key = JSON.stringify(`__frillens_${crypto.randomUUID()}`);
@@ -49,7 +50,7 @@ export async function readLocalBlob(
       const result = await evaluate(`window[${key}]?.result ?? null`);
       if (!valid()) throw new Error("unavailable");
       if (result !== null && typeof result === "object") {
-        return processFetchedResult(result, kind);
+        return await processObservedResult(result, "unknown", kind, signal);
       }
       await new Promise((resolve) => setTimeout(resolve, 150));
     }

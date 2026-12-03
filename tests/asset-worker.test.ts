@@ -85,6 +85,28 @@ describe("asset worker lifecycle", () => {
     expect(fake.terminate).toHaveBeenCalledOnce();
   });
 
+  it("expires queued jobs without terminating the running job", async () => {
+    vi.useFakeTimers();
+    const { fake, worker } = setup();
+    const running = worker.run({
+      operation: "media.stream",
+      stream: new ReadableStream(),
+      format: "mp4",
+      size: null,
+    });
+    const queued = expect(worker.run(job)).rejects.toMatchObject({
+      code: "queue_timeout",
+    });
+    await vi.advanceTimersByTimeAsync(20_000);
+    await queued;
+    expect(fake.terminate).not.toHaveBeenCalled();
+    const cancellation = expect(running).rejects.toMatchObject({
+      code: "cancelled",
+    });
+    worker.close();
+    await cancellation;
+  });
+
   it("allows an active job to acknowledge cancellation", async () => {
     const { fake, worker } = setup();
     const controller = new AbortController();

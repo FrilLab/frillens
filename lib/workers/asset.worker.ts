@@ -264,10 +264,16 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
           send({ id, session, kind: "result", result: true });
           return;
         }
-        if (result.status !== "unavailable" && result.status !== "limit") {
-          send({ id, session, kind: "error", code: "invalid" });
-          return;
-        }
+        send({
+          id,
+          session,
+          kind: "error",
+          code:
+            result.status === "unavailable" || result.status === "limit"
+              ? result.status
+              : "invalid",
+        });
+        return;
       }
       const bytes = new Uint8Array(await job.blob.arrayBuffer());
       controller.signal.throwIfAborted();

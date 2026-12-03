@@ -35,6 +35,13 @@ export async function validateMediaBlob(
         "export_restricted",
         "unsupported_or_incomplete_media_container",
       );
+    if (error instanceof ProcessingError && error.code === "limit")
+      throw new SvgStageError(
+        "oversize",
+        "decoding",
+        "size_limit_exceeded",
+        "media_structure_budget_exceeded",
+      );
     throw new SvgStageError(
       "unavailable",
       "response_availability",
