@@ -423,9 +423,6 @@ export function AssetExplorer() {
           </Button>
         </div>
       </div>
-      <p className="text-xs text-muted">
-        {message("inspectionHint")} {message("assetCoverageHint")}
-      </p>
       {reloadError && <p role="status">{message("popupReloadFailed")}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-36 flex-1">

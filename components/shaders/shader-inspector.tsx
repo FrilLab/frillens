@@ -168,8 +168,6 @@ export function ShaderInspector() {
         </div>
       </div>
 
-      <p className="text-xs text-muted">{msg("shaderHint")}</p>
-
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-36 flex-1">
           <Search
@@ -380,7 +378,6 @@ export function ShaderInspector() {
               )}
             </>
           )}
-          <p className="text-xs text-muted">{msg("shaderNotice")}</p>
         </div>
       </div>
     </section>

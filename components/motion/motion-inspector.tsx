@@ -225,8 +225,6 @@ export function MotionInspector() {
           </Button>
         </div>
       </div>
-
-      <p className="text-xs text-muted">{msg("motionHint")}</p>
       {busy && <p role="status">{msg("previewLoading")}</p>}
       {error && <p role="status">{msg("motionUnavailable")}</p>}
 
@@ -434,7 +432,6 @@ export function MotionInspector() {
               {msg("inaccessibleRules", String(snapshot.inaccessibleKeyframes))}
             </p>
           )}
-          <p className="text-xs text-muted">{msg("motionNotice")}</p>
         </div>
       )}
     </section>

@@ -681,27 +681,23 @@ export function QuickAssetExplorer({
               <PanelRight size={15} aria-hidden="true" />
             </Button>
           )}
-          <span className="group relative inline-flex">
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              className="size-7 text-muted"
-              aria-label={msg("popupDevtoolsHelp")}
-              aria-describedby="quick-devtools-help"
-            >
-              <CircleHelp size={15} aria-hidden="true" />
-            </Button>
-            <span
-              id="quick-devtools-help"
-              role="tooltip"
-              className="pointer-events-none absolute top-full right-0 z-30 hidden w-48 rounded-md border border-border bg-background p-2 text-xs text-foreground shadow-sm group-hover:block group-focus-within:block"
-            >
-              {shortcut
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="size-7 text-muted"
+            aria-label={msg("popupHelp")}
+            wideTooltip
+            tooltip={[
+              shortcut
                 ? msg("popupDevtoolsHint", shortcut)
-                : msg("popupDevtoolsMenuHint")}
-            </span>
-          </span>
+                : msg("popupDevtoolsMenuHint"),
+              msg("assetCoverageHint"),
+              msg("exportNotice"),
+            ].join("\n\n")}
+          >
+            <CircleHelp size={15} aria-hidden="true" />
+          </Button>
           <span className="text-xs text-muted">
             {msg(enabled ? "popupOn" : "popupOff")}
           </span>
@@ -779,7 +775,6 @@ export function QuickAssetExplorer({
               </div>
             </div>
 
-            <p className="text-[11px] text-muted">{msg("assetCoverageHint")}</p>
             <div className="flex flex-wrap gap-1">
               {filters.map((item) => (
                 <Button

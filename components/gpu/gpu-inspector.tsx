@@ -97,8 +97,6 @@ export function GpuInspector() {
         </div>
       </div>
 
-      <p className="text-xs text-muted">{msg("gpuHint")}</p>
-
       {busy && <p role="status">{msg("previewLoading")}</p>}
 
       {!snapshot && !busy && (
@@ -233,8 +231,6 @@ export function GpuInspector() {
               </dl>
             </div>
           )}
-
-          <p className="text-xs text-muted">{msg("gpuNotice")}</p>
         </div>
       )}
     </section>
