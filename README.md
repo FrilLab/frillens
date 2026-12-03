@@ -14,7 +14,7 @@ Use Node.js 22 (22.12+), pnpm 12.21.0, and rustup. The pinned toolchain and WASM
 
 ```sh
 pnpm install --frozen-lockfile
-cargo install wasm-bindgen-cli --version 0.2.126 --locked
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
 pnpm dev
 ```
 
