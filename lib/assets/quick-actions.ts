@@ -1,6 +1,6 @@
 import type { Asset } from "../../types/asset";
 import { httpUrl } from "../runtime/resource-bridge";
-import { assetTrust, diagnosticTrust } from "./asset-trust";
+import { assetTrust, diagnosticTrust, trustReason } from "./asset-trust";
 import { prepareAssetExport } from "./export";
 import { imageFormat } from "./local";
 import { isMediaCategory } from "./media";
@@ -17,8 +17,17 @@ export function supportsImageActions(asset: Asset): boolean {
   );
 }
 
+export function originalTabBlockReason(
+  asset: Asset,
+  source: unknown,
+): string | null {
+  if (assetTrust(asset) === "unsafe") return trustReason(asset);
+  if (asset.mediaStatus) return `media_${asset.mediaStatus}`;
+  return httpUrl(source) ? null : "detailNoSourceUrl";
+}
+
 export function originalTabUrl(asset: Asset, source: unknown): string | null {
-  return asset.mediaStatus || assetTrust(asset) === "unsafe"
+  return originalTabBlockReason(asset, source)
     ? null
     : (httpUrl(source)?.href ?? null);
 }

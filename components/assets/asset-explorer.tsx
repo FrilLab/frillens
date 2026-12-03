@@ -522,7 +522,7 @@ export function AssetExplorer() {
               {message(active ? "noAssets" : "assetExplorerStatus")}
             </p>
           ) : (
-            <ul className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2">
+            <ul className="grid auto-rows-max grid-cols-[repeat(auto-fill,minmax(132px,1fr))] items-start gap-2">
               {visible.map((asset) => (
                 <li key={asset.id} className="flex min-w-0 items-start gap-1">
                   <input
@@ -549,7 +549,7 @@ export function AssetExplorer() {
                     <button
                       type="button"
                       aria-pressed={selected?.id === asset.id}
-                      className="flex w-full min-w-0 flex-col gap-1 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="flex w-full min-w-0 shrink-0 flex-col gap-1 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       onClick={() => void select(asset)}
                     >
                       {isMediaCategory(asset.category) && (
@@ -675,7 +675,7 @@ export function AssetExplorer() {
                     src={displayPreview}
                     referrerPolicy="no-referrer"
                     alt={message("previewTitle")}
-                    className="max-h-80 w-full rounded-sm object-contain asset-preview-background"
+                    className="h-80 w-full shrink-0 rounded-sm object-contain asset-preview-background"
                     onLoad={(event) => {
                       const image = event.currentTarget;
                       if (

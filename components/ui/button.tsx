@@ -29,6 +29,7 @@ export interface ButtonProps
   asChild?: boolean;
   tooltip?: string;
   wideTooltip?: boolean;
+  dangerTooltip?: boolean;
 }
 export function Button({
   className,
@@ -37,6 +38,7 @@ export function Button({
   asChild = false,
   tooltip,
   wideTooltip = false,
+  dangerTooltip = false,
   ...props
 }: ButtonProps) {
   const id = useId();
@@ -53,7 +55,7 @@ export function Button({
     />
   );
   return text ? (
-    <Tooltip id={id} text={text} wide={wideTooltip}>
+    <Tooltip id={id} text={text} wide={wideTooltip} danger={dangerTooltip}>
       {button}
     </Tooltip>
   ) : (

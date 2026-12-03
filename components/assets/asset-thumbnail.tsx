@@ -222,7 +222,7 @@ export function AssetThumbnail({
   return (
     <span
       ref={ref}
-      className="asset-preview-background flex aspect-[3/2] w-full items-center justify-center overflow-hidden rounded-sm"
+      className="asset-preview-background flex aspect-[3/2] w-full shrink-0 items-center justify-center overflow-hidden rounded-sm"
     >
       {src ? (
         <img
@@ -314,7 +314,7 @@ export function QuickAssetThumbnail({
   return (
     <span
       ref={nativeRef}
-      className="asset-preview-background flex aspect-[3/2] w-full items-center justify-center overflow-hidden rounded-sm"
+      className="asset-preview-background flex aspect-[3/2] w-full shrink-0 items-center justify-center overflow-hidden rounded-sm"
     >
       <img
         src={source}

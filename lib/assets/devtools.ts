@@ -776,6 +776,13 @@ export function createInspectionSession(
     if (asset)
       assets.set(id, {
         ...asset,
+        ...(attempt.bytes !== undefined &&
+        attempt.bytes > 0 &&
+        attempt.httpStatus === 200 &&
+        (attempt.strategy === "page_cors" ||
+          attempt.strategy === "extension_host")
+          ? { observedSize: attempt.bytes }
+          : {}),
         acquisition: [...(asset.acquisition ?? []).slice(-5), attempt],
       });
   }

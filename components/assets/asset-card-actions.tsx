@@ -13,7 +13,7 @@ import {
   allowQuickNativeFallback,
   openLensTab,
   openOriginalTab,
-  originalTabUrl,
+  originalTabBlockReason,
   prepareClipboardImage,
   supportsImageActions,
 } from "../../lib/assets/quick-actions";
@@ -53,6 +53,7 @@ export function AssetCardActions({
   const media = isMediaCategory(asset.category);
   if (!imageActions && !media) return null;
   const readable = canReadAsset(asset);
+  const blockedReason = originalTabBlockReason(asset, source);
 
   async function run(
     action: (signal: AbortSignal) => Promise<void>,
@@ -149,9 +150,14 @@ export function AssetCardActions({
           variant="ghost"
           size="icon"
           className="size-6"
-          disabled={busy || !originalTabUrl(asset, source)}
-          aria-label={msg("detailOpenSource")}
-          title={msg("detailOpenSource")}
+          disabled={busy || Boolean(blockedReason)}
+          aria-label={
+            blockedReason ? msg("detailOpenBlocked") : msg("detailOpenSource")
+          }
+          tooltip={
+            blockedReason ? msg("detailBlocked") : msg("detailOpenSource")
+          }
+          dangerTooltip={Boolean(blockedReason)}
           onClick={() => void run(() => openOriginalTab(asset, source))}
         >
           <ExternalLink size={13} aria-hidden="true" />

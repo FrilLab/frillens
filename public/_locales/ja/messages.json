@@ -886,5 +886,20 @@
   },
   "trustMediaNativeConfirm": {
     "message": "メディア全体は未検証です。Chromeが元のURLを直接ダウンロードし、Cookieやリダイレクトが使われる場合があります。続行しますか？"
+  },
+  "detailBlocked": {
+    "message": "ブロック"
+  },
+  "detailOpenBlocked": {
+    "message": "元のURLをブロック"
+  },
+  "trustSignatureMismatchReason": {
+    "message": "レスポンスのMIMEタイプとファイルシグネチャが一致しません。元のURLをブロックします。プレビューの表示は安全性を保証しません。"
+  },
+  "trustMimeMismatchReason": {
+    "message": "レスポンスのMIMEタイプが許可された形式ではないため、元のURLをブロックします。"
+  },
+  "trustUnrecognizedReason": {
+    "message": "受信データに対応する画像シグネチャが見つかりません。元のURLをブロックします。"
   }
 }

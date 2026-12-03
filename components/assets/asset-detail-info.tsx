@@ -10,7 +10,7 @@ import {
 import {
   openLensTab,
   openOriginalTab,
-  originalTabUrl,
+  originalTabBlockReason,
 } from "../../lib/assets/quick-actions";
 import { httpUrl } from "../../lib/runtime/resource-bridge";
 import type { Asset } from "../../types/asset";
@@ -28,6 +28,7 @@ export function AssetDetailInfo({
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState(false);
   const url = httpUrl(source?.url);
+  const blockedReason = originalTabBlockReason(asset, url?.href);
   const size = displayAssetSize(asset);
   const ratio = asset.dimensions
     ? aspectRatio(asset.dimensions.width, asset.dimensions.height)
@@ -96,9 +97,16 @@ export function AssetDetailInfo({
                 variant="ghost"
                 size="icon"
                 className="size-6"
-                disabled={!originalTabUrl(asset, url.href)}
-                title={msg("detailOpenSource")}
-                aria-label={msg("detailOpenSource")}
+                disabled={Boolean(blockedReason)}
+                tooltip={
+                  blockedReason ? msg("detailBlocked") : msg("detailOpenSource")
+                }
+                dangerTooltip={Boolean(blockedReason)}
+                aria-label={
+                  blockedReason
+                    ? msg("detailOpenBlocked")
+                    : msg("detailOpenSource")
+                }
                 onClick={openSource}
               >
                 <ExternalLink size={13} aria-hidden="true" />
