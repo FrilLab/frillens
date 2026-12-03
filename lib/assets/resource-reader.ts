@@ -246,7 +246,9 @@ export function processFetchedResult(
       "unsupported",
       "mime_classification",
       "invalid_svg",
-      "unsupported_mime",
+      /^image\//i.test(mime.trim())
+        ? "unsupported_image_format"
+        : "unsupported_mime",
     );
   }
   const bytes = decodeBase64Body(data.body, MAX_ASSET_BYTES);

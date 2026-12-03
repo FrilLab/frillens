@@ -19,6 +19,7 @@ import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
 import {
   collectDocumentAssets,
   DOM_SCAN_LIMITS,
+  type DomImage,
   type DomMedia,
   MAX_INLINE_TOTAL,
   parseDomImage,
@@ -336,7 +337,7 @@ export function createPopupSession(
         ...new Set([...asset.sources, ...sources]),
       ];
 
-      for (const item of snapshot.urls) {
+      function registerImage(item: DomImage): boolean {
         const observedSize = recordedUrls.get(item.url) ?? item.observedSize;
         const itemSources: AssetSource[] = observed.has(item.url)
           ? [...(item.sources ?? [item.source])]
@@ -346,17 +347,29 @@ export function createPopupSession(
         const existing =
           existingId === undefined ? undefined : assets.get(existingId);
         if (existing) {
-          assets.set(existing.id, {
+          const next: Asset = {
             ...existing,
             ...(item.dimensions && !existing.dimensions
               ? { dimensions: item.dimensions }
               : {}),
             ...(observedSize && !existing.observedSize ? { observedSize } : {}),
             sources: mergeSources(existing, itemSources),
-          });
-          continue;
+          };
+          if (observed.has(item.url)) {
+            const entry = observedHttp.get(existing.id);
+            if (external && !entry?.dom) {
+              observedHttp.set(existing.id, { url: item.url, dom: true });
+              if (new URL(item.url).origin !== origin) {
+                const pattern = hostPermissionPattern(item.url);
+                if (pattern) permissionOrigins.set(existing.id, pattern);
+              }
+            }
+          }
+          if (JSON.stringify(next) === JSON.stringify(existing)) return false;
+          assets.set(existing.id, next);
+          return true;
         }
-        if (assets.size >= MAX_ASSETS) continue;
+        if (assets.size >= MAX_ASSETS) return false;
         let sameOrigin = false;
         try {
           sameOrigin = new URL(item.url).origin === check.origin;
@@ -388,11 +401,10 @@ export function createPopupSession(
             dom: observed.has(item.url),
           });
         }
-        const permission =
-          !sameOrigin && external && observed.has(item.url)
-            ? hostPermissionPattern(item.url)
-            : null;
-        if (permission) permissionOrigins.set(id, permission);
+        const imageHost =
+          !sameOrigin && external ? hostPermissionPattern(item.url) : null;
+        if (imageHost && observed.has(item.url))
+          permissionOrigins.set(id, imageHost);
         if (sameOrigin || external) {
           const targetTabId = tabId;
           const targetDocId = documentId;
@@ -432,6 +444,7 @@ export function createPopupSession(
               return processFetchedResult({});
             }
             // Prefer existing grants to a known-unnecessary page CORS read.
+            const permission = permissionOrigins.get(id);
             if (permission && (await hasHostPermission(permission))) {
               const [currentTab] = await chrome.tabs.query({
                 active: true,
@@ -487,7 +500,9 @@ export function createPopupSession(
             }
           });
         }
+        return true;
       }
+      for (const item of snapshot.urls) registerImage(item);
 
       const mediaIds = new Map<string, number>();
       function registerMedia(item: DomMedia): boolean {
@@ -631,7 +646,7 @@ export function createPopupSession(
 
       // Poll only metadata retained by the existing opt-in isolated observer.
       // Keep IDs, cached reads, selections and download history intact.
-      async function pollMedia() {
+      async function pollObservedAssets() {
         if (!op.isCurrent() || !external) return;
         try {
           const response = await executeScriptWithTimeout(
@@ -647,16 +662,21 @@ export function createPopupSession(
           const result = response[0].result;
           if (result.origin !== origin) return;
           let changed = false;
-          for (const item of parseDomSnapshot(result).media ?? []) {
+          const live = parseDomSnapshot(result);
+          for (const item of live.urls) {
+            observed.add(item.url);
+            if (registerImage(item)) changed = true;
+          }
+          for (const item of live.media ?? []) {
             if (registerMedia(item)) changed = true;
           }
           if (changed) emit({ assets: [...assets.values()] });
         } catch {
           // The observer may expire or the inspected document may navigate.
         }
-        if (op.isCurrent()) op.setTimeout(() => void pollMedia(), 2000);
+        if (op.isCurrent()) op.setTimeout(() => void pollObservedAssets(), 2000);
       }
-      if (external) op.setTimeout(() => void pollMedia(), 2000);
+      if (external) op.setTimeout(() => void pollObservedAssets(), 2000);
 
       for (const item of snapshot.locals) {
         const existingId = urls.get(item.url);

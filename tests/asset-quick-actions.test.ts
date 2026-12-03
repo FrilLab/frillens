@@ -77,6 +77,32 @@ describe("thumbnail actions", () => {
     expect(originalTabBlockReason(asset, null)).toBe("detailNoSourceUrl");
   });
 
+  it("does not label unsupported formats or resource limits unsafe", () => {
+    const url = "https://example.com/image.webp";
+    const unsupported: Asset = {
+      ...asset,
+      status: "invalid_svg",
+      diagnostic: {
+        stage: "mime_classification",
+        status: "invalid_svg",
+        reason: "unsupported_image_format",
+      },
+    };
+    expect(assetTrust(unsupported)).toBe("unverified");
+    expect(originalTabUrl(unsupported, url)).toBeNull();
+    expect(
+      assetTrust({
+        ...asset,
+        status: "size_limit_exceeded",
+        diagnostic: {
+          stage: "security_validation",
+          status: "size_limit_exceeded",
+          reason: "svg_dimensions_exceeded",
+        },
+      }),
+    ).toBe("unverified");
+  });
+
   it("never falls back to native download after a security or size rejection", () => {
     expect(allowQuickNativeFallback(asset, new Error("unavailable"))).toBe(
       true,

@@ -1,6 +1,6 @@
 import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { quickObserver } from "../lib/assets/quick-observer";
+import { quickMediaSnapshot, quickObserver } from "../lib/assets/quick-observer";
 
 describe("isolated document URL observer", () => {
   let dom: JSDOM;
@@ -54,6 +54,11 @@ describe("isolated document URL observer", () => {
     expect(
       scope.__frillensQuickObservationV1?.urls.has(`${origin}/later.jpg`),
     ).toBe(true);
+    expect(quickMediaSnapshot(origin)?.urls).toContainEqual({
+      url: `${origin}/later.jpg`,
+      source: "dom",
+      observedSize: undefined,
+    });
     expect(quickObserver("start", origin)).toBe(true);
     expect(quickObserver("stop", origin)).toBe(true);
     expect(scope.__frillensQuickObservationV1).toBeUndefined();

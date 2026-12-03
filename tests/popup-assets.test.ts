@@ -100,6 +100,47 @@ describe("Quick Mode popup session", () => {
     }
   });
 
+  it("adds late image URLs without replacing existing asset IDs", async () => {
+    vi.useFakeTimers();
+    let current: PopupInspectionState | undefined;
+    const url = "https://example.test/first.png";
+    executeMock.mockResolvedValueOnce([
+      { result: { urls: [{ url, source: "dom" }] } },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    try {
+      await session.inspect(true);
+      const first = current?.assets[0];
+      const update = {
+        origin: "https://example.test",
+        urls: [
+          { url, source: "dom", observedSize: 2048 },
+          { url: "https://example.test/late.gif", source: "dom" },
+        ],
+      };
+      executeMock.mockResolvedValueOnce([{ result: update }]);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(current?.assets.map((asset) => asset.name)).toEqual([
+        "first.png",
+        "late.gif",
+      ]);
+      expect(current?.assets[0]?.id).toBe(first?.id);
+      expect(current?.assets[0]?.observedSize).toBe(2048);
+      const late = current?.assets[1];
+      if (!late) throw new Error("missing late image");
+      expect(session.previewSource(late)).toBe(update.urls[1]?.url);
+      executeMock.mockResolvedValueOnce([{ result: update }]);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(current?.assets).toHaveLength(2);
+      expect(current?.assets[1]?.id).toBe(late.id);
+    } finally {
+      session.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it("recognizes HTTP/HTTPS pages and rejects restricted schemes", () => {
     expect(isInspectableTabUrl("https://example.test/a")).toEqual({
       supported: true,

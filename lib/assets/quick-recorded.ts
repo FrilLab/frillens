@@ -5,9 +5,11 @@ import {
   parseResourceMetadataList,
   type ResourceRequest,
 } from "../runtime/resource-bridge";
+import { imageFormat } from "./local";
 import { isMediaCategory, isMediaFile } from "./media";
 import { readRecordedBody, readRecordedImage } from "./recorded-resource";
 import { MAX_ASSET_BYTES, MAX_MEDIA_BYTES, networkImage } from "./resource";
+import { looksLikeSvgText } from "./svg/parse";
 
 function bounded<T>(
   work: (resolve: (value: T) => void) => void,
@@ -98,6 +100,14 @@ export async function provideRecordedResource(request: ResourceRequest) {
     const { content, encoding } = body;
     let encoded = content;
     if (encoding === "") {
+      // Only XML text is losslessly represented by this conversion. A binary
+      // response without base64 encoding is unavailable, not a corrupt image.
+      if (
+        request.media ||
+        (match && imageFormat(match.mime) !== "svg") ||
+        !looksLikeSvgText(content)
+      )
+        return null;
       const bytes = new TextEncoder().encode(content);
       if (bytes.length > (request.media ? MAX_MEDIA_BYTES : MAX_ASSET_BYTES))
         return null;
