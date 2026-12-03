@@ -1,5 +1,5 @@
 import type { AcquisitionAttempt, Asset, AssetSource } from "../../types/asset";
-import { createAssetSessionBudget } from "../runtime/budget";
+import { type BudgetSnapshot, createAssetSessionBudget } from "../runtime/budget";
 import {
   hostPermissionPattern,
   httpUrl,
@@ -91,7 +91,7 @@ export interface PopupSession {
   reportDimensions: (id: number, width: number, height: number) => void;
   canDownloadOriginal: (asset: Asset) => boolean;
   downloadOriginal: (asset: Asset) => Promise<number>;
-  budgetSnapshot?: () => ReturnType<SessionResourceBudget["snapshot"]>;
+  budgetSnapshot?: () => BudgetSnapshot;
 }
 
 function executeScriptWithTimeout<T>(
