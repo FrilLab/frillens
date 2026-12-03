@@ -864,6 +864,6 @@
     "message": "준비 중 $1/$2"
   },
   "batchExportResult": {
-    "message": "ZIP: $1개 · 요청: $2개 · 제외: $3개"
+    "message": "ZIP: $1개 · 완료: $2개 · 제외: $3개"
   }
 }

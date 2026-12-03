@@ -7,6 +7,7 @@ import { validateMediaBytes } from "../lib/assets/media";
 import {
   canDownloadUnverifiedImage,
   requestImageDownload,
+  waitForDownloadCompletion,
   watchImageDownload,
 } from "../lib/assets/native-download";
 import { MAX_ASSET_BYTES } from "../lib/assets/resource";
@@ -191,6 +192,50 @@ describe("asset acquisition and independent export", () => {
         diagnostic: expect.objectContaining({ stage: "download_initiation" }),
       }),
     );
+  });
+
+  it("waits for the requested download and handles interruption and cancellation", async () => {
+    const removeListener = vi.fn();
+    const cancel = vi.fn(async () => {});
+    let notify: ((delta: chrome.downloads.DownloadDelta) => void) | undefined;
+    const search = vi.fn().mockResolvedValue([]);
+    vi.stubGlobal("chrome", {
+      downloads: {
+        cancel,
+        search,
+        onChanged: {
+          addListener: (fn: typeof notify) => {
+            notify = fn;
+          },
+          removeListener,
+        },
+      },
+    });
+
+    const controller = new AbortController();
+    const done = vi.fn();
+    const pending = waitForDownloadCompletion(42, controller.signal).then(
+      done,
+    );
+    notify?.({ id: 12, state: { current: "complete" } });
+    await Promise.resolve();
+    expect(done).not.toHaveBeenCalled();
+    notify?.({ id: 42, state: { current: "complete" } });
+    await pending;
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(cancel).not.toHaveBeenCalled();
+
+    const failed = waitForDownloadCompletion(43, controller.signal);
+    const interrupted = expect(failed).rejects.toThrow("download_interrupted");
+    notify?.({ id: 43, state: { current: "interrupted" } });
+    await interrupted;
+
+    const stopped = waitForDownloadCompletion(44, controller.signal);
+    const cancelled = expect(stopped).rejects.toThrow("download_cancelled");
+    controller.abort();
+    await cancelled;
+    expect(cancel).toHaveBeenCalledExactlyOnceWith(44);
+    expect(removeListener).toHaveBeenCalledTimes(3);
   });
 
   it("labels sanitized Data URL exports and rejects unsanitized SVG at the final gate", async () => {
