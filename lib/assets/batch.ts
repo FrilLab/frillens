@@ -24,9 +24,20 @@ export function batchSelection(
   visible: readonly number[],
   selected: readonly number[],
 ) {
-  const ids = [...new Set(visible)].slice(0, MAX_BATCH_FILES);
+  const ids = [...new Set(visible)];
   const all = ids.length > 0 && ids.every((id) => selected.includes(id));
   return { ids, all, partial: selected.length > 0 && !all };
+}
+
+/** Keep unsent assets first, preserving discovery order within both groups. */
+export function orderBatchAssets<T extends { id: number }>(
+  assets: readonly T[],
+  handedOff: ReadonlySet<number>,
+): T[] {
+  return [
+    ...assets.filter((asset) => !handedOff.has(asset.id)),
+    ...assets.filter((asset) => handedOff.has(asset.id)),
+  ];
 }
 
 export async function buildBatchZip(
@@ -123,87 +134,216 @@ export interface ReviewedAsset {
   failure?: BatchFailure;
 }
 
-/** Inspect once, before requesting consent or saving any file. */
+type ReadAsset = (asset: Asset) => Promise<Blob>;
+type InspectSvg = (asset: Asset) => Promise<SvgPipelineResult | null>;
+type CanDownloadOriginal = (asset: Asset) => boolean;
+type Progress = (done: number, total: number) => void;
+
+async function reviewAsset(
+  asset: Asset,
+  read: ReadAsset,
+  active: () => boolean,
+  inspectSvg?: InspectSvg,
+  canDownloadOriginal?: CanDownloadOriginal,
+  prepare = prepareAssetExport,
+): Promise<ReviewedAsset | null> {
+  if (!active()) return null;
+  try {
+    const prepared = await prepare(asset, read, inspectSvg);
+    if (!active()) return null;
+    let blob = prepared.blob;
+    let name = prepared.filename;
+    const trust =
+      prepared.mode === "sanitized" || assetTrust(asset) === "unsafe"
+        ? "unsafe"
+        : "verified";
+    if (trust === "unsafe" && inspectSvg && asset.format === "svg") {
+      const pipeline = await inspectSvg(asset);
+      if (!active()) return null;
+      if (pipeline?.originalSource) {
+        blob = new Blob([pipeline.originalSource], { type: "text/plain" });
+        name = `${sanitizeLeafFilename(asset.name).slice(0, 85)}.txt`;
+      }
+    }
+    if (blob.size > MAX_BATCH_BYTES) {
+      return {
+        asset,
+        trust: "unverified",
+        failure: {
+          name: asset.name,
+          status: "size_limit_exceeded",
+          reason: "batch_bytes_exceeded",
+        },
+      };
+    }
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    return active() ? { asset, trust, entry: { name, bytes } } : null;
+  } catch (error) {
+    if (!active()) return null;
+    const diagnostic =
+      error instanceof SvgStageError ? error.diagnostic : undefined;
+    const trust =
+      diagnosticTrust(diagnostic) === "unsafe" || assetTrust(asset) === "unsafe"
+        ? "unsafe"
+        : "unverified";
+    return {
+      asset,
+      trust,
+      ...(trust === "unverified" && canDownloadOriginal?.(asset)
+        ? { native: true }
+        : {
+            failure: {
+              name: asset.name,
+              ...(diagnostic ? { status: diagnostic.status } : {}),
+              reason: diagnostic?.reason ?? "export_failed",
+            },
+          }),
+    };
+  }
+}
+
+/** Inspect the entire selection, retaining metadata only until consent. */
 export async function reviewBatch(
   selected: Asset[],
-  read: (asset: Asset) => Promise<Blob>,
+  read: ReadAsset,
   active: () => boolean,
-  inspectSvg?: (asset: Asset) => Promise<SvgPipelineResult | null>,
-  canDownloadOriginal?: (asset: Asset) => boolean,
+  inspectSvg?: InspectSvg,
+  canDownloadOriginal?: CanDownloadOriginal,
   prepare = prepareAssetExport,
+  progress?: Progress,
 ): Promise<ReviewedAsset[] | null> {
   const reviewed: ReviewedAsset[] = [];
-  let bytes = 0;
-  for (const asset of selected.slice(0, MAX_BATCH_FILES)) {
-    if (!active()) return null;
-    try {
-      const prepared = await prepare(asset, read, inspectSvg);
-      if (!active()) return null;
-      let blob = prepared.blob;
-      let name = prepared.filename;
-      const trust =
-        prepared.mode === "sanitized" || assetTrust(asset) === "unsafe"
-          ? "unsafe"
-          : "verified";
-      if (trust === "unsafe" && inspectSvg && asset.format === "svg") {
-        const pipeline = await inspectSvg(asset);
-        if (!active()) return null;
-        if (pipeline?.originalSource) {
-          blob = new Blob([pipeline.originalSource], { type: "text/plain" });
-          name = `${sanitizeLeafFilename(asset.name).slice(0, 85)}.txt`;
-        }
-      }
-      if (bytes + blob.size > MAX_BATCH_BYTES) {
-        reviewed.push({
-          asset,
-          trust: "unverified",
-          failure: {
-            name: asset.name,
-            status: "size_limit_exceeded",
-            reason: "batch_bytes_exceeded",
-          },
-        });
-        continue;
-      }
-      const data = new Uint8Array(await blob.arrayBuffer());
-      if (!active()) return null;
-      bytes += data.length;
-      reviewed.push({ asset, trust, entry: { name, bytes: data } });
-    } catch (error) {
-      if (!active()) return null;
-      const diagnostic =
-        error instanceof SvgStageError ? error.diagnostic : undefined;
-      const trust =
-        diagnosticTrust(diagnostic) === "unsafe" ||
-        assetTrust(asset) === "unsafe"
-          ? "unsafe"
-          : "unverified";
-      reviewed.push({
-        asset,
-        trust,
-        ...(trust === "unverified" && canDownloadOriginal?.(asset)
-          ? { native: true }
-          : {
-              failure: {
-                name: asset.name,
-                ...(diagnostic ? { status: diagnostic.status } : {}),
-                reason: diagnostic?.reason ?? "export_failed",
-              },
-            }),
-      });
-    }
+  for (const asset of selected) {
+    const item = await reviewAsset(
+      asset,
+      read,
+      active,
+      inspectSvg,
+      canDownloadOriginal,
+      prepare,
+    );
+    if (!item || !active()) return null;
+    const { entry: _entry, ...summary } = item;
+    reviewed.push(summary);
+    progress?.(reviewed.length, selected.length);
   }
   return active() ? reviewed : null;
 }
 
-export function reviewedZip(
-  reviewed: readonly ReviewedAsset[],
-  verifiedOnly: boolean,
-): Blob | null {
-  const entries = reviewed.flatMap((item) =>
-    item.entry && (!verifiedOnly || item.trust === "verified")
-      ? [item.entry]
-      : [],
+export interface BatchExportOptions {
+  reviewed: readonly ReviewedAsset[];
+  verifiedOnly: boolean;
+  read: ReadAsset;
+  active: () => boolean;
+  inspectSvg?: InspectSvg | undefined;
+  canDownloadOriginal?: CanDownloadOriginal | undefined;
+  downloadOriginal?: ((asset: Asset) => Promise<number>) | undefined;
+  savePart: (zip: Blob, part: number, ids: number[]) => Promise<void>;
+  onAccepted: (ids: number[]) => void;
+  progress?: Progress;
+  prepare?: typeof prepareAssetExport;
+}
+
+/** Revalidate each export, pack one bounded ZIP at a time, and never escalate
+ * trust after consent. Cached bytes can be reused by the session reader. */
+export async function exportReviewedBatch({
+  reviewed,
+  verifiedOnly,
+  read,
+  active,
+  inspectSvg,
+  canDownloadOriginal,
+  downloadOriginal,
+  savePart,
+  onAccepted,
+  progress,
+  prepare = prepareAssetExport,
+}: BatchExportOptions) {
+  const chosen = reviewed.filter(
+    (item) => !verifiedOnly || item.trust === "verified",
   );
-  return entries.length ? createAssetZip(entries) : null;
+  const accepted: number[] = [];
+  const failures: BatchFailure[] = [];
+  let entries: ZipEntry[] = [];
+  let pending: Asset[] = [];
+  let bytes = 0;
+  let parts = 0;
+  let requested = 0;
+
+  async function flush() {
+    if (!entries.length || !active()) return;
+    const ids = pending.map((asset) => asset.id);
+    try {
+      await savePart(createAssetZip(entries), parts + 1, ids);
+      parts += 1;
+      if (active()) {
+        accepted.push(...ids);
+        onAccepted(ids);
+      }
+    } catch {
+      for (const asset of pending) {
+        failures.push({ name: asset.name, reason: "download_failed" });
+      }
+    } finally {
+      entries = [];
+      pending = [];
+      bytes = 0;
+    }
+  }
+
+  for (const [index, item] of chosen.entries()) {
+    if (!active()) return null;
+    if (item.failure) {
+      failures.push(item.failure);
+    } else if (item.native) {
+      try {
+        if (
+          verifiedOnly ||
+          !canDownloadOriginal?.(item.asset) ||
+          !downloadOriginal
+        ) {
+          throw new Error("unavailable");
+        }
+        await downloadOriginal(item.asset);
+        if (!active()) return null;
+        accepted.push(item.asset.id);
+        onAccepted([item.asset.id]);
+        requested += 1;
+      } catch {
+        failures.push({ name: item.asset.name, reason: "download_failed" });
+      }
+    } else {
+      const actual = await reviewAsset(
+        item.asset,
+        read,
+        active,
+        inspectSvg,
+        canDownloadOriginal,
+        prepare,
+      );
+      if (!actual || !active()) return null;
+      if (!actual.entry || actual.trust !== item.trust) {
+        failures.push(
+          actual.failure ?? {
+            name: item.asset.name,
+            reason: "verification_changed",
+          },
+        );
+      } else {
+        if (
+          entries.length >= MAX_BATCH_FILES ||
+          bytes + actual.entry.bytes.length > MAX_BATCH_BYTES
+        ) {
+          await flush();
+          if (!active()) return null;
+        }
+        entries.push(actual.entry);
+        pending.push(item.asset);
+        bytes += actual.entry.bytes.length;
+      }
+    }
+    progress?.(index + 1, chosen.length);
+  }
+  await flush();
+  return active() ? { accepted, failures, parts, requested } : null;
 }

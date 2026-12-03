@@ -8,6 +8,7 @@ import {
   Search,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { orderBatchAssets } from "../../lib/assets/batch";
 import {
   createInspectionSession,
   type InspectionSession,
@@ -24,7 +25,6 @@ import { canReadAsset, MAX_ASSETS } from "../../lib/assets/resource";
 import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import { SVG_BUDGETS } from "../../lib/assets/svg/types";
 import { isTextureFormat } from "../../lib/assets/texture";
-import { MAX_BATCH_FILES } from "../../lib/assets/zip";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
 import { createTrackedTimers } from "../../lib/runtime/session";
 import type { Asset, AssetCategory } from "../../types/asset";
@@ -78,6 +78,9 @@ export function AssetExplorer() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const selected = assets.find((asset) => asset.id === selectedId) ?? null;
   const [batchIds, setBatchIds] = useState<number[]>([]);
+  const [handedOff, setHandedOff] = useState<ReadonlySet<number>>(
+    () => new Set(),
+  );
   const [previewBackground, setPreviewBackground] =
     useState<PreviewBackground>("checkerboard");
   const [preview, setPreview] = useState<string | null>(null);
@@ -121,6 +124,7 @@ export function AssetExplorer() {
         previewUrl.current = null;
         setSelectedId(null);
         setBatchIds([]);
+        setHandedOff(new Set());
         setPreview(null);
         setSvgCode("");
         setSvgCopied(false);
@@ -370,12 +374,15 @@ export function AssetExplorer() {
     } catch {}
   }
 
-  const visible = assets.filter(
-    (asset) =>
-      (filter === "all" || asset.category === filter) &&
-      `${asset.name} ${asset.format}`
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
+  const visible = orderBatchAssets(
+    assets.filter(
+      (asset) =>
+        (filter === "all" || asset.category === filter) &&
+        `${asset.name} ${asset.format}`
+          .toLowerCase()
+          .includes(query.trim().toLowerCase()),
+    ),
+    handedOff,
   );
 
   const displayPreview =
@@ -464,7 +471,6 @@ export function AssetExplorer() {
         className="flex items-center justify-between text-xs text-muted"
         role="status"
       >
-        <span>{message("assetCount", String(visible.length))}</span>
         <span>{message(active ? "inspectionActive" : "inspectionIdle")}</span>
       </div>
       {active && (
@@ -481,6 +487,10 @@ export function AssetExplorer() {
           downloadOriginal={(asset) =>
             session.current?.downloadOriginal(asset) ??
             Promise.reject(new Error("unavailable"))
+          }
+          handedOff={handedOff}
+          onHandedOff={(ids) =>
+            setHandedOff((previous) => new Set([...previous, ...ids]))
           }
           onSelect={setBatchIds}
           read={readAsset}
@@ -508,16 +518,14 @@ export function AssetExplorer() {
                     aria-label={`${message("selectAsset")} ${asset.name}`}
                     checked={batchIds.includes(asset.id)}
                     disabled={
-                      (!canReadAsset(asset) &&
-                        !session.current?.canDownloadOriginal(asset)) ||
-                      (batchIds.length >= MAX_BATCH_FILES &&
-                        !batchIds.includes(asset.id))
+                      !canReadAsset(asset) &&
+                      !session.current?.canDownloadOriginal(asset)
                     }
                     onChange={(event) => {
                       const checked = event.target.checked;
                       setBatchIds((ids) =>
                         checked
-                          ? [...ids, asset.id].slice(0, MAX_BATCH_FILES)
+                          ? [...new Set([...ids, asset.id])]
                           : ids.filter((id) => id !== asset.id),
                       );
                     }}

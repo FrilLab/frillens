@@ -9,6 +9,7 @@ import {
   Search,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { orderBatchAssets } from "../../lib/assets/batch";
 import {
   exportName,
   prepareAssetExport,
@@ -34,7 +35,6 @@ import {
 import { canReadAsset } from "../../lib/assets/resource";
 import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import { SVG_BUDGETS } from "../../lib/assets/svg/types";
-import { MAX_BATCH_FILES } from "../../lib/assets/zip";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
 import {
   authorizeQuickTab,
@@ -104,6 +104,9 @@ export function QuickAssetExplorer({
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const selected = state.assets.find((asset) => asset.id === selectedId);
   const [batchIds, setBatchIds] = useState<number[]>([]);
+  const [handedOff, setHandedOff] = useState<ReadonlySet<number>>(
+    () => new Set(),
+  );
   const [previewBackground, setPreviewBackground] =
     useState<PreviewBackground>("checkerboard");
   const [preview, setPreview] = useState<string | null>(null);
@@ -169,6 +172,7 @@ export function QuickAssetExplorer({
         previewUrl.current = null;
         setSelectedId(null);
         setBatchIds([]);
+        setHandedOff(new Set());
         setPreview(null);
         setSvgCode("");
         setOriginalOpen(false);
@@ -589,12 +593,15 @@ export function QuickAssetExplorer({
     } catch {}
   }
 
-  const visible = state.assets.filter(
-    (asset) =>
-      (filter === "all" || asset.category === filter) &&
-      `${asset.name} ${asset.format}`
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
+  const visible = orderBatchAssets(
+    state.assets.filter(
+      (asset) =>
+        (filter === "all" || asset.category === filter) &&
+        `${asset.name} ${asset.format}`
+          .toLowerCase()
+          .includes(query.trim().toLowerCase()),
+    ),
+    handedOff,
   );
 
   const nativeSource =
@@ -767,9 +774,6 @@ export function QuickAssetExplorer({
                   placeholder={msg("searchAssets")}
                 />
               </div>
-              <span className="shrink-0 text-[11px] text-muted">
-                {msg("assetCount", String(visible.length))}
-              </span>
             </div>
 
             <p className="text-[11px] text-muted">{msg("assetCoverageHint")}</p>
@@ -815,12 +819,15 @@ export function QuickAssetExplorer({
                   session.current?.downloadOriginal(asset) ??
                   Promise.reject(new Error("unavailable"))
                 }
+                handedOff={handedOff}
+                onHandedOff={(ids) =>
+                  setHandedOff((previous) => new Set([...previous, ...ids]))
+                }
                 onSelect={setBatchIds}
                 read={readAsset}
                 inspectSvg={inspectSvg}
                 previewBackground={previewBackground}
                 onPreviewBackgroundChange={setPreviewBackground}
-                compact
               />
             )}
 
@@ -846,16 +853,12 @@ export function QuickAssetExplorer({
                         className="absolute top-2 left-2 z-10 accent-[#1186ce]"
                         aria-label={`${msg("selectAsset")} ${asset.name}`}
                         checked={batchIds.includes(asset.id)}
-                        disabled={
-                          !readable ||
-                          (batchIds.length >= MAX_BATCH_FILES &&
-                            !batchIds.includes(asset.id))
-                        }
+                        disabled={!readable}
                         onChange={(event) => {
                           const checked = event.target.checked;
                           setBatchIds((ids) =>
                             checked
-                              ? [...ids, asset.id].slice(0, MAX_BATCH_FILES)
+                              ? [...new Set([...ids, asset.id])]
                               : ids.filter((id) => id !== asset.id),
                           );
                         }}
