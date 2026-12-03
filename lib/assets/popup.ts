@@ -314,6 +314,13 @@ export function createPopupSession(
       ];
 
       for (const item of snapshot.urls) {
+        if (
+          !item.classification &&
+          item.dimensions?.width === 1 &&
+          item.dimensions.height === 1
+        ) {
+          continue;
+        }
         const observedSize = recordedUrls.get(item.url) ?? item.observedSize;
         const itemSources: AssetSource[] = observed.has(item.url)
           ? [...(item.sources ?? [item.source])]
@@ -918,6 +925,7 @@ export function createPopupSession(
       !canReadAsset(current) ||
       !canPreviewNative(current) ||
       current.category === "video" ||
+      current.format === "unknown" ||
       displayAssetSize(current) !== null ||
       previewSizeAttempts.has(asset.id) ||
       previewSizeAttempts.size >= 20
@@ -953,7 +961,21 @@ export function createPopupSession(
     ) {
       return;
     }
-    assets.set(id, { ...asset, dimensions: { width, height } });
+    if (
+      asset.format === "unknown" &&
+      width === 1 &&
+      height === 1 &&
+      observedHttp.has(id)
+    ) {
+      assets.delete(id);
+      readers.delete(id);
+      readCache.delete(id);
+      svgPipelines.delete(id);
+      permissionOrigins.delete(id);
+      observedHttp.delete(id);
+    } else {
+      assets.set(id, { ...asset, dimensions: { width, height } });
+    }
     emit({ assets: [...assets.values()] });
   }
 

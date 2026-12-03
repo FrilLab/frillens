@@ -23,7 +23,7 @@ export function canDownloadUnverifiedImage(asset: Asset): boolean {
   return (
     canPreviewNative(asset) &&
     ["image", "animation", "vector"].includes(asset.category) &&
-    !["ktx2", "hdr"].includes(asset.format) &&
+    !["unknown", "ktx2", "hdr"].includes(asset.format) &&
     !["invalid_svg", "export_restricted", "size_limit_exceeded"].includes(
       asset.status ?? "",
     ) &&

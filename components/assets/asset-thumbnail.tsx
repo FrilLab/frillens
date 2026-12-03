@@ -276,7 +276,10 @@ export function QuickAssetThumbnail({
   latest.current = asset;
   const id = asset.id;
   const native = Boolean(source && failedSource !== source && !preferValidated);
-  const needsSize = canReadAsset(asset) && displayAssetSize(asset) === null;
+  const needsSize =
+    asset.format !== "unknown" &&
+    canReadAsset(asset) &&
+    displayAssetSize(asset) === null;
 
   useEffect(() => {
     if (!native || !needsSize || !resolveSize || !nativeRef.current) return;
