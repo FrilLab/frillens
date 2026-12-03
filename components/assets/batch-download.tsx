@@ -21,6 +21,8 @@ interface Props {
   read: (asset: Asset) => Promise<Blob>;
   inspectSvg?: (asset: Asset) => Promise<SvgPipelineResult | null>;
   compact?: boolean;
+  previewBackground: string;
+  onPreviewBackgroundChange: (color: string) => void;
 }
 
 const msg = (key: string, values?: string[]) =>
@@ -33,6 +35,8 @@ export function BatchDownload({
   read,
   inspectSvg,
   compact = false,
+  previewBackground,
+  onPreviewBackgroundChange,
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -160,6 +164,14 @@ export function BatchDownload({
             {msg("cancelBatch")}
           </Button>
         )}
+        <input
+          type="color"
+          aria-label={msg("previewBackground")}
+          title={msg("previewBackground")}
+          className="h-7 w-8 shrink-0 cursor-pointer rounded-md border border-border bg-background p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          value={previewBackground}
+          onChange={(event) => onPreviewBackgroundChange(event.target.value)}
+        />
         <Button
           type="button"
           size="sm"

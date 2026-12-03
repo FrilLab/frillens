@@ -47,3 +47,7 @@ body {
   background: var(--background);
   color: var(--foreground);
 }
+
+.asset-preview-background {
+  background-color: var(--asset-preview-background, #a3a3a3);
+}

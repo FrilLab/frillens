@@ -9,7 +9,14 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   exportName,
   prepareAssetExport,
@@ -109,6 +116,7 @@ export function QuickAssetExplorer({
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const selected = state.assets.find((asset) => asset.id === selectedId);
   const [batchIds, setBatchIds] = useState<number[]>([]);
+  const [previewBackground, setPreviewBackground] = useState("#a3a3a3");
   const [preview, setPreview] = useState<string | null>(null);
   const [svgCode, setSvgCode] = useState("");
   const sprite = useMemo(() => inspectSvgSprite(svgCode), [svgCode]);
@@ -615,6 +623,9 @@ export function QuickAssetExplorer({
 
   return (
     <main
+      style={
+        { "--asset-preview-background": previewBackground } as CSSProperties
+      }
       className={`p-3 ${selected ? "flex flex-col gap-2.5 overflow-hidden" : "space-y-2.5 overflow-y-auto"} ${expanded ? `w-full min-w-0 ${selected ? "h-dvh" : ""}` : `w-[400px] max-h-[580px] ${selected ? "h-[580px]" : ""}`}`}
     >
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border pb-2">
@@ -793,6 +804,8 @@ export function QuickAssetExplorer({
                 onSelect={setBatchIds}
                 read={readAsset}
                 inspectSvg={inspectSvg}
+                previewBackground={previewBackground}
+                onPreviewBackgroundChange={setPreviewBackground}
                 compact
               />
             )}
@@ -970,7 +983,7 @@ export function QuickAssetExplorer({
                         src={displayPreview}
                         referrerPolicy="no-referrer"
                         alt={msg("previewTitle")}
-                        className={`max-h-36 w-full rounded-sm object-contain ${selected.format === "svg" ? "bg-[#a3a3a3]" : "bg-accent"}`}
+                        className="max-h-36 w-full rounded-sm object-contain asset-preview-background"
                         onLoad={(event) => {
                           const img = event.currentTarget;
                           if (

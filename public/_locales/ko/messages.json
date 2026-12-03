@@ -745,5 +745,8 @@
   },
   "spriteSymbols": {
     "message": "심볼"
+  },
+  "previewBackground": {
+    "message": "미리보기 배경색"
   }
 }

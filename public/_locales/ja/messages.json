@@ -745,5 +745,8 @@
   },
   "spriteSymbols": {
     "message": "シンボル"
+  },
+  "previewBackground": {
+    "message": "プレビューの背景色"
   }
 }

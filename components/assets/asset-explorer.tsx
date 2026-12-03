@@ -7,7 +7,14 @@ import {
   ScanLine,
   Search,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   createInspectionSession,
   type InspectionSession,
@@ -73,6 +80,7 @@ export function AssetExplorer() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const selected = assets.find((asset) => asset.id === selectedId) ?? null;
   const [batchIds, setBatchIds] = useState<number[]>([]);
+  const [previewBackground, setPreviewBackground] = useState("#a3a3a3");
   const [preview, setPreview] = useState<string | null>(null);
   const [svgCode, setSvgCode] = useState("");
   const sprite = useMemo(() => inspectSvgSprite(svgCode), [svgCode]);
@@ -376,7 +384,12 @@ export function AssetExplorer() {
       : null;
 
   return (
-    <section className="space-y-3">
+    <section
+      className="space-y-3"
+      style={
+        { "--asset-preview-background": previewBackground } as CSSProperties
+      }
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
         <h2 className="font-medium">{message("assetExplorerTitle")}</h2>
         <div className="flex items-center gap-1">
@@ -466,6 +479,8 @@ export function AssetExplorer() {
           onSelect={setBatchIds}
           read={readAsset}
           inspectSvg={inspectSvg}
+          previewBackground={previewBackground}
+          onPreviewBackgroundChange={setPreviewBackground}
         />
       )}
       {assets.length >= MAX_ASSETS && (
@@ -590,7 +605,7 @@ export function AssetExplorer() {
                     src={displayPreview}
                     referrerPolicy="no-referrer"
                     alt={message("previewTitle")}
-                    className={`max-h-80 w-full rounded-sm object-contain ${selected.format === "svg" ? "bg-[#a3a3a3]" : "bg-accent"}`}
+                    className="max-h-80 w-full rounded-sm object-contain asset-preview-background"
                     onLoad={(event) => {
                       const image = event.currentTarget;
                       if (

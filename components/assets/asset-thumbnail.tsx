@@ -221,7 +221,7 @@ export function AssetThumbnail({
   return (
     <span
       ref={ref}
-      className={`flex aspect-[3/2] w-full items-center justify-center overflow-hidden rounded-sm ${asset.format === "svg" ? "bg-[#a3a3a3]" : "bg-accent"}`}
+      className="asset-preview-background flex aspect-[3/2] w-full items-center justify-center overflow-hidden rounded-sm"
     >
       {src ? (
         <img
@@ -280,7 +280,7 @@ export function QuickAssetThumbnail({
   }
   return (
     <span
-      className={`flex aspect-[3/2] w-full items-center justify-center overflow-hidden rounded-sm ${asset.format === "svg" ? "bg-[#a3a3a3]" : "bg-accent"}`}
+      className="asset-preview-background flex aspect-[3/2] w-full items-center justify-center overflow-hidden rounded-sm"
     >
       <img
         src={source}
