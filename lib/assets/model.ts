@@ -15,6 +15,9 @@ import { matchesRasterSignature } from "./signatures";
 import { inspectTexture, sniffTextureFormat } from "./texture";
 import { validateSafeZipRelativePath } from "./zip";
 
+export const MAX_RENDER_GLB_BYTES = 32 * 1024 * 1024;
+const MAX_RENDER_ACCESSOR_BYTES = 48 * 1024 * 1024;
+
 const COMPONENT_BYTE_SIZES: Record<number, number> = {
   5120: 1, // BYTE
   5121: 1, // UNSIGNED_BYTE
@@ -167,8 +170,9 @@ function nonNegSafeInt(value: unknown, fallback?: number): number {
 function parseContainer(
   bytes: Uint8Array,
   format: ModelFormat,
+  limit = MAX_MODEL_BYTES,
 ): ParsedModelContainer {
-  if (bytes.length === 0 || bytes.length > MAX_MODEL_BYTES) {
+  if (bytes.length === 0 || bytes.length > limit) {
     throw new Error("invalid model size");
   }
   if (format === "gltf") {
@@ -679,7 +683,12 @@ export function extractEmbeddedModelTextures(
   bytes: Uint8Array,
   format: ModelFormat,
 ): ExtractedModelTextureFile[] {
-  const parsed = validateModelStructure(bytes, format);
+  return extractModelTextures(validateModelStructure(bytes, format));
+}
+
+function extractModelTextures(
+  parsed: ParsedModel,
+): ExtractedModelTextureFile[] {
   const results: ExtractedModelTextureFile[] = [];
   for (let i = 0; i < Math.min(parsed.images.length, 64); i++) {
     const image = object(parsed.images[i]);
@@ -1259,7 +1268,7 @@ export function createModelBlob(
 }
 
 export type RenderAdmission =
-  | { allowed: true }
+  | { allowed: true; meshopt?: true }
   | {
       allowed: false;
       reason: "budget" | "dependencies" | "extensions" | "structure";
@@ -1268,13 +1277,22 @@ export type RenderAdmission =
 const VIEWER_EXTENSIONS = new Set([
   "KHR_materials_unlit",
   "KHR_texture_transform",
+  "KHR_materials_clearcoat",
+  "KHR_materials_emissive_strength",
+  "KHR_materials_ior",
+  "EXT_meshopt_compression",
 ]);
 
 export function modelRenderAdmission(
   bytes: Uint8Array,
   format: ModelFormat,
 ): RenderAdmission {
-  const parsed = validateModelStructure(bytes, format);
+  const limit = format === "glb" ? MAX_RENDER_GLB_BYTES : MAX_MODEL_BYTES;
+  if (bytes.length > limit) return { allowed: false, reason: "budget" };
+  const container = parseContainer(bytes, format, limit);
+  if (container.jsonBytes.length > 2 * 1024 * 1024)
+    return { allowed: false, reason: "budget" };
+  const parsed = validateModelStructure(bytes, format, container);
   const { model } = parsed;
   if (
     [...parsed.extensionsUsed, ...parsed.extensionsRequired].some(
@@ -1341,7 +1359,53 @@ export function modelRenderAdmission(
     })
   )
     return { allowed: false, reason: "dependencies" };
-  const images = extractEmbeddedModelTextures(bytes, format);
+  let meshoptBytes = 0;
+  const viewDefinitions = collection(model.bufferViews);
+  for (let index = 0; index < viewDefinitions.length; index++) {
+    const definition = object(viewDefinitions[index]);
+    if (definition.extensions === undefined) continue;
+    const compressed = object(definition.extensions).EXT_meshopt_compression;
+    if (compressed === undefined) continue;
+    if (parsed.images.some((image) => object(image).bufferView === index))
+      return { allowed: false, reason: "structure" };
+    if (
+      !parsed.extensionsUsed.includes("EXT_meshopt_compression") &&
+      !parsed.extensionsRequired.includes("EXT_meshopt_compression")
+    )
+      return { allowed: false, reason: "extensions" };
+    const view = parsed.views[index];
+    const entry = object(compressed);
+    const offset = nonNegSafeInt(entry.byteOffset, 0);
+    const length = nonNegSafeInt(entry.byteLength);
+    const count = nonNegSafeInt(entry.count);
+    const stride = nonNegSafeInt(entry.byteStride);
+    const bytes = parsed.bufferBytesByIndex[nonNegSafeInt(entry.buffer)];
+    const mode = entry.mode;
+    if (
+      !view ||
+      !bytes ||
+      !length ||
+      !count ||
+      !stride ||
+      offset > bytes.length ||
+      length > bytes.length - offset ||
+      stride > 256 ||
+      count > 1_000_000 ||
+      count * stride !== view.byteLength ||
+      (view.byteStride !== undefined && view.byteStride !== stride) ||
+      (entry.filter !== undefined && entry.filter !== "NONE") ||
+      (mode === "ATTRIBUTES"
+        ? stride % 4 !== 0
+        : !["TRIANGLES", "INDICES"].includes(String(mode)) ||
+          (stride !== 2 && stride !== 4) ||
+          (mode === "TRIANGLES" && count % 3 !== 0))
+    )
+      return { allowed: false, reason: "structure" };
+    meshoptBytes += view.byteLength + length;
+    if (meshoptBytes > 8 * 1024 * 1024)
+      return { allowed: false, reason: "budget" };
+  }
+  const images = extractModelTextures(parsed);
   let pixels = 0;
   for (const image of images) {
     const definition = object(parsed.images[image.index]);
@@ -1376,6 +1440,10 @@ export function modelRenderAdmission(
     scenes.length === 0 ||
     scenes.length > 12 ||
     animations.length > 32 ||
+    animations.reduce<number>(
+      (total, entry) => total + collection(object(entry).channels).length,
+      0,
+    ) > 1024 ||
     skins.length > 32 ||
     skins.some((skin) => collection(object(skin).joints).length > 128)
   )
@@ -1384,6 +1452,19 @@ export function modelRenderAdmission(
   const counts = parsed.accessors.map((accessor) =>
     nonNegSafeInt(object(accessor).count, 0),
   );
+  const accessorBytes = parsed.accessors.reduce<number>(
+    (total, entry, index) => {
+      const accessor = object(entry);
+      const count = counts[index] ?? 0;
+      const components = TYPE_COMPONENT_COUNTS[String(accessor.type)] ?? 0;
+      const width = COMPONENT_BYTE_SIZES[Number(accessor.componentType)] ?? 0;
+      // Three.js can expand sparse and normalized data into new typed arrays.
+      return total + count * components * Math.max(width, 4);
+    },
+    0,
+  );
+  if (accessorBytes > MAX_RENDER_ACCESSOR_BYTES)
+    return { allowed: false, reason: "budget" };
   if (
     counts.some((count) => count > 1_000_000) ||
     counts.reduce((sum, count) => sum + count, 0) > 4_000_000
@@ -1445,5 +1526,5 @@ export function modelRenderAdmission(
       parent = parents.get(parent);
     }
   }
-  return { allowed: true };
+  return meshoptBytes ? { allowed: true, meshopt: true } : { allowed: true };
 }

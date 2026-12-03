@@ -266,6 +266,7 @@ void main() {
     expect(meta.uniforms).toEqual([
       {
         kind: "binding",
+        resource: "storageBuffer",
         type: "array<f32>",
         name: "outBuf",
         binding: "@group(1) @binding(2) <storage, read_write>",

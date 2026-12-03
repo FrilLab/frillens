@@ -9,3 +9,4 @@ rust-version.workspace = true
 miniz_oxide = "=0.9.1"
 skrifa = { version = "=0.50.0", default-features = false, features = ["std"] }
 read-fonts = { version = "=0.47.0", default-features = false }
+otf-fonts-woff = "=0.1.0"

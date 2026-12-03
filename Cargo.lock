@@ -9,6 +9,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "alloc-no-stdlib"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2fb6cfd47bf496ff64095c20eaba0c201404ee38714d4142fcfa1dc334fcc7a"
+
+[[package]]
+name = "brotli-decompressor"
+version = "6.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "50986a054f56ca3e15382f3c09abee2bf494c00311b238daae118a06bc1c15f1"
+dependencies = [
+ "alloc-no-stdlib",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -77,6 +92,7 @@ name = "frillens-binary"
 version = "0.1.0"
 dependencies = [
  "miniz_oxide",
+ "otf-fonts-woff",
  "read-fonts",
  "skrifa",
 ]
@@ -104,6 +120,24 @@ name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+
+[[package]]
+name = "otf-compress"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b150b7795f578ace0d3944346c442c44ccb153999c292d0dcfc283bc526a04dd"
+dependencies = [
+ "brotli-decompressor",
+]
+
+[[package]]
+name = "otf-fonts-woff"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "64450a336102744297efa86407ba3906a1a980bd037d40524c3c8e789a83adc7"
+dependencies = [
+ "otf-compress",
+]
 
 [[package]]
 name = "proc-macro2"

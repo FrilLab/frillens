@@ -12,6 +12,8 @@ import {
   type ReviewedAsset,
   reviewBatch,
 } from "../../lib/assets/batch";
+import { prepareAssetExport } from "../../lib/assets/export";
+import { FileDestinationError } from "../../lib/assets/file-destination";
 import { isMediaCategory } from "../../lib/assets/media";
 import { selectedAssetBytes } from "../../lib/assets/metadata";
 import { waitForDownloadCompletion } from "../../lib/assets/native-download";
@@ -26,6 +28,7 @@ import {
   MAX_FILE_ARCHIVE_BYTES,
 } from "../../lib/assets/zip";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
+import type { ArchivePart } from "../../lib/workers/protocol";
 import type { Asset } from "../../types/asset";
 import { Button } from "../ui/button";
 import { statusMessageKey } from "./asset-thumbnail";
@@ -42,6 +45,11 @@ interface Props {
   canDownloadOriginal?: (asset: Asset) => boolean;
   downloadOriginal?: (asset: Asset) => Promise<number>;
   fileDestination?: boolean;
+  canStreamArchive?: (asset: Asset) => boolean;
+  archiveMediaParts?: (
+    asset: Asset,
+    signal: AbortSignal,
+  ) => AsyncIterable<ArchivePart>;
   previewBackground: PreviewBackground;
   onPreviewBackgroundChange: (color: PreviewBackground) => void;
 }
@@ -60,6 +68,8 @@ export function BatchDownload({
   canDownloadOriginal,
   downloadOriginal,
   fileDestination,
+  canStreamArchive,
+  archiveMediaParts,
   previewBackground,
   onPreviewBackgroundChange,
 }: Props) {
@@ -229,8 +239,15 @@ export function BatchDownload({
           String(result.failures.length),
         ]),
       );
-    } catch {
-      if (current === revision.current) setStatus(msg("batchDownloadFailed"));
+    } catch (error) {
+      if (current === revision.current)
+        setStatus(
+          msg(
+            error instanceof FileDestinationError
+              ? "mediaFileDestinationWriteFailed"
+              : "batchDownloadFailed",
+          ),
+        );
     } finally {
       if (current === revision.current) {
         operation.current = null;
@@ -250,8 +267,50 @@ export function BatchDownload({
     setStatus(msg("batchVerifyProgress", ["0", String(selected.length)]));
     setFailures([]);
     try {
-      // Keep the native picker inside the initiating gesture and use it only
-      // when the selected verified payloads fit the file-backed size budget.
+      const signal = operation.current.signal;
+      if (
+        fileDestination &&
+        archiveMediaParts &&
+        selected.some((asset) => canStreamArchive?.(asset))
+      ) {
+        const destination = await chooseArchiveDestination();
+        if (current !== revision.current || signal.aborted) return;
+        if (!destination) {
+          setStatus(msg("mediaFileDestinationUnavailable"));
+          return;
+        }
+        async function* entries(): AsyncIterable<ArchivePart> {
+          for (const [index, asset] of selected.entries()) {
+            signal.throwIfAborted();
+            setStatus(
+              msg("batchExportProgress", [
+                String(index + 1),
+                String(selected.length),
+              ]),
+            );
+            if (archiveMediaParts && canStreamArchive?.(asset))
+              yield* archiveMediaParts(asset, signal);
+            else {
+              const prepared = await prepareAssetExport(
+                asset,
+                read,
+                inspectSvg,
+              );
+              yield { name: prepared.filename, blob: prepared.blob };
+            }
+          }
+        }
+        await saveArchiveToFile(entries(), destination, signal);
+        if (current !== revision.current || signal.aborted) return;
+        onHandedOff(selected.map((asset) => asset.id));
+        applySelection([]);
+        setStatus(
+          msg("batchExportResult", ["1", String(selected.length), "0"]),
+        );
+        return;
+      }
+      // Keep the native picker inside the initiating gesture.
+
       const usePicker =
         fileDestination &&
         selected.length <= MAX_BATCH_FILES &&
@@ -284,7 +343,11 @@ export function BatchDownload({
         setStatus(
           error instanceof DOMException && error.name === "AbortError"
             ? ""
-            : msg("batchDownloadFailed"),
+            : msg(
+                error instanceof FileDestinationError
+                  ? "mediaFileDestinationWriteFailed"
+                  : "batchDownloadFailed",
+              ),
         );
       }
     } finally {

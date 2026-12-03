@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
 import { createFixtureAssets, sha256 } from "./fixtures/assets.mjs";
@@ -171,6 +171,7 @@ document.querySelector("#models").onclick = () => {
     fetch("/fixture.hdr"),
     fetch("/fixture.ttf"),
     fetch("/fixture.woff"),
+    fetch("/fixture.woff2"),
     fetch("/fixture.vert"),
     fetch("/fixture.frag"),
     fetch("/fixture.wgsl"),
@@ -420,6 +421,28 @@ window.__runGraphicsChecks = async () => {
   const mainServer = createServer((request, response) => {
     const reqUrl = new URL(request.url || "/", `http://127.0.0.1:${primaryPort}`);
     const path = reqUrl.pathname;
+    if (path === "/large-media.html") {
+      response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      response.end(`<!doctype html><title>FrilLens large media fixture</title>
+        <video controls preload="metadata" src="/50-mib.mp4"></video>
+        <video controls preload="metadata" src="/100-mib.mp4"></video>`);
+      return;
+    }
+    if (path === "/50-mib.mp4" || path === "/100-mib.mp4") {
+      const sample = new URL(`../.output/processing-fixtures${path}`, import.meta.url);
+      if (!existsSync(sample)) {
+        response.writeHead(404).end();
+        return;
+      }
+      response.writeHead(200, { "Content-Type": "video/mp4", "Content-Length": statSync(sample).size });
+      if (request.method === "HEAD") response.end();
+      else {
+        const stream = createReadStream(sample);
+        response.on("close", () => stream.destroy());
+        stream.pipe(response);
+      }
+      return;
+    }
 
     if (path === "/") {
       response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });

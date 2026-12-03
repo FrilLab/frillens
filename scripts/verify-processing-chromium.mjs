@@ -8,10 +8,12 @@ import { pathToFileURL } from "node:url";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
+import { createFixtureAssets, makeLargeFixtureGlb } from "./fixtures/assets.mjs";
 
 const packaged = resolve(".output/chrome-mv3");
 const baseline = process.argv.includes("--benchmark");
-const phase2 = process.argv.includes("--phase2");
+const phase3 = process.argv.includes("--phase3");
+const phase2 = phase3 || process.argv.includes("--phase2");
 const temporary = baseline || phase2 ? mkdtempSync(resolve(tmpdir(), "frillens-processing-")) : null;
 const extension = temporary ?? packaged;
 if (temporary) {
@@ -27,6 +29,8 @@ if (temporary) {
     ["parseRasterDimensions", "dimensions"],
     ["inspectMediaStream", "stream-media"],
     ["saveArchiveToFile", "archive-export"],
+    ["fetchObservedGlbRange", "glb-range"],
+    ["sampleGlbRanges", "glb-range"],
   ];
   writeFileSync(entry, exports.map(([name, module]) =>
     `export { ${name} } from ${JSON.stringify(resolve(`lib/assets/${module}.ts`))};`).join("\n"));
@@ -62,8 +66,32 @@ for (const format of formats) {
 for (const format of ["mp4", "webm"]) {
   media.set(`/sample.${format}`, resolve(`scripts/fixtures/fixture.${format}`));
 }
+const largeGlb = phase3 ? makeLargeFixtureGlb(createFixtureAssets().models["fixture.glb"][1], 100 * 1024 * 1024) : null;
+let glbRangeBytes = 0;
 const server = createServer((req, res) => {
   const url = new URL(req.url, "http://127.0.0.1");
+  if (largeGlb && url.pathname === "/glb-demo.html") {
+    res.writeHead(200, { "Content-Type": "text/html" }).end("<!doctype html><title>Large model fixture</title>");
+    return;
+  }
+  if (largeGlb && url.pathname === "/website.glb") {
+    const etag = '"frillens-glb-fixture"';
+    const range = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? "");
+    if (range) {
+      if (req.headers["if-match"] && req.headers["if-match"] !== etag) {
+        res.writeHead(412).end();
+        return;
+      }
+      const start = Number(range[1]);
+      const end = Number(range[2]);
+      const body = largeGlb.subarray(start, end + 1);
+      glbRangeBytes += body.length;
+      res.writeHead(206, { "Content-Type": "model/gltf-binary", ETag: etag, "Content-Range": `bytes ${start}-${end}/${largeGlb.length}`, "Content-Length": body.length }).end(body);
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "model/gltf-binary", ETag: etag, "Content-Length": largeGlb.length }).end(largeGlb);
+    return;
+  }
   const path = media.get(url.pathname);
   if (!path) {
     res.writeHead(404).end();
@@ -98,7 +126,35 @@ try {
   await page.goto(`${origin}/popup.html`);
   await page.getByRole("heading", { name: "FrilLens" }).waitFor();
   assert.equal(await page.getByRole("switch").getAttribute("aria-checked"), "false");
-  const results = await page.evaluate(async ({ url, workerName, baseline, phase2 }) => {
+  let websiteSample;
+  if (phase3) {
+    const host = `http://127.0.0.1:${server.address().port}`;
+    const browserPage = await context.newPage();
+    await browserPage.goto(`${host}/glb-demo.html`);
+    const source = await page.evaluate(async () => (await import("/bench/baseline.js")).fetchObservedGlbRange.toString());
+    const handle = await browserPage.evaluateHandle(`(${source})`);
+    // The hosted browser makes the actual credentialless range requests. Exercise the Worker
+    // against the samples from that page without changing the packaged manifest's permissions.
+    const reply = (start, length, tag) => browserPage.evaluate(
+      ({ read, url, origin, offset, count, etag }) => read(url, origin, offset, count, etag),
+      { read: handle, url: `${host}/website.glb`, origin: host, offset: start, count: length, etag: tag },
+    );
+    const initial = await reply(0, 12, null);
+    assert.ok(initial, "Expected authorized same-origin GLB range");
+    const first = await reply(12, 8, initial.tag);
+    const jsonSize = Buffer.from(first.body, "base64").readUInt32LE(0);
+    const bin = await reply(20 + jsonSize, 8, initial.tag);
+    const json = await reply(20, jsonSize, initial.tag);
+    assert.equal(await reply(0, 12, '"invalid-fixture-tag"'), null);
+    websiteSample = { size: initial.total, prefix: initial.body, headers: [first.body, bin.body], json: json.body };
+    assert.ok(first && bin && json && glbRangeBytes < 8192 && initial.total > 100 * 1024 * 1024);
+    await browserPage.close();
+  }
+  const perf = await context.newCDPSession(page);
+  await perf.send("Performance.enable");
+  const heap = async () => (await perf.send("Performance.getMetrics")).metrics.find((metric) => metric.name === "JSHeapUsedSize")?.value;
+  const heapBefore = await heap();
+  const results = await page.evaluate(async ({ url, workerName, baseline, phase2, phase3, websiteSample }) => {
     const worker = new Worker(`/assets/${workerName}`, { type: "module" });
     const job = (id, payload, transfer = []) => new Promise((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error("Worker timed out")), 20_000);
@@ -124,7 +180,8 @@ try {
     try {
       const started = performance.now();
       const wasm = await import("/wasm/frillens.js");
-      await wasm.default();
+      const wasmRuntime = await wasm.default();
+      const wasmInitialBytes = wasmRuntime.memory.buffer.byteLength;
       const wasmInitMs = performance.now() - started;
       const blob = await (await fetch(url)).blob();
       const video = document.createElement("video");
@@ -192,6 +249,11 @@ try {
       const wave = await (await fetch(new URL("/sample.wav", url))).blob();
       const waveStream = wave.stream();
       const waveResult = await job(212, { operation: "media.stream", format: "wav", size: null, stream: waveStream }, [waveStream]);
+      let mp3StreamResult;
+      if (phase3) {
+        const mp3 = bounded((await fetch(new URL("/sample.mp3?unknown", url))).body);
+        mp3StreamResult = await job(213, { operation: "media.stream", format: "mp3", size: null, stream: mp3 }, [mp3]);
+      }
       const mismatch = await job(210, { operation: "media.validate", format: "mp4", blob: wave });
       const overLimit = await job(211, { operation: "media.validate", format: "mp4",
         blob: new Blob([new Uint8Array(32 * 1024 * 1024 + 1)]) });
@@ -259,23 +321,48 @@ try {
         const unmodified = await file.getFile();
         const largerEntry = await (await fetch(new URL("/31.5.mp4", url))).blob();
         const archives = [];
-        for (const target of [50, 100, 250]) {
+        const archiveCss = new Blob([".sample { color: red; }\n".repeat(60_000)]);
+        for (const target of [50, 100, 250, ...(phase3 ? [512] : [])]) {
           const name = `archive-${target}.zip`;
           const destination = await directory.getFileHandle(name, { create: true });
           async function* inputs() {
             yield { name: "large.mp4", blob: largerEntry };
-            let remaining = target * 1024 * 1024 - largerEntry.size;
+            let remaining = target * 1024 * 1024 - largerEntry.size - (target === 512 ? archiveCss.size : 0);
             let index = 0;
             while (remaining > 0) {
               const chunk = Math.min(remaining, blob.size);
               yield { name: `payload-${++index}.bin`, blob: blob.slice(0, chunk) };
               remaining -= chunk;
             }
-            yield { name: "text.css", blob: new Blob([".sample { color: red; }\n".repeat(60_000)]) };
+            yield { name: "text.css", blob: archiveCss };
           }
           const started = performance.now();
           await toolkit.saveArchiveToFile(inputs(), destination, new AbortController().signal);
           archives.push({ name, bytes: (await destination.getFile()).size, ms: performance.now() - started });
+        }
+        if (phase3) {
+          async function* entries(rejectSecond = false) {
+            for (const amount of [50, 100]) {
+              const response = await fetch(new URL(rejectSecond && amount === 100 ? "/sample.mp4?unknown&truncated" : `/${amount}.mp4`, url));
+              const size = Number(response.headers.get("content-length")) || 100 * 1024 * 1024;
+              yield { kind: "media", format: "mp4", size, name: `validated-${amount}.mp4` };
+              for await (const bytes of bounded(response.body)) yield { kind: "chunk", bytes };
+              yield { kind: "end" };
+            }
+          }
+          const name = "validated-streams.zip";
+          const target = await directory.getFileHandle(name, { create: true });
+          const started = performance.now();
+          await toolkit.saveArchiveToFile(entries(), target, new AbortController().signal);
+          const committedZip = await target.getFile();
+          archives.push({ name, bytes: committedZip.size, ms: performance.now() - started });
+          let rejectedStream = false;
+          try {
+            await toolkit.saveArchiveToFile(entries(true), target, new AbortController().signal);
+          } catch {
+            rejectedStream = (await target.getFile()).size === committedZip.size;
+          }
+          if (!rejectedStream) throw new Error("ZIP did not roll back after a truncated streamed entry");
         }
         destinations = { archives, mediaMs, hash, saved, rejected, preserved: unmodified.size === committed.size };
       }
@@ -317,11 +404,21 @@ try {
         observer.disconnect();
         timings = { originalMedia, originalArchive, queuedMedia, originalModel, originalTexture, originalHeaders, workerHeaders };
       }
-      return { destinations, mediaCoverage, waveResult, mismatch, overLimit, boundedModel, largeModelMs, unknownLength, incomplete, cancelled, cancellationMs, sourceCancelled, raster, texture, model, modelMs, shader, timings, streams, incorrectLength, archiveResult, archiveMs, archiveBytes, smallZip, sampleZip, abi: wasm.abi_version(), bytes: blob.size, playback, validated, repeated, details, wasmInitMs, coldWorkerMs, warmWorkerMs };
+      const fromBase64 = (encoded) => Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0));
+      const websiteModel = websiteSample && await job(240, {
+        operation: "model.metadata.ranges",
+        sample: {
+          size: websiteSample.size,
+          prefix: fromBase64(websiteSample.prefix),
+          headers: websiteSample.headers.map(fromBase64),
+          json: fromBase64(websiteSample.json),
+        },
+      });
+      return { websiteModel, wasmInitialBytes, destinations, mediaCoverage, waveResult, mp3StreamResult, mismatch, overLimit, boundedModel, largeModelMs, unknownLength, incomplete, cancelled, cancellationMs, sourceCancelled, raster, texture, model, modelMs, shader, timings, streams, incorrectLength, archiveResult, archiveMs, archiveBytes, smallZip, sampleZip, abi: wasm.abi_version(), bytes: blob.size, playback, validated, repeated, details, wasmInitMs, coldWorkerMs, warmWorkerMs };
     } finally {
       worker.terminate();
     }
-  }, { url: `http://127.0.0.1:${server.address().port}/24.mp4`, workerName, baseline, phase2 });
+  }, { url: `http://127.0.0.1:${server.address().port}/24.mp4`, workerName, baseline, phase2, phase3, websiteSample });
   assert.equal(results.abi, 1);
   assert.equal(results.playback.width, 640);
   assert.ok(results.playback.duration > 0);
@@ -358,6 +455,11 @@ try {
   writeFileSync(zipPath, Buffer.from(results.sampleZip, "base64"));
   const archiveCheck = spawnSync("unzip", ["-t", zipPath], { encoding: "utf8" });
   assert.equal(archiveCheck.status, 0, archiveCheck.stdout + archiveCheck.stderr);
+  if (phase3) {
+    assert.equal(results.mp3StreamResult.result.status, "valid");
+    assert.equal(results.websiteModel.result.details.validationCoverage, "metadata_only");
+    assert.equal(results.websiteModel.result.details.declaredBufferBytes, 100 * 1024 * 1024);
+  }
   if (phase2) {
     const expectedHash = createHash("sha256");
     for await (const chunk of createReadStream(media.get("/50.mp4"))) expectedHash.update(chunk);
@@ -379,10 +481,22 @@ try {
       const download = await downloaded;
       const tested = spawnSync("unzip", ["-t", await download.path()], { encoding: "utf8" });
       assert.equal(tested.status, 0, tested.stdout + tested.stderr);
+      if (archive.name === "validated-streams.zip") {
+        for (const size of [50, 100]) {
+          const extracted = spawnSync("unzip", ["-p", await download.path(), `validated-${size}.mp4`],
+            { maxBuffer: 110 * 1024 * 1024 });
+          assert.equal(extracted.status, 0);
+          const reference = createHash("sha256");
+          for await (const part of createReadStream(media.get(`/${size}.mp4`))) reference.update(part);
+          assert.equal(createHash("sha256").update(extracted.stdout).digest("hex"), reference.digest("hex"));
+        }
+      }
       await page.evaluate(async (name) => (await navigator.storage.getDirectory()).removeEntry(name), archive.name);
     }
   }
   const { sampleZip: _sampleZip, ...evidence } = results;
+  evidence.memory = { mainPageHeapBefore: heapBefore, mainPageHeapAfter: await heap(), wasmMainInitialBytes: results.wasmInitialBytes };
+  if (phase3) evidence.websiteGlbRangeBytes = glbRangeBytes;
   writeFileSync(".output/processing-chromium.json", JSON.stringify(evidence, null, 2));
   console.log(evidence);
 } finally {

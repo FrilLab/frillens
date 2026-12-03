@@ -647,6 +647,7 @@ export function createFixtureAssets() {
     },
     models: {
       "fixture.ttf": ["font/ttf", readFileSync(new URL("./fixture.ttf", import.meta.url))],
+      "fixture.woff2": ["font/woff2", readFileSync(new URL("./fixture.woff2", import.meta.url))],
       "fixture.woff": ["font/woff", readFileSync(new URL("./fixture.woff", import.meta.url))],
       "fixture.gltf": ["model/gltf+json", gltfJson],
       "fixture.bin": ["application/octet-stream", bin],
@@ -658,4 +659,64 @@ export function createFixtureAssets() {
       "truncated.hdr": ["image/vnd.radiance", hdrTruncated],
     },
   };
+}
+
+export function makeLargeFixtureGlb(original, binSize, physicalMaterial = false) {
+  const previousJsonSize = original.readUInt32LE(12);
+  const previousBinOffset = 20 + previousJsonSize + 8;
+  const document = JSON.parse(original.subarray(20, 20 + previousJsonSize).toString("utf8"));
+  document.buffers[0].byteLength = binSize;
+  if (physicalMaterial) {
+    document.extensionsUsed = ["KHR_materials_clearcoat", "KHR_materials_ior", "KHR_materials_emissive_strength"];
+    document.materials[0].extensions = {
+      KHR_materials_clearcoat: { clearcoatFactor: 0.5 },
+      KHR_materials_ior: { ior: 1.42 },
+      KHR_materials_emissive_strength: { emissiveStrength: 1.2 },
+    };
+  }
+  const source = Buffer.from(JSON.stringify(document), "utf8");
+  const jsonSize = Math.ceil(source.length / 4) * 4;
+  const result = Buffer.alloc(28 + jsonSize + binSize);
+  original.copy(result, 0, 0, 20);
+  result.writeUInt32LE(result.length, 8);
+  result.writeUInt32LE(jsonSize, 12);
+  result.fill(0x20, 20, 20 + jsonSize);
+  source.copy(result, 20);
+  result.writeUInt32LE(binSize, 20 + jsonSize);
+  result.writeUInt32LE(0x004e4942, 24 + jsonSize);
+  original.copy(result, 28 + jsonSize, previousBinOffset);
+  return result;
+}
+
+export function makeMeshoptFixtureGlb(original, encode) {
+  const previousJsonSize = original.readUInt32LE(12);
+  const previousBinOffset = previousJsonSize + 28;
+  const originalBin = original.subarray(previousBinOffset);
+  const document = JSON.parse(original.subarray(20, 20 + previousJsonSize).toString("utf8"));
+  const encoded = encode(originalBin.subarray(0, 36), 3, 12, "ATTRIBUTES", 0);
+  const binSize = Math.ceil((originalBin.length + encoded.length) / 4) * 4;
+  document.buffers[0].byteLength = binSize;
+  document.extensionsUsed = ["EXT_meshopt_compression"];
+  document.extensionsRequired = ["EXT_meshopt_compression"];
+  document.bufferViews[0].extensions = {
+    EXT_meshopt_compression: {
+      buffer: 0, byteOffset: originalBin.length, byteLength: encoded.length,
+      byteStride: 12, count: 3, mode: "ATTRIBUTES",
+    },
+  };
+  const source = Buffer.from(JSON.stringify(document), "utf8");
+  const jsonSize = Math.ceil(source.length / 4) * 4;
+  const result = Buffer.alloc(28 + jsonSize + binSize);
+  original.copy(result, 0, 0, 20);
+  result.writeUInt32LE(result.length, 8);
+  result.writeUInt32LE(jsonSize, 12);
+  result.fill(0x20, 20, 20 + jsonSize);
+  source.copy(result, 20);
+  result.writeUInt32LE(binSize, 20 + jsonSize);
+  result.writeUInt32LE(0x004e4942, 24 + jsonSize);
+  originalBin.copy(result, 28 + jsonSize);
+  // A degenerate fallback ensures passing pixels prove the decoder ran.
+  result.fill(0, 28 + jsonSize, 28 + jsonSize + 36);
+  Buffer.from(encoded).copy(result, 28 + jsonSize + originalBin.length);
+  return result;
 }

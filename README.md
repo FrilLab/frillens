@@ -6,7 +6,7 @@ Frontend rendering resource inspector and developer tools by [FrilLab](https://g
 
 **Status:** early Asset Explorer development, not published on the Chrome Web Store.
 
-FrilLens has a single purpose: inspect and debug frontend rendering resources. Asset Explorer inspects PNG, JPEG, WebP, AVIF, GIF, APNG, BMP, ICO, SVG and supported ordinary video resources in the inspected tab. It discovers DOM and CSS references alongside recorded responses. DOM/CSS, 3D assets, motion, GLSL/WGSL and GPU diagnostics are planned.
+FrilLens has a single purpose: inspect and debug frontend rendering resources. Asset Explorer inspects PNG, JPEG, WebP, AVIF, GIF, APNG, BMP, ICO, SVG and supported ordinary video resources in the inspected tab. It discovers DOM and CSS references alongside recorded responses. DevTools also provides model, element, motion, shader, and GPU diagnostics.
 
 ## Development
 
@@ -62,13 +62,15 @@ Discovery scans up to 3,000 elements across the document, open Shadow DOM and ac
 
 Supported raster exports preserve original animated bytes. SVG is rendered in browser image mode. Safe SVGs preserve their original bytes where available. Recoverable SVGs remove unsafe content and are independently audited before preview or validated export. Modified files use explicit sanitized or reconstructed SVG labels. The PNG snapshot action is explicit and produces a static image. Cross-document sprite dependencies are never fetched to reconstruct a file.
 
-Selected ordinary media can use a native preview. Validated export accepts supported complete bodies up to 32 MiB after structure and browser metadata checks. For selected ordinary MP4, MOV, M4A and PCM/float WAV in Quick Mode, FrilLens can inspect same-origin responses and observed same-origin Blobs through end of stream with bounded chunks. The detail reports supported container structure. In the expanded Side Panel, **Save structure-checked file** writes the same validated stream to a user-selected file. The consented original download remains available for eligible URLs. Streaming manifests, MediaSource, live streams and protected media have metadata-only coverage.
+Selected ordinary media can use a native preview. Validated export accepts supported complete bodies up to 32 MiB after structure and browser metadata checks. For selected ordinary MP4, MOV, M4A, PCM/float WAV, and MPEG Layer III MP3 in Quick Mode, FrilLens can inspect same-origin responses and observed same-origin Blobs through end of stream with bounded chunks. The detail reports supported container structure. In the expanded Side Panel, **Save structure-checked file** writes the same validated stream to a user-selected file. The consented original download remains available for eligible URLs. Streaming manifests, MediaSource, live streams and protected media have metadata-only coverage.
 
 Design follows [FrilLab Design Principles](https://github.com/FrilLab/.github/blob/main/DESIGN.md): neutral light/dark surfaces, functional minimalism, shadcn/ui primitives and contextual controls.
 
-In the Side Panel, **Download (ZIP)** supports a user-selected file with up to 256 MiB of validated input. Browsers that lack a compatible save picker use bounded 25 MiB ZIP parts.
+In the Side Panel, **Download (ZIP)** supports a user-selected file with up to 512 MiB of input. Eligible large media with a declared size streams through container validation into the pending archive. A failed streamed entry aborts the archive. The bounded fallback uses 25 MiB ZIP parts.
 
-In DevTools, the Models filter accepts a local GLB up to 256 MiB for layout and metadata inspection. Open a supported self-contained GLB or glTF up to 16 MiB in the interactive model preview to orbit, pan, zoom, view wireframes, toggle mesh visibility, scrub animations, or inspect embedded textures. Texture previews include raster channels, Radiance HDR exposure, and mip levels for uncompressed RGBA8 KTX2. The Fonts filter shows recorded TTF, OTF, and WOFF metadata with a local sample preview. WOFF2 displays an unsupported diagnostic.
+Quick Mode can inspect selected same-origin models, native texture formats, and fonts observed in the active document. For websites providing stable byte ranges, GLB files up to 256 MiB can show layout and JSON metadata without reading BIN. The Side Panel renders supported small models, while DevTools also accepts local GLB up to 32 MiB under decoded resource budgets and resolves bounded external glTF dependencies from its existing records. Supported preview extensions include Meshopt with bounded buffer views and selected glTF materials. Texture previews include raster channels, Radiance HDR exposure, and uncompressed RGBA8 KTX2 mip levels. TTF, OTF, WOFF, and supported WOFF2 fonts provide an isolated sample with available variable axes.
+
+See [release checklist and store listing drafts](docs/RELEASE.md).
 
 ## Inspector Modules (v1.0 RC)
 

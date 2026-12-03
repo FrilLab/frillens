@@ -12,7 +12,20 @@ export type ShaderSourceKind = "network" | "dom-script" | "runtime-hook";
 export type ShaderCompileStatus = "unobserved" | "compiled" | "failed";
 
 export interface ShaderUniform {
-  kind: "uniform" | "binding" | "attribute" | "output" | "struct" | "block";
+  kind:
+    | "uniform"
+    | "binding"
+    | "attribute"
+    | "output"
+    | "struct"
+    | "block"
+    | "interface";
+  resource?:
+    | "sampler"
+    | "texture"
+    | "storageTexture"
+    | "storageBuffer"
+    | "uniformBuffer";
   type: string;
   name: string;
   binding?: string;

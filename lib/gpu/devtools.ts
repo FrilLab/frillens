@@ -210,6 +210,11 @@ function buildGpuCaptureInstallExpr(token: string): string {
       const perContextMap = new Map();
       const frames = [];
       const startedAt = performance.now();
+      const resources = {
+        bufferDataCalls: 0, bufferUpdateCalls: 0, bufferSizeArguments: 0,
+        textureUploadCalls: 0, mipmapCalls: 0, bufferDisposals: 0,
+        textureDisposals: 0, framebuffersCreated: 0,
+      };
       let drawCalls = 0;
       let attemptedDrawCalls = 0;
       let instancedDraws = 0;
@@ -266,6 +271,7 @@ function buildGpuCaptureInstallExpr(token: string): string {
         contextLostEvents,
         contextRestoredEvents,
         framesRecorded: frames.length,
+        resources: { ...resources },
         frames: frames.slice(-120),
         perContext: Array.from(perContextMap.values()),
       });
@@ -358,6 +364,17 @@ function buildGpuCaptureInstallExpr(token: string): string {
         });
       };
 
+      const hookResourceCall = (Ctor, method, field, sizeArgument = false) => {
+        if (typeof Ctor !== "function" || !Ctor.prototype) return;
+        wrapMethod(Ctor.prototype, method, {
+          after(_ctx, args) {
+            resources[field] = Math.min(resources[field] + 1, 1_000_000);
+            if (sizeArgument && Number.isSafeInteger(args[1]) && args[1] >= 0)
+              resources.bufferSizeArguments = Math.min(resources.bufferSizeArguments + args[1], 2 ** 40);
+          },
+        });
+      };
+
       for (const Ctor of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
         hookDraw(Ctor, "drawArrays");
         hookDraw(Ctor, "drawElements");
@@ -368,11 +385,23 @@ function buildGpuCaptureInstallExpr(token: string): string {
         hookResource(Ctor, "createBuffer", "buffersCreated");
         hookResource(Ctor, "createTexture", "texturesCreated");
         hookResource(Ctor, "createProgram", "programsOrPipelinesCreated");
+        hookResourceCall(Ctor, "bufferData", "bufferDataCalls", true);
+        hookResourceCall(Ctor, "bufferSubData", "bufferUpdateCalls");
+        for (const method of ["texImage2D", "texSubImage2D", "texImage3D", "texSubImage3D", "compressedTexImage2D", "compressedTexSubImage2D", "compressedTexImage3D", "compressedTexSubImage3D"])
+          hookResourceCall(Ctor, method, "textureUploadCalls");
+        hookResourceCall(Ctor, "generateMipmap", "mipmapCalls");
+        hookResourceCall(Ctor, "deleteBuffer", "bufferDisposals");
+        hookResourceCall(Ctor, "deleteTexture", "textureDisposals");
+        hookResourceCall(Ctor, "createFramebuffer", "framebuffersCreated");
       }
 
       hookDraw(window.CanvasRenderingContext2D, "drawImage", { fallbackKind: "2d" });
       hookDraw(window.CanvasRenderingContext2D, "fillRect", { fallbackKind: "2d" });
 
+      hookResourceCall(window.GPUBuffer, "destroy", "bufferDisposals");
+      hookResourceCall(window.GPUTexture, "destroy", "textureDisposals");
+      hookResourceCall(window.GPUQueue, "writeBuffer", "bufferUpdateCalls");
+      hookResourceCall(window.GPUQueue, "writeTexture", "textureUploadCalls");
       hookResource(window.GPUDevice, "createBuffer", "buffersCreated", "webgpu");
       hookResource(window.GPUDevice, "createTexture", "texturesCreated", "webgpu");
       hookResource(window.GPUDevice, "createRenderPipeline", "programsOrPipelinesCreated", "webgpu");
@@ -528,6 +557,7 @@ export function parseGpuSnapshot(
           .filter((x): x is GpuContextStats => x !== null)
       : undefined;
     const reason = endReasonKind(cap.endReason);
+    const resources = record(cap.resources);
     capture = {
       ...(typeof cap.captureId === "string"
         ? { captureId: cap.captureId.slice(0, 80) }
@@ -558,6 +588,23 @@ export function parseGpuSnapshot(
       contextLostEvents: int(cap.contextLostEvents),
       ...(typeof cap.contextRestoredEvents === "number"
         ? { contextRestoredEvents: int(cap.contextRestoredEvents) }
+        : {}),
+      ...(cap.resources && typeof cap.resources === "object"
+        ? {
+            resources: {
+              bufferDataCalls: int(resources.bufferDataCalls, 1_000_000),
+              bufferUpdateCalls: int(resources.bufferUpdateCalls, 1_000_000),
+              bufferSizeArguments: int(resources.bufferSizeArguments, 2 ** 40),
+              textureUploadCalls: int(resources.textureUploadCalls, 1_000_000),
+              mipmapCalls: int(resources.mipmapCalls, 1_000_000),
+              bufferDisposals: int(resources.bufferDisposals, 1_000_000),
+              textureDisposals: int(resources.textureDisposals, 1_000_000),
+              framebuffersCreated: int(
+                resources.framebuffersCreated,
+                1_000_000,
+              ),
+            },
+          }
         : {}),
       framesRecorded: int(cap.framesRecorded, MAX_CAPTURE_FRAMES),
       frames,

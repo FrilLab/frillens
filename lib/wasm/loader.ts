@@ -9,6 +9,11 @@ interface CoreBindings {
         license: () => string;
         glyphs: () => number;
         weight: () => number;
+        full_name: () => string;
+        postscript: () => string;
+        ascent: () => number;
+        descent: () => number;
+        width: () => number;
         units_per_em: () => number;
         sample_coverage: () => string;
         axes_count: () => number;
@@ -35,6 +40,7 @@ interface CoreBindings {
     finish: () => Uint8Array;
     free: () => void;
   };
+  Mp3Validation: CoreBindings["WaveValidation"];
   WaveValidation: new () => {
     push: (chunk: Uint8Array) => number;
     finish: () => number;

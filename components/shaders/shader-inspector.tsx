@@ -353,6 +353,12 @@ export function ShaderInspector() {
                           >
                             {u.binding ? `${u.binding} ` : `${u.kind} `}
                             {u.type} {u.name}
+                            {u.resource && (
+                              <span className="text-muted">
+                                {" "}
+                                · {msg(`shaderResource_${u.resource}`)}
+                              </span>
+                            )}
                           </li>
                         ))}
                       </ul>

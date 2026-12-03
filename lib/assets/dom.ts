@@ -535,6 +535,23 @@ export function collectDocumentAssets(
   // Resource Timing provides URL metadata only. "img" is the only initiator
   // that proves image usage without guessing from arbitrary fetch requests.
   const resourceEntries = performance.getEntriesByType("resource").slice(-1000);
+  let advanced = 0;
+  if (includeObservedHistory) {
+    for (const entry of resourceEntries) {
+      if (advanced >= 30) break;
+      try {
+        const url = new URL(entry.name);
+        if (
+          url.origin !== location.origin ||
+          !/\.(glb|gltf|ktx2|hdr|ttf|otf|woff2?)$/i.test(url.pathname) ||
+          (entry as PerformanceResourceTiming).responseStatus !== 200
+        )
+          continue;
+        add(url.href, "dom", document.baseURI);
+        advanced += 1;
+      } catch {}
+    }
+  }
   for (const entry of resourceEntries) {
     if ((entry as PerformanceResourceTiming).initiatorType === "img") {
       add(entry.name, "dom", document.baseURI);
@@ -542,6 +559,49 @@ export function collectDocumentAssets(
   }
 
   if (includeObservedHistory) {
+    let remainingFontRules = 800;
+    let fontReferences = 0;
+    const sheets = document.styleSheets;
+    for (let index = 0; index < Math.min(40, sheets.length); index++) {
+      const sheet = sheets[index];
+      if (!sheet) continue;
+      if (remainingFontRules <= 0 || fontReferences >= 20) break;
+      try {
+        const base = sheet.href ?? document.baseURI;
+        if (new URL(base, document.baseURI).origin !== location.origin)
+          continue;
+        for (
+          let index = 0;
+          index < sheet.cssRules.length &&
+          remainingFontRules > 0 &&
+          fontReferences < 20;
+          index++
+        ) {
+          remainingFontRules -= 1;
+          const rule = sheet.cssRules[index];
+          if (!(rule instanceof CSSFontFaceRule)) continue;
+          const src = rule.style.getPropertyValue("src");
+          if (src.length > 4096) continue;
+          for (const match of src.matchAll(
+            /url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s)]+))\s*\)/gi,
+          )) {
+            if (fontReferences >= 20) break;
+            const value = match[1] ?? match[2] ?? match[3];
+            if (!value || value.includes("\\")) continue;
+            try {
+              const url = new URL(value, base);
+              if (
+                url.origin !== location.origin ||
+                !/\.(ttf|otf|woff2?)$/i.test(url.pathname)
+              )
+                continue;
+              add(url.href, "dom", base);
+              fontReferences += 1;
+            } catch {}
+          }
+        }
+      } catch {}
+    }
     const scope = globalThis as typeof globalThis & {
       __frillensQuickObservationV1?: {
         urls: Set<string>;
@@ -646,6 +706,14 @@ const extensions: Record<string, string> = {
   svg: "image/svg+xml",
   bmp: "image/bmp",
   ico: "image/vnd.microsoft.icon",
+  glb: "model/gltf-binary",
+  gltf: "model/gltf+json",
+  ktx2: "image/ktx2",
+  hdr: "image/vnd.radiance",
+  ttf: "font/ttf",
+  otf: "font/otf",
+  woff: "font/woff",
+  woff2: "font/woff2",
 };
 
 function parseDimensions(
