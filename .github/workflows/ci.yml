@@ -42,7 +42,7 @@ jobs:
         run: |
           pnpm exec playwright-core install --with-deps chromium
           sudo apt-get install -y ffmpeg
-      - run: pnpm test:processing --phase2
+      - run: pnpm test:processing --phase3
       - name: Retain unpacked extension for browser QA
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
