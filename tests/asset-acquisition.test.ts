@@ -354,16 +354,18 @@ describe("asset acquisition and independent export", () => {
     expect(() => validateMediaBytes(bytes, "mp3")).toThrow();
   });
 
-  it("validates a complete MP4 larger than the image limit", () => {
+  it("validates a complete MP4 larger than the old 16 MiB media limit", () => {
     const source = readFileSync(
       new URL("../scripts/fixtures/fixture.mp4", import.meta.url),
     );
-    const bytes = new Uint8Array(source.length + MAX_ASSET_BYTES);
+    const padding = 24 * 1024 * 1024 - source.length;
+    const bytes = new Uint8Array(source.length + padding);
     bytes.set(source);
     const box = new DataView(bytes.buffer, source.length);
-    box.setUint32(0, MAX_ASSET_BYTES);
+    box.setUint32(0, padding);
     bytes.set(new TextEncoder().encode("free"), source.length + 4);
-    expect(bytes.length).toBeGreaterThan(MAX_ASSET_BYTES);
+    expect(bytes.length).toBeGreaterThan(16 * 1024 * 1024);
+    expect(bytes.length).toBeLessThan(MAX_MEDIA_BYTES);
     expect(validateMediaBytes(bytes, "mp4").size).toBe(bytes.length);
   });
 

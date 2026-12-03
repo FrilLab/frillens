@@ -93,7 +93,7 @@ describe("recorded resource bridge boundary", () => {
   });
 
   it("uses the larger bridge cap only for explicit media reads", () => {
-    const body = "a".repeat(MAX_BODY_CHARS + 4);
+    const body = "a".repeat(Math.ceil((24 * 1024 * 1024) / 3) * 4);
     expect(parseResourceBody({ mime: "video/mp4", body }, true)?.body).toBe(
       body,
     );

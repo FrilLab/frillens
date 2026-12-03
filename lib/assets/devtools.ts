@@ -5,7 +5,10 @@ import type {
   AssetSource,
 } from "../../types/asset";
 import type { ModelDetails, TextureMetadata } from "../../types/model";
-import { SessionResourceBudget } from "../runtime/budget";
+import {
+  type BudgetSnapshot,
+  createAssetSessionBudget,
+} from "../runtime/budget";
 import { hostPermissionPattern } from "../runtime/resource-bridge";
 import { createOperationScope } from "../runtime/session";
 import { inspectExtendedBytes } from "./binary-inspection";
@@ -101,7 +104,7 @@ export interface InspectionSession {
     blob: Blob,
   ) => Promise<ExtractedModelTextureFile[]>;
   textureDetails: (asset: Asset, blob: Blob) => Promise<TextureMetadata>;
-  budgetSnapshot?: () => ReturnType<SessionResourceBudget["snapshot"]>;
+  budgetSnapshot?: () => BudgetSnapshot;
 }
 
 export function createInspectionSession(
@@ -121,7 +124,7 @@ export function createInspectionSession(
   let activeScanOp: ReturnType<typeof scope.begin> | null = null;
 
   const scope = createOperationScope();
-  const budget = new SessionResourceBudget();
+  const budget = createAssetSessionBudget();
 
   const assets = new Map<number, Asset>();
   const urls = new Map<string, number>();

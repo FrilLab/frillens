@@ -1,5 +1,8 @@
 import type { AcquisitionAttempt, Asset, AssetSource } from "../../types/asset";
-import { SessionResourceBudget } from "../runtime/budget";
+import {
+  type BudgetSnapshot,
+  createAssetSessionBudget,
+} from "../runtime/budget";
 import {
   hostPermissionPattern,
   httpUrl,
@@ -91,7 +94,7 @@ export interface PopupSession {
   reportDimensions: (id: number, width: number, height: number) => void;
   canDownloadOriginal: (asset: Asset) => boolean;
   downloadOriginal: (asset: Asset) => Promise<number>;
-  budgetSnapshot?: () => ReturnType<SessionResourceBudget["snapshot"]>;
+  budgetSnapshot?: () => BudgetSnapshot;
 }
 
 function executeScriptWithTimeout<T>(
@@ -150,7 +153,7 @@ export function createPopupSession(
   let nextId = 0;
 
   const scope = createOperationScope();
-  const budget = new SessionResourceBudget();
+  const budget = createAssetSessionBudget();
 
   const assets = new Map<number, Asset>();
   const readers = new Map<
