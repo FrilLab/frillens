@@ -45,18 +45,35 @@ for (const size of [24, 31.5, 32.5, 50, 100]) {
   assert.equal(ffmpeg.status, 0, "Generate playable deterministic H.264 fixtures with ffmpeg");
   media.set(`/${size}.mp4`, path);
 }
+const formats = ["mp3", "wav", "flac", "mov"];
+for (const format of formats) {
+  const path = resolve(fixtures, `sample.${format}`);
+  const args = format === "mov"
+    ? ["-i", resolve("scripts/fixtures/fixture.mp4"), "-c", "copy"]
+    : ["-f", "lavfi", "-i", "sine=frequency=500:sample_rate=44100", "-t", "0.5"];
+  const result = spawnSync("ffmpeg", ["-v", "error", "-y", ...args, path], { stdio: "inherit" });
+  assert.equal(result.status, 0, `Generate ${format}`);
+  media.set(`/sample.${format}`, path);
+}
+for (const format of ["mp4", "webm"]) {
+  media.set(`/sample.${format}`, resolve(`scripts/fixtures/fixture.${format}`));
+}
 const server = createServer((req, res) => {
-  const path = media.get(req.url);
+  const url = new URL(req.url, "http://127.0.0.1");
+  const path = media.get(url.pathname);
   if (!path) {
     res.writeHead(404).end();
     return;
   }
+  const ext = url.pathname.split(".").at(-1);
+  const type = { mp3: "audio/mpeg", wav: "audio/wav", flac: "audio/flac", mov: "video/quicktime", webm: "video/webm" }[ext] ?? "video/mp4";
+  const length = statSync(path).size;
   res.writeHead(200, {
-    "Content-Type": "video/mp4",
-    "Content-Length": statSync(path).size,
+    "Content-Type": type,
+    ...(url.searchParams.has("unknown") ? {} : { "Content-Length": length }),
     "Access-Control-Allow-Origin": "*",
   });
-  createReadStream(path).pipe(res);
+  createReadStream(path, url.searchParams.has("truncated") ? { end: length - 2 } : undefined).pipe(res);
 });
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
 const workerName = readdirSync(resolve(extension, "assets")).find((name) => /^asset\.worker-.*\.js$/.test(name));
@@ -70,7 +87,12 @@ try {
   const service = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
   const origin = `chrome-extension://${new URL(service.url()).host}`;
   const page = context.pages()[0] ?? await context.newPage();
+  await page.goto(`${origin}/sidepanel.html`);
+  await page.getByRole("heading", { name: "FrilLens" }).waitFor();
+  assert.equal(await page.getByRole("switch").getAttribute("aria-checked"), "false");
   await page.goto(`${origin}/popup.html`);
+  await page.getByRole("heading", { name: "FrilLens" }).waitFor();
+  assert.equal(await page.getByRole("switch").getAttribute("aria-checked"), "false");
   const results = await page.evaluate(async ({ url, workerName, baseline }) => {
     const worker = new Worker(`/assets/${workerName}`, { type: "module" });
     const job = (id, payload, transfer = []) => new Promise((resolve, reject) => {
@@ -142,6 +164,16 @@ try {
       const modelMs = performance.now() - modelStart;
       const shader = await job(33, { operation: "shader.inspect", language: "wgsl", stage: "unknown",
         source: "@compute @workgroup_size(8, 4) fn main() {}" });
+      const mediaCoverage = {};
+      for (const [index, format] of ["mp4", "webm", "mov", "mp3", "wav", "flac"].entries()) {
+        const response = await fetch(new URL(`/sample.${format}`, url));
+        const sample = await response.blob();
+        mediaCoverage[format] = (await job(200 + index, { operation: "media.validate", format, blob: sample })).result;
+      }
+      const mismatch = await job(210, { operation: "media.validate", format: "mp4",
+        blob: await (await fetch(new URL("/sample.wav", url))).blob() });
+      const overLimit = await job(211, { operation: "media.validate", format: "mp4",
+        blob: new Blob([new Uint8Array(32 * 1024 * 1024 + 1)]) });
       const archiveStarted = performance.now();
       let archiveBytes = 0;
       const archive = new WritableStream({ write(chunk) { archiveBytes += chunk.byteLength; } });
@@ -168,6 +200,21 @@ try {
       const response = await fetch(new URL("/50.mp4", url));
       const stream = bounded(response.body);
       const incorrectLength = await job(20, { operation: "media.stream", stream, format: "mp4", size: 50 }, [stream]);
+      const unknown = bounded((await fetch(new URL("/50.mp4?unknown", url))).body);
+      const unknownLength = await job(21, { operation: "media.stream", stream: unknown, format: "mp4", size: null }, [unknown]);
+      const truncated = bounded((await fetch(new URL("/sample.mp4?unknown&truncated", url))).body);
+      const incomplete = await job(22, { operation: "media.stream", stream: truncated, format: "mp4", size: null }, [truncated]);
+      let cancelStarted;
+      let sourceCancelled = false;
+      const stalled = new ReadableStream({
+        pull() {
+          cancelStarted = performance.now();
+          worker.postMessage({ kind: "cancel", id: 23, session: 1 });
+        },
+        cancel() { sourceCancelled = true; },
+      }, { highWaterMark: 0 });
+      const cancelled = await job(23, { operation: "media.stream", stream: stalled, format: "mp4", size: null }, [stalled]);
+      const cancellationMs = performance.now() - cancelStarted;
       let timings;
       if (baseline) {
         const original = await import("/bench/baseline.js");
@@ -206,7 +253,7 @@ try {
         observer.disconnect();
         timings = { originalMedia, originalArchive, queuedMedia, originalModel, originalTexture, originalHeaders, workerHeaders };
       }
-      return { raster, texture, model, modelMs, shader, timings, streams, incorrectLength, archiveResult, archiveMs, archiveBytes, smallZip, sampleZip, abi: wasm.abi_version(), bytes: blob.size, playback, validated, repeated, details, wasmInitMs, coldWorkerMs, warmWorkerMs };
+      return { mediaCoverage, mismatch, overLimit, unknownLength, incomplete, cancelled, cancellationMs, sourceCancelled, raster, texture, model, modelMs, shader, timings, streams, incorrectLength, archiveResult, archiveMs, archiveBytes, smallZip, sampleZip, abi: wasm.abi_version(), bytes: blob.size, playback, validated, repeated, details, wasmInitMs, coldWorkerMs, warmWorkerMs };
     } finally {
       worker.terminate();
     }
@@ -223,6 +270,13 @@ try {
   assert.ok(results.streams[0].length < 32 * 1024 * 1024);
   assert.ok(results.streams[1].length > 32 * 1024 * 1024);
   assert.equal(results.incorrectLength.result.status, "incomplete");
+  assert.ok(Object.values(results.mediaCoverage).every((valid) => valid === true), JSON.stringify(results.mediaCoverage));
+  assert.equal(results.mismatch.kind, "error");
+  assert.equal(results.overLimit.code, "limit");
+  assert.equal(results.unknownLength.result.status, "valid");
+  assert.equal(results.incomplete.result.status, "incomplete");
+  assert.equal(results.cancelled.kind, "cancelled");
+  assert.equal(results.sourceCancelled, true);
   assert.equal(results.raster.result.bitDepth, 8);
   assert.equal(results.raster.result.alpha, true);
   assert.equal(results.texture.result.decodedBytes, 12);

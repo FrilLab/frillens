@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
+import { join } from "node:path";
 
 const version = "0.2.126";
 let installed;
@@ -14,8 +15,16 @@ if (installed !== `wasm-bindgen ${version}`) {
 const target = "target/frillens-extension";
 execFileSync("cargo", ["build", "--locked", "--release", "--package", "frillens-wasm", "--target", "wasm32-unknown-unknown", "--target-dir", target], { stdio: "inherit" });
 const out = "public/wasm";
-rmSync(out, { recursive: true, force: true });
-execFileSync("wasm-bindgen", [
-  "--target", "web", "--no-typescript", "--out-dir", out, "--out-name", "frillens",
-  `${target}/wasm32-unknown-unknown/release/frillens_wasm.wasm`,
-], { stdio: "inherit" });
+const generated = mkdtempSync(join(target, "bindings-"));
+try {
+  execFileSync("wasm-bindgen", [
+    "--target", "web", "--no-typescript", "--out-dir", generated, "--out-name", "frillens",
+    `${target}/wasm32-unknown-unknown/release/frillens_wasm.wasm`,
+  ], { stdio: "inherit" });
+  mkdirSync(out, { recursive: true });
+  for (const file of ["frillens_bg.wasm", "frillens.js"]) {
+    renameSync(join(generated, file), join(out, file));
+  }
+} finally {
+  rmSync(generated, { recursive: true, force: true });
+}

@@ -36,6 +36,13 @@ jobs:
       - run: pnpm build
       - run: pnpm verify:manifest
       - run: pnpm zip
+      - name: Check runtime assets in the extension ZIP
+        run: bash -o pipefail -c 'unzip -Z1 .output/frillens-*-chrome.zip | awk "/^wasm\/frillens_bg\.wasm$/{wasm=1} /^assets\/asset\.worker-.*\.js$/{worker=1} END { exit !(wasm && worker) }"'
+      - name: Install Chromium and media fixture tooling
+        run: |
+          pnpm exec playwright-core install --with-deps chromium
+          sudo apt-get install -y ffmpeg
+      - run: pnpm test:processing
       - name: Retain unpacked extension for browser QA
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
