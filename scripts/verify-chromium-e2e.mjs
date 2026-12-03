@@ -178,42 +178,90 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
     try {
       const cdpCtx = cdp.contexts()[0];
       const isDevTools = (candidate) => candidate.url().startsWith("devtools://");
-      let dtPage = cdpCtx.pages().find(isDevTools);
-      if (!dtPage) {
-        const inspectedSession = await context.newCDPSession(page);
-        const browserSession = await cdp.newBrowserCDPSession();
-        try {
-          const { targetInfo } = await inspectedSession.send("Target.getTargetInfo");
-          await browserSession.send("Target.openDevTools", { targetId: targetInfo.targetId });
-          dtPage = cdpCtx.pages().find(isDevTools) ?? await cdpCtx.waitForEvent("page", {
-            predicate: isDevTools, timeout: 10000,
-          });
-        } finally {
-          await inspectedSession.detach();
-          await browserSession.detach();
+      const isFrilLens = (frame) => frame.url().endsWith("/panel.html");
+      const startupDiagnostics = [];
+      const note = (message) => {
+        if (startupDiagnostics.at(-1) !== message) startupDiagnostics.push(message);
+        if (startupDiagnostics.length > 40) startupDiagnostics.shift();
+      };
+      const deadline = performance.now() + 60_000;
+      const expectedUrl = page.url();
+      let dtPage;
+      let panelFrame;
+      let requestedTarget = false;
+      const retryAt = performance.now() + 5_000;
+
+      // Multiple native frontends can exist (including the initial about:blank
+      // target). Do not assume the first one belongs to the fixture page.
+      while (!panelFrame && performance.now() < deadline) {
+        for (const candidate of cdpCtx.pages().filter(isDevTools)) {
+          try {
+            const found = await candidate.evaluate(async () => {
+              const legacy = await import("./ui/legacy/legacy.js");
+              const view = legacy.InspectorView.InspectorView.instance();
+              const tabs = view.tabbedPane.tabIds();
+              const id = tabs.find((item) => item.includes("FrilLens"));
+              if (id) await view.showPanel(id);
+              return { found: Boolean(id), tabs };
+            });
+            if (!found.found) {
+              note("FrilLens not registered; tabs: " + found.tabs.join(", "));
+              continue;
+            }
+            for (const frame of candidate.frames().filter(isFrilLens)) {
+              const inspectedUrl = await frame.evaluate(() => new Promise((resolve) => {
+                const timer = setTimeout(() => resolve(null), 2000);
+                chrome.devtools.inspectedWindow.eval("location.href", (url, error) => {
+                  clearTimeout(timer);
+                  resolve(error?.isException || error?.isError ? null : url);
+                });
+              }));
+              if (inspectedUrl !== expectedUrl) {
+                note("Panel belongs to a different inspected page: " + String(inspectedUrl));
+                continue;
+              }
+              dtPage = candidate;
+              panelFrame = frame;
+              break;
+            }
+          } catch (error) {
+            note(String(error).slice(0, 1000));
+          }
+          if (panelFrame) break;
         }
+        if (panelFrame) break;
+        if (!requestedTarget && performance.now() >= retryAt) {
+          requestedTarget = true;
+          const inspectedSession = await context.newCDPSession(page);
+          const browserSession = await cdp.newBrowserCDPSession();
+          try {
+            const { targetInfo } = await inspectedSession.send("Target.getTargetInfo");
+            await browserSession.send("Target.openDevTools", { targetId: targetInfo.targetId });
+          } catch (error) {
+            note("Target.openDevTools: " + String(error).slice(0, 1000));
+          } finally {
+            await inspectedSession.detach();
+            await browserSession.detach();
+          }
+        }
+        await delay(250);
+      }
+      if (!dtPage || !panelFrame) {
+        const diagnostics = {
+          version,
+          expectedUrl,
+          pages: cdpCtx.pages().map((candidate) => ({
+            url: candidate.url(),
+            frames: candidate.frames().map((frame) => frame.url()),
+          })),
+          observations: startupDiagnostics,
+        };
+        writeFileSync(resolve(ARTIFACT_DIR, "devtools-startup.json"), JSON.stringify(diagnostics, null, 2));
+        console.error("DevTools startup diagnostics:", JSON.stringify(diagnostics));
+        assert.fail("Chromium DevTools did not initialize the FrilLens panel for the fixture page");
       }
       const dtErrors = [];
       dtPage.on("pageerror", (err) => dtErrors.push(err.message));
-
-      let panelReady = false;
-      const panelDeadline = performance.now() + 20_000;
-      while (!panelReady && performance.now() < panelDeadline) {
-        panelReady = await dtPage.evaluate(async () => {
-          const legacy = await import("./ui/legacy/legacy.js");
-          const view = legacy.InspectorView.InspectorView.instance();
-          const id = view.tabbedPane.tabIds().find((item) => item.includes("FrilLens"));
-          if (!id) return false;
-          await view.showPanel(id);
-          return true;
-        }).catch(() => false);
-        if (!panelReady) await delay(150);
-      }
-      assert.ok(panelReady, "Chromium DevTools did not initialize the FrilLens panel");
-      const isFrilLens = (frame) => frame.url().endsWith("/panel.html");
-      const panelFrame = dtPage.frames().find(isFrilLens) ?? await dtPage.waitForEvent(
-        "framenavigated", { predicate: isFrilLens, timeout: 10000 },
-      );
       const extId = new URL(panelFrame.url()).host;
 
       // Reload page with DevTools open to capture HAR entries

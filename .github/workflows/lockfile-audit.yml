@@ -3,6 +3,8 @@ name: Lockfile audit
 on:
   pull_request:
     branches: [main]
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
   schedule:
@@ -28,7 +30,14 @@ jobs:
           node-version: 22
       - name: Audit locked dependencies (including development dependencies)
         run: pnpm audit --audit-level high
+      - name: Cache pinned cargo-audit
+        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: ~/.cargo/bin/cargo-audit
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-audit-0.22.2-${{ hashFiles('rust-toolchain.toml') }}
       - name: Audit locked Rust dependencies
         run: |
-          cargo install cargo-audit --version 0.22.2 --locked
+          if [ "$(cargo audit --version 2>/dev/null || true)" != "cargo-audit 0.22.2" ]; then
+            cargo install cargo-audit --version 0.22.2 --locked --force
+          fi
           cargo audit --deny warnings
