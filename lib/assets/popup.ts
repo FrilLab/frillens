@@ -1,5 +1,8 @@
 import type { AcquisitionAttempt, Asset, AssetSource } from "../../types/asset";
-import { type BudgetSnapshot, createAssetSessionBudget } from "../runtime/budget";
+import {
+  type BudgetSnapshot,
+  createAssetSessionBudget,
+} from "../runtime/budget";
 import {
   hostPermissionPattern,
   httpUrl,
