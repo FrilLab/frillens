@@ -805,5 +805,50 @@
   },
   "batchReviewResult": {
     "message": "ZIP: $1 · 個別リクエスト: $2 · 除外: $3"
+  },
+  "detailSourceUrl": {
+    "message": "元のURL"
+  },
+  "detailCopyUrl": {
+    "message": "URLをコピー"
+  },
+  "detailOpenSource": {
+    "message": "元のURLを新しいタブで開く"
+  },
+  "detailGoogleImages": {
+    "message": "Google Lensで画像検索"
+  },
+  "detailFileSize": {
+    "message": "ファイルサイズ"
+  },
+  "detailObservedSize": {
+    "message": "観測サイズ"
+  },
+  "detailMime": {
+    "message": "MIMEタイプ"
+  },
+  "detailHttpStatus": {
+    "message": "HTTPステータス"
+  },
+  "detailAspectRatio": {
+    "message": "アスペクト比"
+  },
+  "detailSource": {
+    "message": "検出経路"
+  },
+  "detailNoSourceUrl": {
+    "message": "外部URLなし（インラインまたはローカルリソース）"
+  },
+  "detailOpenSourceConfirm": {
+    "message": "検証済みプレビューではなく元のURLを開きます。コンテンツの実行やCookieの使用が発生する可能性があります。続行しますか？"
+  },
+  "detailActionFailed": {
+    "message": "操作を完了できませんでした。"
+  },
+  "detailLensConfirm": {
+    "message": "元の画像URLとクエリパラメータがGoogle Lensに送信され、Googleが保存する場合があります。公開画像で共有権限がある場合のみ続行してください。"
+  },
+  "detailLensManual": {
+    "message": "公開検索に適したURLがありません。保存した画像を手動でアップロードするためGoogle画像検索を開きますか？FrilLensから画像やURLは送信されません。"
   }
 }

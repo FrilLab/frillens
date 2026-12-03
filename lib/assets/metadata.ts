@@ -1,4 +1,5 @@
 import type { Asset } from "../../types/asset";
+import { httpUrl } from "../runtime/resource-bridge";
 
 /** Observed sizes are advisory and do not affect acquisition limits. */
 export function displayAssetSize(asset: Asset): number | null {
@@ -22,4 +23,70 @@ export function selectedAssetBytes(assets: readonly Asset[]): string {
   }
   if (unknown === 0) return formatAssetBytes(total);
   return total > 0 ? `${formatAssetBytes(total)} + ?` : "?";
+}
+
+export interface AssetSourceDetails {
+  url: string | null;
+  mime?: string;
+  httpStatus?: number;
+}
+
+export function assetSourceDetails(
+  asset: Asset,
+  url: string | null,
+  recorded?: { mime: string; status: number },
+): AssetSourceDetails {
+  const attempts = [...(asset.acquisition ?? [])].reverse();
+  const mime = attempts.find((attempt) => attempt.mime)?.mime ?? recorded?.mime;
+  const status =
+    attempts.find((attempt) => attempt.httpStatus)?.httpStatus ??
+    recorded?.status;
+  return {
+    url: httpUrl(url)?.href ?? null,
+    ...(mime ? { mime } : {}),
+    ...(status ? { httpStatus: status } : {}),
+  };
+}
+
+export function aspectRatio(width: number, height: number): string | null {
+  if (
+    !Number.isSafeInteger(width) ||
+    !Number.isSafeInteger(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return null;
+  }
+  let a = width;
+  let b = height;
+  while (b) {
+    [a, b] = [b, a % b];
+  }
+  return `${width / a}:${height / a}`;
+}
+
+/** Only submit an observed URL after explicit consent. Never upload bytes. */
+export function googleLensSearchUrl(source: string | null): string | null {
+  const image = httpUrl(source);
+  if (!image) return null;
+  const host = image.hostname.toLowerCase().replace(/\.$/, "");
+  // Avoid sending local hosts, IP addresses, or signed/authenticated URLs.
+  if (
+    !host.includes(".") ||
+    /(?:^|\.)(?:localhost|local|internal|lan|test|invalid|home|onion)$/.test(
+      host,
+    ) ||
+    /^[\d.]+$/.test(host) ||
+    host.includes(":") ||
+    [...image.searchParams.keys()].some((key) =>
+      /token|signature|credential|authorization|auth|secret|password|api[_-]?key|^key$|^sig$|^x-amz-|^x-goog-|^sas$|^sv$|^se$|^sp$|^sr$/i.test(
+        key,
+      ),
+    )
+  ) {
+    return null;
+  }
+  const url = new URL("https://lens.google.com/uploadbyurl");
+  url.searchParams.set("url", image.href);
+  return url.href;
 }

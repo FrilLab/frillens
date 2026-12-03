@@ -24,7 +24,11 @@ import {
 import { exportName } from "./export";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
 import { isMediaFile } from "./media";
-import { displayAssetSize } from "./metadata";
+import {
+  type AssetSourceDetails,
+  assetSourceDetails,
+  displayAssetSize,
+} from "./metadata";
 import {
   canDownloadUnverifiedImage,
   canPreviewNative,
@@ -76,6 +80,7 @@ export interface PopupSession {
   ) => Promise<{ host: string; supported: boolean }>;
   permissionOrigin: (asset: Asset) => string | null;
   previewSource: (asset: Asset) => string | null;
+  sourceDetails: (asset: Asset) => AssetSourceDetails | null;
   reportDimensions: (id: number, width: number, height: number) => void;
   canDownloadOriginal: (asset: Asset) => boolean;
   downloadOriginal: (asset: Asset) => Promise<number>;
@@ -1027,6 +1032,12 @@ export function createPopupSession(
         ? (permissionOrigins.get(asset.id) ?? null)
         : null,
     previewSource,
+    sourceDetails: (asset) => {
+      const current = assets.get(asset.id);
+      return current
+        ? assetSourceDetails(current, observedHttp.get(asset.id)?.url ?? null)
+        : null;
+    },
     reportDimensions,
     canDownloadOriginal,
     downloadOriginal,

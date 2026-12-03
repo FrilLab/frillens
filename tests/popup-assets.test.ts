@@ -458,6 +458,8 @@ describe("Quick Mode popup session", () => {
     if (!wood || !png) throw new Error("missing recorded candidates");
     expect(wood.sources).toEqual(["dom", "network"]);
     expect(png.sources).toEqual(["network"]);
+    expect(session.sourceDetails(wood)?.url).toBe(url);
+    expect(session.sourceDetails(png)?.url).toBe(network);
     expect(wood.observedSize).toBe(19149);
     expect(png.observedSize).toBe(68);
     expect(wood.size).toBeNull();

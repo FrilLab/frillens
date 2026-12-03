@@ -48,6 +48,7 @@ import type { Asset, AssetCategory } from "../../types/asset";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
+import { AssetDetailInfo } from "./asset-detail-info";
 import { AssetDiagnostics } from "./asset-diagnostics";
 import {
   previewErrorKey,
@@ -622,7 +623,17 @@ export function QuickAssetExplorer({
   const pngLabel = msg("downloadSvgPng") || "Save PNG snapshot";
   const closeLabel = msg("closeAssetDetail") || "Close details";
   const canDownloadOriginal =
-    selected && enabled && session.current?.canDownloadOriginal(selected);
+    selected &&
+    enabled &&
+    (!preview || previewError || exportRestricted) &&
+    session.current?.canDownloadOriginal(selected);
+  const hasSvgEditor = Boolean(selected?.svgOriginal || svgCode);
+  const largePreview = Boolean(
+    displayPreview &&
+      !hasSvgEditor &&
+      !sprite &&
+      selected?.category !== "video",
+  );
 
   return (
     <main
@@ -928,7 +939,13 @@ export function QuickAssetExplorer({
               </div>
 
               <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-0.5">
-                <div className="shrink-0 space-y-2">
+                <div
+                  className={
+                    largePreview
+                      ? "flex min-h-48 flex-1 flex-col gap-2"
+                      : "shrink-0 space-y-2"
+                  }
+                >
                   {selected.mediaStatus && (
                     <p className="text-xs text-muted">
                       {msg(`media_${selected.mediaStatus}`)}
@@ -999,7 +1016,7 @@ export function QuickAssetExplorer({
                         src={displayPreview}
                         referrerPolicy="no-referrer"
                         alt={msg("previewTitle")}
-                        className="max-h-36 w-full rounded-sm object-contain asset-preview-background"
+                        className={`w-full rounded-sm object-contain asset-preview-background ${largePreview ? "min-h-32 flex-1" : "max-h-36"}`}
                         onLoad={(event) => {
                           const img = event.currentTarget;
                           if (
@@ -1043,15 +1060,15 @@ export function QuickAssetExplorer({
                       download={downloadStatus}
                     />
                   )}
-
-                  {canDownloadOriginal && (
-                    <p className="text-[11px] text-muted">
-                      {msg("popupOriginalDownloadNote")}
-                    </p>
-                  )}
                 </div>
 
-                {(selected.svgOriginal || svgCode) && (
+                <AssetDetailInfo
+                  key={selected.id}
+                  asset={selected}
+                  source={session.current?.sourceDetails(selected) ?? null}
+                />
+
+                {hasSvgEditor && (
                   <div className="flex min-h-32 flex-1 flex-col gap-2">
                     {selected.svgOriginal && (
                       <div

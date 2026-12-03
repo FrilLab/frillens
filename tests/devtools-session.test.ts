@@ -121,10 +121,18 @@ describe("DevTools asset inspection session", () => {
     expect(assets[0]?.name).toBe("hero.png");
     expect(assets[0]?.sources).toEqual(["network", "dom"]);
     expect(assets[0]?.dimensions).toEqual({ width: 120, height: 60 });
+    const hero = assets[0];
+    if (!hero) throw new Error("missing asset");
+    expect(session.sourceDetails(hero)).toEqual({
+      url: "https://example.test/hero.png",
+      mime: "image/png",
+      httpStatus: 200,
+    });
 
     for (const fn of [...navListeners]) fn("https://other.test/");
     expect(active).toBe(false);
     expect(assets).toHaveLength(0);
+    expect(session.sourceDetails(hero)).toBeNull();
     session.dispose();
   });
 

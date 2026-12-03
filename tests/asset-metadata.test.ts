@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { parseDomImage } from "../lib/assets/dom";
 import {
+  aspectRatio,
   displayAssetSize,
   formatAssetBytes,
+  googleLensSearchUrl,
   selectedAssetBytes,
 } from "../lib/assets/metadata";
 import type { Asset } from "../types/asset";
@@ -42,5 +44,40 @@ describe("asset metadata", () => {
         parseDomImage({ ...observed, observedSize })?.observedSize,
       ).toBeUndefined();
     }
+  });
+});
+
+describe("asset detail metadata", () => {
+  it("reduces pixel dimensions to an exact aspect ratio", () => {
+    expect(aspectRatio(632, 497)).toBe("632:497");
+    expect(aspectRatio(1920, 1080)).toBe("16:9");
+    expect(aspectRatio(36, 36)).toBe("1:1");
+    expect(aspectRatio(0, 36)).toBeNull();
+  });
+
+  it("uses the image URL instead of its filename for Google Lens", () => {
+    const image = "https://cdn.example.com/a3e10.webp?w=640&v=2";
+    const target = googleLensSearchUrl(image);
+    if (!target) throw new Error("missing Lens URL");
+    const url = new URL(target);
+    expect(url.origin).toBe("https://lens.google.com");
+    expect(url.pathname).toBe("/uploadbyurl");
+    expect(url.searchParams.get("url")).toBe(image);
+    expect(url.searchParams.has("q")).toBe(false);
+  });
+
+  it.each([
+    null,
+    "blob:https://example.com/image",
+    "data:image/png;base64,AA==",
+    "https://user:pass@example.com/image.png",
+    "http://localhost:3000/image.png",
+    "http://192.168.1.1/image.png",
+    "http://[::1]/image.png",
+    "https://dev.internal/image.png",
+    "https://cdn.example.com/image.png?token=private",
+    "https://cdn.example.com/image.png?X-Amz-Signature=private",
+  ])("keeps local or credential-bearing URLs out of Lens: %s", (source) => {
+    expect(googleLensSearchUrl(source)).toBeNull();
   });
 });

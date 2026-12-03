@@ -805,5 +805,50 @@
   },
   "batchReviewResult": {
     "message": "ZIP: $1 · Requested separately: $2 · Skipped: $3"
+  },
+  "detailSourceUrl": {
+    "message": "Source URL"
+  },
+  "detailCopyUrl": {
+    "message": "Copy URL"
+  },
+  "detailOpenSource": {
+    "message": "Open original URL in new tab"
+  },
+  "detailGoogleImages": {
+    "message": "Search image with Google Lens"
+  },
+  "detailFileSize": {
+    "message": "File size"
+  },
+  "detailObservedSize": {
+    "message": "Observed size"
+  },
+  "detailMime": {
+    "message": "MIME type"
+  },
+  "detailHttpStatus": {
+    "message": "HTTP status"
+  },
+  "detailAspectRatio": {
+    "message": "Aspect ratio"
+  },
+  "detailSource": {
+    "message": "Detected via"
+  },
+  "detailNoSourceUrl": {
+    "message": "No external URL (inline or local resource)"
+  },
+  "detailOpenSourceConfirm": {
+    "message": "This opens the original URL, not the validated preview. It may execute content or use cookies. Continue?"
+  },
+  "detailActionFailed": {
+    "message": "Could not complete the action."
+  },
+  "detailLensConfirm": {
+    "message": "Google Lens will receive the original image URL, including any query parameters. Google may store the URL. Confirm only if this image is public and you are allowed to share it."
+  },
+  "detailLensManual": {
+    "message": "This image has no suitable public URL. Open Google Images to manually upload a saved image? No image or URL will be sent by FrilLens."
   }
 }

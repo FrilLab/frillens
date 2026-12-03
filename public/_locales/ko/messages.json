@@ -805,5 +805,50 @@
   },
   "batchReviewResult": {
     "message": "ZIP: $1 · 별도 요청: $2 · 제외: $3"
+  },
+  "detailSourceUrl": {
+    "message": "원본 URL"
+  },
+  "detailCopyUrl": {
+    "message": "URL 복사"
+  },
+  "detailOpenSource": {
+    "message": "새 탭에서 원본 URL 열기"
+  },
+  "detailGoogleImages": {
+    "message": "Google Lens로 이미지 검색"
+  },
+  "detailFileSize": {
+    "message": "파일 용량"
+  },
+  "detailObservedSize": {
+    "message": "관찰된 용량"
+  },
+  "detailMime": {
+    "message": "MIME 유형"
+  },
+  "detailHttpStatus": {
+    "message": "HTTP 상태"
+  },
+  "detailAspectRatio": {
+    "message": "가로세로 비율"
+  },
+  "detailSource": {
+    "message": "감지 경로"
+  },
+  "detailNoSourceUrl": {
+    "message": "외부 URL 없음 (인라인 또는 로컬 리소스)"
+  },
+  "detailOpenSourceConfirm": {
+    "message": "검증된 미리보기가 아닌 원본 URL을 엽니다. 콘텐츠가 실행되거나 쿠키가 사용될 수 있습니다. 계속할까요?"
+  },
+  "detailActionFailed": {
+    "message": "작업을 완료하지 못했습니다."
+  },
+  "detailLensConfirm": {
+    "message": "Google Lens에 원본 이미지 URL과 쿼리 매개변수가 전달되며 Google이 이를 저장할 수 있습니다. 공개 이미지이고 공유할 권한이 있는 경우에만 계속하세요."
+  },
+  "detailLensManual": {
+    "message": "공개 검색에 적합한 URL이 없습니다. 저장한 이미지를 직접 업로드할 수 있도록 Google 이미지를 열까요? FrilLens는 이미지나 URL을 전송하지 않습니다."
   }
 }
