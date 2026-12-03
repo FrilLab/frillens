@@ -1,0 +1,51 @@
+import { BINARY_CHUNK_BYTES, blobSource } from "../assets/binary-source";
+import { loadCore } from "./loader";
+
+export const MAX_GLB_INSPECTION_BYTES = 256 * 1024 * 1024;
+const MAX_GLB_JSON_BYTES = 2 * BINARY_CHUNK_BYTES;
+
+export async function glbHeaders(blob: Blob, signal: AbortSignal) {
+  if (blob.size > MAX_GLB_INSPECTION_BYTES) throw new RangeError("GLB size");
+  const core = await loadCore();
+  const source = blobSource(blob);
+  const layout = new core.GlbHeaders(
+    await source.read(0, 12, signal),
+    blob.size,
+  );
+  try {
+    let offset = 12;
+    let jsonLength = 0;
+    let binLength: number | null = null;
+    while (!layout.finished()) {
+      const header = await source.read(offset, 8, signal);
+      const next = layout.chunk(header);
+      const length = next - offset - 8;
+      if (offset === 12) jsonLength = length;
+      else if (new DataView(header.buffer).getUint32(4, true) === 0x004e4942)
+        binLength = length;
+      offset = next;
+    }
+    return { jsonLength, binLength };
+  } finally {
+    layout.free();
+  }
+}
+
+export async function readGlbMetadata(blob: Blob, signal: AbortSignal) {
+  const { jsonLength, binLength } = await glbHeaders(blob, signal);
+  if (jsonLength === 0 || jsonLength > MAX_GLB_JSON_BYTES)
+    throw new RangeError("GLB JSON size");
+  const source = blobSource(blob);
+  const jsonBytes = new Uint8Array(jsonLength);
+  for (let offset = 0; offset < jsonLength; offset += BINARY_CHUNK_BYTES) {
+    jsonBytes.set(
+      await source.read(
+        20 + offset,
+        Math.min(BINARY_CHUNK_BYTES, jsonLength - offset),
+        signal,
+      ),
+      offset,
+    );
+  }
+  return { jsonBytes, binLength };
+}

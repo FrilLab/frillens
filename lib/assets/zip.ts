@@ -3,6 +3,7 @@ import { sanitizeLeafFilename } from "./resource";
 // Internal ZIP entry bound, not a user selection limit.
 export const MAX_BATCH_FILES = 200;
 export const MAX_BATCH_BYTES = 25 * 1024 * 1024;
+export const MAX_FILE_ARCHIVE_BYTES = 256 * 1024 * 1024;
 export const MAX_PACKAGE_FILES = 64;
 export const MAX_PACKAGE_BYTES = 32 * 1024 * 1024;
 const MAX_ZIP_PATH_DEPTH = 8;

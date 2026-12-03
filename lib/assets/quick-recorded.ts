@@ -58,6 +58,7 @@ export async function provideRecordedResource(request: ResourceRequest) {
         image &&
         image.startedAt >= Math.floor(request.timeOrigin) - 50 &&
         image.category !== "model" &&
+        image.category !== "font" &&
         image.format !== "ktx2" &&
         image.format !== "hdr" &&
         (isMediaCategory(image.category)

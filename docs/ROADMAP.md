@@ -32,3 +32,8 @@ Each milestone requires focused tests with synthetic fixtures, privacy and permi
 - [#9 Element Inspector](https://github.com/FrilLab/frillens/issues/9)
 
 Initial implementations are under review; individual issue acceptance criteria and actual browser evidence remain required.
+
+
+## Processing and rendering follow-up
+
+The implementation adds file-backed media and ZIP output in supported Side Panel contexts, bounded local GLB inspection, and DevTools rendering of preflighted self-contained models. Remaining gaps include incremental WebM and other audio, eligible large recorded responses, recorded external render dependencies, compressed KTX2 preview, and WOFF2 inspection. Shared Rust engine extraction is tracked separately in [#83](https://github.com/FrilLab/frillens/issues/83).

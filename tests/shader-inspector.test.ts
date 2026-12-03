@@ -26,6 +26,34 @@ describe("shader analysis", () => {
     ).toEqual(["local_size_x=8, local_size_y=4"]);
   });
 
+  it("scans adjacent WGSL attributes and skips quoted or detached declarations", () => {
+    const source = `
+"@compute fn quoted() {}"
+@fragment; fn helper() {}
+@binding (1) @group (0) var<uniform> exposure: f32;
+@vertex @must_use fn vertex_main() {}
+@fragment fn fragment_main() {}`;
+    const metadata = analyzeShaderMetadata(source, "wgsl");
+    expect(metadata.entryPoints).toEqual([
+      "@vertex vertex_main",
+      "@fragment fragment_main",
+    ]);
+    expect(metadata.stages).toEqual(["vertex", "fragment"]);
+    expect(metadata.uniforms[0]?.binding).toBe(
+      "@group(0) @binding(1) <uniform>",
+    );
+    const glsl = [
+      "#define FAKE \u005c",
+      "void main() { gl_Position = vec4(0.0); }",
+      'const fake = "uniform sampler2D unused;";',
+      "void main();",
+    ].join("\n");
+    const withoutEntry = analyzeShaderMetadata(glsl, "glsl");
+    expect(withoutEntry.entryPoints).toEqual([]);
+    expect(withoutEntry.uniforms).toEqual([]);
+    expect(withoutEntry.stage).toBe("unknown");
+  });
+
   it("distinguishes MIME-confirmed vs path-inferred shaders and rejects JS", () => {
     expect(classifyShaderResource("application/wgsl", "/a.txt")).toEqual({
       language: "wgsl",

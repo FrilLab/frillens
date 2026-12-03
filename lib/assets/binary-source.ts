@@ -23,8 +23,8 @@ export function blobSource(blob: Blob) {
   };
 }
 
-export async function* streamChunks(
-  stream: ReadableStream<Uint8Array>,
+export async function* readStream<T>(
+  stream: ReadableStream<T>,
   signal: AbortSignal,
 ) {
   const reader = stream.getReader();
@@ -37,11 +37,6 @@ export async function* streamChunks(
       const { done, value } = await reader.read();
       signal.throwIfAborted();
       if (done) return;
-      if (
-        !(value instanceof Uint8Array) ||
-        value.byteLength > BINARY_CHUNK_BYTES
-      )
-        throw new RangeError("binary chunk");
       yield value;
     }
     signal.throwIfAborted();
@@ -49,5 +44,16 @@ export async function* streamChunks(
     signal.removeEventListener("abort", cancel);
     cancel();
     reader.releaseLock();
+  }
+}
+
+export async function* streamChunks(
+  stream: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+) {
+  for await (const value of readStream(stream, signal)) {
+    if (!(value instanceof Uint8Array) || value.byteLength > BINARY_CHUNK_BYTES)
+      throw new RangeError("binary chunk");
+    yield value;
   }
 }

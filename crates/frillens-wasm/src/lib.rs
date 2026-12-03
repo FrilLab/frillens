@@ -51,15 +51,15 @@ pub struct ZipArchive(Option<Archive>);
 
 impl Default for ZipArchive {
     fn default() -> Self {
-        Self::new()
+        Self::new(false)
     }
 }
 
 #[wasm_bindgen]
 impl ZipArchive {
     #[wasm_bindgen(constructor)]
-    pub fn new() -> Self {
-        Self(Some(Archive::default()))
+    pub fn new(file_backed: bool) -> Self {
+        Self(Some(Archive::new(file_backed)))
     }
 
     pub fn begin(&mut self, name: &str, size: u32, deflate: bool) -> Result<Vec<u8>, JsValue> {
@@ -128,4 +128,83 @@ pub fn raster_header(bytes: &[u8]) -> Vec<u32> {
             u32::from(header.srgb),
         ]
     })
+}
+
+#[wasm_bindgen]
+pub struct InspectedFont(frillens_binary::FontDetails);
+
+#[wasm_bindgen]
+impl InspectedFont {
+    pub fn format(&self) -> String {
+        self.0.format.to_owned()
+    }
+    pub fn family(&self) -> String {
+        self.0.family.clone()
+    }
+    pub fn style(&self) -> String {
+        self.0.style.clone()
+    }
+    pub fn license(&self) -> String {
+        self.0.license.clone()
+    }
+    pub fn glyphs(&self) -> u16 {
+        self.0.glyphs
+    }
+    pub fn weight(&self) -> u16 {
+        self.0.weight
+    }
+    pub fn units_per_em(&self) -> u16 {
+        self.0.units_per_em
+    }
+    pub fn sample_coverage(&self) -> String {
+        self.0.sample_coverage.clone()
+    }
+    pub fn axes_count(&self) -> usize {
+        self.0.axes.len()
+    }
+    pub fn axis_tag(&self, index: usize) -> String {
+        self.0
+            .axes
+            .get(index)
+            .map_or_else(String::new, |axis| axis.tag.clone())
+    }
+    pub fn axis_values(&self, index: usize) -> Vec<f32> {
+        self.0.axes.get(index).map_or_else(Vec::new, |axis| {
+            vec![axis.minimum, axis.default, axis.maximum]
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub fn inspect_font(bytes: &[u8]) -> Option<InspectedFont> {
+    frillens_binary::inspect_font(bytes).ok().map(InspectedFont)
+}
+
+#[wasm_bindgen]
+pub struct WaveValidation(Option<frillens_binary::WaveValidator>);
+
+impl Default for WaveValidation {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[wasm_bindgen]
+impl WaveValidation {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self(Some(frillens_binary::WaveValidator::default()))
+    }
+    pub fn push(&mut self, chunk: &[u8]) -> u8 {
+        self.0.as_mut().map_or(1, |validator| {
+            validator
+                .push(chunk)
+                .map_or_else(|status| status as u8, |()| 0)
+        })
+    }
+    pub fn finish(&mut self) -> u8 {
+        self.0
+            .take()
+            .map_or(1, |validator| validator.finish() as u8)
+    }
 }

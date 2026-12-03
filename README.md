@@ -62,9 +62,13 @@ Discovery scans up to 3,000 elements across the document, open Shadow DOM and ac
 
 Supported raster exports preserve original animated bytes. SVG is rendered in browser image mode. Safe SVGs preserve their original bytes where available. Recoverable SVGs remove unsafe content and are independently audited before preview or validated export. Modified files use explicit sanitized or reconstructed SVG labels. The PNG snapshot action is explicit and produces a static image. Cross-document sprite dependencies are never fetched to reconstruct a file.
 
-Selected ordinary media can use a native preview. Validated export accepts supported complete bodies up to 32 MiB after structure and browser metadata checks. For selected ordinary MP4, MOV and M4A in Quick Mode, FrilLens can inspect same-origin responses and observed same-origin Blobs through end of stream with bounded chunks. This detail reports supported container structure. The existing consented original download applies when the URL is eligible. Streaming manifests, MediaSource, live streams and protected media have metadata-only coverage.
+Selected ordinary media can use a native preview. Validated export accepts supported complete bodies up to 32 MiB after structure and browser metadata checks. For selected ordinary MP4, MOV, M4A and PCM/float WAV in Quick Mode, FrilLens can inspect same-origin responses and observed same-origin Blobs through end of stream with bounded chunks. The detail reports supported container structure. In the expanded Side Panel, **Save structure-checked file** writes the same validated stream to a user-selected file. The consented original download remains available for eligible URLs. Streaming manifests, MediaSource, live streams and protected media have metadata-only coverage.
 
 Design follows [FrilLab Design Principles](https://github.com/FrilLab/.github/blob/main/DESIGN.md): neutral light/dark surfaces, functional minimalism, shadcn/ui primitives and contextual controls.
+
+In the Side Panel, **Download (ZIP)** supports a user-selected file with up to 256 MiB of validated input. Browsers that lack a compatible save picker use bounded 25 MiB ZIP parts.
+
+In DevTools, the Models filter accepts a local GLB up to 256 MiB for layout and metadata inspection. Open a supported self-contained GLB or glTF up to 16 MiB in the interactive model preview to orbit, pan, zoom, view wireframes, toggle mesh visibility, scrub animations, or inspect embedded textures. Texture previews include raster channels, Radiance HDR exposure, and mip levels for uncompressed RGBA8 KTX2. The Fonts filter shows recorded TTF, OTF, and WOFF metadata with a local sample preview. WOFF2 displays an unsupported diagnostic.
 
 ## Inspector Modules (v1.0 RC)
 

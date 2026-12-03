@@ -263,6 +263,67 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
         `Expected extracted embedded texture on fixture.glb, got: ${glbPanelText}`,
       );
 
+      const open3d = panelFrame.getByRole("button", { name: "3D view", exact: true });
+      const start3d = performance.now();
+      await open3d.evaluate((el) => el.click());
+      const modelCanvas = panelFrame.getByRole("region", { name: "3D view" }).locator("canvas");
+      await modelCanvas.waitFor({ timeout: 15000 });
+      await modelCanvas.scrollIntoViewIfNeeded();
+      await dtPage.waitForTimeout(200);
+      const viewerMs = performance.now() - start3d;
+      assert.match(await modelCanvas.evaluate((canvas) => {
+        const gl = canvas.getContext("webgl2");
+        return gl?.getParameter(gl.VERSION);
+      }), /WebGL 2/);
+      const renderedPixels = await modelCanvas.evaluate((canvas) => new Promise((resolve) => {
+        const section = canvas.closest("section");
+        const grid = [...section.parentElement.parentElement.querySelectorAll("button")].find((el) => el.textContent === "Fit view");
+        grid.click();
+        requestAnimationFrame(() => {
+          const gl = canvas.getContext("webgl2");
+          const pixels = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
+          gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+          resolve(pixels.filter((value, index) => index % 4 === 3 && value > 0).length);
+        });
+      }));
+      await modelCanvas.screenshot({ path: resolve(ARTIFACT_DIR, "model-viewer.png") });
+      assert.ok(renderedPixels > 100, `The GLB viewer must render nonempty pixels (observed ${renderedPixels})`);
+      const timeline = panelFrame.getByRole("slider", { name: "Animation timeline" });
+      await panelFrame.getByRole("button", { name: "Play", exact: true }).evaluate((el) => el.click());
+      await panelFrame.getByRole("button", { name: "Pause", exact: true }).waitFor();
+      await dtPage.waitForTimeout(250);
+      assert.ok(Number(await timeline.inputValue()) > 0);
+      await panelFrame.getByRole("button", { name: "Pause", exact: true }).evaluate((el) => el.click());
+      await timeline.fill("0.8");
+      assert.equal(Number(await timeline.inputValue()), 0.8);
+      const wireframe = panelFrame.getByRole("button", { name: "Wireframe" });
+      await wireframe.evaluate((el) => el.click());
+      assert.equal(await wireframe.getAttribute("aria-pressed"), "true");
+      await panelFrame.getByText("Scene meshes", { exact: true }).evaluate((el) => el.click());
+      assert.equal(await panelFrame.getByRole("combobox", { name: "Meshes", exact: true }).locator("option").count(), 2);
+      await panelFrame.getByRole("checkbox", { name: "Visible", exact: true }).evaluate((el) => el.click());
+      await modelCanvas.evaluate((canvas) => {
+        const extension = canvas.getContext("webgl2").getExtension("WEBGL_lose_context");
+        extension.loseContext();
+      });
+      await panelFrame.getByText("The WebGL context was lost. Reopen the 3D view to retry.", { exact: true }).waitFor();
+      assert.equal(await modelCanvas.count(), 0);
+      console.log(`3D viewer ready in ${viewerMs.toFixed(1)} ms; ${renderedPixels} nonempty pixels.`);
+
+      await panelFrame.getByRole("button", { name: "Inspect texture", exact: true }).evaluate((el) => el.click());
+      const embeddedCanvas = panelFrame.getByRole("region", { name: "Inspect texture" }).locator("canvas");
+      await embeddedCanvas.waitFor();
+      await panelFrame.getByRole("combobox", { name: "Channel" }).selectOption("red");
+      assert.ok(await embeddedCanvas.evaluate((canvas) => {
+        const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+        let nonzero = false;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i] !== pixels[i + 1] || pixels[i] !== pixels[i + 2]) return false;
+          nonzero ||= pixels[i] > 0;
+        }
+        return nonzero;
+      }), "The embedded red channel must render as grayscale");
+
       // Inspect fixture.ktx2 for Validated payload
       await panelFrame.locator('button:has-text("fixture.ktx2")').first().evaluate((el) => el.click());
       await dtPage.waitForTimeout(500);
@@ -271,6 +332,30 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
         ktxPanelText?.includes("Validated payload"),
         `Expected Validated payload on fixture.ktx2, got: ${ktxPanelText}`,
       );
+
+      await panelFrame.getByRole("button", { name: "Inspect texture", exact: true }).evaluate((el) => el.click());
+      await panelFrame.getByRole("region", { name: "Inspect texture" }).locator("canvas").waitFor();
+      await panelFrame.locator('button:has-text("fixture.hdr")').first().evaluate((el) => el.click());
+      await panelFrame.getByRole("button", { name: "Inspect texture", exact: true }).evaluate((el) => el.click());
+      await panelFrame.getByRole("slider", { name: "Exposure" }).waitFor();
+
+      await panelFrame.getByRole("button", { name: "Fonts", exact: true }).evaluate((el) => el.click());
+      await panelFrame.locator('button:has-text("fixture.woff")').first().evaluate((el) => el.click());
+      await panelFrame.getByText("FrilLens Fixture", { exact: true }).waitFor();
+      const fontIframe = panelFrame.locator('iframe[title="Font preview"]');
+      await fontIframe.waitFor();
+      await panelFrame.getByRole("textbox", { name: "Sample text" }).fill("ABBA 00");
+      const sampleLocator = panelFrame.frameLocator('iframe[title="Font preview"]').locator("body");
+      await sampleLocator.getByText("ABBA 00", { exact: true }).waitFor();
+      assert.equal(await fontIframe.evaluate((frame) => frame.contentDocument.fonts.size), 1);
+      assert.equal(await panelFrame.locator('iframe[title="Font preview"]').evaluate((frame) => frame.ownerDocument.fonts.size), 0);
+      const [fontDownload] = await Promise.all([
+        dtPage.waitForEvent("download"),
+        panelFrame.getByRole("button", { name: "Download", exact: true }).last().evaluate((el) => el.click()),
+      ]);
+      assert.equal(fontDownload.suggestedFilename(), "fixture.woff");
+      assert.deepEqual(readFileSync(await fontDownload.path()), readFileSync(new URL("./fixtures/fixture.woff", import.meta.url)));
+      await panelFrame.getByRole("button", { name: "All", exact: true }).evaluate((el) => el.click());
 
       // Stop clears results
       await panelFrame.getByRole("button", { name: /^Stop$/i }).evaluate((el) => el.click());
@@ -424,6 +509,14 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
         shaderText?.includes("inline-vert.glsl") && shaderText?.includes("runtime-"),
         `Shader Inspector missing inline or runtime-hook shaders: ${shaderText}`,
       );
+      await panelFrame.getByText("inline-vert.glsl", { exact: true }).first().evaluate((el) => el.click());
+      const find = panelFrame.getByRole("textbox", { name: "Find in shader" });
+      await find.fill("gl_Position");
+      await panelFrame.getByRole("button", { name: "Find next" }).evaluate((el) => el.click());
+      const selectedText = await panelFrame.locator("#shader-source").evaluate((field) =>
+        field.value.slice(field.selectionStart, field.selectionEnd),
+      );
+      assert.equal(selectedText, "gl_Position", "Shader search did not select the original text");
       await panelFrame.getByRole("button", { name: /^Stop$/i }).evaluate((el) => el.click());
       await dtPage.waitForTimeout(300);
       const leakedShaderHook = await page.evaluate(() => Boolean(window.__frillens_shader_hook__));
@@ -442,6 +535,8 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await dtPage.waitForTimeout(300);
       const gpuText = await panelFrame.locator("section").textContent();
       assert.ok(gpuText?.includes("Draw calls"), "GPU Inspector summary missing");
+      assert.ok(gpuText?.includes("Compute dispatches"), "GPU dispatch counter missing");
+      assert.ok(gpuText?.includes("Main-thread frame cadence"), "Capture cadence missing");
       const leakedGpuHook = await page.evaluate(() => Boolean(window.__frillens_gpu_capture__));
       assert.equal(leakedGpuHook, false, "GPU capture hook leaked after Stop capture!");
 

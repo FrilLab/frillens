@@ -2,6 +2,7 @@ import type { Asset } from "../../types/asset";
 import { classifyAssetMimeType } from "./classify";
 import { isWithinRasterBounds, parseRasterDimensions } from "./dimensions";
 import { extendedFormat } from "./extended-formats";
+import { inspectFontBlob, isFontFormat } from "./font";
 import { imageFormat } from "./local";
 import { assertPlayableMedia, isMediaFile } from "./media";
 import { validateMediaBlob } from "./media-processing";
@@ -46,6 +47,10 @@ export async function assertExportable(blob: Blob): Promise<void> {
   if (isMediaFile(type)) {
     await validateMediaBlob(blob, type);
     await assertPlayableMedia(blob);
+    return;
+  }
+  if (isFontFormat(type)) {
+    await inspectFontBlob(blob, type);
     return;
   }
   const model = modelFormat(blob.type);

@@ -34,6 +34,10 @@ export function ShaderInspector() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [sourceQuery, setSourceQuery] = useState("");
+  const [sourceLine, setSourceLine] = useState<number | null>(null);
+  const sourceField = useRef<HTMLTextAreaElement>(null);
+  const sourceOffset = useRef(0);
 
   const session = useRef<ShaderSession | null>(null);
   const revision = useRef(0);
@@ -72,6 +76,9 @@ export function ShaderInspector() {
     setEntry(null);
     setError(false);
     setCopied(false);
+    setSourceQuery("");
+    setSourceLine(null);
+    sourceOffset.current = 0;
     if (!item.readable || !session.current) return;
     setLoading(true);
     try {
@@ -92,6 +99,21 @@ export function ShaderInspector() {
       setCopied(true);
       timersRef.current.set(() => setCopied(false), 1500);
     } catch {}
+  }
+
+  function findSource() {
+    if (!entry || !sourceQuery) return;
+    const source = entry.source.replace(/\r\n?/g, "\n");
+    let offset = source.indexOf(sourceQuery, sourceOffset.current);
+    if (offset < 0) offset = source.indexOf(sourceQuery);
+    if (offset < 0) {
+      setSourceLine(0);
+      return;
+    }
+    sourceOffset.current = offset + sourceQuery.length;
+    setSourceLine(source.slice(0, offset).split("\n").length);
+    sourceField.current?.focus();
+    sourceField.current?.setSelectionRange(offset, sourceOffset.current);
   }
 
   function downloadSource() {
@@ -337,6 +359,15 @@ export function ShaderInspector() {
                     </div>
                   )}
 
+                  {!!entry.parseWarnings?.length && (
+                    <ul className="list-inside list-disc text-xs text-muted">
+                      {entry.parseWarnings.map((warning) => (
+                        <li key={warning}>
+                          {msg(`shaderWarning_${warning}`) || warning}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label
@@ -372,7 +403,42 @@ export function ShaderInspector() {
                         </Button>
                       </div>
                     </div>
+                    <form
+                      className="flex items-center gap-1"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        findSource();
+                      }}
+                    >
+                      <Input
+                        aria-label={msg("shaderFindSource")}
+                        placeholder={msg("shaderFindSource")}
+                        value={sourceQuery}
+                        maxLength={120}
+                        onChange={(event) => {
+                          setSourceQuery(event.target.value);
+                          setSourceLine(null);
+                          sourceOffset.current = 0;
+                        }}
+                      />
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        type="submit"
+                        disabled={!sourceQuery}
+                      >
+                        {msg("shaderFindNext")}
+                      </Button>
+                    </form>
+                    {sourceLine !== null && (
+                      <p className="text-xs text-muted" aria-live="polite">
+                        {sourceLine > 0
+                          ? msg("shaderFindLine", String(sourceLine))
+                          : msg("shaderFindEmpty")}
+                      </p>
+                    )}
                     <textarea
+                      ref={sourceField}
                       id="shader-source"
                       readOnly
                       value={entry.source}

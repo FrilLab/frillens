@@ -45,7 +45,7 @@ export async function observedMediaChunk(
           delete isolated.__frillensMediaRead;
       },
     };
-    const timer = setTimeout(state.close, 30_000);
+    const timer = setTimeout(state.close, 120_000);
     addEventListener("pagehide", state.close, { once: true });
     isolated.__frillensMediaRead = state;
     try {
@@ -76,7 +76,9 @@ export async function observedMediaChunk(
         if (
           parsed.protocol !== "blob:" ||
           !mime ||
-          !["video/mp4", "video/quicktime", "audio/mp4"].includes(mime)
+          !["video/mp4", "video/quicktime", "audio/mp4", "audio/wav"].includes(
+            mime,
+          )
         )
           return reject("unavailable");
       } else if (mime !== expectedMime) return reject("mime");

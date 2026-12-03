@@ -7,7 +7,15 @@ import {
   ScanLine,
   Search,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { orderBatchAssets } from "../../lib/assets/batch";
 import type { BinaryDetails } from "../../lib/assets/binary-inspection";
 import {
@@ -20,11 +28,16 @@ import {
   saveBlobUrl,
 } from "../../lib/assets/export";
 import { extendedFormat } from "../../lib/assets/extended-formats";
+import { inspectFontBlob, isFontFormat } from "../../lib/assets/font";
 import { isMediaCategory } from "../../lib/assets/media";
 import { assetMetadata } from "../../lib/assets/metadata";
 import { watchImageDownload } from "../../lib/assets/native-download";
 import type { PreviewBackground } from "../../lib/assets/preview-background";
-import { canReadAsset, MAX_ASSETS } from "../../lib/assets/resource";
+import {
+  canReadAsset,
+  MAX_ASSETS,
+  MAX_MODEL_BYTES,
+} from "../../lib/assets/resource";
 import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import { SVG_BUDGETS } from "../../lib/assets/svg/types";
 import { isTextureFormat } from "../../lib/assets/texture";
@@ -32,6 +45,7 @@ import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
 import { createTrackedTimers } from "../../lib/runtime/session";
 import { assetWorker } from "../../lib/workers/client";
 import type { Asset, AssetCategory } from "../../types/asset";
+import type { FontDetails } from "../../types/font";
 import type {
   ModelDetails as Details,
   TextureMetadata,
@@ -55,6 +69,10 @@ import { ModelDetails, TextureDetails } from "./model-details";
 import { SvgSpritePreview } from "./svg-sprite-preview";
 import { VideoPreview } from "./video-preview";
 
+const LocalFontPreview = lazy(() => import("./font-preview"));
+const InteractiveModel = lazy(() => import("./model-viewer"));
+const TextureViewer = lazy(() => import("./texture-viewer"));
+
 type Filter = "all" | AssetCategory;
 const filters: { key: Filter; label: string }[] = [
   { key: "all", label: "filterAll" },
@@ -64,6 +82,7 @@ const filters: { key: Filter; label: string }[] = [
   { key: "video", label: "filterVideo" },
   { key: "audio", label: "filterAudio" },
   { key: "model", label: "filterModel" },
+  { key: "font", label: "filterFont" },
 ];
 const message = (key: string, substitution?: string) =>
   chrome.i18n.getMessage(key, substitution);
@@ -84,7 +103,11 @@ export function AssetExplorer() {
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const selected = assets.find((asset) => asset.id === selectedId) ?? null;
+  const [localAsset, setLocalAsset] = useState<Asset | null>(null);
+  const selected =
+    selectedId === -1
+      ? localAsset
+      : (assets.find((asset) => asset.id === selectedId) ?? null);
   const [batchIds, setBatchIds] = useState<number[]>([]);
   const quickActionLock = useRef<AbortController | null>(null);
   const [handedOff, setHandedOff] = useState<ReadonlySet<number>>(
@@ -100,7 +123,16 @@ export function AssetExplorer() {
   const sprite = useMemo(() => inspectSvgSprite(svgCode), [svgCode]);
   const [svgCopied, setSvgCopied] = useState(false);
   const [model, setModel] = useState<Details | null>(null);
+  const [modelBlob, setModelBlob] = useState<Blob | null>(null);
+  const [showModelViewer, setShowModelViewer] = useState(false);
+  const [embeddedPreview, setEmbeddedPreview] = useState<{
+    blob: Blob;
+    name: string;
+  } | null>(null);
   const [texture, setTexture] = useState<TextureMetadata | null>(null);
+  const [font, setFont] = useState<{ blob: Blob; details: FontDetails } | null>(
+    null,
+  );
   const [downloadName, setDownloadName] = useState("");
   const [dimensions, setDimensions] = useState("");
   const [previewFailed, setPreviewFailed] = useState(false);
@@ -139,6 +171,7 @@ export function AssetExplorer() {
         urls.clear();
         previewUrl.current = null;
         setSelectedId(null);
+        setLocalAsset(null);
         setBatchIds([]);
         setHandedOff(new Set());
         setPreview(null);
@@ -146,7 +179,11 @@ export function AssetExplorer() {
         setSvgCode("");
         setSvgCopied(false);
         setModel(null);
+        setModelBlob(null);
+        setShowModelViewer(false);
+        setEmbeddedPreview(null);
         setTexture(null);
+        setFont(null);
         setDimensions("");
         setPreviewFailed(false);
         setDownloadError("");
@@ -186,6 +223,7 @@ export function AssetExplorer() {
   );
 
   function resetSelection(clearBatch = true) {
+    setLocalAsset(null);
     detailInspection.current?.abort();
     revision.current += 1;
     stopDownloadWatch.current?.();
@@ -199,7 +237,11 @@ export function AssetExplorer() {
     setSvgCode("");
     setSvgCopied(false);
     setModel(null);
+    setModelBlob(null);
+    setShowModelViewer(false);
+    setEmbeddedPreview(null);
     setTexture(null);
+    setFont(null);
     setDownloadName("");
     setDimensions("");
     setPreviewFailed(false);
@@ -231,7 +273,43 @@ export function AssetExplorer() {
     }
   }
 
+  async function inspectLocalModel(file: File) {
+    resetSelection(false);
+    const controller = new AbortController();
+    detailInspection.current = controller;
+    const current = revision.current;
+    const format = /\.gltf$/i.test(file.name) ? "gltf" : "glb";
+    setLocalAsset({
+      id: -1,
+      name: file.name,
+      category: "model",
+      format,
+      size: file.size,
+      sources: ["file"],
+      readable: true,
+    });
+    setSelectedId(-1);
+    setLoading(true);
+    try {
+      const result = await assetWorker.run(
+        format === "glb" && file.size > MAX_MODEL_BYTES
+          ? { operation: "model.metadata", blob: file }
+          : { operation: "model.inspect", blob: file, format },
+        controller.signal,
+      );
+      if (current !== revision.current) return;
+      setModel(result.details);
+      if (file.size <= MAX_MODEL_BYTES) setModelBlob(file);
+      setExportRestricted(true);
+    } catch {
+      if (current === revision.current) setError("modelLocalUnavailable");
+    } finally {
+      if (current === revision.current) setLoading(false);
+    }
+  }
+
   async function select(asset: Asset) {
+    setLocalAsset(null);
     detailInspection.current?.abort();
     detailInspection.current = new AbortController();
     const signal = detailInspection.current.signal;
@@ -246,19 +324,31 @@ export function AssetExplorer() {
     setSvgCode("");
     setSvgCopied(false);
     setModel(null);
+    setModelBlob(null);
+    setShowModelViewer(false);
+    setEmbeddedPreview(null);
     setTexture(null);
+    setFont(null);
     setDimensions("");
     setPreviewFailed(false);
     setDownloadError("");
     setError("");
     setLoading(false);
     setExportRestricted(false);
-    if (!canReadAsset(asset) || !session.current) return;
+    if (asset.format === "woff2" || !canReadAsset(asset) || !session.current)
+      return;
 
     setLoading(true);
     try {
       const instance = session.current;
       const blob = await instance.read(asset, true);
+      if (isFontFormat(asset.format)) {
+        const details = await inspectFontBlob(blob, asset.format, signal);
+        if (current !== revision.current) return;
+        setFont({ blob, details });
+        setDownloadName(exportName(asset, blob));
+        return;
+      }
       const isSvg = blob.type === "image/svg+xml";
       const svgInfo = isSvg ? await instance.inspectSvg(asset) : null;
       const code = svgInfo
@@ -279,6 +369,7 @@ export function AssetExplorer() {
       setSvgCode(code);
       setExportRestricted(Boolean(svgInfo && !svgInfo.exportDecision.allowed));
       setModel(details);
+      if (details) setModelBlob(blob);
       setTexture(texDetails);
       if (texDetails) {
         setDimensions(`${texDetails.width} × ${texDetails.height}`);
@@ -306,7 +397,7 @@ export function AssetExplorer() {
   }
 
   async function download(representation?: "png") {
-    if (!selected || !preview || exportRestricted) return;
+    if (!selected || (!preview && !font) || exportRestricted) return;
     const current = revision.current;
     setDownloadError("");
     try {
@@ -385,7 +476,10 @@ export function AssetExplorer() {
     }
   }
 
-  async function downloadEmbeddedTexture(imageIndex: number) {
+  async function downloadEmbeddedTexture(
+    imageIndex: number,
+    previewOnly = false,
+  ) {
     if (!selected || !session.current?.extractModelTextures) return;
     const current = revision.current;
     try {
@@ -396,6 +490,10 @@ export function AssetExplorer() {
       if (!target) return;
       const texBlob = new Blob([target.bytes], { type: target.mimeType });
       if (current !== revision.current) return;
+      if (previewOnly) {
+        setEmbeddedPreview({ blob: texBlob, name: target.name });
+        return;
+      }
       const url = urlsRef.current.create(texBlob);
       try {
         saveBlobUrl(url, target.name);
@@ -506,6 +604,24 @@ export function AssetExplorer() {
           ))}
         </div>
       </div>
+      {filter === "model" && (
+        <label
+          htmlFor="local-model-file"
+          className="flex w-fit items-center gap-2 text-xs text-muted"
+        >
+          {message("modelChooseLocal")}
+          <Input
+            type="file"
+            id="local-model-file"
+            accept=".glb,.gltf"
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void inspectLocalModel(file);
+            }}
+          />
+        </label>
+      )}
       <div
         className="flex items-center justify-between text-xs text-muted"
         role="status"
@@ -586,6 +702,7 @@ export function AssetExplorer() {
                         />
                       )}
                       {asset.category !== "model" &&
+                        asset.category !== "font" &&
                         !isMediaCategory(asset.category) &&
                         !isTextureFormat(asset.format) && (
                           <AssetThumbnail asset={asset} read={readThumbnail} />
@@ -743,14 +860,70 @@ export function AssetExplorer() {
                   download={originalDownloadStatus || downloadError}
                 />
               )}
+              {font && (
+                <Suspense
+                  fallback={<p role="status">{message("previewLoading")}</p>}
+                >
+                  <LocalFontPreview key={selected.id} {...font} />
+                </Suspense>
+              )}
+              {selected.format === "woff2" && (
+                <p role="status" className="text-xs text-muted">
+                  {message("fontWoff2Unavailable")}
+                </p>
+              )}
+              {modelBlob &&
+                (selected.format === "glb" || selected.format === "gltf") && (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-pressed={showModelViewer}
+                      onClick={() => setShowModelViewer((value) => !value)}
+                    >
+                      {message("modelViewerTitle")}
+                    </Button>
+                    {showModelViewer && (
+                      <Suspense
+                        fallback={
+                          <p role="status">{message("previewLoading")}</p>
+                        }
+                      >
+                        <InteractiveModel
+                          key={selected.id}
+                          blob={modelBlob}
+                          format={selected.format}
+                        />
+                      </Suspense>
+                    )}
+                  </>
+                )}
               {model && (
                 <ModelDetails
                   details={model}
-                  onDownloadPackage={() => void downloadModelPackage()}
-                  onDownloadEmbeddedTexture={(idx) =>
-                    void downloadEmbeddedTexture(idx)
-                  }
+                  {...(selectedId !== -1
+                    ? { onDownloadPackage: () => void downloadModelPackage() }
+                    : {})}
+                  {...(selectedId !== -1
+                    ? {
+                        onDownloadEmbeddedTexture: (idx: number) =>
+                          void downloadEmbeddedTexture(idx),
+                        onPreviewEmbeddedTexture: (idx: number) =>
+                          void downloadEmbeddedTexture(idx, true),
+                      }
+                    : {})}
                 />
+              )}
+              {embeddedPreview && (
+                <Suspense
+                  fallback={<p role="status">{message("previewLoading")}</p>}
+                >
+                  <TextureViewer
+                    key={embeddedPreview.name}
+                    {...embeddedPreview}
+                    onClose={() => setEmbeddedPreview(null)}
+                  />
+                </Suspense>
               )}
               {texture && <TextureDetails texture={texture} />}
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -763,7 +936,7 @@ export function AssetExplorer() {
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={!preview || exportRestricted}
+                  disabled={(!preview && !font) || exportRestricted}
                   onClick={() => void download()}
                 >
                   <Download size={14} aria-hidden="true" />

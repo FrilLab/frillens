@@ -963,5 +963,102 @@
   "imageDecodedEstimate": { "message": "One decoded frame (RGBA8 estimate)" },
   "textureDecodedRgb32f": { "message": "Decoded texture (RGB32F estimate)" },
   "textureGpuEstimate": { "message": "GPU texture size estimate" },
-  "shaderWorkgroupSize": { "message": "Declared workgroup size" }
+  "shaderWorkgroupSize": { "message": "Declared workgroup size" },
+  "mediaFileSave": { "message": "Save structure-checked file" },
+  "mediaFileSaved": { "message": "File saved after the container check." },
+  "mediaFileSaveFailed": {
+    "message": "The container check or file write failed."
+  },
+  "mediaFileDestinationUnavailable": {
+    "message": "File saving is unavailable in this view."
+  },
+  "modelChooseLocal": { "message": "Inspect a local model" },
+  "modelLocalUnavailable": {
+    "message": "This model is invalid or exceeds the inspection limits."
+  },
+  "modelJoints": { "message": "Joint entries" },
+  "modelBufferBytes": { "message": "Declared buffer bytes" },
+  "source_file": { "message": "Local file" },
+  "modelViewerTitle": { "message": "3D view" },
+  "modelViewerFit": { "message": "Fit view" },
+  "modelViewerWireframe": { "message": "Wireframe" },
+  "modelViewerGrid": { "message": "Grid" },
+  "modelViewerPlay": { "message": "Play" },
+  "modelViewerPause": { "message": "Pause" },
+  "modelViewerRestart": { "message": "Restart" },
+  "modelViewerLoop": { "message": "Loop" },
+  "modelViewerTimeline": { "message": "Animation timeline" },
+  "modelViewerScene": { "message": "Scene meshes" },
+  "modelViewerVisible": { "message": "Visible" },
+  "modelViewer_budget": {
+    "message": "The model exceeds the rendering budget."
+  },
+  "modelViewer_dependencies": {
+    "message": "The 3D view needs a self-contained model with supported textures."
+  },
+  "modelViewer_extensions": {
+    "message": "The model uses an extension unavailable in the 3D view."
+  },
+  "modelViewer_structure": {
+    "message": "The model contains unsupported or invalid rendering data."
+  },
+  "modelViewerUnavailable": {
+    "message": "The model could not be rendered with WebGL2."
+  },
+  "modelViewerContextLost": {
+    "message": "The WebGL context was lost. Reopen the 3D view to retry."
+  },
+  "textureViewerTitle": { "message": "Inspect texture" },
+  "textureViewerRepresentation": {
+    "message": "Texture display representation"
+  },
+  "textureViewerChannel": { "message": "Channel" },
+  "textureViewerZoom": { "message": "Zoom" },
+  "textureViewerExposure": { "message": "Exposure" },
+  "textureViewerUnavailable": {
+    "message": "This texture cannot be previewed within the supported rendering limits."
+  },
+  "textureViewerKtx2Unavailable": {
+    "message": "KTX2 preview requires an uncompressed 2D RGBA8 texture."
+  },
+  "textureChannel_rgb": { "message": "RGB" },
+  "textureChannel_red": { "message": "Red" },
+  "textureChannel_green": { "message": "Green" },
+  "textureChannel_blue": { "message": "Blue" },
+  "textureChannel_alpha": { "message": "Alpha" },
+  "filterFont": { "message": "Fonts" },
+  "fontPreview": { "message": "Font preview" },
+  "fontPreviewUnavailable": {
+    "message": "The browser could not load this font."
+  },
+  "fontSample": {
+    "message": "The quick brown fox jumps over the lazy dog. 0123456789"
+  },
+  "fontSampleLabel": { "message": "Sample text" },
+  "fontSize": { "message": "Font size" },
+  "fontFamily": { "message": "Family" },
+  "fontStyle": { "message": "Style" },
+  "fontWeight": { "message": "Weight" },
+  "fontGlyphs": { "message": "Glyphs" },
+  "fontUnits": { "message": "Units per em" },
+  "fontCoverage": { "message": "Supported sample characters" },
+  "fontLicense": { "message": "Embedded license" },
+  "fontWoff2Unavailable": {
+    "message": "WOFF2 was observed. This format needs a supported decoder for inspection and export."
+  },
+  "gpuFrameCadence": { "message": "Main-thread frame cadence" },
+  "gpuAttemptedDraws": { "message": "Draw attempts" },
+  "gpuInstancedDraws": { "message": "Instanced draws" },
+  "gpuIndirectDraws": { "message": "Indirect draws" },
+  "gpuComputeDispatches": { "message": "Compute dispatches" },
+  "gpuContextRestored": { "message": "Context restores" },
+  "shaderFindSource": { "message": "Find in shader" },
+  "shaderFindNext": { "message": "Find next" },
+  "shaderFindLine": { "message": "Line $1" },
+  "shaderFindEmpty": { "message": "No match" },
+  "shaderWarning_unclosed_comment": { "message": "Unclosed block comment" },
+  "shaderWarning_unbalanced_braces": { "message": "Unbalanced braces" },
+  "shaderWarning_no_entry_point_detected": {
+    "message": "No declared entry point found"
+  }
 }

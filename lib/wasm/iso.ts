@@ -18,7 +18,7 @@ function statusFor(code: number): IsoStatus {
 
 export async function inspectIso(
   chunks: AsyncIterable<Uint8Array>,
-  quicktime: boolean,
+  quicktime: boolean | "wav",
   signal: AbortSignal,
   progress?: (bytes: number) => void,
 ): Promise<{ status: IsoStatus; bytes: number }> {
@@ -29,7 +29,10 @@ export async function inspectIso(
     return { status: "unavailable", bytes: 0 };
   }
   signal.throwIfAborted();
-  const validator = new core.IsoValidation(quicktime);
+  const validator =
+    quicktime === "wav"
+      ? new core.WaveValidation()
+      : new core.IsoValidation(quicktime);
   let bytes = 0;
   try {
     for await (const chunk of chunks) {

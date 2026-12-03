@@ -963,5 +963,98 @@
   "imageDecodedEstimate": { "message": "デコード済み1フレーム (RGBA8 推定)" },
   "textureDecodedRgb32f": { "message": "デコード済みテクスチャ (RGB32F 推定)" },
   "textureGpuEstimate": { "message": "GPU テクスチャサイズ推定" },
-  "shaderWorkgroupSize": { "message": "宣言されたワークグループサイズ" }
+  "shaderWorkgroupSize": { "message": "宣言されたワークグループサイズ" },
+  "mediaFileSave": { "message": "構造確認済みファイルを保存" },
+  "mediaFileSaved": { "message": "コンテナー構造の確認後に保存しました。" },
+  "mediaFileSaveFailed": {
+    "message": "コンテナーの確認またはファイルの書き込みに失敗しました。"
+  },
+  "mediaFileDestinationUnavailable": {
+    "message": "この画面ではファイルを保存できません。"
+  },
+  "modelChooseLocal": { "message": "ローカルモデルを検査" },
+  "modelLocalUnavailable": {
+    "message": "モデルが無効か、検査の上限を超えています。"
+  },
+  "modelJoints": { "message": "ジョイント項目" },
+  "modelBufferBytes": { "message": "宣言されたバッファサイズ" },
+  "source_file": { "message": "ローカルファイル" },
+  "modelViewerTitle": { "message": "3Dビュー" },
+  "modelViewerFit": { "message": "表示に合わせる" },
+  "modelViewerWireframe": { "message": "ワイヤーフレーム" },
+  "modelViewerGrid": { "message": "グリッド" },
+  "modelViewerPlay": { "message": "再生" },
+  "modelViewerPause": { "message": "一時停止" },
+  "modelViewerRestart": { "message": "先頭に戻る" },
+  "modelViewerLoop": { "message": "ループ" },
+  "modelViewerTimeline": { "message": "アニメーションタイムライン" },
+  "modelViewerScene": { "message": "シーンのメッシュ" },
+  "modelViewerVisible": { "message": "表示" },
+  "modelViewer_budget": { "message": "モデルが描画の上限を超えています。" },
+  "modelViewer_dependencies": {
+    "message": "3Dビューには対応テクスチャを内蔵したモデルが必要です。"
+  },
+  "modelViewer_extensions": {
+    "message": "モデルが3Dビューで利用できない拡張を使用しています。"
+  },
+  "modelViewer_structure": {
+    "message": "モデルに未対応または無効な描画データが含まれています。"
+  },
+  "modelViewerUnavailable": {
+    "message": "WebGL2でモデルを描画できませんでした。"
+  },
+  "modelViewerContextLost": {
+    "message": "WebGLコンテキストが失われました。3Dビューを開き直してください。"
+  },
+  "textureViewerTitle": { "message": "テクスチャを検査" },
+  "textureViewerRepresentation": { "message": "テクスチャの表示結果" },
+  "textureViewerChannel": { "message": "チャンネル" },
+  "textureViewerZoom": { "message": "ズーム" },
+  "textureViewerExposure": { "message": "露出" },
+  "textureViewerUnavailable": {
+    "message": "対応する描画の上限内でこのテクスチャをプレビューできません。"
+  },
+  "textureViewerKtx2Unavailable": {
+    "message": "KTX2のプレビューには非圧縮の2D RGBA8テクスチャが必要です。"
+  },
+  "textureChannel_rgb": { "message": "RGB" },
+  "textureChannel_red": { "message": "赤" },
+  "textureChannel_green": { "message": "緑" },
+  "textureChannel_blue": { "message": "青" },
+  "textureChannel_alpha": { "message": "アルファ" },
+  "filterFont": { "message": "フォント" },
+  "fontPreview": { "message": "フォントのプレビュー" },
+  "fontPreviewUnavailable": {
+    "message": "ブラウザでこのフォントを読み込めませんでした。"
+  },
+  "fontSample": { "message": "いろはにほへと 0123456789" },
+  "fontSampleLabel": { "message": "サンプルテキスト" },
+  "fontSize": { "message": "フォントサイズ" },
+  "fontFamily": { "message": "ファミリー" },
+  "fontStyle": { "message": "スタイル" },
+  "fontWeight": { "message": "ウェイト" },
+  "fontGlyphs": { "message": "グリフ" },
+  "fontUnits": { "message": "emあたりの単位" },
+  "fontCoverage": { "message": "対応サンプル文字" },
+  "fontLicense": { "message": "埋め込みライセンス" },
+  "fontWoff2Unavailable": {
+    "message": "WOFF2が検出されました。検査とエクスポートには対応デコーダーが必要です。"
+  },
+  "gpuFrameCadence": { "message": "メインスレッドのフレーム間隔" },
+  "gpuAttemptedDraws": { "message": "描画呼び出しの試行" },
+  "gpuInstancedDraws": { "message": "インスタンス描画" },
+  "gpuIndirectDraws": { "message": "間接描画" },
+  "gpuComputeDispatches": { "message": "コンピュートディスパッチ" },
+  "gpuContextRestored": { "message": "コンテキスト復元" },
+  "shaderFindSource": { "message": "シェーダー内を検索" },
+  "shaderFindNext": { "message": "次を検索" },
+  "shaderFindLine": { "message": "$1 行目" },
+  "shaderFindEmpty": { "message": "一致なし" },
+  "shaderWarning_unclosed_comment": {
+    "message": "閉じていないブロックコメント"
+  },
+  "shaderWarning_unbalanced_braces": { "message": "波括弧の対応が不正" },
+  "shaderWarning_no_entry_point_detected": {
+    "message": "宣言されたエントリーポイントが見つかりません"
+  }
 }

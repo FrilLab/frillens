@@ -142,6 +142,17 @@ export function stripShaderComments(
         out.push(" ");
         continue;
       }
+      if (ch === '"' || ch === "'") {
+        const quote = ch;
+        out.push(" ");
+        i += 1;
+        while (i < source.length && source[i] !== "\n") {
+          const character = source[i++];
+          if (character === quote) break;
+          if (character === "\\" && source[i] !== "\n") i += 1;
+        }
+        continue;
+      }
       out.push(ch ?? "");
       i += 1;
     } else {
@@ -179,12 +190,15 @@ export function inferShaderStages(
 ): ShaderStage[] {
   if (hint !== "unknown" && hint !== "multi") return [hint];
   if (language === "wgsl") {
-    const found: ShaderStage[] = [];
-    if (/@vertex\b/.test(strippedSource)) found.push("vertex");
-    if (/@fragment\b/.test(strippedSource)) found.push("fragment");
-    if (/@compute\b/.test(strippedSource)) found.push("compute");
-    return found;
+    const found = new Set<ShaderStage>();
+    for (const entry of wgslFunctions(strippedSource)) {
+      const stage = /@(vertex|fragment|compute)\b/.exec(entry[1] ?? "")?.[1];
+      if (stage === "vertex" || stage === "fragment" || stage === "compute")
+        found.add(stage);
+    }
+    return [...found];
   }
+  strippedSource = stripGlslDirectives(strippedSource);
   if (/\blocal_size_[xyz]\b/.test(strippedSource)) return ["compute"];
   if (
     /\bgl_Position\b|\bgl_VertexID\b|\bgl_InstanceID\b/.test(strippedSource)
@@ -222,6 +236,17 @@ export function inferShaderStage(
   return "multi";
 }
 
+// Includes continued GLSL preprocessor lines. No macro expansion is attempted.
+function stripGlslDirectives(source: string): string {
+  return source.replace(/^[ \t]*#(?:[^\r\n]*\\\r?\n)*[^\r\n]*/gm, "");
+}
+
+function wgslFunctions(source: string) {
+  return source.matchAll(
+    /((?:@[a-zA-Z_]\w*(?:[ \t]*\([^()]{0,160}\))?\s*)+)\bfn\s+([a-zA-Z_]\w*)/g,
+  );
+}
+
 function analyzeGlsl(
   stripped: string,
   uniforms: ShaderUniform[],
@@ -232,7 +257,7 @@ function analyzeGlsl(
   if (verMatch?.[1]) version = verMatch[1].trim();
 
   // Strip preprocessor lines before declaration scanning so #define doesn't confuse parser
-  const codeOnly = stripped.replace(/^\s*#[^\r\n]*/gm, "");
+  const codeOnly = stripGlslDirectives(stripped);
 
   // Uniform / buffer blocks: layout(...) uniform BlockName { ... } instance?;
   const blockPattern =
@@ -299,7 +324,7 @@ function analyzeGlsl(
     }
   }
 
-  if (/\bvoid\s+main\s*\(/.test(stripped)) {
+  if (/\bvoid\s+main\s*\([^()]*\)\s*\{/.test(codeOnly)) {
     entryPoints.push("main");
   }
   return { version };
@@ -316,8 +341,8 @@ function analyzeWgsl(
   for (const m of stripped.matchAll(varPattern)) {
     if (uniforms.length >= 60) break;
     const attrs = m[1] ?? "";
-    const groupMatch = /@group\(\s*(\d+)\s*\)/.exec(attrs);
-    const bindMatch = /@binding\(\s*(\d+)\s*\)/.exec(attrs);
+    const groupMatch = /@group\s*\(\s*(\d+)\s*\)/.exec(attrs);
+    const bindMatch = /@binding\s*\(\s*(\d+)\s*\)/.exec(attrs);
     const space = m[2]?.trim();
     const name = m[3] ?? "";
     const type = (m[4] ?? "").trim().slice(0, 64);
@@ -346,11 +371,10 @@ function analyzeWgsl(
     });
   }
 
-  const fnPattern =
-    /@(vertex|fragment|compute)\b(?:[\s\S]{0,160}?)\bfn\s+([a-zA-Z_][a-zA-Z0-9_]*)/g;
-  for (const m of stripped.matchAll(fnPattern)) {
+  for (const m of wgslFunctions(stripped)) {
     if (entryPoints.length >= 16) break;
-    entryPoints.push(`@${m[1]} ${m[2]}`);
+    const stage = /@(vertex|fragment|compute)\b/.exec(m[1] ?? "")?.[1];
+    if (stage) entryPoints.push(`@${stage} ${m[2]}`);
   }
 }
 
@@ -358,8 +382,7 @@ function workgroupDeclarations(
   source: string,
   language: ShaderLanguage,
 ): string[] {
-  const code =
-    language === "glsl" ? source.replace(/^\s*#[^\r\n]*/gm, "") : source;
+  const code = language === "glsl" ? stripGlslDirectives(source) : source;
   const pattern =
     language === "wgsl"
       ? /@workgroup_size\s*\(([^()]{1,96})\)/g

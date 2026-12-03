@@ -1,10 +1,11 @@
 import type { ShaderStage } from "../../types/shader";
 import { inspectBinaryDetails } from "../assets/binary-inspection";
-import { blobSource, streamChunks } from "../assets/binary-source";
+import { readStream, streamChunks } from "../assets/binary-source";
 import { assertMediaStructure, isMediaFile } from "../assets/media";
 import {
   type DependencyResolutionRequest,
   inspectModel,
+  modelRenderAdmission,
 } from "../assets/model";
 import {
   MAX_ASSET_BYTES,
@@ -19,8 +20,9 @@ import {
   MAX_SHADER_BYTES,
   validateShaderSource,
 } from "../shaders/analyze";
+import { inspectFontCore } from "../wasm/font";
+import { glbHeaders, readGlbMetadata } from "../wasm/glb";
 import { blobChunks, inspectIso, MAX_STREAM_MEDIA_BYTES } from "../wasm/iso";
-import { loadCore } from "../wasm/loader";
 import { writeArchive } from "./archive";
 import { type ArchiveEntry, hasJobId, type Response } from "./protocol";
 
@@ -68,6 +70,27 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
   const controller = new AbortController();
   active = { id, session, controller };
   try {
+    if ("operation" in job && job.operation === "archive.stream") {
+      if (
+        !("output" in job) ||
+        !(job.output instanceof WritableStream) ||
+        !("entries" in job) ||
+        !(job.entries instanceof ReadableStream)
+      ) {
+        send({ id, session, kind: "error", code: "invalid" });
+        return;
+      }
+      await writeArchive(
+        readStream<ArchiveEntry>(job.entries, controller.signal),
+        job.output,
+        controller.signal,
+        (completed, total) =>
+          send({ id, session, kind: "progress", completed, total }),
+        true,
+      );
+      send({ id, session, kind: "result", result: true });
+      return;
+    }
     if ("operation" in job && job.operation === "archive.write") {
       if (
         !("output" in job) ||
@@ -93,7 +116,7 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
         !("stream" in job) ||
         !(job.stream instanceof ReadableStream) ||
         !("format" in job) ||
-        !["mp4", "mov", "m4a"].includes(String(job.format)) ||
+        !["mp4", "mov", "m4a", "wav"].includes(String(job.format)) ||
         !("size" in job) ||
         !(
           job.size === null ||
@@ -110,7 +133,7 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       const size = job.size;
       const result = await inspectIso(
         streamChunks(job.stream, controller.signal),
-        job.format === "mov",
+        job.format === "wav" ? "wav" : job.format === "mov",
         controller.signal,
         (completed) => {
           if (performance.now() - lastReport < 100) return;
@@ -163,6 +186,24 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       send({ id, session, kind: "result", result });
       return;
     }
+    if ("operation" in job && job.operation === "model.metadata") {
+      if (!("blob" in job) || !(job.blob instanceof Blob)) {
+        send({ id, session, kind: "error", code: "invalid" });
+        return;
+      }
+      const { jsonBytes, binLength } = await readGlbMetadata(
+        job.blob,
+        controller.signal,
+      );
+      const details = inspectModel(jsonBytes, "glb", undefined, binLength);
+      send({
+        id,
+        session,
+        kind: "result",
+        result: { details, dependencies: [] },
+      });
+      return;
+    }
     if (
       !("blob" in job) ||
       !(job.blob instanceof Blob) ||
@@ -172,6 +213,41 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       return;
     }
     const blob = job.blob;
+    if ("operation" in job && job.operation === "font.inspect") {
+      if (
+        !("format" in job) ||
+        blob.size > MAX_ASSET_BYTES ||
+        !["ttf", "otf", "woff"].includes(String(job.format))
+      ) {
+        send({ id, session, kind: "error", code: "invalid" });
+        return;
+      }
+      const result = await inspectFontCore(
+        new Uint8Array(await blob.arrayBuffer()),
+      );
+      if (!result || result.format !== job.format)
+        send({ id, session, kind: "error", code: "invalid" });
+      else send({ id, session, kind: "result", result });
+      return;
+    }
+
+    if (
+      "operation" in job &&
+      job.operation === "model.render-admission" &&
+      "format" in job &&
+      (job.format === "glb" || job.format === "gltf")
+    ) {
+      const result =
+        blob.size > MAX_MODEL_BYTES
+          ? ({ allowed: false, reason: "budget" } as const)
+          : modelRenderAdmission(
+              new Uint8Array(await blob.arrayBuffer()),
+              job.format,
+            );
+      send({ id, session, kind: "result", result });
+      return;
+    }
+
     if (
       "operation" in job &&
       job.operation === "model.inspect" &&
@@ -179,26 +255,7 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       (job.format === "glb" || job.format === "gltf") &&
       blob.size <= MAX_MODEL_BYTES
     ) {
-      if (job.format === "glb") {
-        const core = await loadCore().catch(() => null);
-        if (core) {
-          const source = blobSource(blob);
-          const layout = new core.GlbHeaders(
-            await source.read(0, 12, controller.signal),
-            blob.size,
-          );
-          try {
-            let offset = 12;
-            while (!layout.finished()) {
-              offset = layout.chunk(
-                await source.read(offset, 8, controller.signal),
-              );
-            }
-          } finally {
-            layout.free();
-          }
-        }
-      }
+      if (job.format === "glb") await glbHeaders(blob, controller.signal);
       const dependencies: DependencyResolutionRequest[] = [];
       const bytes = new Uint8Array(await blob.arrayBuffer());
       const details = inspectModel(bytes, job.format, {
@@ -241,12 +298,13 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       if (
         job.format === "mp4" ||
         job.format === "mov" ||
-        job.format === "m4a"
+        job.format === "m4a" ||
+        job.format === "wav"
       ) {
         let lastReport = -Infinity;
         const result = await inspectIso(
           blobChunks(blob, controller.signal),
-          job.format === "mov",
+          job.format === "wav" ? "wav" : job.format === "mov",
           controller.signal,
           (completed) => {
             if (performance.now() - lastReport < 100) return;
@@ -264,10 +322,16 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
           send({ id, session, kind: "result", result: true });
           return;
         }
-        if (result.status !== "unavailable" && result.status !== "limit") {
-          send({ id, session, kind: "error", code: "invalid" });
-          return;
-        }
+        send({
+          id,
+          session,
+          kind: "error",
+          code:
+            result.status === "unavailable" || result.status === "limit"
+              ? result.status
+              : "invalid",
+        });
+        return;
       }
       const bytes = new Uint8Array(await job.blob.arrayBuffer());
       controller.signal.throwIfAborted();

@@ -57,6 +57,10 @@ const EXT_CLASSIFICATION: Record<string, AssetClassification> = {
   hdr: { format: "hdr", category: "image" },
   glb: { format: "glb", category: "model" },
   gltf: { format: "gltf", category: "model" },
+  ttf: { format: "ttf", category: "font" },
+  otf: { format: "otf", category: "font" },
+  woff: { format: "woff", category: "font" },
+  woff2: { format: "woff2", category: "font" },
 };
 
 export interface NetworkBinaryBuffer {

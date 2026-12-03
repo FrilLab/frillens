@@ -104,6 +104,7 @@ export type DependencyResolver = (
 interface ParsedModelContainer {
   jsonBytes: Uint8Array;
   binChunk: Uint8Array | null;
+  binLength?: number | null;
 }
 
 export function isModelFormat(format: AssetFormat): format is ModelFormat {
@@ -316,6 +317,7 @@ function safeIdentifierList(value: unknown): string[] {
 function validateModelStructure(
   bytes: Uint8Array,
   format: ModelFormat,
+  metadata?: ParsedModelContainer,
 ): {
   model: Record<string, unknown>;
   assetInfo: Record<string, unknown>;
@@ -336,7 +338,11 @@ function validateModelStructure(
   extensionsUsed: string[];
   extensionsRequired: string[];
 } {
-  const { jsonBytes, binChunk } = parseContainer(bytes, format);
+  const {
+    jsonBytes,
+    binChunk,
+    binLength = binChunk?.length ?? null,
+  } = metadata ?? parseContainer(bytes, format);
   const text = new TextDecoder("utf-8", { fatal: true }).decode(jsonBytes);
   const model = object(JSON.parse(text));
   const assetInfo = object(model.asset);
@@ -365,8 +371,11 @@ function validateModelStructure(
       }
       bufferBytesByIndex.push(parsed.bytes);
     } else if (format === "glb" && i === 0 && buffer.uri === undefined) {
-      if (!binChunk || binChunk.length < byteLength) {
+      if (binLength === null || binLength < byteLength) {
         throw new Error("truncated GLB binary chunk");
+      }
+      if (binChunk === null && binLength - byteLength > 3) {
+        throw new Error("GLB binary chunk exceeds declared buffer length");
       }
       bufferBytesByIndex.push(binChunk);
     } else {
@@ -926,6 +935,7 @@ export function inspectModel(
   matchOrOptions?:
     | ((uri: string) => string | null)
     | { resolveDependency?: DependencyResolver },
+  metadataBinLength?: number | null,
 ): ModelDetails {
   const resolveDep: DependencyResolver =
     typeof matchOrOptions === "function"
@@ -942,7 +952,18 @@ export function inspectModel(
       : (matchOrOptions?.resolveDependency ??
         (() => ({ status: "missing", matchedAsset: null })));
 
-  const parsed = validateModelStructure(bytes, format);
+  const metadataOnly = metadataBinLength !== undefined;
+  const parsed = validateModelStructure(
+    bytes,
+    format,
+    metadataOnly
+      ? {
+          jsonBytes: bytes,
+          binChunk: null,
+          binLength: metadataBinLength,
+        }
+      : undefined,
+  );
   const generator =
     typeof parsed.assetInfo.generator === "string" &&
     parsed.assetInfo.generator.trim()
@@ -1002,7 +1023,11 @@ export function inspectModel(
         mimeType: "application/octet-stream",
         byteLength,
         matchedAsset: null,
-        status: parsed.bufferBytesByIndex[index] ? "validated" : "missing",
+        status: parsed.bufferBytesByIndex[index]
+          ? "validated"
+          : metadataOnly && index === 0 && metadataBinLength !== null
+            ? "present"
+            : "missing",
       });
       return {
         index,
@@ -1013,7 +1038,9 @@ export function inspectModel(
     });
 
   const extractedByImageIndex = new Map<number, ExtractedModelTextureFile>();
-  for (const extracted of extractEmbeddedModelTextures(bytes, format)) {
+  for (const extracted of metadataOnly
+    ? []
+    : extractEmbeddedModelTextures(bytes, format)) {
     extractedByImageIndex.set(extracted.index, extracted);
   }
 
@@ -1164,6 +1191,14 @@ export function inspectModel(
     version: "2.0",
     geometry: geometrySummary(parsed),
     skins: collection(parsed.model.skins).length,
+    joints: collection(parsed.model.skins).reduce<number>(
+      (count, skin) => count + collection(object(skin).joints).length,
+      0,
+    ),
+    declaredBufferBytes: buffers.reduce(
+      (total, buffer) => total + buffer.byteLength,
+      0,
+    ),
     bufferCount: parsed.rawBuffers.length,
     generator,
     scenes: collection(parsed.model.scenes).length,
@@ -1181,7 +1216,9 @@ export function inspectModel(
     extensionsRequired: parsed.extensionsRequired,
     notes,
     references,
-    ...modelCoverage(dependencies, parsed.extensionsRequired),
+    ...(metadataOnly
+      ? { validationCoverage: "metadata_only", packageReady: false }
+      : modelCoverage(dependencies, parsed.extensionsRequired)),
     checksPerformed,
     dependencies,
     embeddedTextures,
@@ -1219,4 +1256,194 @@ export function createModelBlob(
   return new Blob([bytes], {
     type: format === "glb" ? "model/gltf-binary" : "model/gltf+json",
   });
+}
+
+export type RenderAdmission =
+  | { allowed: true }
+  | {
+      allowed: false;
+      reason: "budget" | "dependencies" | "extensions" | "structure";
+    };
+
+const VIEWER_EXTENSIONS = new Set([
+  "KHR_materials_unlit",
+  "KHR_texture_transform",
+]);
+
+export function modelRenderAdmission(
+  bytes: Uint8Array,
+  format: ModelFormat,
+): RenderAdmission {
+  const parsed = validateModelStructure(bytes, format);
+  const { model } = parsed;
+  if (
+    [...parsed.extensionsUsed, ...parsed.extensionsRequired].some(
+      (ext) => !VIEWER_EXTENSIONS.has(ext),
+    )
+  )
+    return { allowed: false, reason: "extensions" };
+  // Some loaders recognize undeclared extension objects. Validate the tree
+  // that will actually reach the renderer, including unused scenes.
+  const stack: Array<{ value: unknown; depth: number }> = [
+    { value: model, depth: 0 },
+  ];
+  let visited = 0;
+  while (stack.length) {
+    const item = stack.pop();
+    if (!item) break;
+    const { value, depth } = item;
+    if (++visited > 180_000 || depth > 48 || stack.length > 180_000)
+      return { allowed: false, reason: "budget" };
+    if (typeof value !== "object" || value === null) continue;
+    for (const [key, child] of Object.entries(value)) {
+      if (["__proto__", "constructor", "prototype"].includes(key))
+        return { allowed: false, reason: "structure" };
+      if (
+        key === "extensions" &&
+        Object.keys(object(child)).some((ext) => !VIEWER_EXTENSIONS.has(ext))
+      )
+        return { allowed: false, reason: "extensions" };
+      stack.push({ value: child, depth: depth + 1 });
+    }
+  }
+
+  if (
+    format === "glb" &&
+    [...parsed.rawBuffers, ...parsed.images].some(
+      (entry) => object(entry).uri !== undefined,
+    )
+  )
+    return { allowed: false, reason: "dependencies" };
+  if (
+    parsed.rawBuffers.some((buffer, index) => {
+      const uri = object(buffer).uri;
+      return (
+        !parsed.bufferBytesByIndex[index] ||
+        (uri !== undefined &&
+          (typeof uri !== "string" ||
+            !/^data:(?:application\/octet-stream|application\/gltf-buffer);base64,/i.test(
+              uri,
+            )))
+      );
+    })
+  )
+    return { allowed: false, reason: "dependencies" };
+
+  if (
+    parsed.images.length > 16 ||
+    parsed.images.some((image) => {
+      const item = object(image);
+      return (
+        item.uri !== undefined &&
+        (typeof item.uri !== "string" ||
+          !/^data:image\/(?:png|jpeg|webp);base64,/i.test(item.uri))
+      );
+    })
+  )
+    return { allowed: false, reason: "dependencies" };
+  const images = extractEmbeddedModelTextures(bytes, format);
+  let pixels = 0;
+  for (const image of images) {
+    const definition = object(parsed.images[image.index]);
+    const declaredType =
+      definition.mimeType ??
+      (typeof definition.uri === "string"
+        ? definition.uri.slice(5).split(";", 1)[0]
+        : null);
+    if (
+      !["png", "jpeg", "webp"].includes(image.format) ||
+      declaredType !== image.mimeType ||
+      !image.width ||
+      !image.height
+    )
+      return { allowed: false, reason: "structure" };
+    if (image.width > 4096 || image.height > 4096)
+      return { allowed: false, reason: "budget" };
+    pixels += image.width * image.height;
+  }
+  if (images.length !== parsed.images.length)
+    return { allowed: false, reason: "dependencies" };
+  if (pixels > 16_000_000) return { allowed: false, reason: "budget" };
+
+  const nodes = collection(model.nodes);
+  const meshes = collection(model.meshes);
+  const scenes = collection(model.scenes);
+  const animations = collection(model.animations);
+  const skins = collection(model.skins);
+  if (
+    nodes.length > 2048 ||
+    meshes.length > 512 ||
+    scenes.length === 0 ||
+    scenes.length > 12 ||
+    animations.length > 32 ||
+    skins.length > 32 ||
+    skins.some((skin) => collection(object(skin).joints).length > 128)
+  )
+    return { allowed: false, reason: "budget" };
+
+  const counts = parsed.accessors.map((accessor) =>
+    nonNegSafeInt(object(accessor).count, 0),
+  );
+  if (
+    counts.some((count) => count > 1_000_000) ||
+    counts.reduce((sum, count) => sum + count, 0) > 4_000_000
+  )
+    return { allowed: false, reason: "budget" };
+
+  const parents = new Map<number, number>();
+  const roots = new Set<number>();
+  let distinctVertices = 0;
+  let drawCalls = 0;
+  for (const [index, raw] of nodes.entries()) {
+    const node = object(raw);
+    for (const child of collection(node.children)) {
+      if (
+        typeof child !== "number" ||
+        !Number.isInteger(child) ||
+        child < 0 ||
+        child >= nodes.length ||
+        parents.has(child)
+      )
+        return { allowed: false, reason: "structure" };
+      parents.set(child, index);
+    }
+    if (node.mesh === undefined) continue;
+    const mesh = meshes[nonNegSafeInt(node.mesh)];
+    if (!mesh) return { allowed: false, reason: "structure" };
+    for (const entry of collection(object(mesh).primitives)) {
+      drawCalls++;
+      const primitive = object(entry);
+      const position = object(primitive.attributes).POSITION;
+      if (typeof position !== "number")
+        return { allowed: false, reason: "structure" };
+      const index =
+        typeof primitive.indices === "number" ? primitive.indices : position;
+      distinctVertices += counts[index] ?? 0;
+      if (drawCalls > 1024 || distinctVertices > 3_000_000)
+        return { allowed: false, reason: "budget" };
+    }
+  }
+  for (const scene of scenes) {
+    for (const root of collection(object(scene).nodes)) {
+      if (
+        typeof root !== "number" ||
+        !Number.isInteger(root) ||
+        root < 0 ||
+        root >= nodes.length ||
+        parents.has(root) ||
+        roots.has(root)
+      )
+        return { allowed: false, reason: "structure" };
+      roots.add(root);
+    }
+  }
+  for (let index = 0; index < nodes.length; index++) {
+    let parent = parents.get(index);
+    for (let depth = 0; parent !== undefined; depth++) {
+      if (parent === index) return { allowed: false, reason: "structure" };
+      if (depth >= 48) return { allowed: false, reason: "budget" };
+      parent = parents.get(parent);
+    }
+  }
+  return { allowed: true };
 }

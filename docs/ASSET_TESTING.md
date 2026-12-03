@@ -158,7 +158,7 @@ On desktop Chrome at the default UI zoom, open Quick Mode with detection ON and 
 
 ### Compact asset metadata and selection summary
 
-Verify each Quick Mode tile displays format, intrinsic dimensions in px, and bytes (B/KiB/MiB). Native thumbnail decoding fills missing dimensions without fetching source bytes. Existing resource timing body size is advisory; missing or withheld size stays unknown until a validated read. Select assets and verify the count uses the visible eligible selection capacity, with known byte subtotal plus an unknown marker if needed. The compact limit disclosure moves to the selection tooltip; 25 MiB per ZIP and internal 200-entry limits remain enforced; larger selections are split, and one warning covers the entire selection. Test cross-origin timing restrictions and switching tabs.
+Verify each Quick Mode tile displays format, intrinsic dimensions in px, and bytes (B/KiB/MiB). Native thumbnail decoding fills missing dimensions without fetching source bytes. Existing resource timing body size is advisory; missing or withheld size stays unknown until a validated read. Select assets and verify the count uses the visible eligible selection capacity, with known byte subtotal plus an unknown marker if needed. The compact limit disclosure moves to the selection tooltip; Use up to 200 entries and 25 MiB per part for the Blob fallback. A compatible Side Panel save picker accepts up to 256 MiB of validated input in a single file-backed ZIP. Test cross-origin timing restrictions and switching tabs.
 
 ### Independent Quick Mode activation
 
@@ -166,7 +166,7 @@ Open the Side Panel directly from Chrome without invoking the toolbar action on 
 
 Quick Mode automatic verification: scan at least 25 accessible images and scroll through the grid. Confirm image 21 and later are checked, verified labels disappear, and blocked reads are not repeated. Select all and begin batch review; the same card status updates must reflect actual reads. With at least 25 observed ordinary media items, confirm sequential metadata-only HEAD probes continue beyond 20 without marking the media verified. Existing discovery bounds and memory/concurrency limits still apply.
 
-Media size regression: inspect a complete ordinary MP4 of approximately 24 MiB. Confirm the body is eligible for the 32 MiB media cap, the session can reserve and retain it, and the verified download still requires the existing container and browser checks. A file above 32 MiB stays unverified. Eligible same-origin ISO media can show a separate container inspection result, and eligible URLs retain the existing consented native original path. Keep 5 MiB image and 25 MiB ZIP limits. Actual CORS, timeout, codec and recorded-response availability can still prevent verification.
+Media size regression: inspect a complete ordinary MP4 of approximately 24 MiB. Confirm the body is eligible for the 32 MiB media cap, the session can reserve and retain it, and the Verified badge still requires the complete-body container and browser checks. Above 32 MiB, eligible same-origin ISO media or WAV can report container coverage and use **Save structure-checked file** in supported Side Panel contexts. Eligible URLs also retain the consented native original path. Images retain the 5 MiB cap. Actual CORS, timeout, codec and recorded-response availability can still prevent verification.
 
 ## Worker and WASM processing
 
@@ -185,3 +185,26 @@ Sample run on Apple Silicon macOS, Playwright Chromium, loopback server, single 
 | 24 MiB MP4 and repeated CSS in ZIP | 1,539 ms; 1,531 ms main-thread long task | 60 ms, streamed sink |
 
 The mixed ZIP shrank from 25,317,490 to 25,292,033 bytes. WASM initialization took 26.5 ms, cold Worker validation took 37.6 ms, and a stalled stream acknowledged cancellation in 1.9 ms in this run. No long task was observed for the sampled warm Worker media or image jobs. The ZIP Worker time includes message transfer and a counting sink, not OS file writes. The production Quick Mode scripting bridge adds Base64 overhead to streaming that the loopback Worker benchmark does not include. Process peak memory was not measured. The resource reservation, chunk sizes and parser state limits are documented in [Architecture](ARCHITECTURE.md).
+
+
+### Phase 2 integration
+
+Run `pnpm test:processing --phase2 --benchmark` for the 250/500 MiB playable MP4 fixtures, WAV stream validation, a 96 MiB GLB metadata read, and file-backed output. The extension harness writes a 50 MiB MP4 to a private test file and checks SHA-256 against the original. It attempts a truncated overwrite and checks the prior file survives. It writes 50, 100, and 250 MiB archives with entries over 25 MiB and 1 MiB of compressible text, then runs `unzip -t` on each. The file harness uses browser-managed test storage for deterministic automation. Manually check that the real Side Panel save picker opens from the user gesture and that cancellation, tab changes, and destination write failures abort a pending save.
+
+Run `pnpm test:e2e` for Popup, Side Panel, and DevTools coverage. DevTools renders an animated textured GLB to real WebGL2 pixels, switches wireframe and mesh visibility, scrubs animation, releases the viewer after context loss, opens embedded texture channels, previews HDR and uncompressed KTX2, and checks isolated WOFF preview and original download. Shader search and GPU capture diagnostics are exercised in DevTools. The harness records browser evidence under ignored `.output/`.
+
+Sample Phase 2 run on Apple Silicon macOS with Playwright Chromium. Each time in the table comes from one observation. File-backed timing includes writes and file close. The mixed ZIP counting-sink row measures computation and transfer without file writes.
+
+| Workload | TypeScript reference | Phase 2 |
+| --- | ---: | ---: |
+| 24 MiB MP4 validation | 18.5 ms | 14.9 ms warm Worker |
+| 20 PNG header inspections | 0.4 ms for dimensions | 6.5 ms for richer metadata and 20 Worker replies |
+| 12 MiB complete GLB detail | 3.2 ms | 15.6 ms Worker |
+| 96 MiB GLB layout and JSON | Complete-body cap | 5.4 ms |
+| Playable MP4, 100 and 500 MiB sequential | Complete-body cap | 520 and 1,501 ms |
+| 50 MiB MP4 transactional file | — | 492 ms |
+| 24 MiB MP4 and repeated CSS ZIP, counting sink | 1,596 ms, including a 1,580 ms main-thread long task | 54.6 ms |
+| 50, 100, and 250 MiB file-backed ZIPs | 25 MiB input per part | 127, 228, and 607 ms |
+| Textured, animated GLB first pixels | — | 1,082 ms in the DevTools harness, including UI settling |
+
+The bundled core WASM is 198,325 bytes. The unpacked extension is about 4.90 MB and the ZIP is 1,658,384 bytes. Core WASM initialization took 15.3 ms, cold Worker media validation took 49.5 ms, and cancellation took 0.6 ms. A separate run wrote the 250 MiB ZIP in 1,200 ms. Disk and browser cache state can affect those figures. The app's 1 MiB slices, parser state, and session reservations describe active input budgets. Peak browser process and GPU memory were not measured.

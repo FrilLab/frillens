@@ -148,6 +148,9 @@ impl IsoValidator {
             if self.used < if extended { 16 } else { 8 } {
                 continue;
             }
+            if self.boxes == 0 && matches!(&self.header[..4], b"RIFF" | b"OggS" | b"fLaC") {
+                return Err(Status::Invalid);
+            }
             let BoxHeader { kind, payload } = parse_header(&self.header[..self.used])?;
             self.boxes += 1;
             if self.boxes > MAX_BOXES || payload.is_some_and(|size| size > MAX_FILE_BYTES) {

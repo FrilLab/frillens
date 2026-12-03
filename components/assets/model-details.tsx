@@ -12,10 +12,12 @@ export function ModelDetails({
   details,
   onDownloadPackage,
   onDownloadEmbeddedTexture,
+  onPreviewEmbeddedTexture,
 }: {
   details: Details;
   onDownloadPackage?: () => void;
   onDownloadEmbeddedTexture?: (imageIndex: number) => void;
+  onPreviewEmbeddedTexture?: (imageIndex: number) => void;
 }) {
   const fields = [
     ["modelVersion", details.version],
@@ -26,6 +28,8 @@ export function ModelDetails({
     ["modelVertexEntries", details.geometry.vertices ?? "—"],
     ["modelDeclaredTriangles", details.geometry.triangles ?? "—"],
     ["modelSkins", details.skins],
+    ["modelJoints", details.joints],
+    ["modelBufferBytes", formatAssetBytes(details.declaredBufferBytes)],
     ["modelBuffers", details.bufferCount],
     ["modelMaterials", details.materials],
     ["modelTextures", details.textures],
@@ -163,6 +167,16 @@ export function ModelDetails({
                     ? ` · ${tex.width}×${tex.height}`
                     : ""}
                 </span>
+                {onPreviewEmbeddedTexture && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onPreviewEmbeddedTexture(tex.index)}
+                  >
+                    {msg("textureViewerTitle")}
+                  </Button>
+                )}
                 {onDownloadEmbeddedTexture && (
                   <Button
                     type="button"

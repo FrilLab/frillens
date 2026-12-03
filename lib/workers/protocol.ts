@@ -3,10 +3,14 @@ import type {
   ModelFormat,
   TextureFormat,
 } from "../../types/asset";
+import type { FontDetails } from "../../types/font";
 import type { ModelDetails, TextureMetadata } from "../../types/model";
 import type { ShaderLanguage, ShaderStage } from "../../types/shader";
 import type { BinaryDetails } from "../assets/binary-inspection";
-import type { DependencyResolutionRequest } from "../assets/model";
+import type {
+  DependencyResolutionRequest,
+  RenderAdmission,
+} from "../assets/model";
 import type { analyzeShaderMetadata } from "../shaders/analyze";
 import type { IsoStatus } from "../wasm/iso";
 
@@ -27,6 +31,9 @@ export interface ModelInspection {
 }
 
 export type Job =
+  | { operation: "model.render-admission"; blob: Blob; format: ModelFormat }
+  | { operation: "font.inspect"; blob: Blob; format: FontDetails["format"] }
+  | { operation: "model.metadata"; blob: Blob }
   | { operation: "model.inspect"; blob: Blob; format: ModelFormat }
   | { operation: "texture.inspect"; blob: Blob; format: TextureFormat }
   | {
@@ -40,12 +47,17 @@ export type Job =
       entries: ArchiveEntry[];
       output: WritableStream<Uint8Array>;
     }
+  | {
+      operation: "archive.stream";
+      entries: ReadableStream<ArchiveEntry>;
+      output: WritableStream<Uint8Array>;
+    }
   | { operation: "media.inspect"; blob: Blob }
   | { operation: "media.validate"; blob: Blob; format: MediaFormat }
   | {
       operation: "media.stream";
       stream: ReadableStream<Uint8Array>;
-      format: "mp4" | "mov" | "m4a";
+      format: "mp4" | "mov" | "m4a" | "wav";
       size: number | null;
     };
 
@@ -53,13 +65,17 @@ export type JobResult<T extends Job> = T extends { operation: "media.inspect" }
   ? BinaryDetails
   : T extends { operation: "media.stream" }
     ? StreamInspection
-    : T extends { operation: "model.inspect" }
-      ? ModelInspection
-      : T extends { operation: "texture.inspect" }
-        ? TextureMetadata
-        : T extends { operation: "shader.inspect" }
-          ? ReturnType<typeof analyzeShaderMetadata>
-          : true;
+    : T extends { operation: "font.inspect" }
+      ? FontDetails
+      : T extends { operation: "model.render-admission" }
+        ? RenderAdmission
+        : T extends { operation: "model.inspect" | "model.metadata" }
+          ? ModelInspection
+          : T extends { operation: "texture.inspect" }
+            ? TextureMetadata
+            : T extends { operation: "shader.inspect" }
+              ? ReturnType<typeof analyzeShaderMetadata>
+              : true;
 
 export interface JobId {
   id: number;
@@ -89,7 +105,11 @@ export function hasJobId(
 }
 
 export function matchesResult(job: Job, value: unknown): boolean {
-  if (job.operation === "media.validate" || job.operation === "archive.write")
+  if (
+    job.operation === "media.validate" ||
+    job.operation === "archive.write" ||
+    job.operation === "archive.stream"
+  )
     return value === true;
   if (typeof value !== "object" || value === null) return false;
   switch (job.operation) {
@@ -112,7 +132,17 @@ export function matchesResult(job: Job, value: unknown): boolean {
           "unavailable",
         ].includes(value.status)
       );
+    case "font.inspect":
+      return (
+        "format" in value &&
+        value.format === job.format &&
+        "family" in value &&
+        typeof value.family === "string"
+      );
+    case "model.render-admission":
+      return "allowed" in value && typeof value.allowed === "boolean";
     case "model.inspect":
+    case "model.metadata":
       return (
         "details" in value &&
         typeof value.details === "object" &&

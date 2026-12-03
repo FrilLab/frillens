@@ -61,6 +61,19 @@ export function classifyAssetMimeType(
       return { format: "hls", category: "video" };
     case "application/dash+xml":
       return { format: "dash", category: "video" };
+    case "font/ttf":
+    case "application/x-font-ttf":
+      return { format: "ttf", category: "font" };
+    case "font/otf":
+    case "application/x-font-otf":
+      return { format: "otf", category: "font" };
+    case "font/woff":
+    case "application/font-woff":
+    case "application/x-font-woff":
+      return { format: "woff", category: "font" };
+    case "font/woff2":
+    case "application/font-woff2":
+      return { format: "woff2", category: "font" };
     case "model/gltf-binary":
       return { format: "glb", category: "model" };
     case "model/gltf+json":

@@ -1,5 +1,5 @@
 import { Check, Copy, ExternalLink, Search } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { BinaryDetails } from "../../lib/assets/binary-inspection";
 import {
   type AssetSourceDetails,
@@ -16,10 +16,14 @@ import {
   supportsImageActions,
 } from "../../lib/assets/quick-actions";
 import { canReadAsset } from "../../lib/assets/resource";
+import { isRasterFormat } from "../../lib/assets/signatures";
 import type { SvgPipelineResult } from "../../lib/assets/svg/types";
+import { isTextureFormat } from "../../lib/assets/texture";
 import { httpUrl } from "../../lib/runtime/resource-bridge";
 import type { Asset } from "../../types/asset";
 import { Button } from "../ui/button";
+
+const TextureViewer = lazy(() => import("./texture-viewer"));
 
 const msg = (key: string) => chrome.i18n.getMessage(key);
 
@@ -41,6 +45,10 @@ export function AssetDetailInfo({
   const copyOperation = useRef<AbortController | null>(null);
   useEffect(() => () => copyOperation.current?.abort(), []);
   const [error, setError] = useState(false);
+  const [texture, setTexture] = useState<Blob | null>(null);
+  const textureRead = useRef<AbortController | null>(null);
+  const [textureLoading, setTextureLoading] = useState(false);
+  useEffect(() => () => textureRead.current?.abort(), []);
   const url = httpUrl(source?.url);
   const blockedReason = originalTabBlockReason(asset, url?.href);
   const size = displayAssetSize(asset);
@@ -137,6 +145,22 @@ export function AssetDetailInfo({
     }
   }
 
+  async function openTexture() {
+    if (textureRead.current) return;
+    const controller = new AbortController();
+    textureRead.current = controller;
+    setTextureLoading(true);
+    try {
+      const blob = await read(asset);
+      if (!controller.signal.aborted) setTexture(blob);
+    } catch {
+      if (!controller.signal.aborted) setError(true);
+    } finally {
+      textureRead.current = null;
+      if (!controller.signal.aborted) setTextureLoading(false);
+    }
+  }
+
   function openSource() {
     void openOriginalTab(asset, url?.href).catch(() => setError(true));
   }
@@ -215,6 +239,28 @@ export function AssetDetailInfo({
           </div>
         ))}
       </dl>
+      {texture ? (
+        <Suspense fallback={<p role="status">{msg("previewLoading")}</p>}>
+          <TextureViewer
+            blob={texture}
+            name={asset.name}
+            onClose={() => setTexture(null)}
+          />
+        </Suspense>
+      ) : (
+        (isRasterFormat(asset.format) || isTextureFormat(asset.format)) &&
+        canReadAsset(asset) && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={textureLoading}
+            onClick={() => void openTexture()}
+          >
+            {msg("textureViewerTitle")}
+          </Button>
+        )
+      )}
       {error && (
         <p role="status" className="text-xs text-muted">
           {msg("detailActionFailed")}

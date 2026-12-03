@@ -1,4 +1,4 @@
-const MAX_GLB_BYTES: u32 = 16 * 1024 * 1024;
+const MAX_GLB_BYTES: u32 = 256 * 1024 * 1024;
 
 pub struct GlbLayout {
     total: u32,

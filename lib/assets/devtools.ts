@@ -26,6 +26,7 @@ import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
 import { DOM_SCAN, MAX_INLINE_TOTAL, parseDomSnapshot } from "./dom";
 import { exportName } from "./export";
 import { extendedFormat } from "./extended-formats";
+import { inspectFontBlob, isFontFormat } from "./font";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
 import { isMediaCategory, isMediaFile } from "./media";
 import { validatedMediaBlob } from "./media-processing";
@@ -393,6 +394,7 @@ export function createInspectionSession(
                     item.url,
                     () => active && scanOp.isCurrent(),
                     "media",
+                    scanOp.signal,
                   )
                 ).blob,
             );
@@ -914,6 +916,7 @@ export function createInspectionSession(
       let body: { content: string; encoding: string };
       if (
         isModelFormat(asset.format) ||
+        isFontFormat(asset.format) ||
         isTextureFormat(asset.format) ||
         isMediaCategory(asset.category)
       ) {
@@ -1000,6 +1003,17 @@ export function createInspectionSession(
           asset.format,
           op.signal,
         );
+        if (!isCurrent()) throw responseUnavailable("inspection_changed");
+        commitBlobToBudget(asset.id, blob);
+        updateAssetAfterRead(asset, blob);
+        return blob;
+      }
+      if (isFontFormat(asset.format)) {
+        const blob = new Blob(
+          [decodeAssetBytes(content, encoding, "png", MAX_ASSET_BYTES)],
+          { type: `font/${asset.format}` },
+        );
+        await inspectFontBlob(blob, asset.format, op.signal);
         if (!isCurrent()) throw responseUnavailable("inspection_changed");
         commitBlobToBudget(asset.id, blob);
         updateAssetAfterRead(asset, blob);

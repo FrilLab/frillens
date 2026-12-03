@@ -169,6 +169,8 @@ document.querySelector("#models").onclick = () => {
     fetch("/fixture.glb"),
     fetch("/fixture.ktx2"),
     fetch("/fixture.hdr"),
+    fetch("/fixture.ttf"),
+    fetch("/fixture.woff"),
     fetch("/fixture.vert"),
     fetch("/fixture.frag"),
     fetch("/fixture.wgsl"),
