@@ -1,0 +1,25 @@
+# CI and dependency maintenance
+
+Keep required checks and SHA-pinned Actions. Version update PRs are grouped per ecosystem; security updates remain enabled through repository settings and are not delayed by this weekly schedule. Breaking version updates stay separately reviewable (Cargo patch-only grouping). The open PR limits apply to version updates, not security updates.
+
+## Repository settings (maintainer action)
+
+1. Merge the workflow changes before enabling merge queue. Confirm the existing CI, dependency review, lockfile audit and secret scan job names remain the required checks.
+2. In Settings → General → Pull Requests, enable Allow auto-merge and Automatically delete head branches if desired.
+3. For an eligible organization repository, enable Require merge queue on the exact main branch rule/ruleset. Start with build concurrency 1, minimum/maximum merge group size 1, squash, and a check response timeout sufficient for the existing CI (e.g. 30 minutes). Preserve required review and security rules. Check that every required workflow supports merge_group; organization-level rules may need administrator attention. CodeQL is currently a main/scheduled workflow, not a new merge-queue check.
+4. For the first queue entry, verify all required checks are reported on the merge-group commit. Do not bypass a missing check. If the queue is unavailable, use auto-merge with existing required checks and update/rebase as needed.
+5. In Settings → Advanced Security or Code security, keep Dependabot alerts and security updates enabled.
+
+Existing Dependabot PRs do not automatically become a group immediately. After the maintenance PR is merged, let Dependabot update or rebase existing PRs and review their current checks. Do not close unresolved security fixes merely to reduce PR count.
+
+## Browser test reliability
+
+The E2E harness must select the native DevTools panel attached to the actual fixture document, not the first frontend. Startup failures record observed targets, tabs and errors. The assertion remains mandatory; there is no skip or success-on-retry fallback. Inspect the diagnostic artifact before attributing a failure to dependencies.
+
+## CI caching
+
+The Cargo cache and Chromium cache are repository-scoped optimizations; exact lockfiles and the pinned toolchain still drive builds. Cached tools are checked for the expected version. Keep untrusted PR caches isolated from protected branch runs and never use pull_request_target to execute untrusted code. The wasm-bindgen crate pin in Cargo.toml determines the CLI version. WXT zip builds the unpacked extension and archive once, and manifest verification runs against that output.
+
+## Remaining verification
+
+Check the first actual merge_group run before requiring the queue. Browser and cache improvements must be validated on GitHub Actions; a configuration change alone does not prove flaky failures are resolved.
