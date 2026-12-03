@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { startFixtureServers } from "./asset-fixture.mjs";
+import { createFixtureAssets, makeLargeFixtureGlb, makeMeshoptFixtureGlb } from "./fixtures/assets.mjs";
 
 const EXTENSION_DIR = resolve(".output/chrome-mv3");
 const EVIDENCE_PATH = resolve(".output/chromium-evidence.json");
@@ -239,6 +242,10 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
         gltfPanelText?.includes("Structural"),
         `Expected Structural validation on complete fixture.gltf, got: ${gltfPanelText}`,
       );
+      await panelFrame.getByRole("button", { name: "3D view", exact: true }).evaluate((el) => el.click());
+      const externalCanvas = panelFrame.getByRole("region", { name: "3D view" }).locator("canvas");
+      await externalCanvas.waitFor();
+      await panelFrame.getByRole("button", { name: "Fit view" }).waitFor();
       const pkgBtn = panelFrame.getByRole("button", { name: /Download package \(ZIP\)/i });
       assert.equal(await pkgBtn.isDisabled(), false, "Complete fixture.gltf should enable package ZIP");
       const [pkgDownload] = await Promise.all([
@@ -309,7 +316,6 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await panelFrame.getByText("The WebGL context was lost. Reopen the 3D view to retry.", { exact: true }).waitFor();
       assert.equal(await modelCanvas.count(), 0);
       console.log(`3D viewer ready in ${viewerMs.toFixed(1)} ms; ${renderedPixels} nonempty pixels.`);
-
       await panelFrame.getByRole("button", { name: "Inspect texture", exact: true }).evaluate((el) => el.click());
       const embeddedCanvas = panelFrame.getByRole("region", { name: "Inspect texture" }).locator("canvas");
       await embeddedCanvas.waitFor();
@@ -339,22 +345,57 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await panelFrame.getByRole("button", { name: "Inspect texture", exact: true }).evaluate((el) => el.click());
       await panelFrame.getByRole("slider", { name: "Exposure" }).waitFor();
 
+      const require = createRequire(import.meta.url);
+      const testEncoder = createRequire(require.resolve("@types/three/package.json")).resolve("meshoptimizer/encoder");
+      const { MeshoptEncoder } = await import(pathToFileURL(testEncoder));
+      await MeshoptEncoder.ready;
+      const originalFixture = createFixtureAssets().models["fixture.glb"][1];
+      const largeFixture = makeLargeFixtureGlb(originalFixture, 24 * 1024 * 1024, true);
+      const meshoptFixture = makeMeshoptFixtureGlb(originalFixture, MeshoptEncoder.encodeGltfBuffer.bind(MeshoptEncoder));
+      const additionalViewerPixels = {};
+      for (const [name, buffer] of [["large-preview.glb", largeFixture], ["meshopt-preview.glb", meshoptFixture]]) {
+        const modelFilter = panelFrame.getByRole("button", { name: /^3D$/i });
+        if (await modelFilter.getAttribute("aria-pressed") !== "true") await modelFilter.evaluate((el) => el.click());
+        await panelFrame.locator("#local-model-file").setInputFiles({ name, mimeType: "model/gltf-binary", buffer });
+        await panelFrame.getByRole("button", { name: "3D view", exact: true }).evaluate((el) => el.click());
+        const canvas = panelFrame.getByRole("region", { name: "3D view" }).locator("canvas");
+        await canvas.waitFor({ timeout: 12000 }).catch(async (error) => {
+          console.error(name, await panelFrame.locator("body").innerText(), dtErrors);
+          throw error;
+        });
+        await panelFrame.getByRole("button", { name: "Fit view" }).waitFor();
+        const pixels = await canvas.evaluate((element) => new Promise((resolve) => {
+          [...element.closest("section").parentElement.parentElement.querySelectorAll("button")]
+            .find((button) => button.textContent === "Fit view").click();
+          requestAnimationFrame(() => {
+            const gl = element.getContext("webgl2");
+            const data = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
+            gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, data);
+            resolve(data.filter((value, index) => index % 4 === 3 && value > 0).length);
+          });
+        }));
+        assert.ok(pixels > 100, `${name} should render more than 100 pixels, observed ${pixels}`);
+        additionalViewerPixels[name] = pixels;
+      }
+      console.log({ additionalViewerPixels });
+
       await panelFrame.getByRole("button", { name: "Fonts", exact: true }).evaluate((el) => el.click());
-      await panelFrame.locator('button:has-text("fixture.woff")').first().evaluate((el) => el.click());
+      await panelFrame.locator('button:has-text("fixture.woff2")').first().evaluate((el) => el.click());
       await panelFrame.getByText("FrilLens Fixture", { exact: true }).waitFor();
       const fontIframe = panelFrame.locator('iframe[title="Font preview"]');
       await fontIframe.waitFor();
       await panelFrame.getByRole("textbox", { name: "Sample text" }).fill("ABBA 00");
       const sampleLocator = panelFrame.frameLocator('iframe[title="Font preview"]').locator("body");
       await sampleLocator.getByText("ABBA 00", { exact: true }).waitFor();
+      await panelFrame.getByRole("slider", { name: /wght/i }).waitFor();
       assert.equal(await fontIframe.evaluate((frame) => frame.contentDocument.fonts.size), 1);
       assert.equal(await panelFrame.locator('iframe[title="Font preview"]').evaluate((frame) => frame.ownerDocument.fonts.size), 0);
       const [fontDownload] = await Promise.all([
         dtPage.waitForEvent("download"),
         panelFrame.getByRole("button", { name: "Download", exact: true }).last().evaluate((el) => el.click()),
       ]);
-      assert.equal(fontDownload.suggestedFilename(), "fixture.woff");
-      assert.deepEqual(readFileSync(await fontDownload.path()), readFileSync(new URL("./fixtures/fixture.woff", import.meta.url)));
+      assert.equal(fontDownload.suggestedFilename(), "fixture.woff2");
+      assert.deepEqual(readFileSync(await fontDownload.path()), readFileSync(new URL("./fixtures/fixture.woff2", import.meta.url)));
       await panelFrame.getByRole("button", { name: "All", exact: true }).evaluate((el) => el.click());
 
       // Stop clears results
@@ -528,6 +569,15 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await panelFrame.getByRole("button", { name: /Start capture/i }).evaluate((el) => el.click());
       await dtPage.waitForTimeout(300);
       await page.click("#draw");
+      await page.evaluate(() => {
+        const canvas = document.querySelector("#gl-canvas");
+        const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
+        const resource = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, resource);
+        gl.bufferData(gl.ARRAY_BUFFER, 128, gl.STATIC_DRAW);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Uint8Array([1]));
+        gl.deleteBuffer(resource);
+      });
       await dtPage.waitForTimeout(600);
       const liveGpuText = await panelFrame.locator("section").textContent();
       assert.ok(liveGpuText?.includes("Draw calls"), "Live GPU Inspector summary missing during polling");
@@ -536,6 +586,9 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       const gpuText = await panelFrame.locator("section").textContent();
       assert.ok(gpuText?.includes("Draw calls"), "GPU Inspector summary missing");
       assert.ok(gpuText?.includes("Compute dispatches"), "GPU dispatch counter missing");
+      const sizeRequests = await panelFrame.getByText("Numeric buffer size requests (B)", { exact: true })
+        .evaluate((label) => Number(label.nextElementSibling?.textContent));
+      assert.ok(sizeRequests >= 128, "GPU capture needs the actual numeric buffer size argument");
       assert.ok(gpuText?.includes("Main-thread frame cadence"), "Capture cadence missing");
       const leakedGpuHook = await page.evaluate(() => Boolean(window.__frillens_gpu_capture__));
       assert.equal(leakedGpuHook, false, "GPU capture hook leaked after Stop capture!");
@@ -557,6 +610,7 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await cdp.close();
       return {
         browserVersion: version,
+        additionalViewerPixels,
         extensionId: extId,
         devtoolsErrors: dtErrors,
         popupErrors,
