@@ -1,6 +1,6 @@
 import type { ShaderStage } from "../../types/shader";
 import { inspectBinaryDetails } from "../assets/binary-inspection";
-import { blobSource, streamChunks } from "../assets/binary-source";
+import { blobSource, readStream, streamChunks } from "../assets/binary-source";
 import { assertMediaStructure, isMediaFile } from "../assets/media";
 import {
   type DependencyResolutionRequest,
@@ -68,6 +68,27 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
   const controller = new AbortController();
   active = { id, session, controller };
   try {
+    if ("operation" in job && job.operation === "archive.stream") {
+      if (
+        !("output" in job) ||
+        !(job.output instanceof WritableStream) ||
+        !("entries" in job) ||
+        !(job.entries instanceof ReadableStream)
+      ) {
+        send({ id, session, kind: "error", code: "invalid" });
+        return;
+      }
+      await writeArchive(
+        readStream<ArchiveEntry>(job.entries, controller.signal),
+        job.output,
+        controller.signal,
+        (completed, total) =>
+          send({ id, session, kind: "progress", completed, total }),
+        true,
+      );
+      send({ id, session, kind: "result", result: true });
+      return;
+    }
     if ("operation" in job && job.operation === "archive.write") {
       if (
         !("output" in job) ||

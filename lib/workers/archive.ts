@@ -1,3 +1,4 @@
+import { MAX_BATCH_FILES, MAX_FILE_ARCHIVE_BYTES } from "../assets/zip";
 import { blobChunks } from "../wasm/iso";
 import { loadCore } from "../wasm/loader";
 import type { ArchiveEntry } from "./protocol";
@@ -5,10 +6,11 @@ import type { ArchiveEntry } from "./protocol";
 export const MAX_ARCHIVE_OUTPUT = 25 * 1024 * 1024 + 128 * 1024;
 
 export async function writeArchive(
-  entries: ArchiveEntry[],
+  entries: ArchiveEntry[] | AsyncIterable<ArchiveEntry>,
   target: WritableStream<Uint8Array>,
   signal: AbortSignal,
   progress: (bytes: number, total: number) => void,
+  fileBacked = false,
 ) {
   const writer = target.getWriter();
   const cancelled = () => {
@@ -17,22 +19,37 @@ export async function writeArchive(
   signal.addEventListener("abort", cancelled, { once: true });
   try {
     const core = await loadCore();
-    const archive = new core.ZipArchive();
+    const archive = new core.ZipArchive(fileBacked);
     try {
       let bytes = 0;
       let processed = 0;
       let lastReport = -Infinity;
-      const total = entries.reduce((sum, { blob }) => sum + blob.size, 0);
+      const total = Array.isArray(entries)
+        ? entries.reduce((sum, { blob }) => sum + blob.size, 0)
+        : MAX_FILE_ARCHIVE_BYTES;
+      const outputLimit = fileBacked
+        ? MAX_FILE_ARCHIVE_BYTES + 2 * 1024 * 1024
+        : MAX_ARCHIVE_OUTPUT;
+      let count = 0;
       async function write(chunk: Uint8Array) {
         signal.throwIfAborted();
         bytes += chunk.length;
-        if (bytes > MAX_ARCHIVE_OUTPUT) throw new RangeError("archive output");
+        if (bytes > outputLimit) throw new RangeError("archive output");
         await writer.write(chunk);
       }
-      for (const { name, blob } of entries) {
+      for await (const entry of entries) {
+        if (
+          ++count > MAX_BATCH_FILES ||
+          !entry ||
+          typeof entry.name !== "string" ||
+          !(entry.blob instanceof Blob) ||
+          entry.blob.size > total - processed
+        )
+          throw new RangeError("archive input");
+        const { name, blob } = entry;
         const deflate =
           blob.size > 0 &&
-          blob.size <= 256 * 1024 &&
+          blob.size <= (fileBacked ? 32 * 1024 * 1024 : 256 * 1024) &&
           /\.(svg|css|json|txt|glsl|wgsl)$/i.test(name);
         await write(archive.begin(name, blob.size, deflate));
         for await (const chunk of blobChunks(blob, signal)) {

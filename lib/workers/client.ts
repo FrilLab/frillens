@@ -108,7 +108,8 @@ export class AssetWorker {
                 ),
               );
             },
-            job.operation === "media.stream"
+            job.operation === "media.stream" ||
+              job.operation === "archive.stream"
               ? 120_000
               : job.operation === "archive.write"
                 ? 30_000
@@ -219,6 +220,11 @@ export class AssetWorker {
       const request = this.current?.request;
       if (request?.job.operation === "media.stream") {
         this.worker.postMessage(request, [request.job.stream]);
+      } else if (request?.job.operation === "archive.stream") {
+        this.worker.postMessage(request, [
+          request.job.entries,
+          request.job.output,
+        ]);
       } else if (request?.job.operation === "archive.write") {
         this.worker.postMessage(request, [request.job.output]);
       } else {
@@ -241,7 +247,9 @@ export const assetWorker = {
     progress?: Pending["progress"],
   ): Promise<JobResult<T>> {
     const lane =
-      job.operation === "media.stream" || job.operation === "archive.write"
+      job.operation === "media.stream" ||
+      job.operation === "archive.write" ||
+      job.operation === "archive.stream"
         ? bulk
         : interactive;
     return lane.run(job, signal, progress);

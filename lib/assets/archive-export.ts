@@ -1,6 +1,11 @@
 import { assetWorker } from "../workers/client";
 import type { ArchiveEntry } from "../workers/protocol";
 import {
+  chooseFileDestination,
+  supportsFileDestination,
+  withFileDestination,
+} from "./file-destination";
+import {
   createAssetZip,
   MAX_BATCH_BYTES,
   MAX_BATCH_FILES,
@@ -66,50 +71,54 @@ export async function buildZipPart(
   return new Blob(chunks, { type: "application/zip" });
 }
 
-export async function chooseArchiveDestination() {
-  const picker = (
-    window as Window & {
-      showSaveFilePicker?: (options: {
-        suggestedName: string;
-        types: { accept: Record<string, string[]> }[];
-      }) => Promise<FileSystemFileHandle>;
-    }
-  ).showSaveFilePicker;
-  if (!picker || typeof Worker === "undefined") return null;
-  try {
-    return await picker.call(window, {
-      suggestedName: "frillens-assets.zip",
-      types: [{ accept: { "application/zip": [".zip"] } }],
-    });
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "SecurityError")
-      return null;
-    throw error;
-  }
+export function chooseArchiveDestination() {
+  return supportsFileDestination()
+    ? chooseFileDestination("frillens-assets.zip", {
+        "application/zip": [".zip"],
+      })
+    : null;
 }
 
 export async function saveArchiveToFile(
-  entries: ArchiveEntry[],
+  entries: AsyncIterable<ArchiveEntry>,
   destination: FileSystemFileHandle,
   signal: AbortSignal,
 ) {
-  signal.throwIfAborted();
-  const file = await destination.createWritable();
-  try {
-    await writeAssetArchive(
-      entries,
-      new WritableStream({
-        write(chunk) {
+  const names = new Set<string>();
+  const source = entries[Symbol.asyncIterator]();
+  await withFileDestination(destination, signal, async (write) => {
+    const stream = new ReadableStream<ArchiveEntry>(
+      {
+        async pull(controller) {
           signal.throwIfAborted();
-          return file.write(chunk as Uint8Array<ArrayBuffer>);
+          const entry = await source.next();
+          if (entry.done) controller.close();
+          else
+            controller.enqueue({
+              name: safeZipName(entry.value.name, names),
+              blob: entry.value.blob,
+            });
         },
-      }),
-      signal,
+        async cancel() {
+          await source.return?.();
+        },
+      },
+      { highWaterMark: 0 },
     );
-    signal.throwIfAborted();
-    await file.close();
-  } catch (error) {
-    await file.abort().catch(() => {});
-    throw error;
-  }
+    try {
+      const value = await assetWorker.run(
+        {
+          operation: "archive.stream",
+          entries: stream,
+          output: new WritableStream({
+            write: (chunk) => write(chunk as Uint8Array<ArrayBuffer>),
+          }),
+        },
+        signal,
+      );
+      return { value, commit: value };
+    } finally {
+      await source.return?.();
+    }
+  });
 }

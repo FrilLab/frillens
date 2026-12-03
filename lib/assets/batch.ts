@@ -9,7 +9,11 @@ import {
   SvgStageError,
   type SvgStatus,
 } from "./svg/types";
-import { MAX_BATCH_BYTES, MAX_BATCH_FILES } from "./zip";
+import {
+  MAX_BATCH_BYTES,
+  MAX_BATCH_FILES,
+  MAX_FILE_ARCHIVE_BYTES,
+} from "./zip";
 
 export interface BatchFailure {
   name: string;
@@ -141,6 +145,7 @@ async function reviewAsset(
   inspectSvg?: InspectSvg,
   canDownloadOriginal?: CanDownloadOriginal,
   prepare = prepareAssetExport,
+  archiveLimit = MAX_BATCH_BYTES,
 ): Promise<ReviewedAsset | null> {
   if (!active()) return null;
   try {
@@ -160,7 +165,7 @@ async function reviewAsset(
         name = `${sanitizeLeafFilename(asset.name).slice(0, 85)}.txt`;
       }
     }
-    if (blob.size > MAX_BATCH_BYTES) {
+    if (blob.size > archiveLimit) {
       return {
         asset,
         trust: "unverified",
@@ -205,6 +210,7 @@ export async function reviewBatch(
   canDownloadOriginal?: CanDownloadOriginal,
   prepare = prepareAssetExport,
   progress?: Progress,
+  archiveLimit = MAX_BATCH_BYTES,
 ): Promise<ReviewedAsset[] | null> {
   const reviewed: ReviewedAsset[] = [];
   for (const asset of selected) {
@@ -215,6 +221,7 @@ export async function reviewBatch(
       inspectSvg,
       canDownloadOriginal,
       prepare,
+      archiveLimit,
     );
     if (!item || !active()) return null;
     const { entry: _entry, ...summary } = item;
@@ -233,7 +240,9 @@ export interface BatchExportOptions {
   canDownloadOriginal?: CanDownloadOriginal | undefined;
   downloadOriginal?: ((asset: Asset) => Promise<number>) | undefined;
   savePart: (zip: Blob, part: number, ids: number[]) => Promise<void>;
-  saveStream?: ((entries: ArchiveEntry[]) => Promise<void>) | undefined;
+  saveStream?:
+    | ((entries: AsyncIterable<ArchiveEntry>) => Promise<void>)
+    | undefined;
   signal?: AbortSignal | undefined;
   onAccepted: (ids: number[]) => void;
   progress?: Progress;
@@ -268,12 +277,71 @@ export async function exportReviewedBatch({
   let parts = 0;
   let requested = 0;
 
+  // A file-backed single archive consumes each freshly validated input once.
+  if (
+    saveStream &&
+    chosen.every((item) => item.trust === "verified" && !item.native)
+  ) {
+    let total = 0;
+    async function* source() {
+      for (const [index, item] of chosen.entries()) {
+        if (!active()) throw new Error("cancelled");
+        const actual = await reviewAsset(
+          item.asset,
+          read,
+          active,
+          inspectSvg,
+          canDownloadOriginal,
+          prepare,
+          MAX_FILE_ARCHIVE_BYTES,
+        );
+        if (!actual || !active()) throw new Error("cancelled");
+        if (
+          !item.failure &&
+          actual.entry &&
+          actual.trust === "verified" &&
+          pending.length < MAX_BATCH_FILES &&
+          actual.entry.blob.size <= MAX_FILE_ARCHIVE_BYTES - total
+        ) {
+          total += actual.entry.blob.size;
+          pending.push(item.asset);
+          yield actual.entry;
+        } else {
+          failures.push(
+            item.failure ??
+              actual.failure ?? {
+                name: item.asset.name,
+                reason: "archive_limit_or_verification_changed",
+              },
+          );
+        }
+        progress?.(index + 1, chosen.length);
+      }
+    }
+    try {
+      await saveStream(source());
+      if (!active()) return null;
+      const ids = pending.map((asset) => asset.id);
+      onAccepted(ids);
+      return { accepted: ids, failures, parts: 1, requested };
+    } catch {
+      if (!active()) return null;
+      failures.push(
+        ...pending.map((asset) => ({
+          name: asset.name,
+          reason: "download_failed",
+        })),
+      );
+      if (!failures.length) throw new Error("archive output unavailable");
+      return { accepted, failures, parts, requested };
+    }
+  }
+
   async function flush() {
     if (!entries.length || !active()) return;
     const ids = pending.map((asset) => asset.id);
     try {
-      if (saveStream && parts === 0) await saveStream(entries);
-      else {
+      {
         const zip = await buildZipPart(entries, signal);
         if (!active()) return;
         await savePart(zip, parts + 1, ids);

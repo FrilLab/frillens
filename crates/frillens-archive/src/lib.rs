@@ -1,12 +1,16 @@
 #![forbid(unsafe_code)]
 
+use miniz_oxide::deflate::core::{
+    CompressorOxide, TDEFLFlush, TDEFLStatus, compress_to_output, create_comp_flags_from_zip_params,
+};
 use std::collections::BTreeSet;
 
 const MAX_ENTRIES: usize = 200;
 const MAX_INPUT: u32 = 25 * 1024 * 1024;
-const MAX_OUTPUT: u32 = MAX_INPUT + 128 * 1024;
+pub const FILE_INPUT: u32 = 256 * 1024 * 1024;
+const FILE_OVERHEAD: u32 = 2 * 1024 * 1024;
 const MAX_CHUNK: usize = 1024 * 1024;
-pub const MAX_DEFLATE_BYTES: u32 = 256 * 1024;
+pub const MAX_DEFLATE_BYTES: u32 = 32 * 1024 * 1024;
 const FILE_FLAGS: u16 = (1 << 3) | (1 << 11); // data descriptor, UTF-8
 
 #[derive(Debug, PartialEq, Eq)]
@@ -25,15 +29,24 @@ struct Entry {
     encoded: u32,
     method: u16,
     crc: crc32fast::Hasher,
+    compressor: Option<Box<CompressorOxide>>,
 }
 
-#[derive(Default)]
 pub struct Archive {
     names: BTreeSet<String>,
     current: Option<Entry>,
     directory: Vec<u8>,
     input: u32,
     output: u32,
+    input_limit: u32,
+    output_limit: u32,
+    failed: bool,
+}
+
+impl Default for Archive {
+    fn default() -> Self {
+        Self::new(false)
+    }
 }
 
 fn short(bytes: &mut Vec<u8>, value: u16) {
@@ -66,17 +79,36 @@ fn normalized_name(name: &str) -> Option<String> {
 }
 
 impl Archive {
+    pub fn new(file_backed: bool) -> Self {
+        let input_limit = if file_backed { FILE_INPUT } else { MAX_INPUT };
+        let overhead = if file_backed {
+            FILE_OVERHEAD
+        } else {
+            128 * 1024
+        };
+        Self {
+            names: BTreeSet::new(),
+            current: None,
+            directory: Vec::new(),
+            input: 0,
+            output: 0,
+            input_limit,
+            output_limit: input_limit + overhead,
+            failed: false,
+        }
+    }
+
     fn reserve_output(&mut self, len: u32) -> Result<(), ArchiveError> {
         self.output = self
             .output
             .checked_add(len)
-            .filter(|size| *size <= MAX_OUTPUT)
+            .filter(|size| *size <= self.output_limit)
             .ok_or(ArchiveError::Limit)?;
         Ok(())
     }
 
     pub fn begin(&mut self, name: &str, size: u32, deflate: bool) -> Result<Vec<u8>, ArchiveError> {
-        if self.current.is_some() {
+        if self.current.is_some() || self.failed {
             return Err(ArchiveError::State);
         }
         let lower = normalized_name(name).ok_or(ArchiveError::Filename)?;
@@ -89,7 +121,7 @@ impl Archive {
         let input = self
             .input
             .checked_add(size)
-            .filter(|size| *size <= MAX_INPUT)
+            .filter(|size| *size <= self.input_limit)
             .ok_or(ArchiveError::Limit)?;
         let offset = self.output;
         let method = if deflate { 8 } else { 0 };
@@ -115,6 +147,11 @@ impl Archive {
             encoded: 0,
             method,
             crc: crc32fast::Hasher::new(),
+            compressor: deflate.then(|| {
+                Box::new(CompressorOxide::new(create_comp_flags_from_zip_params(
+                    3, 0, 0,
+                )))
+            }),
         });
         Ok(header)
     }
@@ -122,27 +159,48 @@ impl Archive {
     // Stored input is emitted directly by the caller. Returning no bytes here
     // avoids a second WASM boundary copy for already-compressed media.
     pub fn append(&mut self, input: &[u8]) -> Result<Vec<u8>, ArchiveError> {
-        let entry = self.current.as_ref().ok_or(ArchiveError::State)?;
+        if self.failed {
+            return Err(ArchiveError::State);
+        }
+        let entry = self.current.as_mut().ok_or(ArchiveError::State)?;
         if input.len() > MAX_CHUNK {
             return Err(ArchiveError::Limit);
         }
         let length = input.len() as u32;
-        if length > entry.remaining
-            || (entry.method == 8 && (length != entry.size || length != entry.remaining))
-        {
+        if length == 0 || length > entry.remaining {
             return Err(ArchiveError::Length);
         }
-        let compressed = if entry.method == 8 {
-            miniz_oxide::deflate::compress_to_vec(input, 3)
-        } else {
-            Vec::new()
-        };
-        let output = if entry.method == 8 {
-            compressed.len() as u32
-        } else {
-            length
-        };
-        self.reserve_output(output)?;
+        let mut compressed = Vec::new();
+        let mut output = length;
+        if let Some(compressor) = entry.compressor.as_mut() {
+            let last = entry.remaining == length;
+            let flush = if last {
+                TDEFLFlush::Finish
+            } else {
+                TDEFLFlush::None
+            };
+            let (status, consumed) = compress_to_output(compressor, input, flush, |chunk| {
+                if compressed.len() + chunk.len() > MAX_CHUNK + 128 * 1024 {
+                    return false;
+                }
+                compressed.extend_from_slice(chunk);
+                true
+            });
+            let expected = if last {
+                TDEFLStatus::Done
+            } else {
+                TDEFLStatus::Okay
+            };
+            if consumed != input.len() || status != expected {
+                self.failed = true;
+                return Err(ArchiveError::State);
+            }
+            output = compressed.len() as u32;
+        }
+        if let Err(error) = self.reserve_output(output) {
+            self.failed = true;
+            return Err(error);
+        }
         let entry = self.current.as_mut().ok_or(ArchiveError::State)?;
         entry.remaining -= length;
         entry.encoded += output;
@@ -151,6 +209,9 @@ impl Archive {
     }
 
     pub fn end(&mut self) -> Result<Vec<u8>, ArchiveError> {
+        if self.failed {
+            return Err(ArchiveError::State);
+        }
         let entry = self.current.as_ref().ok_or(ArchiveError::State)?;
         if entry.remaining != 0 {
             return Err(ArchiveError::Length);
@@ -183,7 +244,7 @@ impl Archive {
     }
 
     pub fn finish(mut self) -> Result<Vec<u8>, ArchiveError> {
-        if self.current.is_some() || self.names.is_empty() {
+        if self.failed || self.current.is_some() || self.names.is_empty() {
             return Err(ArchiveError::State);
         }
         let offset = self.output;
@@ -237,6 +298,30 @@ mod tests {
         let end = archive.end().unwrap();
         assert_eq!(&end[4..8], &0xcbf43926u32.to_le_bytes());
         assert_eq!(archive.finish().unwrap().len(), 73);
+    }
+
+    #[test]
+    fn file_archive_accepts_a_large_entry_and_deflates_many_chunks() {
+        let mut large = Archive::new(true);
+        let mut bounded = Archive::default();
+        let bytes = vec![b'x'; 1024 * 1024];
+        let length = 27 * bytes.len() as u32;
+        assert_eq!(
+            bounded.begin("large.txt", length, true),
+            Err(ArchiveError::Limit)
+        );
+        large.begin("large.txt", length, true).unwrap();
+        let mut output = Vec::new();
+        for _ in 0..27 {
+            output.extend(large.append(&bytes).unwrap());
+        }
+        large.end().unwrap();
+        large.finish().unwrap();
+        assert!(output.len() < 128 * 1024);
+        let unpacked =
+            miniz_oxide::inflate::decompress_to_vec_with_limit(&output, length as usize).unwrap();
+        assert_eq!(unpacked.len(), length as usize);
+        assert!(unpacked.iter().all(|byte| *byte == b'x'));
     }
 
     #[test]

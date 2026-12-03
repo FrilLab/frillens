@@ -40,6 +40,11 @@ export type Job =
       entries: ArchiveEntry[];
       output: WritableStream<Uint8Array>;
     }
+  | {
+      operation: "archive.stream";
+      entries: ReadableStream<ArchiveEntry>;
+      output: WritableStream<Uint8Array>;
+    }
   | { operation: "media.inspect"; blob: Blob }
   | { operation: "media.validate"; blob: Blob; format: MediaFormat }
   | {
@@ -89,7 +94,11 @@ export function hasJobId(
 }
 
 export function matchesResult(job: Job, value: unknown): boolean {
-  if (job.operation === "media.validate" || job.operation === "archive.write")
+  if (
+    job.operation === "media.validate" ||
+    job.operation === "archive.write" ||
+    job.operation === "archive.stream"
+  )
     return value === true;
   if (typeof value !== "object" || value === null) return false;
   switch (job.operation) {

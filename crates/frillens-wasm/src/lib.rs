@@ -51,15 +51,15 @@ pub struct ZipArchive(Option<Archive>);
 
 impl Default for ZipArchive {
     fn default() -> Self {
-        Self::new()
+        Self::new(false)
     }
 }
 
 #[wasm_bindgen]
 impl ZipArchive {
     #[wasm_bindgen(constructor)]
-    pub fn new() -> Self {
-        Self(Some(Archive::default()))
+    pub fn new(file_backed: bool) -> Self {
+        Self(Some(Archive::new(file_backed)))
     }
 
     pub fn begin(&mut self, name: &str, size: u32, deflate: bool) -> Result<Vec<u8>, JsValue> {

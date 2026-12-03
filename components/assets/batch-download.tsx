@@ -20,7 +20,11 @@ import {
   type PreviewBackground,
 } from "../../lib/assets/preview-background";
 import type { SvgPipelineResult } from "../../lib/assets/svg/types";
-import { MAX_BATCH_BYTES, MAX_BATCH_FILES } from "../../lib/assets/zip";
+import {
+  MAX_BATCH_BYTES,
+  MAX_BATCH_FILES,
+  MAX_FILE_ARCHIVE_BYTES,
+} from "../../lib/assets/zip";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
 import type { Asset } from "../../types/asset";
 import { Button } from "../ui/button";
@@ -247,7 +251,7 @@ export function BatchDownload({
     setFailures([]);
     try {
       // Keep the native picker inside the initiating gesture and use it only
-      // when the selected verified payloads are expected to fit one part.
+      // when the selected verified payloads fit the file-backed size budget.
       const usePicker =
         fileDestination &&
         selected.length <= MAX_BATCH_FILES &&
@@ -255,7 +259,7 @@ export function BatchDownload({
           (asset) => assetTrust(asset) === "verified" && asset.size !== null,
         ) &&
         selected.reduce((sum, asset) => sum + (asset.size ?? 0), 0) <=
-          MAX_BATCH_BYTES;
+          MAX_FILE_ARCHIVE_BYTES;
       const destination = usePicker ? await chooseArchiveDestination() : null;
       if (current !== revision.current) return;
       const items = await reviewBatch(
@@ -267,6 +271,7 @@ export function BatchDownload({
         undefined,
         (done, total) =>
           setStatus(msg("batchVerifyProgress", [String(done), String(total)])),
+        destination ? MAX_FILE_ARCHIVE_BYTES : MAX_BATCH_BYTES,
       );
       if (!items || current !== revision.current) return;
       if (items.some((item) => item.trust !== "verified")) {

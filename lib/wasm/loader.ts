@@ -10,7 +10,9 @@ interface CoreBindings {
     finished: () => boolean;
     free: () => void;
   };
-  ZipArchive: new () => {
+  ZipArchive: new (
+    fileBacked: boolean,
+  ) => {
     begin: (name: string, size: number, deflate: boolean) => Uint8Array;
     append: (chunk: Uint8Array) => Uint8Array;
     end: () => Uint8Array;
