@@ -6,7 +6,11 @@ import {
   displayAssetSize,
   formatAssetBytes,
 } from "../../lib/assets/metadata";
-import { openLensTab, openOriginalTab, originalTabUrl } from "../../lib/assets/quick-actions";
+import {
+  openLensTab,
+  openOriginalTab,
+  originalTabUrl,
+} from "../../lib/assets/quick-actions";
 import { httpUrl } from "../../lib/runtime/resource-bridge";
 import type { Asset } from "../../types/asset";
 import { Button } from "../ui/button";

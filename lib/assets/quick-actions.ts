@@ -17,7 +17,9 @@ export function supportsImageActions(asset: Asset): boolean {
 }
 
 export function originalTabUrl(asset: Asset, source: unknown): string | null {
-  return assetTrust(asset) === "unsafe" ? null : (httpUrl(source)?.href ?? null);
+  return assetTrust(asset) === "unsafe"
+    ? null
+    : (httpUrl(source)?.href ?? null);
 }
 
 export function openOriginalTab(asset: Asset, source: unknown) {
@@ -73,8 +75,13 @@ export async function prepareClipboardImage(
     image.src = url;
     await image.decode();
     signal.throwIfAborted();
-    const scale = Math.min(1, 2048 / image.naturalWidth, 2048 / image.naturalHeight);
-    if (!Number.isFinite(scale) || scale <= 0) throw new Error("invalid dimensions");
+    const scale = Math.min(
+      1,
+      2048 / image.naturalWidth,
+      2048 / image.naturalHeight,
+    );
+    if (!Number.isFinite(scale) || scale <= 0)
+      throw new Error("invalid dimensions");
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));

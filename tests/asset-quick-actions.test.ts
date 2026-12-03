@@ -45,7 +45,9 @@ describe("thumbnail actions", () => {
   });
 
   it("never falls back to native download after a security or size rejection", () => {
-    expect(allowQuickNativeFallback(asset, new Error("unavailable"))).toBe(true);
+    expect(allowQuickNativeFallback(asset, new Error("unavailable"))).toBe(
+      true,
+    );
     expect(
       allowQuickNativeFallback(
         asset,

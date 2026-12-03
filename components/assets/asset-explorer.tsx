@@ -571,7 +571,9 @@ export function AssetExplorer() {
                     </button>
                     <AssetCardActions
                       asset={asset}
-                      source={session.current?.sourceDetails(asset)?.url ?? null}
+                      source={
+                        session.current?.sourceDetails(asset)?.url ?? null
+                      }
                       read={readAsset}
                       inspectSvg={inspectSvg}
                       canDownloadOriginal={(item) =>

@@ -1,4 +1,10 @@
-import { Copy, Download, ExternalLink, LoaderCircle, Search } from "lucide-react";
+import {
+  Copy,
+  Download,
+  ExternalLink,
+  LoaderCircle,
+  Search,
+} from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { prepareAssetExport } from "../../lib/assets/export";
 import { waitForDownloadCompletion } from "../../lib/assets/native-download";
@@ -45,7 +51,10 @@ export function AssetCardActions({
   if (!supportsImageActions(asset)) return null;
   const readable = canReadAsset(asset);
 
-  async function run(action: (signal: AbortSignal) => Promise<void>, success?: string) {
+  async function run(
+    action: (signal: AbortSignal) => Promise<void>,
+    success?: string,
+  ) {
     if (lock.current) {
       setStatus("quickActionBusy");
       return;
@@ -71,7 +80,11 @@ export function AssetCardActions({
     void run(async (signal) => {
       // Supply the pending Blob immediately to retain the click gesture.
       const png = prepareClipboardImage(asset, read, inspectSvg, signal);
-      await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+      // Handle rejection even if the clipboard API rejects before consuming it.
+      void png.catch(() => {});
+      await navigator.clipboard.write([
+        new ClipboardItem({ "image/png": png }),
+      ]);
     }, "quickImageCopied");
   }
 
@@ -82,7 +95,10 @@ export function AssetCardActions({
         prepared = await prepareAssetExport(asset, read, inspectSvg);
       } catch (error) {
         signal.throwIfAborted();
-        if (!allowQuickNativeFallback(asset, error) || !canDownloadOriginal(asset)) {
+        if (
+          !allowQuickNativeFallback(asset, error) ||
+          !canDownloadOriginal(asset)
+        ) {
           throw error;
         }
         if (!window.confirm(msg("trustNativeConfirm"))) return;
@@ -95,7 +111,8 @@ export function AssetCardActions({
       if (
         prepared.mode === "sanitized" &&
         !window.confirm(msg("quickSanitizedConfirm"))
-      ) return;
+      )
+        return;
       const url = URL.createObjectURL(prepared.blob);
       try {
         const id = await chrome.downloads.download({
@@ -161,7 +178,11 @@ export function AssetCardActions({
           onClick={download}
         >
           {busy ? (
-            <LoaderCircle size={13} className="animate-spin" aria-hidden="true" />
+            <LoaderCircle
+              size={13}
+              className="animate-spin"
+              aria-hidden="true"
+            />
           ) : (
             <Download size={13} aria-hidden="true" />
           )}
