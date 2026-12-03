@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { startFixtureServers } from "./asset-fixture.mjs";
@@ -144,7 +145,11 @@ async function verifyDirectBrowserFixtures(browser, primaryOrigin, manifest) {
 }
 
 async function verifyExtensionRuntime(primaryOrigin, manifest) {
-  const userDataDir = `/tmp/frillens-e2e-${Date.now()}`;
+  const userDataDir = mkdtempSync(resolve(tmpdir(), "frillens-e2e-"));
+  mkdirSync(resolve(userDataDir, "Default"));
+  writeFileSync(resolve(userDataDir, "Default/Preferences"), JSON.stringify({
+    devtools: { preferences: { currentDockState: JSON.stringify("undocked") } },
+  }));
   const context = await chromium.launchPersistentContext(userDataDir, {
     headless: false,
     acceptDownloads: true,
@@ -166,27 +171,51 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
     await page.waitForLoadState("networkidle");
     await page.waitForTimeout(1000);
 
+    // Chromium exposes the native DevTools frontend as an "other" CDP target on Linux.
+    process.env.PW_CHROMIUM_ATTACH_TO_OTHER = "1";
     const cdp = await chromium.connectOverCDP("http://127.0.0.1:9241");
     try {
       const cdpCtx = cdp.contexts()[0];
-      const dtPage = cdpCtx.pages().find((p) => p.url().startsWith("devtools://"));
-      assert.ok(dtPage, "DevTools window did not open");
+      const isDevTools = (candidate) => candidate.url().startsWith("devtools://");
+      let dtPage = cdpCtx.pages().find(isDevTools);
+      if (!dtPage) {
+        const inspectedSession = await context.newCDPSession(page);
+        const browserSession = await cdp.newBrowserCDPSession();
+        try {
+          const { targetInfo } = await inspectedSession.send("Target.getTargetInfo");
+          await browserSession.send("Target.openDevTools", { targetId: targetInfo.targetId });
+          dtPage = cdpCtx.pages().find(isDevTools) ?? await cdpCtx.waitForEvent("page", {
+            predicate: isDevTools, timeout: 10000,
+          });
+        } finally {
+          await inspectedSession.detach();
+          await browserSession.detach();
+        }
+      }
       const dtErrors = [];
       dtPage.on("pageerror", (err) => dtErrors.push(err.message));
 
-      const panelInfo = await dtPage.evaluate(async () => {
+      await dtPage.waitForFunction(async () => {
+        try {
+          const common = await import("./core/common/common.js");
+          common.Settings.Settings.instance();
+          const legacy = await import("./ui/legacy/legacy.js");
+          return legacy.InspectorView.InspectorView.instance().tabbedPane.tabIds()
+            .some((id) => id.includes("FrilLens"));
+        } catch {
+          return false;
+        }
+      }, null, { polling: 100, timeout: 15000 });
+      await dtPage.evaluate(async () => {
         const legacy = await import("./ui/legacy/legacy.js");
-        const iv = legacy.InspectorView.InspectorView.instance();
-        const panels = iv.tabbedPane.tabIds();
-        const fril = panels.find((id) => id.includes("FrilLens"));
-        if (fril) await iv.showPanel(fril);
-        return { panels, fril };
+        const view = legacy.InspectorView.InspectorView.instance();
+        const id = view.tabbedPane.tabIds().find((item) => item.includes("FrilLens"));
+        if (id) await view.showPanel(id);
       });
-      assert.ok(panelInfo.fril, "FrilLens panel missing from DevTools");
-      await dtPage.waitForTimeout(800);
-
-      const panelFrame = dtPage.frames().find((f) => f.url().endsWith("/panel.html"));
-      assert.ok(panelFrame, "panel.html iframe did not load");
+      const isFrilLens = (frame) => frame.url().endsWith("/panel.html");
+      const panelFrame = dtPage.frames().find(isFrilLens) ?? await dtPage.waitForEvent(
+        "framenavigated", { predicate: isFrilLens, timeout: 10000 },
+      );
       const extId = new URL(panelFrame.url()).host;
 
       // Reload page with DevTools open to capture HAR entries
@@ -631,6 +660,7 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
     }
   } finally {
     await context.close();
+    rmSync(userDataDir, { recursive: true, force: true });
   }
 }
 
