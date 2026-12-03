@@ -1,4 +1,5 @@
 import type { AssetClassification } from "../../types/asset";
+import { classifyExtendedMime } from "./extended-formats";
 
 export function classifyAssetMimeType(
   contentType: string,
@@ -65,6 +66,6 @@ export function classifyAssetMimeType(
     case "model/gltf+json":
       return { format: "gltf", category: "model" };
     default:
-      return null;
+      return classifyExtendedMime(contentType);
   }
 }
