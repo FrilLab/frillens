@@ -72,20 +72,28 @@ export async function observedMediaChunk(
         ?.split(";")[0]
         ?.trim()
         .toLowerCase();
+      const canonical =
+        mime === "audio/mp3"
+          ? "audio/mpeg"
+          : mime === "audio/x-wav" || mime === "audio/wave"
+            ? "audio/wav"
+            : mime === "audio/x-m4a"
+              ? "audio/mp4"
+              : mime;
       if (expectedMime === null) {
         if (
           parsed.protocol !== "blob:" ||
-          !mime ||
+          !canonical ||
           ![
             "video/mp4",
             "video/quicktime",
             "audio/mp4",
             "audio/wav",
             "audio/mpeg",
-          ].includes(mime)
+          ].includes(canonical)
         )
           return reject("unavailable");
-      } else if (mime !== expectedMime) return reject("mime");
+      } else if (canonical !== expectedMime) return reject("mime");
       const declared = response.headers.get("content-length");
       const encoding = response.headers.get("content-encoding");
       const size =
