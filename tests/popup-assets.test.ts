@@ -194,6 +194,44 @@ describe("Quick Mode popup session", () => {
     session.dispose();
   });
 
+  it("reuses explicitly read DOM SVG bytes for thumbnails without fetching them again", async () => {
+    let current: PopupInspectionState | undefined;
+    const url = "https://example.test/assets/gold.svg";
+    executeMock.mockResolvedValueOnce([
+      { result: { urls: [{ url, source: "dom" }], svgs: [] } },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    await session.inspect();
+    const asset = current?.assets[0];
+    if (!asset) throw new Error("missing asset");
+
+    expect(session.previewSource(asset)).toBe(url);
+    expect(session.hasCachedSvg(asset)).toBe(false);
+    await expect(session.readThumbnail(asset)).rejects.toThrow("unavailable");
+    expect(executeMock).toHaveBeenCalledTimes(1);
+
+    executeMock.mockResolvedValueOnce([
+      {
+        result: {
+          mime: "image/svg+xml",
+          body: Buffer.from(SVG).toString("base64"),
+        },
+      },
+    ]);
+    const blob = await session.read(asset);
+    expect(session.hasCachedSvg(asset)).toBe(true);
+    expect(current?.assets[0]?.size).toBe(blob.size);
+    expect(await session.readThumbnail(asset)).toBe(blob);
+    expect(executeMock).toHaveBeenCalledTimes(2);
+
+    session.clear();
+    expect(session.hasCachedSvg(asset)).toBe(false);
+    await expect(session.readThumbnail(asset)).rejects.toThrow("unavailable");
+    session.dispose();
+  });
+
   it("allows external candidates only after opt-in", async () => {
     let current: PopupInspectionState | undefined;
     executeMock.mockResolvedValueOnce([

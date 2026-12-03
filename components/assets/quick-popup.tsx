@@ -331,12 +331,9 @@ export function QuickAssetExplorer({
 
   const readThumbnail = useCallback(
     (asset: Asset) =>
-      asset.sources.includes("dom") || asset.sources.includes("background")
-        ? asset.sources.includes("data") || asset.sources.includes("blob")
-          ? readAsset(asset)
-          : Promise.reject(new Error("unavailable"))
-        : readAsset(asset),
-    [readAsset],
+      session.current?.readThumbnail(asset) ??
+      Promise.reject(new Error("unavailable")),
+    [],
   );
 
   const reportDimensions = useCallback(
@@ -844,6 +841,9 @@ export function QuickAssetExplorer({
                         <QuickAssetThumbnail
                           asset={asset}
                           read={readThumbnail}
+                          preferValidated={
+                            session.current?.hasCachedSvg(asset) ?? false
+                          }
                           onDimensions={reportDimensions}
                           source={
                             enabled
