@@ -515,7 +515,7 @@ export function collectDocumentAssets(
   scanRoot(root, document, 0);
   // Resource Timing provides URL metadata only. "img" is the only initiator
   // that proves image usage without guessing from arbitrary fetch requests.
-  const resourceEntries = performance.getEntriesByType("resource").slice(-200);
+  const resourceEntries = performance.getEntriesByType("resource").slice(-1000);
   for (const entry of resourceEntries) {
     if ((entry as PerformanceResourceTiming).initiatorType === "img") {
       add(entry.name, "dom", document.baseURI);
@@ -524,9 +524,13 @@ export function collectDocumentAssets(
 
   if (includeObservedHistory) {
     const scope = globalThis as typeof globalThis & {
-      __frillensQuickObservationV1?: { urls: Set<string> };
+      __frillensQuickObservationV1?: {
+        urls: Set<string>;
+        sizes?: Map<string, number>;
+      };
     };
-    const observed = scope.__frillensQuickObservationV1?.urls;
+    const observation = scope.__frillensQuickObservationV1;
+    const observed = observation?.urls;
     if (observed instanceof Set) {
       for (const url of observed) {
         if (urls.length >= 200) {
@@ -534,6 +538,14 @@ export function collectDocumentAssets(
           break;
         }
         if (typeof url === "string") add(url, "dom", document.baseURI);
+      }
+    }
+    if (observation?.sizes instanceof Map) {
+      for (const item of urls) {
+        const size = observation.sizes.get(item.url);
+        if (typeof size === "number" && Number.isSafeInteger(size) && size > 0) {
+          item.observedSize = size;
+        }
       }
     }
   }

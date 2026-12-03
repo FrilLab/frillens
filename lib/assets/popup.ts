@@ -4,7 +4,7 @@ import {
   hostPermissionPattern,
   httpUrl,
   parseResourceBody,
-  parseResourceList,
+  parseResourceMetadataList,
   requestRecordedResource,
 } from "../runtime/resource-bridge";
 import {
@@ -276,7 +276,7 @@ export function createPopupSession(
           : null;
       const bridge =
         external && timeOrigin !== null ? { tabId, origin, timeOrigin } : null;
-      const recordedUrls = new Set<string>();
+      const recordedUrls = new Map<string, number | undefined>();
       if (bridge) {
         try {
           const list = await executeScriptWithTimeout(
@@ -284,12 +284,14 @@ export function createPopupSession(
             10000,
             op.signal,
           );
-          for (const url of parseResourceList(list)) recordedUrls.add(url);
+          for (const item of parseResourceMetadataList(list)) {
+            recordedUrls.set(item.url, item.observedSize);
+          }
         } catch {}
         if (!op.isCurrent()) return;
       }
       const observed = new Set(snapshot.urls.map((item) => item.url));
-      for (const url of recordedUrls) {
+      for (const url of recordedUrls.keys()) {
         if (observed.has(url) || snapshot.urls.length >= MAX_ASSETS) continue;
         const item = parseDomImage({ url, source: "dom" });
         if (item) snapshot.urls.push(item);
@@ -303,6 +305,7 @@ export function createPopupSession(
       ];
 
       for (const item of snapshot.urls) {
+        const observedSize = recordedUrls.get(item.url) ?? item.observedSize;
         const itemSources: AssetSource[] = observed.has(item.url)
           ? [...(item.sources ?? [item.source])]
           : [];
@@ -316,9 +319,7 @@ export function createPopupSession(
             ...(item.dimensions && !existing.dimensions
               ? { dimensions: item.dimensions }
               : {}),
-            ...(item.observedSize && !existing.observedSize
-              ? { observedSize: item.observedSize }
-              : {}),
+            ...(observedSize && !existing.observedSize ? { observedSize } : {}),
             sources: mergeSources(existing, itemSources),
           });
           continue;
@@ -339,7 +340,7 @@ export function createPopupSession(
             ? { formatConfidence: "inferred" as const }
             : {}),
           size: null,
-          ...(item.observedSize ? { observedSize: item.observedSize } : {}),
+          ...(observedSize ? { observedSize } : {}),
           ...(item.dimensions ? { dimensions: item.dimensions } : {}),
           readable: sameOrigin || external,
           sources: itemSources,

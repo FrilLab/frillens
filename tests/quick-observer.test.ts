@@ -6,7 +6,10 @@ describe("isolated document URL observer", () => {
   let dom: JSDOM;
   const origin = "https://example.test";
   const scope = globalThis as typeof globalThis & {
-    __frillensQuickObservationV1?: { urls: Set<string> };
+    __frillensQuickObservationV1?: {
+      urls: Set<string>;
+      sizes: Map<string, number>;
+    };
   };
 
   beforeEach(() => {
@@ -52,6 +55,28 @@ describe("isolated document URL observer", () => {
     expect(quickObserver("start", origin)).toBe(true);
     expect(quickObserver("stop", origin)).toBe(true);
     expect(scope.__frillensQuickObservationV1).toBeUndefined();
+  });
+
+  it("retains visible decoded image sizes without fetching response bodies", () => {
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([
+      {
+        name: `${origin}/initial.png`,
+        entryType: "resource",
+        initiatorType: "img",
+        decodedBodySize: 2048,
+      } as PerformanceResourceTiming,
+      {
+        name: `${origin}/unknown.png`,
+        entryType: "resource",
+        initiatorType: "img",
+        decodedBodySize: 0,
+      } as PerformanceResourceTiming,
+    ]);
+    expect(quickObserver("start", origin)).toBe(true);
+    expect(scope.__frillensQuickObservationV1?.sizes).toEqual(
+      new Map([[`${origin}/initial.png`, 2048]]),
+    );
+    vi.restoreAllMocks();
   });
 
   it("does not observe a different origin and expires cleanly", () => {

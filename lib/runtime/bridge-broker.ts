@@ -3,7 +3,7 @@ import {
   BRIDGE_PORT,
   httpUrl,
   parseResourceBody,
-  parseResourceList,
+  parseResourceMetadataList,
   parseResourceRequest,
 } from "./resource-bridge";
 
@@ -97,7 +97,7 @@ export function createResourceBroker() {
       return null;
     }
     return parsed.action === "list"
-      ? parseResourceList(response)
+      ? parseResourceMetadataList(response)
       : parseResourceBody(response);
   }
 
