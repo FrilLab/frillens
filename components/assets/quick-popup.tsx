@@ -9,6 +9,7 @@ import {
   Search,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { orderBatchAssets } from "../../lib/assets/batch";
 import {
   exportName,
   prepareAssetExport,
@@ -104,6 +105,9 @@ export function QuickAssetExplorer({
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const selected = state.assets.find((asset) => asset.id === selectedId);
   const [batchIds, setBatchIds] = useState<number[]>([]);
+  const [handedOff, setHandedOff] = useState<ReadonlySet<number>>(
+    () => new Set(),
+  );
   const [previewBackground, setPreviewBackground] =
     useState<PreviewBackground>("checkerboard");
   const [preview, setPreview] = useState<string | null>(null);
@@ -169,6 +173,7 @@ export function QuickAssetExplorer({
         previewUrl.current = null;
         setSelectedId(null);
         setBatchIds([]);
+        setHandedOff(new Set());
         setPreview(null);
         setSvgCode("");
         setOriginalOpen(false);
@@ -589,12 +594,15 @@ export function QuickAssetExplorer({
     } catch {}
   }
 
-  const visible = state.assets.filter(
-    (asset) =>
-      (filter === "all" || asset.category === filter) &&
-      `${asset.name} ${asset.format}`
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
+  const visible = orderBatchAssets(
+    state.assets.filter(
+      (asset) =>
+        (filter === "all" || asset.category === filter) &&
+        `${asset.name} ${asset.format}`
+          .toLowerCase()
+          .includes(query.trim().toLowerCase()),
+    ),
+    handedOff,
   );
 
   const nativeSource =
@@ -814,6 +822,10 @@ export function QuickAssetExplorer({
                 downloadOriginal={(asset) =>
                   session.current?.downloadOriginal(asset) ??
                   Promise.reject(new Error("unavailable"))
+                }
+                handedOff={handedOff}
+                onHandedOff={(ids) =>
+                  setHandedOff((previous) => new Set([...previous, ...ids]))
                 }
                 onSelect={setBatchIds}
                 read={readAsset}

@@ -856,5 +856,8 @@
   },
   "trustNotChecked": {
     "message": "未確認"
+  },
+  "batchNextSelected": {
+    "message": "次の$1件を選択しました"
   }
 }

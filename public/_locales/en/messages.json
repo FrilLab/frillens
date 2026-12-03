@@ -856,5 +856,8 @@
   },
   "trustNotChecked": {
     "message": "Not checked"
+  },
+  "batchNextSelected": {
+    "message": "Next $1 selected"
   }
 }

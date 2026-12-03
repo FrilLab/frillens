@@ -856,5 +856,8 @@
   },
   "trustNotChecked": {
     "message": "검증 대기"
+  },
+  "batchNextSelected": {
+    "message": "다음 $1개 선택됨"
   }
 }

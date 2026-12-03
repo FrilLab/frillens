@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   type BatchFailure,
   batchSelection,
+  nextBatchSelection,
   type ReviewedAsset,
   reviewBatch,
   reviewedZip,
@@ -25,6 +26,8 @@ interface Props {
   selected: Asset[];
   visible: Asset[];
   onSelect: (ids: number[]) => void;
+  handedOff: ReadonlySet<number>;
+  onHandedOff: (ids: number[]) => void;
   read: (asset: Asset) => Promise<Blob>;
   inspectSvg?: (asset: Asset) => Promise<SvgPipelineResult | null>;
   compact?: boolean;
@@ -41,6 +44,8 @@ export function BatchDownload({
   selected,
   visible,
   onSelect,
+  handedOff,
+  onHandedOff,
   read,
   inspectSvg,
   compact = false,
@@ -55,10 +60,16 @@ export function BatchDownload({
   const [failures, setFailures] = useState<BatchFailure[]>([]);
   const revision = useRef(0);
   const urlsRef = useRef(new ObjectUrlRegistry());
-  const selectionKey = selected.map((asset) => asset.id).join(",");
+  const selectionKey = selected
+    .map((asset) => asset.id)
+    .sort((a, b) => a - b)
+    .join(",");
+  const internalSelection = useRef<string | null>(null);
   const checkbox = useRef<HTMLInputElement | null>(null);
   const { ids, all, partial } = batchSelection(
-    visible.map((asset) => asset.id),
+    visible
+      .filter((asset) => !handedOff.has(asset.id))
+      .map((asset) => asset.id),
     selected.map((asset) => asset.id),
   );
   const hiddenCount = selected.filter(
@@ -86,6 +97,11 @@ export function BatchDownload({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: cancel pending work when selected IDs change.
   useEffect(() => {
+    if (internalSelection.current === selectionKey) {
+      internalSelection.current = null;
+      return;
+    }
+    internalSelection.current = null;
     revision.current += 1;
     setReview(null);
     setBusy(false);
@@ -121,11 +137,17 @@ export function BatchDownload({
         ? items.filter((item) => item.trust === "verified")
         : items;
       const zip = reviewedZip(chosen, verifiedOnly);
+      const accepted: number[] = [];
       if (current !== revision.current) return;
       if (zip) {
         const url = urlsRef.current.create(zip);
         try {
           saveBlobUrl(url, "frillens-assets.zip");
+          const ids = chosen
+            .filter((item) => item.entry)
+            .map((item) => item.asset.id);
+          accepted.push(...ids);
+          onHandedOff(ids);
         } finally {
           urlsRef.current.scheduleRevoke(url, 30000);
         }
@@ -140,6 +162,9 @@ export function BatchDownload({
         try {
           if (!downloadOriginal) throw new Error("unavailable");
           await downloadOriginal(item.asset);
+          if (current !== revision.current) return;
+          accepted.push(item.asset.id);
+          onHandedOff([item.asset.id]);
           requested += 1;
         } catch {
           failedFiles.push({
@@ -159,7 +184,23 @@ export function BatchDownload({
           ]),
         );
       }
-      if (verifiedOnly) onSelect(chosen.map((item) => item.asset.id));
+      if (accepted.length || verifiedOnly) {
+        const next = nextBatchSelection(
+          visible.map((asset) => asset.id),
+          selected.map((asset) => asset.id),
+          handedOff,
+          accepted,
+          verifiedOnly,
+        );
+        const nextKey = [...next].sort((a, b) => a - b).join(",");
+        if (nextKey !== selectionKey) {
+          internalSelection.current = nextKey;
+          onSelect(next);
+        }
+        if (!failedFiles.length && !requested && next.length) {
+          setStatus(msg("batchNextSelected", [String(next.length)]));
+        }
+      }
     } catch {
       if (current === revision.current) setStatus(msg("batchDownloadFailed"));
     } finally {

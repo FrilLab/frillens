@@ -29,6 +29,38 @@ export function batchSelection(
   return { ids, all, partial: selected.length > 0 && !all };
 }
 
+/** Keep unsent assets first, preserving discovery order within both groups. */
+export function orderBatchAssets<T extends { id: number }>(
+  assets: readonly T[],
+  handedOff: ReadonlySet<number>,
+): T[] {
+  return [
+    ...assets.filter((asset) => !handedOff.has(asset.id)),
+    ...assets.filter((asset) => handedOff.has(asset.id)),
+  ];
+}
+
+export function nextBatchSelection(
+  visible: readonly number[],
+  selected: readonly number[],
+  handedOff: ReadonlySet<number>,
+  accepted: readonly number[],
+  verifiedOnly: boolean,
+): number[] {
+  const sent = new Set([...handedOff, ...accepted]);
+  if (verifiedOnly) return [];
+  if (
+    selected.length === MAX_BATCH_FILES &&
+    selected.every((id) => accepted.includes(id))
+  ) {
+    return batchSelection(
+      visible.filter((id) => !sent.has(id)),
+      [],
+    ).ids;
+  }
+  return selected.filter((id) => !accepted.includes(id));
+}
+
 export async function buildBatchZip(
   selected: Asset[],
   read: (asset: Asset) => Promise<Blob>,
