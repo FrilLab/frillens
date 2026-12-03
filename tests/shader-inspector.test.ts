@@ -98,11 +98,32 @@ fn main_compute() {}`;
     expect(meta.uniforms).toEqual([
       {
         kind: "binding",
+        resource: "storageBuffer",
         type: "array<f32>",
         name: "data",
         binding: "@group(0) @binding(1) <storage, read_write>",
       },
     ]);
+  });
+
+  it("distinguishes sampled textures, samplers, storage textures, and stage interface members", () => {
+    const result = analyzeShaderMetadata(
+      `
+      @group(0) @binding(0) var depth: texture_depth_2d;
+      @group(0) @binding(1) var cmp: sampler_comparison;
+      @group(1) @binding(0) var target: texture_storage_2d<rgba8unorm, write>;
+      @workgroup_size(999); fn helper() {}
+      @vertex fn vertex_main(@location(0) point: vec3<f32>) -> @builtin(position) vec4<f32> {}
+    `,
+      "wgsl",
+    );
+    expect(result.uniforms.map((item) => item.resource ?? item.kind)).toEqual([
+      "texture",
+      "sampler",
+      "storageTexture",
+      "interface",
+    ]);
+    expect(result.workgroups).toBeUndefined();
   });
 
   it("rejects binary control characters and oversized shaders", () => {

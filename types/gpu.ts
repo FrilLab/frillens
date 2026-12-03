@@ -61,6 +61,16 @@ export interface GpuCaptureSummary {
   programsOrPipelinesCreated: number;
   contextLostEvents: number;
   contextRestoredEvents?: number;
+  resources?: {
+    bufferDataCalls: number;
+    bufferUpdateCalls: number;
+    bufferSizeArguments: number;
+    textureUploadCalls: number;
+    mipmapCalls: number;
+    bufferDisposals: number;
+    textureDisposals: number;
+    framebuffersCreated: number;
+  };
   framesRecorded: number;
   frames: GpuFrameSample[];
   perContext?: GpuContextStats[];

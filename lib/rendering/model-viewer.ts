@@ -118,11 +118,21 @@ export async function createModelViewer(
   signal: AbortSignal,
   updateTime: (time: number, playing: boolean) => void,
   contextLost: () => void,
+  meshopt = false,
 ) {
   const urls = new Set<string>();
   let model: GLTF;
   try {
     const loader = assetLoader(urls, signal);
+    if (meshopt) {
+      const { MeshoptDecoder } = await import(
+        "three/addons/libs/meshopt_decoder.module.js"
+      );
+      await MeshoptDecoder.ready;
+      signal.throwIfAborted();
+      if (!MeshoptDecoder.supported) throw new Error("Meshopt unavailable");
+      loader.setMeshoptDecoder(MeshoptDecoder);
+    }
     const bytes = await blob.arrayBuffer();
     signal.throwIfAborted();
     model = await loader.parseAsync(localizeModel(bytes, format, urls), "");

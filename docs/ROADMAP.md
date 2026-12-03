@@ -36,4 +36,4 @@ Initial implementations are under review; individual issue acceptance criteria a
 
 ## Processing and rendering follow-up
 
-The implementation adds file-backed media and ZIP output in supported Side Panel contexts, bounded local GLB inspection, and DevTools rendering of preflighted self-contained models. Remaining gaps include incremental WebM and other audio, eligible large recorded responses, recorded external render dependencies, compressed KTX2 preview, and WOFF2 inspection. Shared Rust engine extraction is tracked separately in [#83](https://github.com/FrilLab/frillens/issues/83).
+Phase 3 adds supported Quick Mode model, texture, and font inspection, stable same-origin GLB range reads, direct validated media entries in file-backed ZIPs, and bounded local Meshopt rendering. Remaining gaps include large recorded responses, incremental WebM/FLAC/OGG, unknown-size ZIP streams, cross-origin model acquisition, Draco and compressed KTX2 previews, and native save-dialog acceptance. Shared Rust engine extraction is tracked separately in [#83](https://github.com/FrilLab/frillens/issues/83).

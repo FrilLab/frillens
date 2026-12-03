@@ -6,8 +6,13 @@ export interface FontAxis {
 }
 
 export interface FontDetails {
-  format: "ttf" | "otf" | "woff";
+  format: "ttf" | "otf" | "woff" | "woff2";
   family: string;
+  fullName: string;
+  postscript: string;
+  ascent: number;
+  descent: number;
+  width: number;
   style: string;
   license: string;
   glyphs: number;

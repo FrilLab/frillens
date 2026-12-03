@@ -31,6 +31,7 @@ import { extendedFormat } from "../../lib/assets/extended-formats";
 import { inspectFontBlob, isFontFormat } from "../../lib/assets/font";
 import { isMediaCategory } from "../../lib/assets/media";
 import { assetMetadata } from "../../lib/assets/metadata";
+import { MAX_RENDER_GLB_BYTES } from "../../lib/assets/model";
 import { watchImageDownload } from "../../lib/assets/native-download";
 import type { PreviewBackground } from "../../lib/assets/preview-background";
 import {
@@ -73,7 +74,7 @@ const LocalFontPreview = lazy(() => import("./font-preview"));
 const InteractiveModel = lazy(() => import("./model-viewer"));
 const TextureViewer = lazy(() => import("./texture-viewer"));
 
-type Filter = "all" | AssetCategory;
+type Filter = "all" | "texture" | AssetCategory;
 const filters: { key: Filter; label: string }[] = [
   { key: "all", label: "filterAll" },
   { key: "image", label: "filterImage" },
@@ -83,6 +84,7 @@ const filters: { key: Filter; label: string }[] = [
   { key: "audio", label: "filterAudio" },
   { key: "model", label: "filterModel" },
   { key: "font", label: "filterFont" },
+  { key: "texture", label: "filterTexture" },
 ];
 const message = (key: string, substitution?: string) =>
   chrome.i18n.getMessage(key, substitution);
@@ -299,7 +301,10 @@ export function AssetExplorer() {
       );
       if (current !== revision.current) return;
       setModel(result.details);
-      if (file.size <= MAX_MODEL_BYTES) setModelBlob(file);
+      if (
+        file.size <= (format === "glb" ? MAX_RENDER_GLB_BYTES : MAX_MODEL_BYTES)
+      )
+        setModelBlob(file);
       setExportRestricted(true);
     } catch {
       if (current === revision.current) setError("modelLocalUnavailable");
@@ -335,8 +340,7 @@ export function AssetExplorer() {
     setError("");
     setLoading(false);
     setExportRestricted(false);
-    if (asset.format === "woff2" || !canReadAsset(asset) || !session.current)
-      return;
+    if (!canReadAsset(asset) || !session.current) return;
 
     setLoading(true);
     try {
@@ -517,7 +521,9 @@ export function AssetExplorer() {
   const visible = orderBatchAssets(
     assets.filter(
       (asset) =>
-        (filter === "all" || asset.category === filter) &&
+        (filter === "all" ||
+          asset.category === filter ||
+          (filter === "texture" && ["hdr", "ktx2"].includes(asset.format))) &&
         `${asset.name} ${asset.format}`
           .toLowerCase()
           .includes(query.trim().toLowerCase()),
@@ -703,6 +709,7 @@ export function AssetExplorer() {
                       )}
                       {asset.category !== "model" &&
                         asset.category !== "font" &&
+                        !isTextureFormat(asset.format) &&
                         !isMediaCategory(asset.category) &&
                         !isTextureFormat(asset.format) && (
                           <AssetThumbnail asset={asset} read={readThumbnail} />
@@ -867,11 +874,6 @@ export function AssetExplorer() {
                   <LocalFontPreview key={selected.id} {...font} />
                 </Suspense>
               )}
-              {selected.format === "woff2" && (
-                <p role="status" className="text-xs text-muted">
-                  {message("fontWoff2Unavailable")}
-                </p>
-              )}
               {modelBlob &&
                 (selected.format === "glb" || selected.format === "gltf") && (
                   <>
@@ -879,7 +881,44 @@ export function AssetExplorer() {
                       variant="outline"
                       size="sm"
                       aria-pressed={showModelViewer}
-                      onClick={() => setShowModelViewer((value) => !value)}
+                      onClick={() => {
+                        if (showModelViewer) {
+                          setShowModelViewer(false);
+                          return;
+                        }
+                        const original = modelBlob;
+                        const active = detailInspection.current;
+                        if (
+                          selected.format !== "gltf" ||
+                          !model?.dependencies.some(
+                            (item) => item.sourceKind === "external",
+                          ) ||
+                          !active ||
+                          !session.current?.modelRenderSource
+                        ) {
+                          setShowModelViewer(true);
+                          return;
+                        }
+                        const current = revision.current;
+                        void session.current
+                          .modelRenderSource(selected, original, active.signal)
+                          .then((resolved) => {
+                            if (
+                              current !== revision.current ||
+                              active.signal.aborted
+                            )
+                              return;
+                            setModelBlob(resolved);
+                            setShowModelViewer(true);
+                          })
+                          .catch(() => {
+                            if (
+                              current === revision.current &&
+                              !active.signal.aborted
+                            )
+                              setError("modelViewer_dependencies");
+                          });
+                      }}
                     >
                       {message("modelViewerTitle")}
                     </Button>

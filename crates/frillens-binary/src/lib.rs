@@ -14,3 +14,6 @@ pub use font::{FontDetails, FontError, inspect_font};
 
 mod wave;
 pub use wave::WaveValidator;
+
+mod mp3;
+pub use mp3::Mp3Validator;

@@ -9,7 +9,13 @@ export async function inspectFontCore(
   if (!font) return null;
   try {
     const format = font.format();
-    if (format !== "ttf" && format !== "otf" && format !== "woff") return null;
+    if (
+      format !== "ttf" &&
+      format !== "otf" &&
+      format !== "woff" &&
+      format !== "woff2"
+    )
+      return null;
     const axes: FontDetails["axes"] = [];
     for (let axis = 0; axis < Math.min(font.axes_count(), 16); axis++) {
       const [min, defaultValue, max] = font.axis_values(axis);
@@ -21,6 +27,11 @@ export async function inspectFontCore(
       format,
       axes,
       family: font.family(),
+      fullName: font.full_name(),
+      postscript: font.postscript(),
+      ascent: font.ascent(),
+      descent: font.descent(),
+      width: font.width(),
       style: font.style(),
       license: font.license(),
       glyphs: font.glyphs(),

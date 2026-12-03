@@ -268,6 +268,35 @@ export function GpuInspector() {
                     ],
                     ["gpuContextLost", snapshot.capture.contextLostEvents],
                     [
+                      "gpuBufferDataCalls",
+                      snapshot.capture.resources?.bufferDataCalls,
+                    ],
+                    [
+                      "gpuBufferUpdateCalls",
+                      snapshot.capture.resources?.bufferUpdateCalls,
+                    ],
+                    [
+                      "gpuBufferSizeArguments",
+                      snapshot.capture.resources?.bufferSizeArguments,
+                    ],
+                    [
+                      "gpuTextureUploadCalls",
+                      snapshot.capture.resources?.textureUploadCalls,
+                    ],
+                    ["gpuMipmapCalls", snapshot.capture.resources?.mipmapCalls],
+                    [
+                      "gpuBufferDisposals",
+                      snapshot.capture.resources?.bufferDisposals,
+                    ],
+                    [
+                      "gpuTextureDisposals",
+                      snapshot.capture.resources?.textureDisposals,
+                    ],
+                    [
+                      "gpuFramebuffers",
+                      snapshot.capture.resources?.framebuffersCreated,
+                    ],
+                    [
                       "gpuContextRestored",
                       snapshot.capture.contextRestoredEvents,
                     ],

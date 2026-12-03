@@ -30,6 +30,15 @@ export async function chooseFileDestination(
   }
 }
 
+export class FileDestinationError extends Error {
+  constructor(
+    readonly stage: "create" | "write" | "commit",
+    cause: unknown,
+  ) {
+    super(stage, { cause });
+  }
+}
+
 export async function withFileDestination<T>(
   destination: FileSystemFileHandle,
   signal: AbortSignal,
@@ -38,20 +47,33 @@ export async function withFileDestination<T>(
   ) => Promise<{ value: T; commit: boolean }>,
 ): Promise<T> {
   signal.throwIfAborted();
-  const file = await destination.createWritable();
+  const file = await destination.createWritable().catch((cause: unknown) => {
+    throw new FileDestinationError("create", cause);
+  });
+  let writeError: FileDestinationError | undefined;
   let committed = false;
   try {
     const result = await work(async (chunk) => {
       signal.throwIfAborted();
-      await file.write(chunk);
+      try {
+        await file.write(chunk);
+      } catch (cause) {
+        writeError = new FileDestinationError("write", cause);
+        throw writeError;
+      }
       signal.throwIfAborted();
     });
+    if (writeError) throw writeError;
     signal.throwIfAborted();
     if (result.commit) {
-      await file.close();
+      await file.close().catch((cause: unknown) => {
+        throw new FileDestinationError("commit", cause);
+      });
       committed = true;
     }
     return result.value;
+  } catch (error) {
+    throw writeError ?? error;
   } finally {
     if (!committed) await file.abort().catch(() => {});
   }
