@@ -341,9 +341,9 @@ export function QuickAssetExplorer({
     [],
   );
 
-  const resolvePreviewSize = useCallback(
+  const verifyPreview = useCallback(
     (asset: Asset) =>
-      session.current?.resolvePreviewSize(asset) ?? Promise.resolve(),
+      session.current?.verifyPreview(asset) ?? Promise.resolve(),
     [],
   );
 
@@ -878,7 +878,7 @@ export function QuickAssetExplorer({
                         <QuickAssetThumbnail
                           asset={asset}
                           read={readThumbnail}
-                          resolveSize={resolvePreviewSize}
+                          verifyPreview={verifyPreview}
                           preferValidated={
                             session.current?.hasCachedSvg(asset) ?? false
                           }

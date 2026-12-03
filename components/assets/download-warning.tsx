@@ -47,7 +47,10 @@ export function DownloadWarning({
           <span>{verified}</span>
         </div>
         <div className="flex justify-between">
-          <TrustHint trust="unverified" reason={msg("trustUnavailableReason")} />
+          <TrustHint
+            trust="unverified"
+            reason={msg("trustUnavailableReason")}
+          />
           <span>{unverified}</span>
         </div>
         <div className="flex justify-between">

@@ -1,21 +1,31 @@
-import { CheckCircle, CircleHelp } from "lucide-react";
+import { CheckCircle, CircleHelp, LoaderCircle } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { assetTrust, trustReason } from "../../lib/assets/asset-trust";
+import {
+  assetTrust,
+  needsPreviewVerification,
+  trustReason,
+} from "../../lib/assets/asset-trust";
 import type { Asset } from "../../types/asset";
 
 export function TrustHint({
   trust,
   reason,
+  pending = false,
 }: {
   trust: "unverified" | "unsafe";
   reason: string;
+  pending?: boolean;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const tooltip = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
   const label = chrome.i18n.getMessage(
-    trust === "unsafe" ? "trustUnsafe" : "trustUnverified",
+    pending
+      ? "trustNotChecked"
+      : trust === "unsafe"
+        ? "trustUnsafe"
+        : "trustUnverified",
   );
 
   useEffect(() => {
@@ -25,7 +35,10 @@ export function TrustHint({
     element.showPopover();
     const rect = anchor.getBoundingClientRect();
     const { width, height } = element.getBoundingClientRect();
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    const left = Math.max(
+      8,
+      Math.min(rect.left, window.innerWidth - width - 8),
+    );
     const above = rect.top - height - 6;
     const top = Math.max(
       8,
@@ -52,7 +65,7 @@ export function TrustHint({
       <button
         ref={trigger}
         type="button"
-        className={`inline-flex items-center gap-1 rounded-sm text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${trust === "unsafe" ? "text-red-600 dark:text-red-400" : "text-amber-700 dark:text-amber-400"}`}
+        className={`inline-flex items-center gap-1 rounded-sm text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${pending ? "text-muted" : trust === "unsafe" ? "text-red-600 dark:text-red-400" : "text-amber-700 dark:text-amber-400"}`}
         aria-describedby={id}
         onPointerEnter={() => setOpen(true)}
         onPointerLeave={() => setOpen(false)}
@@ -95,10 +108,19 @@ export function AssetTrustLabel({
       </span>
     ) : null;
   }
+  if (asset.status === "loading" && trust === "unverified") {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs text-muted">
+        <LoaderCircle size={12} className="animate-spin" aria-hidden="true" />
+        {chrome.i18n.getMessage("trustChecking")}
+      </span>
+    );
+  }
   return (
     <TrustHint
       trust={trust}
       reason={chrome.i18n.getMessage(trustReason(asset))}
+      pending={needsPreviewVerification(asset)}
     />
   );
 }
