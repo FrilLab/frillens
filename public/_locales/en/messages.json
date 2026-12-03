@@ -1063,5 +1063,26 @@
   },
   "mediaFileDestinationWriteFailed": {
     "message": "Could not write to the selected file."
-  }
+  },
+  "filterTexture": { "message": "Textures" },
+  "modelRangeUnavailable": {
+    "message": "Model details require an accessible complete file or stable byte ranges from this site."
+  },
+  "fontFullName": { "message": "Full name" },
+  "fontPostscript": { "message": "PostScript name" },
+  "fontFontWidth": { "message": "Width class" },
+  "fontFontMetrics": { "message": "Ascent / descent" },
+  "gpuBufferDataCalls": { "message": "Buffer data calls" },
+  "gpuBufferUpdateCalls": { "message": "Buffer update calls" },
+  "gpuBufferSizeArguments": { "message": "Numeric buffer size requests (B)" },
+  "gpuTextureUploadCalls": { "message": "Texture upload calls" },
+  "gpuMipmapCalls": { "message": "Mipmap generation calls" },
+  "gpuBufferDisposals": { "message": "Buffer delete/destroy calls" },
+  "gpuTextureDisposals": { "message": "Texture delete/destroy calls" },
+  "gpuFramebuffers": { "message": "Framebuffer creation calls" },
+  "shaderResource_sampler": { "message": "sampler" },
+  "shaderResource_texture": { "message": "sampled texture" },
+  "shaderResource_storageTexture": { "message": "storage texture" },
+  "shaderResource_storageBuffer": { "message": "storage buffer" },
+  "shaderResource_uniformBuffer": { "message": "uniform buffer" }
 }

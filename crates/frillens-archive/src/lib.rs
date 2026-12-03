@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 const MAX_ENTRIES: usize = 200;
 const MAX_INPUT: u32 = 25 * 1024 * 1024;
-pub const FILE_INPUT: u32 = 256 * 1024 * 1024;
+pub const FILE_INPUT: u32 = 512 * 1024 * 1024;
 const FILE_OVERHEAD: u32 = 2 * 1024 * 1024;
 const MAX_CHUNK: usize = 1024 * 1024;
 pub const MAX_DEFLATE_BYTES: u32 = 32 * 1024 * 1024;

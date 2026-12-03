@@ -1,5 +1,8 @@
-import { expect, it, vi } from "vitest";
-import { withFileDestination } from "../lib/assets/file-destination";
+import { afterEach, expect, it, vi } from "vitest";
+import {
+  chooseFileDestination,
+  withFileDestination,
+} from "../lib/assets/file-destination";
 
 function destination() {
   const file = {
@@ -50,4 +53,22 @@ it("aborts if the originating view closes before commit", async () => {
   ).rejects.toMatchObject({ name: "AbortError" });
   expect(file.close).not.toHaveBeenCalled();
   expect(file.abort).toHaveBeenCalledOnce();
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("invokes the save picker synchronously and preserves explicit cancellation", async () => {
+  const error = new DOMException("cancelled", "AbortError");
+  const choose = vi.fn().mockRejectedValue(error);
+  const window = { showSaveFilePicker: choose };
+  vi.stubGlobal("window", window);
+  const pending = chooseFileDestination("assets.zip", {
+    "application/zip": [".zip"],
+  });
+  expect(choose).toHaveBeenCalledWith({
+    suggestedName: "assets.zip",
+    types: [{ accept: { "application/zip": [".zip"] } }],
+  });
+  expect(choose.mock.contexts[0]).toBe(window);
+  await expect(pending).rejects.toBe(error);
 });

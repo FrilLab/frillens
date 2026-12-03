@@ -114,6 +114,10 @@ export default function FontPreview({
       <dl className="grid grid-cols-2 gap-1 text-xs">
         {[
           ["fontFamily", details.family],
+          ["fontFullName", details.fullName],
+          ["fontPostscript", details.postscript],
+          ["fontFontWidth", details.width],
+          ["fontFontMetrics", `${details.ascent} / ${details.descent}`],
           ["fontStyle", details.style],
           ["fontWeight", details.weight],
           ["fontGlyphs", details.glyphs],

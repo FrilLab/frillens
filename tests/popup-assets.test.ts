@@ -55,6 +55,48 @@ describe("Quick Mode popup session", () => {
     vi.unstubAllGlobals();
   });
 
+  it("registers advanced assets only for observed URLs in the same document origin without reading them", async () => {
+    executeMock.mockResolvedValueOnce([
+      {
+        documentId: "advanced-fixture",
+        result: {
+          origin: "https://example.test",
+          urls: [
+            {
+              url: "https://example.test/scene.glb",
+              source: "dom",
+              observedSize: 104857600,
+            },
+            { url: "https://example.test/type.woff2", source: "dom" },
+            { url: "https://example.test/base.ktx2", source: "dom" },
+            { url: "https://other.test/foreign.glb", source: "dom" },
+          ],
+        },
+      },
+    ]);
+    let state: PopupInspectionState | undefined;
+    const session = createPopupSession((next) => {
+      state = next;
+    });
+    try {
+      await session.inspect(true);
+      expect(
+        state?.assets.map(({ format, category }) => [format, category]),
+      ).toEqual([
+        ["glb", "model"],
+        ["woff2", "font"],
+        ["ktx2", "image"],
+      ]);
+      expect(executeMock).toHaveBeenCalledOnce();
+      const model = state?.assets[0];
+      if (!model) throw new Error("Missing model");
+      expect(session.previewSource(model)).toBeNull();
+      expect(session.canDownloadOriginal(model)).toBe(false);
+    } finally {
+      session.dispose();
+    }
+  });
+
   it("reads a complete 24 MiB MP4 through the normal Quick Mode session", async () => {
     let current: PopupInspectionState | undefined;
     const sample = readFileSync(

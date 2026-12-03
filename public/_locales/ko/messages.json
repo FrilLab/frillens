@@ -1057,5 +1057,26 @@
   },
   "mediaFileDestinationWriteFailed": {
     "message": "선택한 파일에 쓸 수 없습니다."
-  }
+  },
+  "filterTexture": { "message": "텍스처" },
+  "modelRangeUnavailable": {
+    "message": "이 사이트에서 전체 파일 또는 안정적인 바이트 범위에 접근할 수 있어야 모델 정보를 볼 수 있습니다."
+  },
+  "fontFullName": { "message": "전체 이름" },
+  "fontPostscript": { "message": "PostScript 이름" },
+  "fontFontWidth": { "message": "너비 등급" },
+  "fontFontMetrics": { "message": "어센트 / 디센트" },
+  "gpuBufferDataCalls": { "message": "버퍼 데이터 호출" },
+  "gpuBufferUpdateCalls": { "message": "버퍼 업데이트 호출" },
+  "gpuBufferSizeArguments": { "message": "숫자로 요청된 버퍼 크기(B)" },
+  "gpuTextureUploadCalls": { "message": "텍스처 업로드 호출" },
+  "gpuMipmapCalls": { "message": "밉맵 생성 호출" },
+  "gpuBufferDisposals": { "message": "버퍼 삭제 호출" },
+  "gpuTextureDisposals": { "message": "텍스처 삭제 호출" },
+  "gpuFramebuffers": { "message": "프레임버퍼 생성 호출" },
+  "shaderResource_sampler": { "message": "샘플러" },
+  "shaderResource_texture": { "message": "샘플링 텍스처" },
+  "shaderResource_storageTexture": { "message": "스토리지 텍스처" },
+  "shaderResource_storageBuffer": { "message": "스토리지 버퍼" },
+  "shaderResource_uniformBuffer": { "message": "유니폼 버퍼" }
 }

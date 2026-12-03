@@ -9,6 +9,7 @@ import {
   Search,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isAdvancedAsset } from "../../lib/assets/advanced-format";
 import { orderBatchAssets } from "../../lib/assets/batch";
 import type { BinaryDetails } from "../../lib/assets/binary-inspection";
 import {
@@ -22,6 +23,7 @@ import {
   FileDestinationError,
   supportsFileDestination,
 } from "../../lib/assets/file-destination";
+import { inspectFontBlob, isFontFormat } from "../../lib/assets/font";
 import { isMediaCategory } from "../../lib/assets/media";
 import {
   assetMetadata,
@@ -40,7 +42,11 @@ import {
   detectionOrigin,
   requestQuickDetection,
 } from "../../lib/assets/quick-detection";
-import { canReadAsset, MAX_MEDIA_BYTES } from "../../lib/assets/resource";
+import {
+  canReadAsset,
+  MAX_MEDIA_BYTES,
+  MAX_MODEL_BYTES,
+} from "../../lib/assets/resource";
 import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import { SVG_BUDGETS, SvgStageError } from "../../lib/assets/svg/types";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
@@ -60,6 +66,10 @@ import type { Asset, AssetCategory } from "../../types/asset";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
+import {
+  AdvancedAssetPreview,
+  type AdvancedPreview,
+} from "./advanced-asset-preview";
 import { AssetCardActions } from "./asset-card-actions";
 import { AssetDetailHeader } from "./asset-detail-header";
 import { AssetDetailInfo } from "./asset-detail-info";
@@ -76,7 +86,7 @@ import { MediaThumbnail } from "./media-thumbnail";
 import { SvgSpritePreview } from "./svg-sprite-preview";
 import { VideoPreview } from "./video-preview";
 
-type QuickFilter = "all" | Exclude<AssetCategory, "model">;
+type QuickFilter = "all" | "texture" | AssetCategory;
 
 const filters: { key: QuickFilter; label: string }[] = [
   { key: "all", label: "filterAll" },
@@ -85,6 +95,9 @@ const filters: { key: QuickFilter; label: string }[] = [
   { key: "vector", label: "filterSvg" },
   { key: "video", label: "filterVideo" },
   { key: "audio", label: "filterAudio" },
+  { key: "model", label: "filterModel" },
+  { key: "texture", label: "filterTexture" },
+  { key: "font", label: "filterFont" },
 ];
 
 const msg = (key: string, sub?: string) => chrome.i18n.getMessage(key, sub);
@@ -123,6 +136,8 @@ export function QuickAssetExplorer({
   );
   const [previewBackground, setPreviewBackground] =
     useState<PreviewBackground>("checkerboard");
+  const [advancedPreview, setAdvancedPreview] =
+    useState<AdvancedPreview | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [binaryDetails, setBinaryDetails] = useState<BinaryDetails | null>(
     null,
@@ -167,6 +182,7 @@ export function QuickAssetExplorer({
     setSelectedId(null);
     setPreview(null);
     setBinaryDetails(null);
+    setAdvancedPreview(null);
     setSvgCode("");
     setOriginalOpen(false);
     setSvgCopied(false);
@@ -200,6 +216,7 @@ export function QuickAssetExplorer({
         setHandedOff(new Set());
         setPreview(null);
         setBinaryDetails(null);
+        setAdvancedPreview(null);
         setSvgCode("");
         setOriginalOpen(false);
         setSvgCopied(false);
@@ -498,6 +515,7 @@ export function QuickAssetExplorer({
     setSelectedId(asset.id);
     setPreview(null);
     setBinaryDetails(null);
+    setAdvancedPreview(null);
     setSvgCode("");
     setOriginalOpen(false);
     setSvgCopied(false);
@@ -540,10 +558,54 @@ export function QuickAssetExplorer({
       await inspectLarge();
       return;
     }
+    let attemptedRanges = false;
+    async function inspectGlb() {
+      attemptedRanges = true;
+      const result = await instance?.inspectLargeGlb(asset, signal);
+      if (result && current === revision.current && !signal.aborted) {
+        setAdvancedPreview({
+          kind: "model",
+          details: result.details,
+          format: "glb",
+        });
+        setExportRestricted(true);
+        setPreviewError("");
+      }
+    }
+
     if (!canReadAsset(asset)) return;
     setPreviewLoading(true);
     try {
+      if (
+        asset.format === "glb" &&
+        (displayAssetSize(asset) ?? 0) > MAX_MODEL_BYTES
+      ) {
+        await inspectGlb();
+        return;
+      }
       const blob = await instance.read(asset);
+      if (isAdvancedAsset(asset)) {
+        const format = asset.format;
+        let result: AdvancedPreview | undefined;
+        if (format === "glb" || format === "gltf") {
+          const { details } = await assetWorker.run(
+            { operation: "model.inspect", blob, format },
+            signal,
+          );
+          result = { kind: "model", details, blob, format };
+        } else if (format === "hdr" || format === "ktx2") {
+          const details = await assetWorker.run(
+            { operation: "texture.inspect", blob, format },
+            signal,
+          );
+          result = { kind: "texture", details, blob };
+        } else if (isFontFormat(format)) {
+          const details = await inspectFontBlob(blob, format, signal);
+          result = { kind: "font", details, blob };
+        }
+        if (result && current === revision.current) setAdvancedPreview(result);
+        return;
+      }
       const isSvg = blob.type === "image/svg+xml";
       const svgInfo = isSvg ? await instance.inspectSvg(asset) : null;
       const code = svgInfo
@@ -577,6 +639,16 @@ export function QuickAssetExplorer({
     } catch (error) {
       if (current === revision.current) {
         setPreviewError(previewErrorKey(error));
+        if (asset.format === "glb") {
+          try {
+            if (attemptedRanges) throw error;
+            await inspectGlb();
+          } catch {
+            if (current === revision.current)
+              setPreviewError("modelRangeUnavailable");
+          }
+          return;
+        }
         if (
           isMediaCategory(asset.category) &&
           error instanceof SvgStageError &&
@@ -746,7 +818,9 @@ export function QuickAssetExplorer({
   const visible = orderBatchAssets(
     state.assets.filter(
       (asset) =>
-        (filter === "all" || asset.category === filter) &&
+        (filter === "all" ||
+          asset.category === filter ||
+          (filter === "texture" && ["hdr", "ktx2"].includes(asset.format))) &&
         `${asset.name} ${asset.format}`
           .toLowerCase()
           .includes(query.trim().toLowerCase()),
@@ -951,6 +1025,14 @@ export function QuickAssetExplorer({
             {state.assets.length > 0 && (
               <BatchDownload
                 fileDestination={layout === "expanded"}
+                canStreamArchive={(asset) =>
+                  session.current?.canStreamArchive(asset) ?? false
+                }
+                archiveMediaParts={(asset, signal) => {
+                  const current = session.current;
+                  if (!current) throw new Error("unavailable");
+                  return current.archiveMediaParts(asset, signal);
+                }}
                 selected={state.assets.filter((asset) =>
                   batchIds.includes(asset.id),
                 )}
@@ -1028,6 +1110,10 @@ export function QuickAssetExplorer({
                               Promise.resolve()
                             }
                           />
+                        ) : isAdvancedAsset(asset) ? (
+                          <span className="asset-preview-background flex aspect-[3/2] w-full items-center justify-center rounded-sm text-muted">
+                            {asset.format.toUpperCase()}
+                          </span>
                         ) : (
                           <QuickAssetThumbnail
                             asset={asset}
@@ -1105,6 +1191,14 @@ export function QuickAssetExplorer({
                       : "shrink-0 space-y-2"
                   }
                 >
+                  {advancedPreview && (
+                    <AdvancedAssetPreview
+                      key={selected.id}
+                      value={advancedPreview}
+                      name={selected.name}
+                      expanded={expanded}
+                    />
+                  )}
                   {selected.mediaStatus && (
                     <p className="text-xs text-muted">
                       {msg(`media_${selected.mediaStatus}`)}

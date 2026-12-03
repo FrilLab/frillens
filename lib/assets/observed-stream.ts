@@ -76,9 +76,13 @@ export async function observedMediaChunk(
         if (
           parsed.protocol !== "blob:" ||
           !mime ||
-          !["video/mp4", "video/quicktime", "audio/mp4", "audio/wav"].includes(
-            mime,
-          )
+          ![
+            "video/mp4",
+            "video/quicktime",
+            "audio/mp4",
+            "audio/wav",
+            "audio/mpeg",
+          ].includes(mime)
         )
           return reject("unavailable");
       } else if (mime !== expectedMime) return reject("mime");

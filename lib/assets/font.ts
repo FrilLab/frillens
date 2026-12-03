@@ -20,13 +20,6 @@ export async function inspectFontBlob(
   format: FontFormat,
   signal?: AbortSignal,
 ) {
-  if (format === "woff2")
-    throw new SvgStageError(
-      "unavailable",
-      "response_availability",
-      "source_unavailable",
-      "unsupported_font_format",
-    );
   if (blob.size > MAX_ASSET_BYTES)
     throw new SvgStageError(
       "oversize",

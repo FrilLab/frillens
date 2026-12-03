@@ -1,5 +1,5 @@
 import { assetWorker } from "../workers/client";
-import type { ArchiveEntry } from "../workers/protocol";
+import type { ArchiveEntry, ArchivePart } from "../workers/protocol";
 import {
   chooseFileDestination,
   supportsFileDestination,
@@ -80,24 +80,25 @@ export function chooseArchiveDestination() {
 }
 
 export async function saveArchiveToFile(
-  entries: AsyncIterable<ArchiveEntry>,
+  entries: AsyncIterable<ArchivePart>,
   destination: FileSystemFileHandle,
   signal: AbortSignal,
 ) {
   const names = new Set<string>();
   const source = entries[Symbol.asyncIterator]();
   await withFileDestination(destination, signal, async (write) => {
-    const stream = new ReadableStream<ArchiveEntry>(
+    const stream = new ReadableStream<ArchivePart>(
       {
         async pull(controller) {
           signal.throwIfAborted();
           const entry = await source.next();
           if (entry.done) controller.close();
           else
-            controller.enqueue({
-              name: safeZipName(entry.value.name, names),
-              blob: entry.value.blob,
-            });
+            controller.enqueue(
+              "name" in entry.value
+                ? { ...entry.value, name: safeZipName(entry.value.name, names) }
+                : entry.value,
+            );
         },
         async cancel() {
           await source.return?.();

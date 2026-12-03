@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { inspectIso } from "../lib/wasm/iso";
+import { inspectMediaContainer } from "../lib/wasm/iso";
 
 vi.mock("../lib/wasm/loader", () => ({
   loadCore: async () => {
@@ -9,7 +9,11 @@ vi.mock("../lib/wasm/loader", () => ({
 
 it("reports unavailable without consuming the source or returning valid", async () => {
   const source = { [Symbol.asyncIterator]: vi.fn() };
-  const result = await inspectIso(source, false, new AbortController().signal);
+  const result = await inspectMediaContainer(
+    source,
+    "mp4",
+    new AbortController().signal,
+  );
   expect(result).toEqual({ status: "unavailable", bytes: 0 });
   expect(source[Symbol.asyncIterator]).not.toHaveBeenCalled();
 });
