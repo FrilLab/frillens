@@ -447,9 +447,7 @@ describe("Phase 1: Session-wide resource budgets & pre-decode raster bounds (#33
     const reservation = budget.reserveRead("media", mediaBytes);
     expect(reservation).not.toBeNull();
     expect(budget.reserveRead("other", 1)).toBeNull();
-    expect(budget.commit("media", 24 * 1024 * 1024, "original")).toBe(
-      true,
-    );
+    expect(budget.commit("media", 24 * 1024 * 1024, "original")).toBe(true);
     reservation?.release();
     expect(budget.snapshot().retainedBytes).toBe(24 * 1024 * 1024);
     expect(budget.reserveRead("oversized", mediaBytes + 1)).toBeNull();
