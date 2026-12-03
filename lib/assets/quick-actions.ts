@@ -21,7 +21,15 @@ export function originalTabBlockReason(
   asset: Asset,
   source: unknown,
 ): string | null {
-  if (assetTrust(asset) === "unsafe") return trustReason(asset);
+  if (
+    assetTrust(asset) === "unsafe" ||
+    asset.status === "invalid_svg" ||
+    asset.status === "export_restricted" ||
+    asset.diagnostic?.status === "invalid_svg" ||
+    asset.diagnostic?.status === "export_restricted" ||
+    asset.diagnostic?.stage === "security_validation"
+  )
+    return trustReason(asset);
   if (asset.mediaStatus) return `media_${asset.mediaStatus}`;
   return httpUrl(source) ? null : "detailNoSourceUrl";
 }

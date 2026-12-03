@@ -135,6 +135,11 @@ export function quickObserver(
     }
   }
 
+  function addImage(node: HTMLImageElement) {
+    add(node.currentSrc || node.src);
+    add(node.src);
+  }
+
   function scan() {
     timer = undefined;
     if (stopped || !document.documentElement) return;
@@ -144,7 +149,7 @@ export function quickObserver(
     );
     let node: Node | null = walker.currentNode;
     for (let i = 0; node && i < 3000; i++, node = walker.nextNode()) {
-      if (node instanceof HTMLImageElement) add(node.currentSrc || node.src);
+      if (node instanceof HTMLImageElement) addImage(node);
       if (node instanceof HTMLVideoElement) add(node.poster);
       if (
         node instanceof HTMLVideoElement ||
@@ -163,7 +168,7 @@ export function quickObserver(
 
   function loaded(event: Event) {
     if (event.target instanceof HTMLImageElement) {
-      add(event.target.currentSrc || event.target.src);
+      addImage(event.target);
     } else if (
       event.target instanceof HTMLVideoElement ||
       (event.target instanceof Element && event.target.localName === "audio")
@@ -262,14 +267,25 @@ export function quickObserver(
   }
 }
 
-/** Read only the active isolated observer's bounded media metadata. */
+/** Read only the active isolated observer's bounded URL metadata. */
 export function quickMediaSnapshot(expectedOrigin: string) {
   if (location.origin !== expectedOrigin) return null;
   const scope = globalThis as typeof globalThis & {
-    __frillensQuickObservationV1?: { media?: Map<string, unknown> };
+    __frillensQuickObservationV1?: {
+      urls?: Set<string>;
+      sizes?: Map<string, number>;
+      media?: Map<string, unknown>;
+    };
   };
-  const media = scope.__frillensQuickObservationV1?.media;
-  return media instanceof Map
-    ? { origin: location.origin, media: [...media.values()].slice(0, 50) }
-    : null;
+  const observation = scope.__frillensQuickObservationV1;
+  if (!observation || !(observation.urls instanceof Set)) return null;
+  return {
+    origin: location.origin,
+    urls: [...observation.urls].slice(0, 200).map((url) => ({
+      url,
+      source: "dom",
+      observedSize: observation.sizes?.get(url),
+    })),
+    media: [...(observation.media?.values() ?? [])].slice(0, 50),
+  };
 }
