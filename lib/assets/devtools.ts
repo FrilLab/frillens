@@ -22,6 +22,7 @@ import { DOM_SCAN, MAX_INLINE_TOTAL, parseDomSnapshot } from "./dom";
 import { exportName } from "./export";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
 import { isMediaFile, validateMediaBytes } from "./media";
+import { type AssetSourceDetails, assetSourceDetails } from "./metadata";
 import {
   createModelBlob,
   type DependencyResolver,
@@ -85,6 +86,7 @@ export interface InspectionSession {
   scan: () => void;
   reload: () => void;
   previewSource: (asset: Asset) => string | null;
+  sourceDetails: (asset: Asset) => AssetSourceDetails | null;
   canDownloadOriginal: (asset: Asset) => boolean;
   downloadOriginal: (asset: Asset) => Promise<number>;
   read: (asset: Asset, allowAuthorized?: boolean) => Promise<Blob>;
@@ -1278,6 +1280,16 @@ export function createInspectionSession(
         canPreviewNative(asset)
         ? (observedUrls.get(id) ?? null)
         : null;
+    },
+    sourceDetails: ({ id }) => {
+      const current = assets.get(id);
+      if (!active || !current) return null;
+      const url = [...urls].find(([, assetId]) => assetId === id)?.[0];
+      return assetSourceDetails(
+        current,
+        url ?? observedUrls.get(id) ?? null,
+        networkMeta.get(id),
+      );
     },
     canDownloadOriginal,
     downloadOriginal,

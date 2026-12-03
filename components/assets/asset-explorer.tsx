@@ -33,6 +33,7 @@ import type {
 } from "../../types/model";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { AssetDetailInfo } from "./asset-detail-info";
 import { AssetDiagnostics } from "./asset-diagnostics";
 import {
   AssetThumbnail,
@@ -629,6 +630,11 @@ export function AssetExplorer() {
                     onError={() => setPreviewFailed(true)}
                   />
                 )}
+              <AssetDetailInfo
+                key={selected.id}
+                asset={selected}
+                source={session.current?.sourceDetails(selected) ?? null}
+              />
               {import.meta.env.DEV && (
                 <AssetDiagnostics
                   asset={selected}
@@ -764,7 +770,7 @@ export function AssetExplorer() {
                   />
                 </div>
               )}
-              <p className="text-xs text-muted">{message("exportNotice")}</p>
+
             </>
           )}
         </div>

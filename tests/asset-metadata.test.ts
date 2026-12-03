@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { parseDomImage } from "../lib/assets/dom";
 import {
+  aspectRatio,
   displayAssetSize,
   formatAssetBytes,
+  googleImageSearchUrl,
   selectedAssetBytes,
 } from "../lib/assets/metadata";
 import type { Asset } from "../types/asset";
@@ -42,5 +44,21 @@ describe("asset metadata", () => {
         parseDomImage({ ...observed, observedSize })?.observedSize,
       ).toBeUndefined();
     }
+  });
+});
+
+describe("asset detail metadata", () => {
+  it("reduces pixel dimensions to an exact aspect ratio", () => {
+    expect(aspectRatio(632, 497)).toBe("632:497");
+    expect(aspectRatio(1920, 1080)).toBe("16:9");
+    expect(aspectRatio(36, 36)).toBe("1:1");
+    expect(aspectRatio(0, 36)).toBeNull();
+  });
+
+  it("encodes only the filename for Google Images search", () => {
+    const url = new URL(googleImageSearchUrl("hero & mockup.webp"));
+    expect(url.origin).toBe("https://www.google.com");
+    expect(url.searchParams.get("tbm")).toBe("isch");
+    expect(url.searchParams.get("q")).toBe("hero & mockup.webp");
   });
 });

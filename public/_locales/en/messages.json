@@ -805,5 +805,44 @@
   },
   "batchReviewResult": {
     "message": "ZIP: $1 · Requested separately: $2 · Skipped: $3"
+  },
+  "detailSourceUrl": {
+    "message": "Source URL"
+  },
+  "detailCopyUrl": {
+    "message": "Copy URL"
+  },
+  "detailOpenSource": {
+    "message": "Open original URL in new tab"
+  },
+  "detailGoogleImages": {
+    "message": "Search Google Images by filename"
+  },
+  "detailFileSize": {
+    "message": "File size"
+  },
+  "detailObservedSize": {
+    "message": "Observed size"
+  },
+  "detailMime": {
+    "message": "MIME type"
+  },
+  "detailHttpStatus": {
+    "message": "HTTP status"
+  },
+  "detailAspectRatio": {
+    "message": "Aspect ratio"
+  },
+  "detailSource": {
+    "message": "Detected via"
+  },
+  "detailNoSourceUrl": {
+    "message": "No external URL (inline or local resource)"
+  },
+  "detailOpenSourceConfirm": {
+    "message": "This opens the original URL, not the validated preview. It may execute content or use cookies. Continue?"
+  },
+  "detailActionFailed": {
+    "message": "Could not complete the action."
   }
 }
