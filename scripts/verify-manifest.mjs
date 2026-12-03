@@ -15,6 +15,10 @@ assert.ok(
   ),
   "Missing packaged MediaInfo WASM",
 );
+for (const file of ["wasm/frillens.js", "wasm/frillens_bg.wasm"]) {
+  assert.ok(existsSync(`${dir}/${file}`), `Missing packaged ${file}`);
+}
+assert.ok(readdirSync(`${dir}/assets`).some((name) => /^asset\.worker-.*\.js$/.test(name)));
 assert.equal(manifest.devtools_page, "devtools.html");
 assert.equal(manifest.action?.default_popup, "popup.html");
 assert.ok(existsSync(`${dir}/popup.html`));

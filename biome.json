@@ -12,6 +12,7 @@
       "**/*.json",
       "!**/.output",
       "!**/.wxt",
+      "!public/wasm",
       "!**/node_modules"
     ]
   }

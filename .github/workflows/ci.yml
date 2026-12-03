@@ -27,6 +27,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
+      - run: rustup show
+      - run: pnpm rust:fmt
+      - run: pnpm rust:clippy
+      - run: pnpm rust:test
+      - run: cargo install wasm-bindgen-cli --version 0.2.126 --locked
       - run: pnpm test
       - run: pnpm build
       - run: pnpm verify:manifest
