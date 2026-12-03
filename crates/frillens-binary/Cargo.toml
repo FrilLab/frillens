@@ -6,6 +6,6 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-miniz_oxide = "=0.8.9"
+miniz_oxide = "=0.9.1"
 skrifa = { version = "=0.50.0", default-features = false, features = ["std"] }
 read-fonts = { version = "=0.47.0", default-features = false }
