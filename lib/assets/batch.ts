@@ -1,5 +1,5 @@
 import type { Asset } from "../../types/asset";
-import { assetTrust, type AssetTrust, diagnosticTrust } from "./asset-trust";
+import { type AssetTrust, assetTrust, diagnosticTrust } from "./asset-trust";
 import { assertExportable, exportName, prepareAssetExport } from "./export";
 import { sanitizeLeafFilename } from "./resource";
 import {
@@ -174,7 +174,8 @@ export async function reviewBatch(
       const diagnostic =
         error instanceof SvgStageError ? error.diagnostic : undefined;
       const trust =
-        diagnosticTrust(diagnostic) === "unsafe" || assetTrust(asset) === "unsafe"
+        diagnosticTrust(diagnostic) === "unsafe" ||
+        assetTrust(asset) === "unsafe"
           ? "unsafe"
           : "unverified";
       reviewed.push({

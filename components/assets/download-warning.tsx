@@ -46,14 +46,20 @@ export function DownloadWarning({
           <span>{verified}</span>
         </div>
         <div className="flex justify-between">
-          <span className="inline-flex items-center gap-1" title={msg("trustUnavailableReason")}>
+          <span
+            className="inline-flex items-center gap-1"
+            title={msg("trustUnavailableReason")}
+          >
             <CircleHelp size={12} aria-hidden="true" />
             {msg("trustUnverified")}
           </span>
           <span>{unverified}</span>
         </div>
         <div className="flex justify-between">
-          <span className="inline-flex items-center gap-1" title={msg("trustUnsafeReason")}>
+          <span
+            className="inline-flex items-center gap-1"
+            title={msg("trustUnsafeReason")}
+          >
             <CircleHelp size={12} aria-hidden="true" />
             {msg("trustUnsafe")}
           </span>
