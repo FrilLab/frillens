@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-const version = "0.2.126";
+const version = "0.2.130";
 let installed;
 try {
   installed = execFileSync("wasm-bindgen", ["--version"], { encoding: "utf8" }).trim();
