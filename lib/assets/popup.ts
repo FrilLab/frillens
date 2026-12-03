@@ -10,6 +10,7 @@ import {
 import {
   createOperationScope,
   SessionOperationError,
+  sleepWithSignal,
 } from "../runtime/session";
 import { needsPreviewVerification } from "./asset-trust";
 import { classifyAssetMimeType } from "./classify";
@@ -876,21 +877,31 @@ export function createPopupSession(
     }
   }
 
-  async function readEntry(
+  async function acquireEntry(
     asset: Asset,
   ): Promise<{ blob: Blob; svg?: SvgPipelineResult }> {
     const reader = readers.get(asset.id);
     if (!reader || !activeOrigin) throw new Error("unavailable");
     const op = scope.begin();
     let pending = readCache.get(asset.id);
-    if (pending) {
-      budget.touch(`popup:${asset.id}`);
-    } else {
+    if (pending) budget.touch(`popup:${asset.id}`);
+    while (!pending) {
+      if (!op.isCurrent() || readers.get(asset.id) !== reader)
+        throw new Error("unavailable");
       const reservation = budget.reserveRead(
         `popup:${asset.id}`,
         asset.size ?? maxBytesForFormat(asset.format),
       );
       if (!reservation) {
+        // A concurrent detail or media read may temporarily occupy the budget.
+        // Wait instead of dropping a visible image or calling it oversized.
+        if (
+          budget.snapshot().inFlightReads > 0 &&
+          (await sleepWithSignal(50, op.signal))
+        ) {
+          pending = readCache.get(asset.id);
+          continue;
+        }
         throw new SvgStageError(
           "oversize",
           "decoding",
@@ -950,6 +961,16 @@ export function createPopupSession(
           reservation.release();
         });
       readCache.set(asset.id, pending);
+      const current = assets.get(asset.id);
+      if (
+        current &&
+        current.status === undefined &&
+        !current.diagnostic &&
+        !current.mediaStatus
+      ) {
+        assets.set(asset.id, { ...current, status: "loading" });
+        emit({ assets: [...assets.values()] });
+      }
     }
     const result = await pending;
     if (!op.isCurrent() || assets.get(asset.id)?.mediaStatus === "protected")
@@ -1005,6 +1026,22 @@ export function createPopupSession(
     return result;
   }
 
+  // All entry points (thumbnail, detail and batch) share status updates.
+  async function readEntry(
+    asset: Asset,
+  ): Promise<{ blob: Blob; svg?: SvgPipelineResult }> {
+    const revision = scope.revision;
+    try {
+      return await acquireEntry(asset);
+    } finally {
+      const latest = assets.get(asset.id);
+      if (scope.isCurrent(revision) && latest?.status === "loading") {
+        assets.set(asset.id, { ...latest, status: "source_unavailable" });
+        emit({ assets: [...assets.values()] });
+      }
+    }
+  }
+
   async function read(asset: Asset): Promise<Blob> {
     const { blob } = await readEntry(asset);
     return blob;
@@ -1038,8 +1075,8 @@ export function createPopupSession(
 
   async function verifyPreview(asset: Asset): Promise<void> {
     const current = assets.get(asset.id);
-    // Only after Quick Mode ON and a visible native image preview. Bound
-    // automatic body reads per inspection; never prompt for host permissions.
+    // Only after Quick Mode ON and a visible native image preview.
+    // The thumbnail queue bounds concurrency, not the total attempt count.
     if (
       !state.scanned ||
       !activeOrigin ||
@@ -1049,26 +1086,15 @@ export function createPopupSession(
       !canPreviewNative(current) ||
       isMediaCategory(current.category) ||
       !needsPreviewVerification(current) ||
-      previewVerificationAttempts.has(asset.id) ||
-      previewVerificationAttempts.size >= 20
+      previewVerificationAttempts.has(asset.id)
     ) {
       return;
     }
     previewVerificationAttempts.add(asset.id);
-    const revision = scope.revision;
-    assets.set(asset.id, { ...current, status: "loading" });
-    emit({ assets: [...assets.values()] });
     try {
       await read(current);
     } catch {
-      // A failed read must not leave the label stuck in the checking state.
-      // Keep the native preview and preserve any specific read diagnostic.
-    } finally {
-      const latest = assets.get(asset.id);
-      if (scope.isCurrent(revision) && latest?.status === "loading") {
-        assets.set(asset.id, { ...latest, status: "source_unavailable" });
-        emit({ assets: [...assets.values()] });
-      }
+      // Keep the native preview and the shared reader's diagnostic.
     }
   }
 
@@ -1110,8 +1136,7 @@ export function createPopupSession(
       current.mediaStatus ||
       current.size !== null ||
       current.observedSize ||
-      mediaMetadataAttempts.has(asset.id) ||
-      mediaMetadataAttempts.size >= 20
+      mediaMetadataAttempts.has(asset.id)
     )
       return;
     mediaMetadataAttempts.add(asset.id);

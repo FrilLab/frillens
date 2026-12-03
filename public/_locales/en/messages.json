@@ -786,7 +786,7 @@
     "message": "The file exceeded an inspection limit and could not be verified."
   },
   "trustPendingReason": {
-    "message": "The file has not been checked yet. Automatic checks are limited to visible images; open details to verify it."
+    "message": "The file has not been checked yet. Supported visible images are checked in turn; open details to check this file directly."
   },
   "trustDownloadWarning": {
     "message": "Download warning"

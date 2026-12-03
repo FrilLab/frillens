@@ -335,6 +335,112 @@ describe("Quick Mode popup session", () => {
     session.dispose();
   });
 
+  it("verifies beyond twenty visible images without repeating reads", async () => {
+    let current: PopupInspectionState | undefined;
+    executeMock.mockResolvedValueOnce([
+      {
+        result: {
+          urls: Array.from({ length: 25 }, (_, i) => ({
+            url: `https://example.test/image-${i}.png`,
+            source: "dom",
+          })),
+        },
+      },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    try {
+      await session.inspect(true);
+      const images = current?.assets ?? [];
+      expect(images).toHaveLength(25);
+      executeMock.mockResolvedValue([
+        { result: { mime: "image/png", body: PNG_1X1 } },
+      ]);
+      for (let i = 0; i < images.length; i += 2) {
+        await Promise.all(
+          images.slice(i, i + 2).map((image) => session.verifyPreview(image)),
+        );
+      }
+      expect(current?.assets.every((asset) => asset.status === "ready")).toBe(
+        true,
+      );
+      expect(executeMock).toHaveBeenCalledTimes(26);
+      for (const image of images) await session.verifyPreview(image);
+      expect(executeMock).toHaveBeenCalledTimes(26);
+    } finally {
+      session.dispose();
+    }
+  });
+
+  it("reports checking during explicit reads used by batch downloads", async () => {
+    let current: PopupInspectionState | undefined;
+    executeMock.mockResolvedValueOnce([
+      {
+        result: {
+          urls: [{ url: "https://example.test/image.png", source: "dom" }],
+        },
+      },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    try {
+      await session.inspect(true);
+      const asset = current?.assets[0];
+      if (!asset) throw new Error("missing asset");
+      executeMock.mockResolvedValueOnce([
+        { result: { mime: "image/png", body: PNG_1X1 } },
+      ]);
+      const read = session.read(asset);
+      expect(current?.assets[0]?.status).toBe("loading");
+      await read;
+      expect(current?.assets[0]?.status).toBe("ready");
+    } finally {
+      session.dispose();
+    }
+  });
+
+  it("probes more than twenty media sizes without verifying file contents", async () => {
+    let current: PopupInspectionState | undefined;
+    executeMock.mockResolvedValueOnce([
+      {
+        result: {
+          media: Array.from({ length: 25 }, (_, i) => ({
+            url: `https://example.test/video-${i}.mp4`,
+            category: "video",
+          })),
+        },
+      },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    try {
+      await session.inspect(true);
+      const videos = current?.assets ?? [];
+      expect(videos).toHaveLength(25);
+      executeMock.mockResolvedValue([
+        { result: { size: 18000000, mime: "video/mp4" } },
+      ]);
+      await Promise.all(
+        videos.map((video) => session.probeMediaMetadata(video)),
+      );
+      expect(
+        current?.assets.every(
+          (asset) => asset.observedSize === 18000000 && asset.size === null,
+        ),
+      ).toBe(true);
+      expect(executeMock).toHaveBeenCalledTimes(26);
+      const last = videos[24];
+      if (!last) throw new Error("missing last media");
+      await session.probeMediaMetadata(last);
+      expect(executeMock).toHaveBeenCalledTimes(26);
+    } finally {
+      session.dispose();
+    }
+  });
+
   it("does not repeat blocked preview size reads or hide the native URL", async () => {
     let current: PopupInspectionState | undefined;
     const url = "https://example.test/blocked.png";
