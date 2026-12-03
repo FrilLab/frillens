@@ -1,7 +1,8 @@
-import { CircleHelp, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
 import type { ReviewedAsset } from "../../lib/assets/batch";
 import { Button } from "../ui/button";
+import { TrustHint } from "./asset-trust";
 
 export function DownloadWarning({
   items,
@@ -46,23 +47,14 @@ export function DownloadWarning({
           <span>{verified}</span>
         </div>
         <div className="flex justify-between">
-          <span
-            className="inline-flex items-center gap-1"
-            title={msg("trustUnavailableReason")}
-          >
-            <CircleHelp size={12} aria-hidden="true" />
-            {msg("trustUnverified")}
-          </span>
+          <TrustHint
+            trust="unverified"
+            reason={msg("trustUnavailableReason")}
+          />
           <span>{unverified}</span>
         </div>
         <div className="flex justify-between">
-          <span
-            className="inline-flex items-center gap-1"
-            title={msg("trustUnsafeReason")}
-          >
-            <CircleHelp size={12} aria-hidden="true" />
-            {msg("trustUnsafe")}
-          </span>
+          <TrustHint trust="unsafe" reason={msg("trustUnsafeReason")} />
           <span>{unsafe}</span>
         </div>
       </div>

@@ -786,7 +786,7 @@
     "message": "The file exceeded an inspection limit and could not be verified."
   },
   "trustPendingReason": {
-    "message": "The file contents have not yet been verified."
+    "message": "The file has not been checked yet. Automatic checks are limited to visible images; open details to verify it."
   },
   "trustDownloadWarning": {
     "message": "Download warning"
@@ -850,5 +850,11 @@
   },
   "detailLensManual": {
     "message": "This image has no suitable public URL. Open Google Images to manually upload a saved image? No image or URL will be sent by FrilLens."
+  },
+  "trustChecking": {
+    "message": "Checking…"
+  },
+  "trustNotChecked": {
+    "message": "Not checked"
   }
 }

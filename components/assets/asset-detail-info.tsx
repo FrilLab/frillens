@@ -11,7 +11,6 @@ import {
 import { httpUrl } from "../../lib/runtime/resource-bridge";
 import type { Asset } from "../../types/asset";
 import { Button } from "../ui/button";
-import { AssetTrustLabel } from "./asset-trust";
 
 const msg = (key: string) => chrome.i18n.getMessage(key);
 
@@ -146,7 +145,6 @@ export function AssetDetailInfo({
           </div>
         ))}
       </dl>
-      <AssetTrustLabel asset={asset} />
       {error && (
         <p role="status" className="text-xs text-muted">
           {msg("detailActionFailed")}

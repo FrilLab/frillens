@@ -232,7 +232,7 @@ describe("Quick Mode popup session", () => {
     session.dispose();
   });
 
-  it("resolves missing preview sizes after opt-in and reuses the read", async () => {
+  it("verifies visible images even when their sizes are already known", async () => {
     let current: PopupInspectionState | undefined;
     const url = "https://example.test/assets/gold.svg";
     executeMock.mockResolvedValueOnce([
@@ -256,8 +256,18 @@ describe("Quick Mode popup session", () => {
     await session.inspect(true);
     const [unknown, known] = current?.assets ?? [];
     if (!unknown || !known) throw new Error("missing assets");
-    await session.resolvePreviewSize(known);
-    expect(executeMock).toHaveBeenCalledTimes(1);
+    expect(known.observedSize).toBe(128);
+    executeMock.mockResolvedValueOnce([
+      { result: { mime: "image/png", body: PNG_1X1 } },
+    ]);
+    const checking = session.verifyPreview(known);
+    expect(current?.assets[1]?.status).toBe("loading");
+    await checking;
+    expect(current?.assets[1]?.status).toBe("ready");
+    expect(current?.assets[1]?.formatConfidence).toBe("confirmed");
+    expect(executeMock).toHaveBeenCalledTimes(2);
+    await session.verifyPreview(known);
+    expect(executeMock).toHaveBeenCalledTimes(2);
     executeMock.mockResolvedValueOnce([
       {
         result: {
@@ -266,15 +276,15 @@ describe("Quick Mode popup session", () => {
         },
       },
     ]);
-    await session.resolvePreviewSize(unknown);
+    await session.verifyPreview(unknown);
     expect(current?.assets[0]?.size).toBeGreaterThan(0);
     expect(session.hasCachedSvg(unknown)).toBe(true);
-    await session.resolvePreviewSize(unknown);
+    await session.verifyPreview(unknown);
     await session.read(unknown);
-    expect(executeMock).toHaveBeenCalledTimes(2);
+    expect(executeMock).toHaveBeenCalledTimes(3);
     session.clear();
-    await session.resolvePreviewSize(unknown);
-    expect(executeMock).toHaveBeenCalledTimes(2);
+    await session.verifyPreview(unknown);
+    expect(executeMock).toHaveBeenCalledTimes(3);
     session.dispose();
   });
 
@@ -293,9 +303,10 @@ describe("Quick Mode popup session", () => {
     executeMock.mockResolvedValueOnce([
       { result: { failed: true, reason: "fetch_failed_or_blocked" } },
     ]);
-    await session.resolvePreviewSize(asset);
-    await session.resolvePreviewSize(asset);
+    await session.verifyPreview(asset);
+    await session.verifyPreview(asset);
     expect(current?.assets[0]?.size).toBeNull();
+    expect(current?.assets[0]?.status).toBe("source_unavailable");
     expect(session.previewSource(asset)).toBe(url);
     expect(executeMock).toHaveBeenCalledTimes(2);
     session.dispose();
@@ -332,12 +343,12 @@ describe("Quick Mode popup session", () => {
     expect(session.previewSource(tracking)).toBe(pixel);
     expect(session.previewSource(dynamic)).toBe(image);
     expect(session.canDownloadOriginal(dynamic)).toBe(true);
-    await session.resolvePreviewSize(dynamic);
+    await session.verifyPreview(dynamic);
     expect(executeMock).toHaveBeenCalledTimes(1);
     session.reportDimensions(delayed.id, 1, 1);
     expect(current?.assets).toHaveLength(3);
     expect(session.previewSource(delayed)).toBe(late);
-    await session.resolvePreviewSize(delayed);
+    await session.verifyPreview(delayed);
     expect(executeMock).toHaveBeenCalledTimes(1);
     executeMock.mockResolvedValueOnce([
       { result: { mime: "image/png", body: PNG_1X1 } },

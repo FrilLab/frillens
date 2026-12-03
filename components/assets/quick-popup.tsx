@@ -341,9 +341,9 @@ export function QuickAssetExplorer({
     [],
   );
 
-  const resolvePreviewSize = useCallback(
+  const verifyPreview = useCallback(
     (asset: Asset) =>
-      session.current?.resolvePreviewSize(asset) ?? Promise.resolve(),
+      session.current?.verifyPreview(asset) ?? Promise.resolve(),
     [],
   );
 
@@ -846,7 +846,10 @@ export function QuickAssetExplorer({
                     canReadAsset(asset) ||
                     Boolean(session.current?.canDownloadOriginal(asset));
                   return (
-                    <li key={asset.id} className="relative min-w-0">
+                    <li
+                      key={asset.id}
+                      className={`relative flex min-w-0 flex-col gap-1 rounded-md border p-1.5 ${selected?.id === asset.id ? "border-[#1186ce] bg-accent" : "border-border hover:bg-accent"}`}
+                    >
                       <input
                         type="checkbox"
                         className="absolute top-2 left-2 z-10 accent-[#1186ce]"
@@ -870,16 +873,12 @@ export function QuickAssetExplorer({
                         type="button"
                         aria-pressed={selected?.id === asset.id}
                         onClick={() => void selectAsset(asset)}
-                        className={`flex w-full min-w-0 flex-col gap-1 rounded-md border p-1.5 text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                          selected?.id === asset.id
-                            ? "border-[#1186ce] bg-accent"
-                            : "border-border hover:bg-accent"
-                        }`}
+                        className="flex w-full min-w-0 flex-col gap-1 rounded-sm text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <QuickAssetThumbnail
                           asset={asset}
                           read={readThumbnail}
-                          resolveSize={resolvePreviewSize}
+                          verifyPreview={verifyPreview}
                           preferValidated={
                             session.current?.hasCachedSvg(asset) ?? false
                           }
@@ -905,8 +904,8 @@ export function QuickAssetExplorer({
                         >
                           {assetMetadata(asset)}
                         </span>
-                        <AssetTrustLabel asset={asset} />
                       </button>
+                      <AssetTrustLabel asset={asset} />
                     </li>
                   );
                 })}
@@ -936,6 +935,10 @@ export function QuickAssetExplorer({
                 >
                   <X size={15} aria-hidden="true" />
                 </Button>
+              </div>
+
+              <div className="shrink-0">
+                <AssetTrustLabel asset={selected} showVerified />
               </div>
 
               <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-0.5">

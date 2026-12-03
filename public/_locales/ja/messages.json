@@ -786,7 +786,7 @@
     "message": "検査上限を超えたため検証できませんでした。"
   },
   "trustPendingReason": {
-    "message": "ファイルの内容はまだ検証されていません。"
+    "message": "まだ内容を検証していません。自動検証は表示中の一部の画像に限られます。詳細を開いて検証できます。"
   },
   "trustDownloadWarning": {
     "message": "ダウンロードの警告"
@@ -850,5 +850,11 @@
   },
   "detailLensManual": {
     "message": "公開検索に適したURLがありません。保存した画像を手動でアップロードするためGoogle画像検索を開きますか？FrilLensから画像やURLは送信されません。"
+  },
+  "trustChecking": {
+    "message": "検証中…"
+  },
+  "trustNotChecked": {
+    "message": "未確認"
   }
 }

@@ -11,6 +11,7 @@ import {
   createOperationScope,
   SessionOperationError,
 } from "../runtime/session";
+import { needsPreviewVerification } from "./asset-trust";
 import { classifyAssetMimeType } from "./classify";
 import { createSvgPipelineFromBytes } from "./content";
 import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
@@ -24,11 +25,7 @@ import {
 import { exportName } from "./export";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
 import { isMediaFile } from "./media";
-import {
-  type AssetSourceDetails,
-  assetSourceDetails,
-  displayAssetSize,
-} from "./metadata";
+import { type AssetSourceDetails, assetSourceDetails } from "./metadata";
 import {
   canDownloadUnverifiedImage,
   canPreviewNative,
@@ -72,7 +69,7 @@ export interface PopupSession {
   dispose: () => void;
   read: (asset: Asset) => Promise<Blob>;
   readThumbnail: (asset: Asset) => Promise<Blob>;
-  resolvePreviewSize: (asset: Asset) => Promise<void>;
+  verifyPreview: (asset: Asset) => Promise<void>;
   hasCachedSvg: (asset: Asset) => boolean;
   inspectSvg: (asset: Asset) => Promise<SvgPipelineResult | null>;
   getTabHost: (
@@ -157,7 +154,7 @@ export function createPopupSession(
   const svgPipelines = new Map<number, SvgPipelineResult>();
   const permissionOrigins = new Map<number, string>();
   const observedHttp = new Map<number, { url: string; dom: boolean }>();
-  const previewSizeAttempts = new Set<number>();
+  const previewVerificationAttempts = new Set<number>();
 
   let state: PopupInspectionState = {
     assets: [],
@@ -191,7 +188,7 @@ export function createPopupSession(
     svgPipelines.clear();
     permissionOrigins.clear();
     observedHttp.clear();
-    previewSizeAttempts.clear();
+    previewVerificationAttempts.clear();
     emit({ assets: [], scanned: false, error: null });
   }
 
@@ -911,7 +908,7 @@ export function createPopupSession(
     return read(current);
   }
 
-  async function resolvePreviewSize(asset: Asset): Promise<void> {
+  async function verifyPreview(asset: Asset): Promise<void> {
     const current = assets.get(asset.id);
     // Only after Quick Mode ON and a visible native image preview. Bound
     // automatic body reads per inspection; never prompt for host permissions.
@@ -923,18 +920,27 @@ export function createPopupSession(
       !canReadAsset(current) ||
       !canPreviewNative(current) ||
       current.category === "video" ||
-      current.format === "unknown" ||
-      displayAssetSize(current) !== null ||
-      previewSizeAttempts.has(asset.id) ||
-      previewSizeAttempts.size >= 20
+      !needsPreviewVerification(current) ||
+      previewVerificationAttempts.has(asset.id) ||
+      previewVerificationAttempts.size >= 20
     ) {
       return;
     }
-    previewSizeAttempts.add(asset.id);
+    previewVerificationAttempts.add(asset.id);
+    const revision = scope.revision;
+    assets.set(asset.id, { ...current, status: "loading" });
+    emit({ assets: [...assets.values()] });
     try {
       await read(current);
     } catch {
-      // Native preview and unknown size remain usable after a blocked read.
+      // A failed read must not leave the label stuck in the checking state.
+      // Keep the native preview and preserve any specific read diagnostic.
+    } finally {
+      const latest = assets.get(asset.id);
+      if (scope.isCurrent(revision) && latest?.status === "loading") {
+        assets.set(asset.id, { ...latest, status: "source_unavailable" });
+        emit({ assets: [...assets.values()] });
+      }
     }
   }
 
@@ -1023,7 +1029,7 @@ export function createPopupSession(
     dispose,
     read,
     readThumbnail,
-    resolvePreviewSize,
+    verifyPreview,
     hasCachedSvg,
     inspectSvg,
     getTabHost,

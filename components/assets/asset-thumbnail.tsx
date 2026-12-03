@@ -1,11 +1,11 @@
 import { Image as ImageIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { needsPreviewVerification } from "../../lib/assets/asset-trust";
 import {
   isWithinRasterBounds,
   parseRasterDimensions,
 } from "../../lib/assets/dimensions";
 import { imageFormat } from "../../lib/assets/local";
-import { displayAssetSize } from "../../lib/assets/metadata";
 import { canReadAsset } from "../../lib/assets/resource";
 import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import {
@@ -261,14 +261,14 @@ export function QuickAssetThumbnail({
   source,
   onDimensions,
   preferValidated = false,
-  resolveSize,
+  verifyPreview,
 }: {
   asset: Asset;
   read: (asset: Asset) => Promise<Blob>;
   source: string | null;
   onDimensions?: DimensionsReporter | undefined;
   preferValidated?: boolean;
-  resolveSize?: (asset: Asset) => Promise<void>;
+  verifyPreview?: (asset: Asset) => Promise<void>;
 }) {
   const [failedSource, setFailedSource] = useState<string | null>(null);
   const nativeRef = useRef<HTMLSpanElement | null>(null);
@@ -276,13 +276,12 @@ export function QuickAssetThumbnail({
   latest.current = asset;
   const id = asset.id;
   const native = Boolean(source && failedSource !== source && !preferValidated);
-  const needsSize =
-    asset.format !== "unknown" &&
-    canReadAsset(asset) &&
-    displayAssetSize(asset) === null;
+  const needsVerification =
+    canReadAsset(asset) && needsPreviewVerification(asset);
 
   useEffect(() => {
-    if (!native || !needsSize || !resolveSize || !nativeRef.current) return;
+    if (!native || !needsVerification || !verifyPreview || !nativeRef.current)
+      return;
     let cancelled = false;
     let cancelQueued: (() => void) | undefined;
     const observer = new IntersectionObserver((entries) => {
@@ -290,7 +289,7 @@ export function QuickAssetThumbnail({
       observer.disconnect();
       cancelQueued = enqueue(async () => {
         if (!cancelled && latest.current.id === id) {
-          await resolveSize(latest.current).catch(() => {});
+          await verifyPreview(latest.current).catch(() => {});
         }
       });
     });
@@ -300,7 +299,7 @@ export function QuickAssetThumbnail({
       observer.disconnect();
       cancelQueued?.();
     };
-  }, [id, native, needsSize, resolveSize]);
+  }, [id, native, needsVerification, verifyPreview]);
 
   if (!source || failedSource === source || preferValidated) {
     return (

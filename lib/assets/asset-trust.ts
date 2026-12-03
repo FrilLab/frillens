@@ -32,12 +32,23 @@ export function assetTrust(asset: Asset): AssetTrust {
   return "unverified";
 }
 
+/** An observed format and byte count are not content validation. */
+export function needsPreviewVerification(asset: Asset): boolean {
+  return (
+    asset.format !== "unknown" &&
+    !asset.diagnostic &&
+    asset.status === undefined
+  );
+}
+
 export function trustReason(asset: Asset): string {
   const diagnostic = asset.diagnostic;
   if (diagnostic?.stage === "sanitization") return "trustSanitizedReason";
   if (assetTrust(asset) === "unsafe") return "trustUnsafeReason";
   if (asset.format === "unknown") return "trustUnknownReason";
-  if (asset.status === "source_unavailable") return "trustUnavailableReason";
   if (asset.status === "size_limit_exceeded") return "trustLimitReason";
+  if (diagnostic || asset.status === "source_unavailable") {
+    return "trustUnavailableReason";
+  }
   return "trustPendingReason";
 }
