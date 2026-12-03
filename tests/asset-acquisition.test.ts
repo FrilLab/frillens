@@ -214,9 +214,7 @@ describe("asset acquisition and independent export", () => {
 
     const controller = new AbortController();
     const done = vi.fn();
-    const pending = waitForDownloadCompletion(42, controller.signal).then(
-      done,
-    );
+    const pending = waitForDownloadCompletion(42, controller.signal).then(done);
     notify?.({ id: 12, state: { current: "complete" } });
     await Promise.resolve();
     expect(done).not.toHaveBeenCalled();
