@@ -1,4 +1,4 @@
-import { MAX_ASSET_BYTES } from "../assets/resource";
+import { MAX_ASSET_BYTES, MAX_MEDIA_BYTES } from "../assets/resource";
 
 export const SESSION_BUDGETS = {
   /** Maximum total retained cached asset/derived/shader bytes per session. */
@@ -227,4 +227,15 @@ export function sanitizeUrlForDiagnostics(rawUrl: string): string {
   } catch {
     return "[invalid-url]";
   }
+}
+
+/** Asset sessions need room for one full media reservation and cache commit.
+ * Other inspector sessions retain their original smaller budgets. These are
+ * accounted payload limits, not a guarantee of total browser heap usage.
+ */
+export function createAssetSessionBudget(): SessionResourceBudget {
+  return new SessionResourceBudget({
+    maxCacheBytes: MAX_MEDIA_BYTES * 2,
+    maxPendingBytes: MAX_MEDIA_BYTES,
+  });
 }

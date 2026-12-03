@@ -1,5 +1,5 @@
 import type { AcquisitionAttempt, Asset, AssetSource } from "../../types/asset";
-import { SessionResourceBudget } from "../runtime/budget";
+import { createAssetSessionBudget } from "../runtime/budget";
 import {
   hostPermissionPattern,
   httpUrl,
@@ -150,7 +150,7 @@ export function createPopupSession(
   let nextId = 0;
 
   const scope = createOperationScope();
-  const budget = new SessionResourceBudget();
+  const budget = createAssetSessionBudget();
 
   const assets = new Map<number, Asset>();
   const readers = new Map<

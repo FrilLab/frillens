@@ -5,7 +5,7 @@ import type {
   AssetSource,
 } from "../../types/asset";
 import type { ModelDetails, TextureMetadata } from "../../types/model";
-import { SessionResourceBudget } from "../runtime/budget";
+import { createAssetSessionBudget } from "../runtime/budget";
 import { hostPermissionPattern } from "../runtime/resource-bridge";
 import { createOperationScope } from "../runtime/session";
 import { inspectExtendedBytes } from "./binary-inspection";
@@ -121,7 +121,7 @@ export function createInspectionSession(
   let activeScanOp: ReturnType<typeof scope.begin> | null = null;
 
   const scope = createOperationScope();
-  const budget = new SessionResourceBudget();
+  const budget = createAssetSessionBudget();
 
   const assets = new Map<number, Asset>();
   const urls = new Map<string, number>();

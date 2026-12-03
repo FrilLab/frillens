@@ -7,6 +7,7 @@ import {
 } from "../lib/assets/dimensions";
 import { createGpuSession } from "../lib/gpu/devtools";
 import {
+  createAssetSessionBudget,
   SessionResourceBudget,
   sanitizeUrlForDiagnostics,
 } from "../lib/runtime/budget";
@@ -438,6 +439,23 @@ describe("Phase 1: rAF cancellation and stale callbacks (#32)", () => {
 describe("Phase 1: Session-wide resource budgets & pre-decode raster bounds (#33)", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("reserves and commits a complete 32 MiB media body in asset sessions", () => {
+    const budget = createAssetSessionBudget();
+    const mediaBytes = 32 * 1024 * 1024;
+    const reservation = budget.reserveRead("media", mediaBytes);
+    expect(reservation).not.toBeNull();
+    expect(budget.reserveRead("other", 1)).toBeNull();
+    expect(budget.commit("media", 24 * 1024 * 1024, "original")).toBe(
+      true,
+    );
+    reservation?.release();
+    expect(budget.snapshot().retainedBytes).toBe(24 * 1024 * 1024);
+    expect(budget.reserveRead("oversized", mediaBytes + 1)).toBeNull();
+    expect(
+      new SessionResourceBudget().reserveRead("media", mediaBytes),
+    ).toBeNull();
   });
 
   it("enforces concurrent pending reservations and LRU eviction", () => {

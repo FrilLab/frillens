@@ -4,7 +4,8 @@ import { classifyExtendedExtension, extendedFormat } from "./extended-formats";
 
 export const MAX_ASSETS = 200;
 export const MAX_ASSET_BYTES = 5 * 1024 * 1024;
-export const MAX_MEDIA_BYTES = 16 * 1024 * 1024;
+// Complete bodies cross the Chrome bridge as base64 (32 MiB -> ~43 MiB).
+export const MAX_MEDIA_BYTES = 32 * 1024 * 1024;
 export const MAX_MODEL_BYTES = 16 * 1024 * 1024;
 export const MAX_SESSION_MS = 10 * 60 * 1000;
 
