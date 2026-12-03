@@ -5,7 +5,7 @@ export async function observedMediaChunk(
   action: "open" | "read" | "close",
   url: string,
   origin: string,
-  expectedMime: string,
+  expectedMime: string | null,
   limit: number,
 ) {
   type Job = {
@@ -72,7 +72,14 @@ export async function observedMediaChunk(
         ?.split(";")[0]
         ?.trim()
         .toLowerCase();
-      if (mime !== expectedMime) return reject("mime");
+      if (expectedMime === null) {
+        if (
+          parsed.protocol !== "blob:" ||
+          !mime ||
+          !["video/mp4", "video/quicktime", "audio/mp4"].includes(mime)
+        )
+          return reject("unavailable");
+      } else if (mime !== expectedMime) return reject("mime");
       const declared = response.headers.get("content-length");
       const encoding = response.headers.get("content-encoding");
       const size =
@@ -86,7 +93,7 @@ export async function observedMediaChunk(
         return reject("limit");
       if (!response.body) return reject("incomplete");
       state.reader = response.body.getReader({ mode: "byob" });
-      return { size };
+      return { size, mime };
     } catch {
       state.close();
       return { reason: "unavailable" };

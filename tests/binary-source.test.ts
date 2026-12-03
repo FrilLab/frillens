@@ -72,7 +72,7 @@ it("streams a selected same-origin response in bounded chunks and rejects partia
       size,
     );
   try {
-    expect(await request("open")).toEqual({ size });
+    expect(await request("open")).toEqual({ size, mime: "video/mp4" });
     const first = await request("read");
     expect(atob(first.body ?? "").length).toBe(BINARY_CHUNK_BYTES);
     const second = await request("read");
@@ -86,6 +86,36 @@ it("streams a selected same-origin response in bounded chunks and rejects partia
     });
   } finally {
     await request("close");
+    vi.unstubAllGlobals();
+  }
+});
+
+it("sniffs only eligible local Blob response types without a DOM format hint", async () => {
+  const { observedMediaChunk } = await import("../lib/assets/observed-stream");
+  const origin = "https://example.test";
+  const url = "blob:https://example.test/binary";
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      new Response(new Blob(["abc"], { type: "video/mp4" })),
+    )
+    .mockResolvedValueOnce(
+      new Response(new Blob(["abc"], { type: "video/webm" })),
+    );
+  vi.stubGlobal("location", { origin });
+  vi.stubGlobal("addEventListener", () => {});
+  vi.stubGlobal("removeEventListener", () => {});
+  vi.stubGlobal("fetch", fetch);
+  try {
+    await expect(
+      observedMediaChunk("blob", "open", url, origin, null, 5),
+    ).resolves.toEqual({ size: null, mime: "video/mp4" });
+    await observedMediaChunk("blob", "close", url, origin, null, 5);
+    await expect(
+      observedMediaChunk("blob", "open", url, origin, null, 5),
+    ).resolves.toEqual({ reason: "unavailable" });
+  } finally {
+    await observedMediaChunk("blob", "close", url, origin, null, 5);
     vi.unstubAllGlobals();
   }
 });

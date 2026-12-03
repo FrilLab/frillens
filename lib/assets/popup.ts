@@ -1318,13 +1318,18 @@ export function createPopupSession(
     const current = assets.get(asset.id);
     const url = mediaSources.get(asset.id);
     const { format } = current ?? asset;
+    const localBlob = url !== undefined && isLocalBlobUrl(url);
+    const isoFormat =
+      format === "mp4" || format === "mov" || format === "m4a" ? format : null;
+    const expectedMime = isoFormat ? MEDIA_MIME[isoFormat] : null;
     const tabId = activeTabId;
     const documentId = activeDocumentId;
     const origin = activeOrigin;
     if (
       streaming ||
       !current ||
-      current.mediaStatus ||
+      (current.mediaStatus &&
+        !(localBlob && current.mediaStatus === "stream_or_blob")) ||
       current.status === "export_restricted" ||
       current.status === "invalid_svg" ||
       !url ||
@@ -1332,7 +1337,7 @@ export function createPopupSession(
       !documentId ||
       !origin ||
       userSignal.aborted ||
-      (format !== "mp4" && format !== "mov" && format !== "m4a")
+      (!isoFormat && !(localBlob && format === "unknown"))
     )
       return null;
     const op = scope.begin();
@@ -1356,7 +1361,7 @@ export function createPopupSession(
           action,
           url,
           origin,
-          MEDIA_MIME[format],
+          expectedMime,
           MAX_STREAM_MEDIA_BYTES,
         ],
       });
@@ -1366,7 +1371,8 @@ export function createPopupSession(
         !signal.aborted &&
         mediaSources.get(asset.id) === url &&
         latest !== undefined &&
-        !latest.mediaStatus &&
+        (!latest.mediaStatus ||
+          (localBlob && latest.mediaStatus === "stream_or_blob")) &&
         latest.status !== "export_restricted" &&
         latest.status !== "invalid_svg"
       );
@@ -1422,6 +1428,15 @@ export function createPopupSession(
           bytes: 0,
           status: source.reason === "limit" ? "limit" : "unavailable",
         };
+      const declared =
+        typeof source.mime === "string"
+          ? classifyAssetMimeType(source.mime)?.format
+          : undefined;
+      if (
+        (declared !== "mp4" && declared !== "mov" && declared !== "m4a") ||
+        (isoFormat && isoFormat !== declared)
+      )
+        return null;
       const size = source.size ?? null;
       const stream = new ReadableStream<Uint8Array>(
         {
@@ -1452,7 +1467,7 @@ export function createPopupSession(
         { highWaterMark: 0 },
       );
       const result = await assetWorker.run(
-        { operation: "media.stream", stream, format, size },
+        { operation: "media.stream", stream, format: declared, size },
         signal,
         (bytes) => {
           if (isCurrent()) progress(bytes);
