@@ -1,8 +1,9 @@
 import { BINARY_CHUNK_BYTES, blobSource } from "../assets/binary-source";
+import type { GlbRangeSample } from "../assets/glb-range";
 import { loadCore } from "./loader";
 
 export const MAX_GLB_INSPECTION_BYTES = 256 * 1024 * 1024;
-const MAX_GLB_JSON_BYTES = 2 * BINARY_CHUNK_BYTES;
+export const MAX_GLB_JSON_BYTES = 2 * BINARY_CHUNK_BYTES;
 
 export async function glbHeaders(blob: Blob, signal: AbortSignal) {
   if (blob.size > MAX_GLB_INSPECTION_BYTES) throw new RangeError("GLB size");
@@ -48,4 +49,55 @@ export async function readGlbMetadata(blob: Blob, signal: AbortSignal) {
     );
   }
   return { jsonBytes, binLength };
+}
+
+export async function verifySampledGlb(
+  sample: GlbRangeSample,
+  signal: AbortSignal,
+) {
+  const { size, prefix, headers, json } = sample;
+  if (
+    !Number.isSafeInteger(size) ||
+    size > MAX_GLB_INSPECTION_BYTES ||
+    !(prefix instanceof Uint8Array) ||
+    prefix.length !== 12 ||
+    !Array.isArray(headers) ||
+    headers.length > 32 ||
+    !(json instanceof Uint8Array) ||
+    !json.length ||
+    json.length > MAX_GLB_JSON_BYTES
+  )
+    throw new RangeError("GLB metadata sample");
+  const core = await loadCore();
+  signal.throwIfAborted();
+  const layout = new core.GlbHeaders(prefix, size);
+  let offset = 12;
+  let binLength: number | null = null;
+  try {
+    for (const header of headers) {
+      if (
+        !(header instanceof Uint8Array) ||
+        header.length !== 8 ||
+        layout.finished()
+      )
+        throw new Error("GLB chunk");
+      const next = layout.chunk(header);
+      const length = next - offset - 8;
+      if (offset === 12 && length !== json.length)
+        throw new Error("GLB JSON length");
+      if (
+        new DataView(
+          header.buffer,
+          header.byteOffset,
+          header.byteLength,
+        ).getUint32(4, true) === 0x004e4942
+      )
+        binLength = length;
+      offset = next;
+    }
+    if (!layout.finished()) throw new Error("GLB incomplete");
+    return { jsonBytes: json, binLength };
+  } finally {
+    layout.free();
+  }
 }

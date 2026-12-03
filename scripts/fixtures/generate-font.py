@@ -3,6 +3,7 @@ from pathlib import Path
 
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
 out = Path(__file__).parent
 glyph_order = [".notdef", "space", "A", "B", "zero"]
@@ -43,3 +44,12 @@ font.font.recalcTimestamp = False
 font.save(out / "fixture.ttf")
 font.font.flavor = "woff"
 font.save(out / "fixture.woff")
+font.setupFvar([("wght", 100, 400, 900, "Weight")], [
+    {"location": {"wght": 400}, "stylename": "Regular"},
+    {"location": {"wght": 900}, "stylename": "Heavy"},
+])
+font.setupGvar({
+    "A": [TupleVariation({"wght": (0, 1, 1)}, [(0, 0), (0, 0), (20, 0), (45, 0), (20, 0), (0, 0), (0, 0)] + [(0, 0)] * 4)]
+})
+font.font.flavor = "woff2"
+font.save(out / "fixture.woff2")

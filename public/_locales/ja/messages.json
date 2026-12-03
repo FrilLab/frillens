@@ -1056,5 +1056,29 @@
   "shaderWarning_unbalanced_braces": { "message": "波括弧の対応が不正" },
   "shaderWarning_no_entry_point_detected": {
     "message": "宣言されたエントリーポイントが見つかりません"
-  }
+  },
+  "mediaFileDestinationWriteFailed": {
+    "message": "選択したファイルに書き込めませんでした。"
+  },
+  "filterTexture": { "message": "テクスチャ" },
+  "modelRangeUnavailable": {
+    "message": "モデル情報の表示には、サイトでファイル全体または安定したバイト範囲にアクセスできる必要があります。"
+  },
+  "fontFullName": { "message": "フルネーム" },
+  "fontPostscript": { "message": "PostScript 名" },
+  "fontFontWidth": { "message": "幅の分類" },
+  "fontFontMetrics": { "message": "アセント / ディセント" },
+  "gpuBufferDataCalls": { "message": "バッファーデータ呼び出し" },
+  "gpuBufferUpdateCalls": { "message": "バッファー更新呼び出し" },
+  "gpuBufferSizeArguments": { "message": "数値指定のバッファーサイズ要求 (B)" },
+  "gpuTextureUploadCalls": { "message": "テクスチャアップロード呼び出し" },
+  "gpuMipmapCalls": { "message": "ミップマップ生成呼び出し" },
+  "gpuBufferDisposals": { "message": "バッファー削除呼び出し" },
+  "gpuTextureDisposals": { "message": "テクスチャ削除呼び出し" },
+  "gpuFramebuffers": { "message": "フレームバッファー作成呼び出し" },
+  "shaderResource_sampler": { "message": "サンプラー" },
+  "shaderResource_texture": { "message": "サンプリングテクスチャ" },
+  "shaderResource_storageTexture": { "message": "ストレージテクスチャ" },
+  "shaderResource_storageBuffer": { "message": "ストレージバッファー" },
+  "shaderResource_uniformBuffer": { "message": "ユニフォームバッファー" }
 }

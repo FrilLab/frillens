@@ -1,6 +1,7 @@
 import { BINARY_CHUNK_BYTES, blobSource } from "../assets/binary-source";
 import { loadCore } from "./loader";
 export const MAX_STREAM_MEDIA_BYTES = 512 * BINARY_CHUNK_BYTES;
+export type StreamMediaFormat = "mp4" | "mov" | "m4a" | "wav" | "mp3";
 export type IsoStatus =
   | "valid"
   | "invalid"
@@ -16,9 +17,9 @@ function statusFor(code: number): IsoStatus {
   );
 }
 
-export async function inspectIso(
+export async function inspectMediaContainer(
   chunks: AsyncIterable<Uint8Array>,
-  quicktime: boolean | "wav",
+  format: StreamMediaFormat,
   signal: AbortSignal,
   progress?: (bytes: number) => void,
 ): Promise<{ status: IsoStatus; bytes: number }> {
@@ -30,9 +31,11 @@ export async function inspectIso(
   }
   signal.throwIfAborted();
   const validator =
-    quicktime === "wav"
+    format === "wav"
       ? new core.WaveValidation()
-      : new core.IsoValidation(quicktime);
+      : format === "mp3"
+        ? new core.Mp3Validation()
+        : new core.IsoValidation(format === "mov");
   let bytes = 0;
   try {
     for await (const chunk of chunks) {

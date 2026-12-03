@@ -138,6 +138,21 @@ impl InspectedFont {
     pub fn format(&self) -> String {
         self.0.format.to_owned()
     }
+    pub fn full_name(&self) -> String {
+        self.0.full_name.clone()
+    }
+    pub fn postscript(&self) -> String {
+        self.0.postscript.clone()
+    }
+    pub fn ascent(&self) -> i16 {
+        self.0.ascent
+    }
+    pub fn descent(&self) -> i16 {
+        self.0.descent
+    }
+    pub fn width(&self) -> u16 {
+        self.0.width
+    }
     pub fn family(&self) -> String {
         self.0.family.clone()
     }
@@ -194,6 +209,35 @@ impl WaveValidation {
     #[wasm_bindgen(constructor)]
     pub fn new() -> Self {
         Self(Some(frillens_binary::WaveValidator::default()))
+    }
+    pub fn push(&mut self, chunk: &[u8]) -> u8 {
+        self.0.as_mut().map_or(1, |validator| {
+            validator
+                .push(chunk)
+                .map_or_else(|status| status as u8, |()| 0)
+        })
+    }
+    pub fn finish(&mut self) -> u8 {
+        self.0
+            .take()
+            .map_or(1, |validator| validator.finish() as u8)
+    }
+}
+
+#[wasm_bindgen]
+pub struct Mp3Validation(Option<frillens_binary::Mp3Validator>);
+
+impl Default for Mp3Validation {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[wasm_bindgen]
+impl Mp3Validation {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self(Some(frillens_binary::Mp3Validator::default()))
     }
     pub fn push(&mut self, chunk: &[u8]) -> u8 {
         self.0.as_mut().map_or(1, |validator| {
