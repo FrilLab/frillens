@@ -15,12 +15,12 @@ import {
   prepareAssetExport,
   saveBlobUrl,
 } from "../../lib/assets/export";
+import { isMediaCategory } from "../../lib/assets/media";
 import {
   assetMetadata,
   displayAssetSize,
   formatAssetBytes,
 } from "../../lib/assets/metadata";
-import { isMediaCategory } from "../../lib/assets/media";
 import { watchImageDownload } from "../../lib/assets/native-download";
 import {
   createPopupSession,
@@ -885,7 +885,8 @@ export function QuickAssetExplorer({
                             onDimensions={reportDimensions}
                             source={
                               enabled
-                                ? (session.current?.previewSource(asset) ?? null)
+                                ? (session.current?.previewSource(asset) ??
+                                  null)
                                 : null
                             }
                           />

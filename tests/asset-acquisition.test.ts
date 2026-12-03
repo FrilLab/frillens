@@ -279,7 +279,11 @@ describe("asset acquisition and independent export", () => {
     const snapshot = parseDomSnapshot({
       urls: [],
       media: [
-        { url: "https://example.test/song.mp3", category: "audio", duration: 12 },
+        {
+          url: "https://example.test/song.mp3",
+          category: "audio",
+          duration: 12,
+        },
         { url: "https://example.test/movie.mov", category: "video" },
       ],
     });

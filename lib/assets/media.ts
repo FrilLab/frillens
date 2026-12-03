@@ -1,4 +1,8 @@
-import type { AssetCategory, AssetFormat, MediaFormat } from "../../types/asset";
+import type {
+  AssetCategory,
+  AssetFormat,
+  MediaFormat,
+} from "../../types/asset";
 import { MAX_ASSET_BYTES } from "./resource";
 import { SvgStageError } from "./svg/types";
 
@@ -129,7 +133,8 @@ function ordinaryWav(bytes: Uint8Array): boolean {
     bytes.length < 44 ||
     text(bytes, 0, 4) !== "RIFF" ||
     text(bytes, 8, 4) !== "WAVE"
-  ) return false;
+  )
+    return false;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (view.getUint32(4, true) + 8 !== bytes.length) return false;
   let fmt = false;
@@ -142,7 +147,8 @@ function ordinaryWav(bytes: Uint8Array): boolean {
     if (start + size > bytes.length) return false;
     if (type === "fmt " && size >= 16) {
       const codec = view.getUint16(start, true);
-      fmt = (codec === 1 || codec === 3) &&
+      fmt =
+        (codec === 1 || codec === 3) &&
         view.getUint16(start + 2, true) > 0 &&
         view.getUint32(start + 4, true) > 0;
     }
@@ -175,15 +181,29 @@ function ordinaryMp3(bytes: Uint8Array): boolean {
     const layer = (b >> 1) & 3;
     const rate = (c >> 2) & 3;
     const index = c >> 4;
-    if (a !== 255 || (b & 224) !== 224 || version === 1 ||
-        layer !== 1 || rate === 3 || index === 0 || index === 15) return false;
+    if (
+      a !== 255 ||
+      (b & 224) !== 224 ||
+      version === 1 ||
+      layer !== 1 ||
+      rate === 3 ||
+      index === 0 ||
+      index === 15
+    )
+      return false;
     const rates = [44100, 48000, 32000];
-    const sampleRate = (rates[rate] ?? 0) / (version === 3 ? 1 : version === 2 ? 2 : 4);
-    const bitrates = version === 3
-      ? [0,32,40,48,56,64,80,96,112,128,160,192,224,256,320]
-      : [0,8,16,24,32,40,48,56,64,80,96,112,128,144,160];
-    const length = Math.floor((version === 3 ? 144000 : 72000) *
-      (bitrates[index] ?? 0) / sampleRate) + ((c >> 1) & 1);
+    const sampleRate =
+      (rates[rate] ?? 0) / (version === 3 ? 1 : version === 2 ? 2 : 4);
+    const bitrates =
+      version === 3
+        ? [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320]
+        : [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+    const length =
+      Math.floor(
+        ((version === 3 ? 144000 : 72000) * (bitrates[index] ?? 0)) /
+          sampleRate,
+      ) +
+      ((c >> 1) & 1);
     if (length < 4 || offset + length > bytes.length) return false;
     offset += length;
     frames++;
@@ -208,12 +228,16 @@ function ordinaryOgg(bytes: Uint8Array): boolean {
     const size = bytes.subarray(offset + 27, start).reduce((a, b) => a + b, 0);
     if (start + size > bytes.length) return false;
     if (pages === 0) {
-      if (!(flags & 2) ||
-        !(text(bytes, start, 8) === "OpusHead" ||
-          (bytes[start] === 1 && text(bytes, start + 1, 6) === "vorbis")))
+      if (
+        !(flags & 2) ||
+        !(
+          text(bytes, start, 8) === "OpusHead" ||
+          (bytes[start] === 1 && text(bytes, start + 1, 6) === "vorbis")
+        )
+      )
         return false;
       serial = stream;
-    } else if (stream !== serial || (flags & 2)) return false;
+    } else if (stream !== serial || flags & 2) return false;
     ended = Boolean(flags & 4);
     pages++;
     offset = start + size;
@@ -226,14 +250,19 @@ function ordinaryFlac(bytes: Uint8Array): boolean {
   let offset = 4;
   for (let i = 0; i < 128 && offset + 4 <= bytes.length; i++) {
     const flags = bytes[offset] ?? 0;
-    const size = ((bytes[offset + 1] ?? 0) << 16) |
-      ((bytes[offset + 2] ?? 0) << 8) | (bytes[offset + 3] ?? 0);
+    const size =
+      ((bytes[offset + 1] ?? 0) << 16) |
+      ((bytes[offset + 2] ?? 0) << 8) |
+      (bytes[offset + 3] ?? 0);
     if (i === 0 && ((flags & 127) !== 0 || size !== 34)) return false;
     offset += 4 + size;
     if (offset > bytes.length) return false;
     if (flags & 128) {
-      return offset + 4 < bytes.length && bytes[offset] === 255 &&
-        ((bytes[offset + 1] ?? 0) & 254) === 248;
+      return (
+        offset + 4 < bytes.length &&
+        bytes[offset] === 255 &&
+        ((bytes[offset + 1] ?? 0) & 254) === 248
+      );
     }
   }
   return false;

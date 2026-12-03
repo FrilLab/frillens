@@ -52,7 +52,11 @@ export function trustReason(asset: Asset): string {
   if (asset.mediaStatus) return `media_${asset.mediaStatus}`;
   if (asset.format === "unknown") return "trustUnknownReason";
   if (asset.status === "size_limit_exceeded") return "trustLimitReason";
-  if (diagnostic || asset.status === "source_unavailable" || asset.readable === false) {
+  if (
+    diagnostic ||
+    asset.status === "source_unavailable" ||
+    asset.readable === false
+  ) {
     return "trustUnavailableReason";
   }
   return "trustPendingReason";

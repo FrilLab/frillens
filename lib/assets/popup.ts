@@ -476,11 +476,19 @@ export function createPopupSession(
         const canAttempt =
           item.status !== "protected" &&
           item.status !== "stream_manifest" &&
-          (isBlob || Boolean(!item.status && url && isMediaFile(item.format) && (url.origin === origin || external)));
+          (isBlob ||
+            Boolean(
+              !item.status &&
+                url &&
+                isMediaFile(item.format) &&
+                (url.origin === origin || external),
+            ));
         const id = ++nextId;
         assets.set(id, {
           id,
-          name: url ? assetFilename(url, item.format) : `${item.category}-${id}`,
+          name: url
+            ? assetFilename(url, item.format)
+            : `${item.category}-${id}`,
           category: item.category,
           ...(item.duration ? { duration: item.duration } : {}),
           format: item.format,

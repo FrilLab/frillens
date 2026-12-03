@@ -21,7 +21,8 @@ export function AudioPreview({
       preload="metadata"
       className="w-full"
       onLoadedMetadata={({ currentTarget: audio }) => {
-        if (!Number.isFinite(audio.duration) || audio.duration <= 0) stop(audio);
+        if (!Number.isFinite(audio.duration) || audio.duration <= 0)
+          stop(audio);
       }}
       onEncrypted={({ currentTarget: audio }) => stop(audio)}
       onError={onError}

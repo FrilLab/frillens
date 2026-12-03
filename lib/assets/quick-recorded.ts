@@ -86,7 +86,8 @@ export async function provideRecordedResource(request: ResourceRequest) {
   chrome.devtools.network.onNavigated.addListener(navigated);
   try {
     if (!(await currentDocument(request)) || !valid) return null;
-    if (request.media && (!match || !isMediaCategory(match.category))) return null;
+    if (request.media && (!match || !isMediaCategory(match.category)))
+      return null;
     if (!request.media && match && isMediaCategory(match.category)) return null;
     const body = await readRecordedImage(
       request.media ? undefined : url,

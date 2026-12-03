@@ -348,7 +348,9 @@ export function createInspectionSession(
             isLocalBlobUrl(item.url) &&
             new URL(item.url).origin === documentOrigin;
           const format =
-            existing && isMediaCategory(existing.category) && existing.format !== "unknown"
+            existing &&
+            isMediaCategory(existing.category) &&
+            existing.format !== "unknown"
               ? existing.format
               : item.format;
           const mediaStatus =
@@ -398,7 +400,8 @@ export function createInspectionSession(
               Boolean(
                 blob ||
                   (!mediaStatus &&
-                    existing && isMediaCategory(existing.category) &&
+                    existing &&
+                    isMediaCategory(existing.category) &&
                     existing.readable),
               ),
             ...(item.dimensions ? { dimensions: item.dimensions } : {}),

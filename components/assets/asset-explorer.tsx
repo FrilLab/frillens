@@ -18,8 +18,8 @@ import {
   prepareAssetExport,
   saveBlobUrl,
 } from "../../lib/assets/export";
-import { assetMetadata } from "../../lib/assets/metadata";
 import { isMediaCategory } from "../../lib/assets/media";
+import { assetMetadata } from "../../lib/assets/metadata";
 import { watchImageDownload } from "../../lib/assets/native-download";
 import type { PreviewBackground } from "../../lib/assets/preview-background";
 import { canReadAsset, MAX_ASSETS } from "../../lib/assets/resource";

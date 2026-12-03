@@ -238,7 +238,8 @@ export function collectDocumentAssets(
       }
       if (isHtml && (tag === "video" || tag === "audio")) {
         const video = node as HTMLMediaElement;
-        if (video instanceof HTMLVideoElement) add(video.poster, "dom", baseUri);
+        if (video instanceof HTMLVideoElement)
+          add(video.poster, "dom", baseUri);
         const candidates = [
           { url: video.currentSrc || video.src, type: "" },
           ...Array.from(video.children)
@@ -271,12 +272,16 @@ export function collectDocumentAssets(
           media.push({
             url,
             category: tag === "audio" ? "audio" : "video",
-            ...(url === video.currentSrc && Number.isFinite(video.duration) && video.duration > 0
+            ...(url === video.currentSrc &&
+            Number.isFinite(video.duration) &&
+            video.duration > 0
               ? { duration: video.duration }
               : {}),
             ...(type ? { type: type.slice(0, 128) } : {}),
             ...(status ? { status } : {}),
-            ...(video instanceof HTMLVideoElement && video.videoWidth && video.videoHeight
+            ...(video instanceof HTMLVideoElement &&
+            video.videoWidth &&
+            video.videoHeight
               ? {
                   dimensions: {
                     width: video.videoWidth,
@@ -773,8 +778,9 @@ function parseDomMedia(value: unknown): DomMedia[] {
       classification?.category === "video" ||
       classification?.category === "audio"
         ? classification.format
-        : (Object.hasOwn(formats, extension) ? formats[extension] : undefined) ??
-          "unknown";
+        : ((Object.hasOwn(formats, extension)
+            ? formats[extension]
+            : undefined) ?? "unknown");
     const mediaStatus =
       status === "protected"
         ? "protected"
@@ -793,8 +799,18 @@ function parseDomMedia(value: unknown): DomMedia[] {
     results.set(url, {
       url,
       format,
-      category: classification?.category === "audio" || category === "audio" || ["mp3", "wav", "m4a", "ogg", "flac"].includes(format) ? "audio" : "video",
-      ...(typeof duration === "number" && Number.isFinite(duration) && duration > 0 && duration <= 86400 ? { duration } : {}),
+      category:
+        classification?.category === "audio" ||
+        category === "audio" ||
+        ["mp3", "wav", "m4a", "ogg", "flac"].includes(format)
+          ? "audio"
+          : "video",
+      ...(typeof duration === "number" &&
+      Number.isFinite(duration) &&
+      duration > 0 &&
+      duration <= 86400
+        ? { duration }
+        : {}),
       ...(mediaStatus ? { status: mediaStatus } : {}),
       ...(dims ? { dimensions: dims } : {}),
     });
