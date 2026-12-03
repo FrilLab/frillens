@@ -1,5 +1,6 @@
+use read_fonts::TableProvider;
+use skrifa::{FontRef, MetadataProvider, string::StringId};
 use std::{borrow::Cow, collections::BTreeSet};
-use ttf_parser::{Face, name_id};
 
 const MAX_FONT: usize = 5 * 1024 * 1024;
 const MAX_SFNT: usize = 8 * 1024 * 1024;
@@ -164,17 +165,18 @@ fn unzip_woff(bytes: &[u8]) -> Result<Vec<u8>, FontError> {
     Ok(output)
 }
 
-fn name(face: &Face<'_>, id: u16) -> String {
-    face.names()
-        .into_iter()
+fn name(face: &FontRef<'_>, id: u16) -> String {
+    face.localized_strings(StringId::new(id))
         .take(256)
-        .filter(|value| value.name_id == id && value.name.len() <= 1024)
-        .find_map(|value| value.to_string())
+        .find_map(|value| {
+            let text: String = value
+                .chars()
+                .take(160)
+                .filter(|ch| !ch.is_control())
+                .collect();
+            (!text.is_empty()).then_some(text)
+        })
         .unwrap_or_default()
-        .chars()
-        .filter(|ch| !ch.is_control())
-        .take(160)
-        .collect()
 }
 
 pub fn inspect_font(bytes: &[u8]) -> Result<FontDetails, FontError> {
@@ -187,53 +189,64 @@ pub fn inspect_font(bytes: &[u8]) -> Result<FontDetails, FontError> {
         (Cow::Borrowed(bytes), sfnt_format(bytes)?)
     };
     validate_sfnt(&data)?;
-    let face = Face::parse(&data, 0).map_err(|_| FontError::Invalid)?;
-    let glyphs = face.number_of_glyphs();
+    let face = FontRef::new(&data).map_err(|_| FontError::Invalid)?;
+    let glyphs = face.maxp().map_err(|_| FontError::Invalid)?.num_glyphs();
+    let units_per_em = face.head().map_err(|_| FontError::Invalid)?.units_per_em();
+    face.hhea().map_err(|_| FontError::Invalid)?;
+    if !(16..=16_384).contains(&units_per_em) {
+        return Err(FontError::Invalid);
+    }
     if glyphs == 0 || glyphs > 60_000 {
         return Err(FontError::Limit);
     }
-    let mut family = name(&face, name_id::TYPOGRAPHIC_FAMILY);
+    let mut family = name(&face, 16);
     if family.is_empty() {
-        family = name(&face, name_id::FAMILY);
+        family = name(&face, 1);
     }
-    let mut style = name(&face, name_id::TYPOGRAPHIC_SUBFAMILY);
+    let mut style = name(&face, 17);
     if style.is_empty() {
-        style = name(&face, name_id::SUBFAMILY);
+        style = name(&face, 2);
     }
     let axes = face
-        .variation_axes()
-        .into_iter()
+        .axes()
+        .iter()
         .take(16)
         .filter_map(|axis| {
-            let tag = String::from_utf8(axis.tag.to_bytes().to_vec()).ok()?;
+            let tag = String::from_utf8(axis.tag().to_be_bytes().to_vec()).ok()?;
             if !tag.bytes().all(|byte| byte.is_ascii_alphanumeric())
-                || ![axis.min_value, axis.def_value, axis.max_value]
+                || ![axis.min_value(), axis.default_value(), axis.max_value()]
                     .iter()
                     .all(|v| v.is_finite())
-                || !(axis.min_value <= axis.def_value && axis.def_value <= axis.max_value)
+                || !(axis.min_value() <= axis.default_value()
+                    && axis.default_value() <= axis.max_value())
             {
                 return None;
             }
             Some(FontAxis {
                 tag,
-                minimum: axis.min_value,
-                default: axis.def_value,
-                maximum: axis.max_value,
+                minimum: axis.min_value(),
+                default: axis.default_value(),
+                maximum: axis.max_value(),
             })
         })
         .collect();
+    let charmap = face.charmap();
     let sample_coverage = "AZaz09éΩЖあア漢한글"
         .chars()
-        .filter(|character| face.glyph_index(*character).is_some())
+        .filter(|character| {
+            charmap
+                .map(*character)
+                .is_some_and(|index| index.to_u32() < u32::from(glyphs))
+        })
         .collect();
     Ok(FontDetails {
         format,
         family,
         style,
-        license: name(&face, name_id::LICENSE),
-        weight: face.weight().to_number(),
+        license: name(&face, 13),
+        weight: face.os2().map_or(400, |table| table.us_weight_class()),
         glyphs,
-        units_per_em: face.units_per_em(),
+        units_per_em,
         axes,
         sample_coverage,
     })

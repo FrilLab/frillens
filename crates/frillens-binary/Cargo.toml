@@ -7,4 +7,5 @@ rust-version.workspace = true
 
 [dependencies]
 miniz_oxide = "=0.8.9"
-ttf-parser = { version = "=0.25.1", default-features = false, features = ["std", "variable-fonts"] }
+skrifa = { version = "=0.50.0", default-features = false, features = ["std"] }
+read-fonts = { version = "=0.47.0", default-features = false }
