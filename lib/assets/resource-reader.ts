@@ -65,7 +65,11 @@ export async function readObservedResource(
           reason: "redirect_requires_observed_destination",
         };
       }
-      if (!response.ok || response.status === 206) {
+      if (
+        !response.ok ||
+        response.status === 206 ||
+        response.headers.has("content-range")
+      ) {
         await response.body?.cancel().catch(() => {});
         return {
           failed: true,
@@ -110,6 +114,16 @@ export async function readObservedResource(
       } finally {
         await reader.cancel().catch(() => {});
       }
+      // Fetch yields decoded bytes. Content-Length describes those bytes only
+      // for identity responses, and a missing header supplies no size evidence.
+      const encoding = response.headers.get("content-encoding");
+      if (
+        response.headers.has("content-length") &&
+        (!encoding || encoding.toLowerCase() === "identity") &&
+        Number.isSafeInteger(length) &&
+        size !== length
+      )
+        return { failed: true, reason: "resource_read_failed" };
       let binary = "";
       for (const chunk of chunks) {
         for (let i = 0; i < chunk.length; i += 8192) {
