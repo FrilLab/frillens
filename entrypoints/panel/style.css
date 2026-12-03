@@ -49,13 +49,9 @@ body {
 }
 
 [data-preview-background="checkerboard"] {
-  --asset-preview-background: conic-gradient(
-      #e5e7eb 25%,
-      #d1d5db 0 50%,
-      #e5e7eb 0 75%,
-      #d1d5db 0
-    )
-    0 0 / 16px 16px;
+  --asset-preview-background:
+    conic-gradient(#e5e7eb 25%, #d1d5db 0 50%, #e5e7eb 0 75%, #d1d5db 0) 0 0 /
+    16px 16px;
 }
 
 [data-preview-background="white"] {
@@ -68,14 +64,6 @@ body {
 
 [data-preview-background="black"] {
   --asset-preview-background: #000000;
-}
-
-[data-preview-background="blue"] {
-  --asset-preview-background: #1186ce;
-}
-
-[data-preview-background="yellow"] {
-  --asset-preview-background: #ffcd49;
 }
 
 .asset-preview-background {

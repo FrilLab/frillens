@@ -379,10 +379,7 @@ export function AssetExplorer() {
       : null;
 
   return (
-    <section
-      className="space-y-3"
-      data-preview-background={previewBackground}
-    >
+    <section className="space-y-3" data-preview-background={previewBackground}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
         <h2 className="font-medium">{message("assetExplorerTitle")}</h2>
         <div className="flex items-center gap-1">

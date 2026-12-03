@@ -168,10 +168,9 @@ export function BatchDownload({
             {msg("cancelBatch")}
           </Button>
         )}
-        <div
-          role="group"
+        <fieldset
           aria-label={msg("previewBackground")}
-          className="flex shrink-0 items-center gap-1"
+          className="flex min-w-0 shrink-0 items-center gap-1"
         >
           {PREVIEW_BACKGROUNDS.map(({ value, label }) => (
             <button
@@ -184,7 +183,7 @@ export function BatchDownload({
               onClick={() => onPreviewBackgroundChange(value)}
             />
           ))}
-        </div>
+        </fieldset>
         <Button
           type="button"
           size="sm"

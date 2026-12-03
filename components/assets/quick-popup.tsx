@@ -22,12 +22,12 @@ import {
   type PopupInspectionState,
   type PopupSession,
 } from "../../lib/assets/popup";
+import type { PreviewBackground } from "../../lib/assets/preview-background";
 import {
   detectionKey,
   detectionOrigin,
   requestQuickDetection,
 } from "../../lib/assets/quick-detection";
-import type { PreviewBackground } from "../../lib/assets/preview-background";
 import { canReadAsset } from "../../lib/assets/resource";
 import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import { SVG_BUDGETS } from "../../lib/assets/svg/types";
