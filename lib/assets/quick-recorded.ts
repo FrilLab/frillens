@@ -4,7 +4,7 @@ import {
   parseResourceMetadataList,
   type ResourceRequest,
 } from "../runtime/resource-bridge";
-import { isMediaFile } from "./media";
+import { isMediaCategory, isMediaFile } from "./media";
 import { readRecordedImage } from "./recorded-resource";
 import { MAX_ASSET_BYTES, networkImage } from "./resource";
 
@@ -57,7 +57,7 @@ export async function provideRecordedResource(request: ResourceRequest) {
         image.category !== "model" &&
         image.format !== "ktx2" &&
         image.format !== "hdr" &&
-        (image.category === "video"
+        (isMediaCategory(image.category)
           ? isMediaFile(image.format) &&
             image.size !== null &&
             image.size <= MAX_ASSET_BYTES
@@ -68,7 +68,7 @@ export async function provideRecordedResource(request: ResourceRequest) {
     if (!(await currentDocument(request))) return null;
     return parseResourceMetadataList(
       images
-        .filter((image) => image.category !== "video")
+        .filter((image) => !isMediaCategory(image.category))
         .sort((a, b) => b.startedAt - a.startedAt)
         .map((image) => ({ url: image.url, observedSize: image.size })),
     );
@@ -86,8 +86,8 @@ export async function provideRecordedResource(request: ResourceRequest) {
   chrome.devtools.network.onNavigated.addListener(navigated);
   try {
     if (!(await currentDocument(request)) || !valid) return null;
-    if (request.media && match?.category !== "video") return null;
-    if (!request.media && match?.category === "video") return null;
+    if (request.media && (!match || !isMediaCategory(match.category))) return null;
+    if (!request.media && match && isMediaCategory(match.category)) return null;
     const body = await readRecordedImage(
       request.media ? undefined : url,
       match?.read,

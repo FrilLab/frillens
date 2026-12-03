@@ -14,7 +14,8 @@ export type TextureFormat = "ktx2" | "hdr";
 
 export type ModelFormat = "glb" | "gltf";
 
-export type MediaFormat = "mp4" | "webm" | "mov";
+export type AudioFormat = "mp3" | "wav" | "m4a" | "ogg" | "flac";
+export type MediaFormat = "mp4" | "webm" | "mov" | AudioFormat;
 export type MediaStatus = "protected" | "stream_manifest" | "stream_or_blob";
 export type AssetFormat =
   | ImageFormat
@@ -30,7 +31,8 @@ export type AssetCategory =
   | "animation"
   | "vector"
   | "model"
-  | "video";
+  | "video"
+  | "audio";
 
 export interface AssetClassification {
   format: AssetFormat;
@@ -69,6 +71,7 @@ export interface Asset extends AssetClassification {
   dimensions?: { width: number; height: number };
   animated?: boolean;
   mediaStatus?: MediaStatus;
+  duration?: number;
   readable?: boolean;
   svgOriginal?: string;
   svgReconstructed?: string;

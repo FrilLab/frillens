@@ -45,6 +45,8 @@ export function collectDocumentAssets(
   const media: {
     url: string;
     type?: string;
+    category?: "audio" | "video";
+    duration?: number;
     status?: "protected" | "stream_or_blob";
     dimensions?: { width: number; height: number };
   }[] = [];
@@ -234,9 +236,9 @@ export function collectDocumentAssets(
         if (first && (!first.includes(",") || first.startsWith("data:")))
           add(first, "dom", baseUri);
       }
-      if (isHtml && tag === "video") {
-        const video = node as HTMLVideoElement;
-        add(video.poster, "dom", baseUri);
+      if (isHtml && (tag === "video" || tag === "audio")) {
+        const video = node as HTMLMediaElement;
+        if (video instanceof HTMLVideoElement) add(video.poster, "dom", baseUri);
         const candidates = [
           { url: video.currentSrc || video.src, type: "" },
           ...Array.from(video.children)
@@ -268,9 +270,13 @@ export function collectDocumentAssets(
               : undefined;
           media.push({
             url,
+            category: tag === "audio" ? "audio" : "video",
+            ...(url === video.currentSrc && Number.isFinite(video.duration) && video.duration > 0
+              ? { duration: video.duration }
+              : {}),
             ...(type ? { type: type.slice(0, 128) } : {}),
             ...(status ? { status } : {}),
-            ...(video.videoWidth && video.videoHeight
+            ...(video instanceof HTMLVideoElement && video.videoWidth && video.videoHeight
               ? {
                   dimensions: {
                     width: video.videoWidth,
@@ -714,6 +720,8 @@ function parseCoverage(value: unknown): DomCoverage | undefined {
 export interface DomMedia {
   url: string;
   format: AssetFormat;
+  category: "audio" | "video";
+  duration?: number;
   status?: MediaStatus;
   dimensions?: { width: number; height: number };
 }
@@ -728,6 +736,8 @@ function parseDomMedia(value: unknown): DomMedia[] {
       type,
       status,
       dimensions,
+      category,
+      duration,
     } = item as Record<string, unknown>;
     if (typeof raw !== "string" || raw.length > 8192) continue;
     const url =
@@ -746,9 +756,19 @@ function parseDomMedia(value: unknown): DomMedia[] {
         ? classifyAssetMimeType(type)
         : null;
     const format =
-      classification?.category === "video"
+      (classification?.category === "video" || classification?.category === "audio")
         ? classification.format
-        : path.endsWith(".mp4")
+        : path.endsWith(".mp3")
+          ? "mp3"
+          : path.endsWith(".wav")
+            ? "wav"
+            : path.endsWith(".m4a")
+              ? "m4a"
+              : /\.(?:ogg|opus)$/.test(path)
+                ? "ogg"
+                : path.endsWith(".flac")
+                  ? "flac"
+                  : path.endsWith(".mp4")
           ? "mp4"
           : path.endsWith(".webm")
             ? "webm"
@@ -777,6 +797,8 @@ function parseDomMedia(value: unknown): DomMedia[] {
     results.set(url, {
       url,
       format,
+      category: classification?.category === "audio" || category === "audio" || ["mp3", "wav", "m4a", "ogg", "flac"].includes(format) ? "audio" : "video",
+      ...(typeof duration === "number" && Number.isFinite(duration) && duration > 0 && duration <= 86400 ? { duration } : {}),
       ...(mediaStatus ? { status: mediaStatus } : {}),
       ...(dims ? { dimensions: dims } : {}),
     });

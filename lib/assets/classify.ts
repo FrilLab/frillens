@@ -32,6 +32,22 @@ export function classifyAssetMimeType(
       return { format: "ktx2", category: "image" };
     case "image/vnd.radiance":
       return { format: "hdr", category: "image" };
+    case "audio/mpeg":
+    case "audio/mp3":
+      return { format: "mp3", category: "audio" };
+    case "audio/wav":
+    case "audio/wave":
+    case "audio/x-wav":
+      return { format: "wav", category: "audio" };
+    case "audio/mp4":
+    case "audio/x-m4a":
+      return { format: "m4a", category: "audio" };
+    case "audio/ogg":
+    case "audio/opus":
+      return { format: "ogg", category: "audio" };
+    case "audio/flac":
+    case "audio/x-flac":
+      return { format: "flac", category: "audio" };
     case "video/mp4":
       return { format: "mp4", category: "video" };
     case "video/webm":
