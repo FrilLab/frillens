@@ -1,17 +1,20 @@
-import type { AcquisitionAttempt } from "../../types/asset";
+import type { AcquisitionAttempt, AssetFormat } from "../../types/asset";
 import { hostPermissionPattern } from "../runtime/resource-bridge";
+import { inspectExtendedBytes } from "./binary-inspection";
 import { classifyAssetMimeType } from "./classify";
 import {
   createSvgPipelineFromBytes,
   sniffImageFormat,
   validatedImageBlob,
 } from "./content";
+import { extendedFormat } from "./extended-formats";
 import { decodeDataImage, imageFormat } from "./local";
 import { isMediaFile, validateMediaBytes } from "./media";
 import {
   isAmbiguousImageMime,
   MAX_ASSET_BYTES,
   MAX_MEDIA_BYTES,
+  maxBytesForFormat,
 } from "./resource";
 import { type SvgPipelineResult, SvgStageError } from "./svg/types";
 
@@ -411,4 +414,34 @@ export async function readObservedMediaMetadata(
   } catch {
     return null;
   }
+}
+
+/** Use the existing bounded acquisition path; only extended formats need async detection. */
+export async function processObservedResult(
+  data: Parameters<typeof processFetchedResult>[0],
+  format: AssetFormat,
+  kind: "image" | "media" = "image",
+): Promise<ReturnType<typeof processFetchedResult>> {
+  const extended = extendedFormat(format);
+  if (!extended || typeof data.body !== "string" || data.reason)
+    return processFetchedResult(data, kind);
+  const mime = typeof data.mime === "string" ? data.mime : "";
+  const declared = classifyAssetMimeType(mime);
+  if (
+    (!declared || declared.category !== extended.category) &&
+    !isAmbiguousImageMime(mime)
+  ) {
+    throw new SvgStageError(
+      "unsupported",
+      "mime_classification",
+      "invalid_svg",
+      "unsupported_mime",
+    );
+  }
+  return {
+    blob: await inspectExtendedBytes(
+      decodeBase64Body(data.body, maxBytesForFormat(format)),
+      format,
+    ),
+  };
 }

@@ -1,5 +1,6 @@
 import type { Asset, AssetClassification } from "../../types/asset";
 import { classifyAssetMimeType } from "./classify";
+import { classifyExtendedExtension, extendedFormat } from "./extended-formats";
 
 export const MAX_ASSETS = 200;
 export const MAX_ASSET_BYTES = 5 * 1024 * 1024;
@@ -9,6 +10,8 @@ export const MAX_SESSION_MS = 10 * 60 * 1000;
 
 export function maxBytesForFormat(format: Asset["format"]): number {
   if (format === "glb" || format === "gltf") return MAX_MODEL_BYTES;
+  const extended = extendedFormat(format);
+  if (extended && extended.category !== "image") return MAX_MEDIA_BYTES;
   if (
     ["mp4", "webm", "mov", "mp3", "wav", "m4a", "ogg", "flac"].includes(format)
   )
@@ -103,6 +106,9 @@ export function assetFilename(url: URL, format: Asset["format"]): string {
   const extension = safe.match(/\.([^.]+)$/)?.[1]?.toLowerCase();
   const matches =
     extension === format ||
+    Boolean(
+      extension && extendedFormat(format)?.extensions.includes(extension),
+    ) ||
     (format === "hls" && extension === "m3u8") ||
     (format === "dash" && extension === "mpd") ||
     (format === "ogg" && extension === "opus") ||
@@ -162,6 +168,9 @@ export function networkImage(value: unknown): NetworkImage | null {
     const ext = url.pathname.split(".").pop()?.toLowerCase() ?? "";
     if (Object.hasOwn(EXT_CLASSIFICATION, ext)) {
       classification = EXT_CLASSIFICATION[ext] ?? null;
+      formatConfidence = "inferred";
+    } else if (classifyExtendedExtension(ext)) {
+      classification = classifyExtendedExtension(ext);
       formatConfidence = "inferred";
     } else if (rawMime === "image/svg") {
       classification = { format: "svg", category: "vector" };

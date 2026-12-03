@@ -901,5 +901,32 @@
   },
   "trustUnrecognizedReason": {
     "message": "The received bytes do not match a supported image signature. The original is blocked."
+  },
+  "trustExtendedReason": {
+    "message": "Additional format: content is not fully verified. Original download may be available."
+  },
+  "detailDetectedFormat": {
+    "message": "Detected format"
+  },
+  "detailContainer": {
+    "message": "Container"
+  },
+  "detailVideoCodec": {
+    "message": "Video codec"
+  },
+  "detailAudioCodec": {
+    "message": "Audio codec"
+  },
+  "detailBitrate": {
+    "message": "Bitrate"
+  },
+  "detailFrameRate": {
+    "message": "Frame rate"
+  },
+  "detailSampleRate": {
+    "message": "Sample rate"
+  },
+  "detailChannels": {
+    "message": "Channels"
   }
 }

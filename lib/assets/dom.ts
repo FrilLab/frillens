@@ -4,6 +4,7 @@ import type {
   MediaStatus,
 } from "../../types/asset";
 import { classifyAssetMimeType } from "./classify";
+import { classifyExtendedExtension } from "./extended-formats";
 import { isLocalBlobUrl, MAX_DATA_URL, MAX_LOCAL_TOTAL } from "./local";
 import { assetFilename } from "./resource";
 import { parseSvgHint } from "./svg/resolver";
@@ -694,9 +695,11 @@ export function parseDomImage(value: unknown): DomImage | null {
   }
   url.hash = "";
   const extension = url.pathname.split(".").pop()?.toLowerCase() ?? "";
-  const classification = classifyAssetMimeType(
-    Object.hasOwn(extensions, extension) ? (extensions[extension] ?? "") : "",
-  );
+  const extended = classifyExtendedExtension(extension);
+  const classification =
+    classifyAssetMimeType(
+      Object.hasOwn(extensions, extension) ? (extensions[extension] ?? "") : "",
+    ) ?? (extended?.category === "image" ? extended : null);
   const dimensions = parseDimensions(item.dimensions);
   const observedSize = item.observedSize;
   const sources = Array.isArray(item.sources)
@@ -805,7 +808,9 @@ function parseDomMedia(value: unknown): DomMedia[] {
         ? classification.format
         : ((Object.hasOwn(formats, extension)
             ? formats[extension]
-            : undefined) ?? "unknown");
+            : undefined) ??
+          classifyExtendedExtension(extension)?.format ??
+          "unknown");
     const mediaStatus =
       status === "protected"
         ? "protected"

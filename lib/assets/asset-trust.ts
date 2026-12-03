@@ -1,4 +1,5 @@
 import type { Asset } from "../../types/asset";
+import { extendedFormat } from "./extended-formats";
 import type { SvgDiagnostic } from "./svg/types";
 
 export type AssetTrust = "verified" | "unverified" | "unsafe";
@@ -27,6 +28,7 @@ export function diagnosticTrust(
 export function assetTrust(asset: Asset): AssetTrust {
   if (asset.mediaStatus === "protected") return "unverified";
   if (asset.diagnostic) return diagnosticTrust(asset.diagnostic);
+  if (extendedFormat(asset.format)) return "unverified";
   if (
     asset.status === "ready" &&
     asset.formatConfidence === "confirmed" &&
@@ -41,6 +43,7 @@ export function assetTrust(asset: Asset): AssetTrust {
 export function needsPreviewVerification(asset: Asset): boolean {
   return (
     asset.format !== "unknown" &&
+    !extendedFormat(asset.format) &&
     !asset.diagnostic &&
     asset.status === undefined
   );
@@ -65,6 +68,7 @@ export function trustReason(asset: Asset): string {
   if (assetTrust(asset) === "unsafe") return "trustUnsafeReason";
   if (asset.mediaStatus) return `media_${asset.mediaStatus}`;
   if (asset.format === "unknown") return "trustUnknownReason";
+  if (extendedFormat(asset.format) && !diagnostic) return "trustExtendedReason";
   if (asset.status === "size_limit_exceeded") return "trustLimitReason";
   if (
     diagnostic ||

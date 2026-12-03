@@ -17,7 +17,43 @@ export type ModelFormat = "glb" | "gltf";
 export type AudioFormat = "mp3" | "wav" | "m4a" | "ogg" | "flac";
 export type MediaFormat = "mp4" | "webm" | "mov" | AudioFormat;
 export type MediaStatus = "protected" | "stream_manifest" | "stream_or_blob";
+export type ExtendedAssetFormat =
+  | "heic"
+  | "heif"
+  | "tiff"
+  | "jxl"
+  | "jp2"
+  | "psd"
+  | "dng"
+  | "cr2"
+  | "cr3"
+  | "nef"
+  | "arw"
+  | "avi"
+  | "wmv"
+  | "mkv"
+  | "m4v"
+  | "flv"
+  | "mpeg"
+  | "3gp"
+  | "ogv"
+  | "mts"
+  | "mxf"
+  | "aac"
+  | "wma"
+  | "aiff"
+  | "amr"
+  | "caf"
+  | "ac3"
+  | "mid"
+  | "ape"
+  | "wv"
+  | "dsf"
+  | "dff"
+  | "m4b";
+
 export type AssetFormat =
+  | ExtendedAssetFormat
   | ImageFormat
   | TextureFormat
   | ModelFormat

@@ -7,14 +7,15 @@ import {
 } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { prepareAssetExport } from "../../lib/assets/export";
+import { extendedFormat } from "../../lib/assets/extended-formats";
 import { isMediaCategory } from "../../lib/assets/media";
 import { waitForDownloadCompletion } from "../../lib/assets/native-download";
 import {
   allowQuickNativeFallback,
+  copyAssetImage,
   openLensTab,
   openOriginalTab,
   originalTabBlockReason,
-  prepareClipboardImage,
   supportsImageActions,
 } from "../../lib/assets/quick-actions";
 import { canReadAsset } from "../../lib/assets/resource";
@@ -51,7 +52,7 @@ export function AssetCardActions({
 
   const imageActions = supportsImageActions(asset);
   const media = isMediaCategory(asset.category);
-  if (!imageActions && !media) return null;
+  if (!imageActions && !media && !extendedFormat(asset.format)) return null;
   const readable = canReadAsset(asset);
   const blockedReason = originalTabBlockReason(asset, source);
 
@@ -81,15 +82,10 @@ export function AssetCardActions({
   }
 
   function copy() {
-    void run(async (signal) => {
-      // Supply the pending Blob immediately to retain the click gesture.
-      const png = prepareClipboardImage(asset, read, inspectSvg, signal);
-      // Handle rejection even if the clipboard API rejects before consuming it.
-      void png.catch(() => {});
-      await navigator.clipboard.write([
-        new ClipboardItem({ "image/png": png }),
-      ]);
-    }, "quickImageCopied");
+    void run(
+      (signal) => copyAssetImage(asset, read, inspectSvg, signal),
+      "quickImageCopied",
+    );
   }
 
   function download() {

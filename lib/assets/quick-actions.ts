@@ -2,6 +2,7 @@ import type { Asset } from "../../types/asset";
 import { httpUrl } from "../runtime/resource-bridge";
 import { assetTrust, diagnosticTrust, trustReason } from "./asset-trust";
 import { prepareAssetExport } from "./export";
+import { extendedFormat } from "./extended-formats";
 import { imageFormat } from "./local";
 import { isMediaCategory } from "./media";
 import { googleLensSearchUrl } from "./metadata";
@@ -13,7 +14,8 @@ type InspectSvg = Parameters<typeof prepareAssetExport>[2];
 export function supportsImageActions(asset: Asset): boolean {
   return (
     ["image", "animation", "vector"].includes(asset.category) &&
-    !["ktx2", "hdr"].includes(asset.format)
+    !["ktx2", "hdr"].includes(asset.format) &&
+    !extendedFormat(asset.format)
   );
 }
 
@@ -119,4 +121,16 @@ export async function prepareClipboardImage(
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/** Retain the user gesture by passing a promised PNG directly to ClipboardItem. */
+export async function copyAssetImage(
+  asset: Asset,
+  read: Read,
+  inspectSvg: InspectSvg,
+  signal: AbortSignal,
+): Promise<void> {
+  const png = prepareClipboardImage(asset, read, inspectSvg, signal);
+  void png.catch(() => {});
+  await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
 }

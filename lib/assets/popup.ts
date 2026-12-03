@@ -26,6 +26,7 @@ import {
   parseDomSnapshot,
 } from "./dom";
 import { exportName } from "./export";
+import { extendedFormat } from "./extended-formats";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
 import { isMediaCategory, isMediaFile } from "./media";
 import { type AssetSourceDetails, assetSourceDetails } from "./metadata";
@@ -47,6 +48,7 @@ import {
   describeRead,
   hasHostPermission,
   processFetchedResult,
+  processObservedResult,
   readAuthorizedImage,
   readDataImage,
   readObservedMediaMetadata,
@@ -437,7 +439,7 @@ export function createPopupSession(
                   body ?? undefined,
                 ),
               );
-              if (body) return processFetchedResult(body);
+              if (body) return processObservedResult(body, asset.format);
             }
             // Network-only candidates must not trigger a new request.
             if (!observed.has(targetUrl)) {
@@ -445,7 +447,11 @@ export function createPopupSession(
             }
             // Prefer existing grants to a known-unnecessary page CORS read.
             const permission = permissionOrigins.get(id);
-            if (permission && (await hasHostPermission(permission))) {
+            if (
+              permission &&
+              !extendedFormat(asset.format) &&
+              (await hasHostPermission(permission))
+            ) {
               const [currentTab] = await chrome.tabs.query({
                 active: true,
                 currentWindow: true,
@@ -481,7 +487,10 @@ export function createPopupSession(
             const data = res[0]?.result;
             let outcome: AcquisitionAttempt["outcome"] = "unavailable";
             try {
-              const result = processFetchedResult(data ?? {});
+              const result = await processObservedResult(
+                data ?? {},
+                asset.format,
+              );
               outcome = "available";
               return result;
             } catch (error) {
@@ -545,7 +554,7 @@ export function createPopupSession(
             Boolean(
               !item.status &&
                 url &&
-                isMediaFile(item.format) &&
+                (isMediaFile(item.format) || extendedFormat(item.format)) &&
                 (url.origin === origin || external),
             ));
         const id = ++nextId;
@@ -566,7 +575,12 @@ export function createPopupSession(
           ...(item.dimensions ? { dimensions: item.dimensions } : {}),
           sources: isBlob ? ["dom", "blob"] : ["dom"],
         });
-        if (external && url && !item.status && isMediaFile(item.format)) {
+        if (
+          external &&
+          url &&
+          !item.status &&
+          (isMediaFile(item.format) || extendedFormat(item.format))
+        ) {
           observedHttp.set(id, { url: url.href, dom: true });
         }
         if (canAttempt)
@@ -583,7 +597,11 @@ export function createPopupSession(
                 op.signal,
               );
               if (!op.isCurrent()) throw new Error("unavailable");
-              return processFetchedResult(res[0]?.result ?? {}, "media");
+              return processObservedResult(
+                res[0]?.result ?? {},
+                item.format,
+                "media",
+              );
             }
             if (!url) throw new Error("unavailable");
             if (bridge) {
@@ -599,7 +617,8 @@ export function createPopupSession(
               ).catch(() => null);
               if (!op.isCurrent()) throw new Error("unavailable");
               const body = parseResourceBody(response, true);
-              if (body) return processFetchedResult(body, "media");
+              if (body)
+                return processObservedResult(body, item.format, "media");
             }
             const res = await executeScriptWithTimeout(
               chrome.scripting.executeScript({
@@ -614,7 +633,11 @@ export function createPopupSession(
             const data = res[0]?.result;
             let outcome: AcquisitionAttempt["outcome"] = "unavailable";
             try {
-              const result = processFetchedResult(data ?? {}, "media");
+              const result = await processObservedResult(
+                data ?? {},
+                item.format,
+                "media",
+              );
               outcome = "available";
               return result;
             } catch (error) {

@@ -10,6 +10,10 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { orderBatchAssets } from "../../lib/assets/batch";
 import {
+  type BinaryDetails,
+  inspectBinaryDetails,
+} from "../../lib/assets/binary-inspection";
+import {
   createInspectionSession,
   type InspectionSession,
 } from "../../lib/assets/devtools";
@@ -18,6 +22,7 @@ import {
   prepareAssetExport,
   saveBlobUrl,
 } from "../../lib/assets/export";
+import { extendedFormat } from "../../lib/assets/extended-formats";
 import { isMediaCategory } from "../../lib/assets/media";
 import { assetMetadata } from "../../lib/assets/metadata";
 import { watchImageDownload } from "../../lib/assets/native-download";
@@ -90,6 +95,9 @@ export function AssetExplorer() {
   const [previewBackground, setPreviewBackground] =
     useState<PreviewBackground>("checkerboard");
   const [preview, setPreview] = useState<string | null>(null);
+  const [binaryDetails, setBinaryDetails] = useState<BinaryDetails | null>(
+    null,
+  );
   const [svgCode, setSvgCode] = useState("");
   const sprite = useMemo(() => inspectSvgSprite(svgCode), [svgCode]);
   const [svgCopied, setSvgCopied] = useState(false);
@@ -133,6 +141,7 @@ export function AssetExplorer() {
         setBatchIds([]);
         setHandedOff(new Set());
         setPreview(null);
+        setBinaryDetails(null);
         setSvgCode("");
         setSvgCopied(false);
         setModel(null);
@@ -184,6 +193,7 @@ export function AssetExplorer() {
     setSelectedId(null);
     if (clearBatch) setBatchIds([]);
     setPreview(null);
+    setBinaryDetails(null);
     setSvgCode("");
     setSvgCopied(false);
     setModel(null);
@@ -227,6 +237,7 @@ export function AssetExplorer() {
     previewUrl.current = null;
     setSelectedId(asset.id);
     setPreview(null);
+    setBinaryDetails(null);
     setSvgCode("");
     setSvgCopied(false);
     setModel(null);
@@ -268,6 +279,15 @@ export function AssetExplorer() {
         setDimensions(`${texDetails.width} × ${texDetails.height}`);
       }
       setDownloadName(exportName(asset, blob));
+      void inspectBinaryDetails(blob)
+        .then((info) => {
+          if (current === revision.current) setBinaryDetails(info);
+        })
+        .catch(() => {});
+      if (extendedFormat(asset.format)) {
+        setExportRestricted(true);
+        return;
+      }
       const url = urlsRef.current.create(blob);
       previewUrl.current = url;
       setPreviewFailed(false);
@@ -697,6 +717,9 @@ export function AssetExplorer() {
               <AssetDetailInfo
                 key={selected.id}
                 asset={selected}
+                binaryDetails={binaryDetails}
+                read={readAsset}
+                inspectSvg={inspectSvg}
                 source={session.current?.sourceDetails(selected) ?? null}
               />
               {import.meta.env.DEV && (

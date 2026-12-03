@@ -901,5 +901,32 @@
   },
   "trustUnrecognizedReason": {
     "message": "받은 바이트에서 지원하는 이미지 시그니처를 확인하지 못했습니다. 원본 열기가 차단됩니다."
+  },
+  "trustExtendedReason": {
+    "message": "추가 지원 형식입니다. 전체 내용은 검증하지 않았으며 원본 다운로드가 가능할 수 있습니다."
+  },
+  "detailDetectedFormat": {
+    "message": "감지 형식"
+  },
+  "detailContainer": {
+    "message": "컨테이너"
+  },
+  "detailVideoCodec": {
+    "message": "영상 코덱"
+  },
+  "detailAudioCodec": {
+    "message": "오디오 코덱"
+  },
+  "detailBitrate": {
+    "message": "비트레이트"
+  },
+  "detailFrameRate": {
+    "message": "프레임레이트"
+  },
+  "detailSampleRate": {
+    "message": "샘플레이트"
+  },
+  "detailChannels": {
+    "message": "채널"
   }
 }
