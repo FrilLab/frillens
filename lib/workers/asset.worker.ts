@@ -2,6 +2,7 @@ import { inspectBinaryDetails } from "../assets/binary-inspection";
 import { assertMediaStructure, isMediaFile } from "../assets/media";
 import { MAX_MEDIA_BYTES } from "../assets/resource";
 import { SvgStageError } from "../assets/svg/types";
+import { blobChunks, inspectIso } from "../wasm/iso";
 import { hasJobId, type Response } from "./protocol";
 
 let active:
@@ -32,6 +33,7 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
     send({ id, session, kind: "error", code: "limit" });
     return;
   }
+  const blob = job.blob;
   const controller = new AbortController();
   active = { id, session, controller };
   try {
@@ -49,6 +51,37 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       typeof job.format === "string" &&
       isMediaFile(job.format as Parameters<typeof isMediaFile>[0])
     ) {
+      if (
+        job.format === "mp4" ||
+        job.format === "mov" ||
+        job.format === "m4a"
+      ) {
+        let lastReport = -Infinity;
+        const result = await inspectIso(
+          blobChunks(blob, controller.signal),
+          job.format === "mov",
+          controller.signal,
+          (completed) => {
+            if (performance.now() - lastReport < 100) return;
+            lastReport = performance.now();
+            send({
+              id,
+              session,
+              kind: "progress",
+              completed,
+              total: blob.size,
+            });
+          },
+        );
+        if (result.status === "valid") {
+          send({ id, session, kind: "result", result: true });
+          return;
+        }
+        if (result.status !== "unavailable" && result.status !== "limit") {
+          send({ id, session, kind: "error", code: "invalid" });
+          return;
+        }
+      }
       const bytes = new Uint8Array(await job.blob.arrayBuffer());
       controller.signal.throwIfAborted();
       assertMediaStructure(

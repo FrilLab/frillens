@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/frillens-wasm"]
+members = ["crates/frillens-binary", "crates/frillens-wasm"]
 resolver = "2"
 
 [workspace.package]
