@@ -23,7 +23,7 @@ export function canDownloadUnverifiedImage(asset: Asset): boolean {
   return (
     canPreviewNative(asset) &&
     ["image", "animation", "vector"].includes(asset.category) &&
-    !["unknown", "ktx2", "hdr"].includes(asset.format) &&
+    !["ktx2", "hdr"].includes(asset.format) &&
     !["invalid_svg", "export_restricted", "size_limit_exceeded"].includes(
       asset.status ?? "",
     ) &&
@@ -39,9 +39,9 @@ export async function requestImageDownload(value: string): Promise<number> {
   try {
     return await chrome.downloads.download({
       url: url.href,
-      ...(/\.(?:png|apng|jpe?g|webp|avif|gif|svg|bmp|ico)$/i.test(filename)
-        ? { filename }
-        : {}),
+      filename: /\.(?:png|apng|jpe?g|webp|avif|gif|svg|bmp|ico)$/i.test(filename)
+        ? filename
+        : `${filename.slice(0, 90)}.download`,
       conflictAction: "uniquify",
     });
   } catch {

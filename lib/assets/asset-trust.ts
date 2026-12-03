@@ -1,0 +1,43 @@
+import type { Asset } from "../../types/asset";
+import type { SvgDiagnostic } from "./svg/types";
+
+export type AssetTrust = "verified" | "unverified" | "unsafe";
+
+export function diagnosticTrust(
+  diagnostic: SvgDiagnostic | undefined,
+): AssetTrust {
+  if (!diagnostic) return "unverified";
+  if (
+    diagnostic.stage === "sanitization" ||
+    diagnostic.stage === "security_validation" ||
+    diagnostic.reason === "signature_mismatch" ||
+    diagnostic.reason === "unexpected_mime" ||
+    diagnostic.reason === "unsupported_mime" ||
+    diagnostic.reason === "unrecognized_image_format"
+  ) {
+    return "unsafe";
+  }
+  return "unverified";
+}
+
+export function assetTrust(asset: Asset): AssetTrust {
+  if (asset.diagnostic) return diagnosticTrust(asset.diagnostic);
+  if (
+    asset.status === "ready" &&
+    asset.formatConfidence === "confirmed" &&
+    asset.format !== "unknown"
+  ) {
+    return "verified";
+  }
+  return "unverified";
+}
+
+export function trustReason(asset: Asset): string {
+  const diagnostic = asset.diagnostic;
+  if (diagnostic?.stage === "sanitization") return "trustSanitizedReason";
+  if (assetTrust(asset) === "unsafe") return "trustUnsafeReason";
+  if (asset.format === "unknown") return "trustUnknownReason";
+  if (asset.status === "source_unavailable") return "trustUnavailableReason";
+  if (asset.status === "size_limit_exceeded") return "trustLimitReason";
+  return "trustPendingReason";
+}

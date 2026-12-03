@@ -39,6 +39,7 @@ import {
   previewErrorKey,
   statusMessageKey,
 } from "./asset-thumbnail";
+import { AssetTrustLabel } from "./asset-trust";
 import { BatchDownload } from "./batch-download";
 import { ModelDetails, TextureDetails } from "./model-details";
 import { SvgSpritePreview } from "./svg-sprite-preview";
@@ -290,6 +291,7 @@ export function AssetExplorer() {
   async function downloadOriginal() {
     const instance = session.current;
     if (!selected || !instance || originalDownloadBusy) return;
+    if (!window.confirm(message("trustNativeConfirm"))) return;
     const current = revision.current;
     setOriginalDownloadBusy(true);
     setOriginalDownloadStatus("");
@@ -465,7 +467,18 @@ export function AssetExplorer() {
       {active && (
         <BatchDownload
           selected={assets.filter((asset) => batchIds.includes(asset.id))}
-          visible={visible.filter(canReadAsset)}
+          visible={visible.filter(
+            (asset) =>
+              canReadAsset(asset) ||
+              session.current?.canDownloadOriginal(asset),
+          )}
+          canDownloadOriginal={(asset) =>
+            session.current?.canDownloadOriginal(asset) ?? false
+          }
+          downloadOriginal={(asset) =>
+            session.current?.downloadOriginal(asset) ??
+            Promise.reject(new Error("unavailable"))
+          }
           onSelect={setBatchIds}
           read={readAsset}
           inspectSvg={inspectSvg}
@@ -492,7 +505,8 @@ export function AssetExplorer() {
                     aria-label={`${message("selectAsset")} ${asset.name}`}
                     checked={batchIds.includes(asset.id)}
                     disabled={
-                      !canReadAsset(asset) ||
+                      (!canReadAsset(asset) &&
+                        !session.current?.canDownloadOriginal(asset)) ||
                       (batchIds.length >= MAX_BATCH_FILES &&
                         !batchIds.includes(asset.id))
                     }
@@ -537,6 +551,7 @@ export function AssetExplorer() {
                         .map((source) => message(`source_${source}`))
                         .join(" · ")}
                     </span>
+                    <AssetTrustLabel asset={asset} />
                   </button>
                 </li>
               ))}

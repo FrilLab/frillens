@@ -760,5 +760,50 @@
   },
   "previewBlack": {
     "message": "검정"
+  },
+  "trustVerified": {
+    "message": "검증 완료"
+  },
+  "trustUnverified": {
+    "message": "미검증"
+  },
+  "trustUnsafe": {
+    "message": "위험 감지"
+  },
+  "trustSanitizedReason": {
+    "message": "원본 SVG에 제한된 요소가 있어 미리보기를 정제했습니다."
+  },
+  "trustUnsafeReason": {
+    "message": "내용 검사에서 제한된 요소 또는 파일 형식 불일치가 발견되었습니다. 악성 파일이라는 의미는 아닙니다."
+  },
+  "trustUnknownReason": {
+    "message": "실제 파일 형식이 확인되지 않았습니다. 확장자만으로는 판단할 수 없습니다."
+  },
+  "trustUnavailableReason": {
+    "message": "파일 내용을 읽거나 완전히 검증하지 못했습니다."
+  },
+  "trustLimitReason": {
+    "message": "검사 한도를 초과하여 검증하지 못했습니다."
+  },
+  "trustPendingReason": {
+    "message": "아직 파일 내용을 검증하지 않았습니다."
+  },
+  "trustDownloadWarning": {
+    "message": "다운로드 경고"
+  },
+  "trustDownloadNote": {
+    "message": "미검증 파일은 별도로 다운로드될 수 있습니다. 확보된 위험 SVG 원본은 텍스트로 저장하고 차단되었거나 읽을 수 없는 파일은 건너뜁니다. 열기 전에 파일을 확인하세요."
+  },
+  "trustVerifiedOnly": {
+    "message": "검증 완료만"
+  },
+  "trustDownloadAll": {
+    "message": "모두 다운로드"
+  },
+  "trustNativeConfirm": {
+    "message": "원본 URL 응답은 검증되지 않았습니다. 다운로드한 파일을 열기 전에 확인하세요. 계속하시겠습니까?"
+  },
+  "batchReviewResult": {
+    "message": "ZIP: $1 · 별도 요청: $2 · 제외: $3"
   }
 }

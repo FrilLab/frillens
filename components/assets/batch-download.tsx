@@ -3,9 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import {
   type BatchFailure,
   batchSelection,
-  buildBatchZip,
+  reviewBatch,
+  type ReviewedAsset,
+  reviewedZip,
 } from "../../lib/assets/batch";
-import { assertExportable, saveBlobUrl } from "../../lib/assets/export";
+import { saveBlobUrl } from "../../lib/assets/export";
 import { selectedAssetBytes } from "../../lib/assets/metadata";
 import {
   PREVIEW_BACKGROUNDS,
@@ -17,6 +19,7 @@ import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
 import type { Asset } from "../../types/asset";
 import { Button } from "../ui/button";
 import { statusMessageKey } from "./asset-thumbnail";
+import { DownloadWarning } from "./download-warning";
 
 interface Props {
   selected: Asset[];
@@ -25,6 +28,8 @@ interface Props {
   read: (asset: Asset) => Promise<Blob>;
   inspectSvg?: (asset: Asset) => Promise<SvgPipelineResult | null>;
   compact?: boolean;
+  canDownloadOriginal?: (asset: Asset) => boolean;
+  downloadOriginal?: (asset: Asset) => Promise<number>;
   previewBackground: PreviewBackground;
   onPreviewBackgroundChange: (color: PreviewBackground) => void;
 }
@@ -39,10 +44,13 @@ export function BatchDownload({
   read,
   inspectSvg,
   compact = false,
+  canDownloadOriginal,
+  downloadOriginal,
   previewBackground,
   onPreviewBackgroundChange,
 }: Props) {
   const [busy, setBusy] = useState(false);
+  const [review, setReview] = useState<ReviewedAsset[] | null>(null);
   const [status, setStatus] = useState("");
   const [failures, setFailures] = useState<BatchFailure[]>([]);
   const revision = useRef(0);
@@ -79,6 +87,7 @@ export function BatchDownload({
   // biome-ignore lint/correctness/useExhaustiveDependencies: cancel pending work when selected IDs change.
   useEffect(() => {
     revision.current += 1;
+    setReview(null);
     setBusy(false);
     setStatus("");
     setFailures([]);
@@ -94,42 +103,89 @@ export function BatchDownload({
 
   function cancel() {
     revision.current += 1;
+    setReview(null);
     setBusy(false);
     setStatus("");
     setFailures([]);
   }
 
+  async function saveReview(
+    items: ReviewedAsset[],
+    verifiedOnly: boolean,
+    current: number,
+  ) {
+    setReview(null);
+    setBusy(true);
+    try {
+      const chosen = verifiedOnly
+        ? items.filter((item) => item.trust === "verified")
+        : items;
+      const zip = reviewedZip(chosen, verifiedOnly);
+      if (current !== revision.current) return;
+      if (zip) {
+        const url = urlsRef.current.create(zip);
+        try {
+          saveBlobUrl(url, "frillens-assets.zip");
+        } finally {
+          urlsRef.current.scheduleRevoke(url, 30000);
+        }
+      }
+      const failedFiles = chosen.flatMap((item) =>
+        item.failure ? [item.failure] : [],
+      );
+      let requested = 0;
+      for (const item of chosen) {
+        if (current !== revision.current) return;
+        if (!item.native) continue;
+        try {
+          if (!downloadOriginal) throw new Error("unavailable");
+          await downloadOriginal(item.asset);
+          requested += 1;
+        } catch {
+          failedFiles.push({
+            name: item.asset.name,
+            reason: "download_failed",
+          });
+        }
+      }
+      if (current !== revision.current) return;
+      setFailures(failedFiles);
+      if (failedFiles.length || requested || !zip) {
+        setStatus(
+          msg("batchReviewResult", [
+            String(chosen.filter((item) => item.entry).length),
+            String(requested),
+            String(failedFiles.length),
+          ]),
+        );
+      }
+      if (verifiedOnly) onSelect(chosen.map((item) => item.asset.id));
+    } catch {
+      if (current === revision.current) setStatus(msg("batchDownloadFailed"));
+    } finally {
+      if (current === revision.current) setBusy(false);
+    }
+  }
+
   async function download() {
-    if (busy || !selected.length) return;
+    if (busy || review || !selected.length) return;
     const current = ++revision.current;
     setBusy(true);
     setStatus("");
     setFailures([]);
     try {
-      const failedFiles: BatchFailure[] = [];
-      const result = await buildBatchZip(
+      const items = await reviewBatch(
         selected,
         read,
         () => current === revision.current,
-        assertExportable,
         inspectSvg,
-        (failure) => failedFiles.push(failure),
+        canDownloadOriginal,
       );
-      if (!result || current !== revision.current) return;
-      if (result.zip) {
-        const url = urlsRef.current.create(result.zip);
-        try {
-          saveBlobUrl(url, "frillens-assets.zip");
-        } finally {
-          // Allow Chrome to consume the blob after the anchor click.
-          urlsRef.current.scheduleRevoke(url, 30000);
-        }
-      }
-      if (result.failed || !result.zip) {
-        setFailures(failedFiles);
-        setStatus(
-          msg("batchResult", [String(result.count), String(result.failed)]),
-        );
+      if (!items || current !== revision.current) return;
+      if (items.some((item) => item.trust !== "verified")) {
+        setReview(items);
+      } else {
+        await saveReview(items, false, current);
       }
     } catch {
       if (current === revision.current) setStatus(msg("batchDownloadFailed"));
@@ -140,6 +196,13 @@ export function BatchDownload({
 
   return (
     <div className="space-y-1 border-b border-border pb-2">
+      {review && (
+        <DownloadWarning
+          items={review}
+          onCancel={cancel}
+          onConfirm={(only) => void saveReview(review, only, revision.current)}
+        />
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <label
           className="mr-auto flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted"
@@ -187,7 +250,7 @@ export function BatchDownload({
         <Button
           type="button"
           size="sm"
-          disabled={busy || selected.length === 0}
+          disabled={busy || Boolean(review) || selected.length === 0}
           onClick={() => void download()}
         >
           {busy ? (

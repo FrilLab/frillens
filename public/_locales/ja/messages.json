@@ -760,5 +760,50 @@
   },
   "previewBlack": {
     "message": "黒"
+  },
+  "trustVerified": {
+    "message": "検証済み"
+  },
+  "trustUnverified": {
+    "message": "未検証"
+  },
+  "trustUnsafe": {
+    "message": "危険要素検出"
+  },
+  "trustSanitizedReason": {
+    "message": "元のSVGに制限対象の要素があり、プレビューを無害化しました。"
+  },
+  "trustUnsafeReason": {
+    "message": "制限対象の要素または形式の不一致が検出されました。悪意があることを示すものではありません。"
+  },
+  "trustUnknownReason": {
+    "message": "実際の形式は未確認です。拡張子だけでは判断できません。"
+  },
+  "trustUnavailableReason": {
+    "message": "ファイルの内容を取得または検証できませんでした。"
+  },
+  "trustLimitReason": {
+    "message": "検査上限を超えたため検証できませんでした。"
+  },
+  "trustPendingReason": {
+    "message": "ファイルの内容はまだ検証されていません。"
+  },
+  "trustDownloadWarning": {
+    "message": "ダウンロードの警告"
+  },
+  "trustDownloadNote": {
+    "message": "未検証のファイルは個別にダウンロードされる場合があります。取得済みの危険なSVG原本はテキストで保存し、取得不能なファイルは除外します。開く前に確認してください。"
+  },
+  "trustVerifiedOnly": {
+    "message": "検証済みのみ"
+  },
+  "trustDownloadAll": {
+    "message": "すべてダウンロード"
+  },
+  "trustNativeConfirm": {
+    "message": "元のURLの応答は未検証です。開く前にファイルを確認してください。続行しますか？"
+  },
+  "batchReviewResult": {
+    "message": "ZIP: $1 · 個別リクエスト: $2 · 除外: $3"
   }
 }

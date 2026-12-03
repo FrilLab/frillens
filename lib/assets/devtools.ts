@@ -286,13 +286,6 @@ export function createInspectionSession(
         if (exceptionInfo) return;
         const snapshot = parseDomSnapshot(result);
         for (const item of snapshot.urls) {
-          if (
-            !item.classification &&
-            item.dimensions?.width === 1 &&
-            item.dimensions.height === 1
-          ) {
-            continue;
-          }
           const itemSources: AssetSource[] = item.sources ?? [item.source];
           const id = urls.get(item.url);
           const existing = id === undefined ? undefined : assets.get(id);

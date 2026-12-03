@@ -301,7 +301,7 @@ describe("Quick Mode popup session", () => {
     session.dispose();
   });
 
-  it("skips unknown 1x1 HTTP pixels but preserves dynamic image endpoints", async () => {
+  it("retains unknown HTTP candidates without automatic reads", async () => {
     let current: PopupInspectionState | undefined;
     const pixel = "https://cdn.other.test/sync.php";
     const image = "https://example.test/image.php?id=1";
@@ -326,22 +326,24 @@ describe("Quick Mode popup session", () => {
       current = next;
     });
     await session.inspect(true);
-    const [dynamic, delayed] = current?.assets ?? [];
-    expect(current?.assets).toHaveLength(2);
-    if (!dynamic || !delayed) throw new Error("missing assets");
+    const [tracking, dynamic, delayed] = current?.assets ?? [];
+    expect(current?.assets).toHaveLength(3);
+    if (!tracking || !dynamic || !delayed) throw new Error("missing assets");
+    expect(session.previewSource(tracking)).toBe(pixel);
     expect(session.previewSource(dynamic)).toBe(image);
-    expect(session.canDownloadOriginal(dynamic)).toBe(false);
+    expect(session.canDownloadOriginal(dynamic)).toBe(true);
     await session.resolvePreviewSize(dynamic);
     expect(executeMock).toHaveBeenCalledTimes(1);
     session.reportDimensions(delayed.id, 1, 1);
-    expect(current?.assets).toHaveLength(1);
-    expect(session.previewSource(delayed)).toBeNull();
-    expect(session.canDownloadOriginal(delayed)).toBe(false);
+    expect(current?.assets).toHaveLength(3);
+    expect(session.previewSource(delayed)).toBe(late);
+    await session.resolvePreviewSize(delayed);
+    expect(executeMock).toHaveBeenCalledTimes(1);
     executeMock.mockResolvedValueOnce([
       { result: { mime: "image/png", body: PNG_1X1 } },
     ]);
     await session.read(dynamic);
-    expect(current?.assets[0]?.format).toBe("png");
+    expect(current?.assets[1]?.format).toBe("png");
     session.dispose();
   });
 

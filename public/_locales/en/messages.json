@@ -760,5 +760,50 @@
   },
   "previewBlack": {
     "message": "Black"
+  },
+  "trustVerified": {
+    "message": "Verified"
+  },
+  "trustUnverified": {
+    "message": "Unverified"
+  },
+  "trustUnsafe": {
+    "message": "Unsafe"
+  },
+  "trustSanitizedReason": {
+    "message": "The original SVG contained restricted features. Its preview has been sanitized."
+  },
+  "trustUnsafeReason": {
+    "message": "Content validation found a prohibited feature or a file format mismatch. This does not prove malicious intent."
+  },
+  "trustUnknownReason": {
+    "message": "The actual file format has not been confirmed. A file extension alone is not proof."
+  },
+  "trustUnavailableReason": {
+    "message": "The file contents could not be read or fully verified."
+  },
+  "trustLimitReason": {
+    "message": "The file exceeded an inspection limit and could not be verified."
+  },
+  "trustPendingReason": {
+    "message": "The file contents have not yet been verified."
+  },
+  "trustDownloadWarning": {
+    "message": "Download warning"
+  },
+  "trustDownloadNote": {
+    "message": "Unverified files may download separately. Available unsafe SVG originals are saved as text; blocked or unavailable files are skipped. Inspect files before opening them."
+  },
+  "trustVerifiedOnly": {
+    "message": "Verified only"
+  },
+  "trustDownloadAll": {
+    "message": "Download all"
+  },
+  "trustNativeConfirm": {
+    "message": "The original URL response is not verified. Inspect the downloaded file before opening it. Continue?"
+  },
+  "batchReviewResult": {
+    "message": "ZIP: $1 · Requested separately: $2 · Skipped: $3"
   }
 }
