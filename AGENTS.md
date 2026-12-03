@@ -38,3 +38,5 @@ Keep complete-body and streamed validation coverage distinct. A Rust processing 
 
 
 Quick Mode renders no model, font, or texture preview on a thumbnail. Large website GLB ranges use only observed same-origin HTTP(S), a strong ETag, checked Content-Range boundaries, a fixed request budget, and no redirect. Preserve metadata-only coverage when BIN bytes are skipped. Streamed ZIP entries must pass validation through EOF on the same bytes submitted to ZIP32. A streamed entry failure aborts the pending archive. Recorded glTF preview dependencies require exact same-session identities and an immutable derived document. The original stays available to structured packaging.
+
+Keep the fast required CI separate from full Browser QA. Do not reintroduce Chromium/FFmpeg installation or large-file/browser E2E into routine required PR checks without maintainer approval. Keep all existing fast tests, package checks and security checks. Run full Browser QA for release candidates and relevant high-risk changes; document actual browser evidence and failures. See docs/CI_MAINTENANCE.md.

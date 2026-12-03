@@ -244,3 +244,7 @@ The observed cancellation round trip was 0.2 ms. CDP sampled approximately 9.37 
 
 
 The public-site smoke harness inspected the existing W3Schools SVG examples in desktop Chromium. Native preview and recorded-body safe export were available. The harness did not confirm completion of the direct original downloads in this run. Public formats and host permission behavior depend on the current site and browser state.
+
+## Automated test scheduling
+
+The full packaged Chromium processing and desktop E2E suites run in the separate Browser QA workflow on a nightly schedule and manual dispatch. Run both suites for the exact release candidate; run targeted or full browser checks for risky browser, security, processing and rendering changes. The required fast PR check retains native/TypeScript tests, package and manifest validation without installing Chromium or FFmpeg.
