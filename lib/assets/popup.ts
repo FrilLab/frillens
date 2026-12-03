@@ -19,6 +19,7 @@ import { MAX_STREAM_MEDIA_BYTES, type StreamMediaFormat } from "../wasm/iso";
 import { assetWorker } from "../workers/client";
 import type { ArchivePart, StreamInspection } from "../workers/protocol";
 import { isAdvancedAsset } from "./advanced-format";
+import { inspectAdvancedAsset } from "./advanced-inspection";
 import { needsPreviewVerification } from "./asset-trust";
 import { base64Bytes } from "./base64";
 import { BINARY_CHUNK_BYTES, streamChunks } from "./binary-source";
@@ -37,7 +38,6 @@ import {
 import { exportName } from "./export";
 import { extendedFormat } from "./extended-formats";
 import { FileDestinationError } from "./file-destination";
-import { inspectFontBlob, isFontFormat } from "./font";
 import { fetchObservedGlbRange, sampleGlbRanges } from "./glb-range";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
 import { isMediaCategory, isMediaFile, MEDIA_MIME } from "./media";
@@ -493,18 +493,7 @@ export function createPopupSession(
                       ? "image/vnd.radiance"
                       : `font/${format}`;
             const blob = new Blob([bytes], { type: canonical });
-            if (format === "glb" || format === "gltf")
-              await assetWorker.run(
-                { operation: "model.inspect", blob, format },
-                op.signal,
-              );
-            else if (format === "hdr" || format === "ktx2")
-              await assetWorker.run(
-                { operation: "texture.inspect", blob, format },
-                op.signal,
-              );
-            else if (isFontFormat(format))
-              await inspectFontBlob(blob, format, op.signal);
+            await inspectAdvancedAsset(blob, format, op.signal);
             return { blob };
           });
           return true;

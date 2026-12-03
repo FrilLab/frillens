@@ -1,25 +1,11 @@
 import { lazy, Suspense, useState } from "react";
-import type { FontDetails } from "../../types/font";
-import type {
-  ModelDetails as ModelMetadata,
-  TextureMetadata,
-} from "../../types/model";
+import type { AdvancedPreview } from "../../lib/assets/advanced-inspection";
 import { Button } from "../ui/button";
 import { ModelDetails, TextureDetails } from "./model-details";
 
 const InteractiveModel = lazy(() => import("./model-viewer"));
 const LocalFont = lazy(() => import("./font-preview"));
 const InteractiveTexture = lazy(() => import("./texture-viewer"));
-
-export type AdvancedPreview =
-  | {
-      kind: "model";
-      details: ModelMetadata;
-      blob?: Blob;
-      format: "glb" | "gltf";
-    }
-  | { kind: "font"; details: FontDetails; blob: Blob }
-  | { kind: "texture"; details: TextureMetadata; blob: Blob };
 
 export function AdvancedAssetPreview({
   value,

@@ -10,6 +10,10 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isAdvancedAsset } from "../../lib/assets/advanced-format";
+import {
+  type AdvancedPreview,
+  inspectAdvancedAsset,
+} from "../../lib/assets/advanced-inspection";
 import { orderBatchAssets } from "../../lib/assets/batch";
 import type { BinaryDetails } from "../../lib/assets/binary-inspection";
 import {
@@ -23,7 +27,6 @@ import {
   FileDestinationError,
   supportsFileDestination,
 } from "../../lib/assets/file-destination";
-import { inspectFontBlob, isFontFormat } from "../../lib/assets/font";
 import { isMediaCategory } from "../../lib/assets/media";
 import {
   assetMetadata,
@@ -66,10 +69,7 @@ import type { Asset, AssetCategory } from "../../types/asset";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
-import {
-  AdvancedAssetPreview,
-  type AdvancedPreview,
-} from "./advanced-asset-preview";
+import { AdvancedAssetPreview } from "./advanced-asset-preview";
 import { AssetCardActions } from "./asset-card-actions";
 import { AssetDetailHeader } from "./asset-detail-header";
 import { AssetDetailInfo } from "./asset-detail-info";
@@ -585,25 +585,8 @@ export function QuickAssetExplorer({
       }
       const blob = await instance.read(asset);
       if (isAdvancedAsset(asset)) {
-        const format = asset.format;
-        let result: AdvancedPreview | undefined;
-        if (format === "glb" || format === "gltf") {
-          const { details } = await assetWorker.run(
-            { operation: "model.inspect", blob, format },
-            signal,
-          );
-          result = { kind: "model", details, blob, format };
-        } else if (format === "hdr" || format === "ktx2") {
-          const details = await assetWorker.run(
-            { operation: "texture.inspect", blob, format },
-            signal,
-          );
-          result = { kind: "texture", details, blob };
-        } else if (isFontFormat(format)) {
-          const details = await inspectFontBlob(blob, format, signal);
-          result = { kind: "font", details, blob };
-        }
-        if (result && current === revision.current) setAdvancedPreview(result);
+        const result = await inspectAdvancedAsset(blob, asset.format, signal);
+        if (current === revision.current) setAdvancedPreview(result);
         return;
       }
       const isSvg = blob.type === "image/svg+xml";
