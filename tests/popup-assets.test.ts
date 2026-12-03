@@ -86,6 +86,14 @@ describe("Quick Mode popup session", () => {
       expect(current?.assets[0]?.id).toBe(first?.id);
       expect(current?.assets[0]?.observedSize).toBe(8000000);
       expect(current?.scanned).toBe(true);
+      const second = current?.assets[1];
+      if (!second) throw new Error("missing late media");
+      executeMock.mockResolvedValueOnce([
+        { result: { size: 18000000, mime: "video/mp4" } },
+      ]);
+      await session.probeMediaMetadata(second);
+      expect(current?.assets[1]?.observedSize).toBe(18000000);
+      expect(current?.assets[1]?.size).toBeNull();
     } finally {
       session.dispose();
       vi.useRealTimers();

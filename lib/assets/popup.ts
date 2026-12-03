@@ -162,7 +162,7 @@ export function createPopupSession(
   const observedHttp = new Map<number, { url: string; dom: boolean }>();
   const previewVerificationAttempts = new Set<number>();
   const mediaMetadataAttempts = new Set<number>();
-  let activeMediaProbes = 0;
+  let mediaProbeTail: Promise<void> = Promise.resolve();
   let allowExternalMedia = false;
 
   let state: PopupInspectionState = {
@@ -199,6 +199,7 @@ export function createPopupSession(
     observedHttp.clear();
     previewVerificationAttempts.clear();
     mediaMetadataAttempts.clear();
+    mediaProbeTail = Promise.resolve();
     allowExternalMedia = false;
     emit({ assets: [], scanned: false, error: null });
   }
@@ -600,7 +601,11 @@ export function createPopupSession(
               recordAttempt(id, describeRead("page_cors", outcome, data));
               const current = assets.get(id);
               const size =
-                data && "observedSize" in data ? data.observedSize : undefined;
+                data && "observedSize" in data
+                  ? data.observedSize
+                  : data?.status === 200 && "size" in data
+                    ? data.size
+                    : undefined;
               if (
                 op.isCurrent() &&
                 current &&
@@ -1106,48 +1111,50 @@ export function createPopupSession(
       current.size !== null ||
       current.observedSize ||
       mediaMetadataAttempts.has(asset.id) ||
-      mediaMetadataAttempts.size >= 20 ||
-      activeMediaProbes >= 2
+      mediaMetadataAttempts.size >= 20
     )
       return;
     mediaMetadataAttempts.add(asset.id);
-    activeMediaProbes++;
     const op = scope.begin();
     const origin = activeOrigin;
     const target = activeDocumentId
       ? { tabId: activeTabId, documentIds: [activeDocumentId] }
       : { tabId: activeTabId };
-    try {
-      const results = await executeScriptWithTimeout(
-        chrome.scripting.executeScript({
-          target,
-          func: readObservedMediaMetadata,
-          args: [entry.url, origin, allowExternalMedia],
-        }),
-        6000,
-        op.signal,
-      );
-      const result = results[0]?.result;
-      const latest = assets.get(asset.id);
-      if (
-        !op.isCurrent() ||
-        !latest ||
-        latest.mediaStatus ||
-        observedHttp.get(asset.id) !== entry ||
-        !result ||
-        !Number.isSafeInteger(result.size) ||
-        result.size <= 0 ||
-        classifyAssetMimeType(result.mime)?.format !== latest.format
-      )
-        return;
-      assets.set(asset.id, { ...latest, observedSize: result.size });
-      emit({ assets: [...assets.values()] });
-    } catch {
-      // CORS or HEAD support can prevent an advisory size.
-    } finally {
-      activeMediaProbes--;
-      op.cancel();
-    }
+    const task = mediaProbeTail.then(async () => {
+      try {
+        if (!op.isCurrent() || assets.get(asset.id)?.mediaStatus) return;
+        const results = await executeScriptWithTimeout(
+          chrome.scripting.executeScript({
+            target,
+            func: readObservedMediaMetadata,
+            args: [entry.url, origin, allowExternalMedia],
+          }),
+          6000,
+          op.signal,
+        );
+        const result = results[0]?.result;
+        const latest = assets.get(asset.id);
+        if (
+          !op.isCurrent() ||
+          !latest ||
+          latest.mediaStatus ||
+          observedHttp.get(asset.id) !== entry ||
+          !result ||
+          !Number.isSafeInteger(result.size) ||
+          result.size <= 0 ||
+          classifyAssetMimeType(result.mime)?.format !== latest.format
+        )
+          return;
+        assets.set(asset.id, { ...latest, observedSize: result.size });
+        emit({ assets: [...assets.values()] });
+      } catch {
+        // CORS or HEAD support can prevent an advisory size.
+      } finally {
+        op.cancel();
+      }
+    });
+    mediaProbeTail = task.catch(() => {});
+    await task;
   }
 
   function previewSource(asset: Asset): string | null {
