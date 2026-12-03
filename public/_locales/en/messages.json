@@ -864,6 +864,6 @@
     "message": "Preparing $1/$2"
   },
   "batchExportResult": {
-    "message": "ZIPs: $1 · Submitted: $2 · Skipped: $3"
+    "message": "ZIPs: $1 · Completed: $2 · Skipped: $3"
   }
 }

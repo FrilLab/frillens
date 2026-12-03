@@ -91,3 +91,52 @@ export function watchImageDownload(
     .catch(() => {});
   return stop;
 }
+
+/** Monitor only our own requested download; never accept browser warnings. */
+export function waitForDownloadCompletion(
+  id: number,
+  signal: AbortSignal,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(abort, 120_000);
+
+    function finish(error?: Error) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal.removeEventListener("abort", abort);
+      chrome.downloads.onChanged.removeListener(changed);
+      if (error) reject(error);
+      else resolve();
+    }
+
+    function abort() {
+      if (settled) return;
+      // Only cancel the ID returned by our own download request.
+      void chrome.downloads.cancel(id).catch(() => {});
+      finish(new Error("download_cancelled"));
+    }
+
+    function settle(state: string | undefined) {
+      if (state === "complete") finish();
+      if (state === "interrupted") finish(new Error("download_interrupted"));
+    }
+
+    function changed(delta: chrome.downloads.DownloadDelta) {
+      if (delta.id === id) settle(delta.state?.current);
+    }
+
+    chrome.downloads.onChanged.addListener(changed);
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) {
+      abort();
+      return;
+    }
+    // A local Blob can complete before the download promise returns.
+    void chrome.downloads
+      .search({ id })
+      .then(([item]) => settle(item?.state))
+      .catch(() => {});
+  });
+}

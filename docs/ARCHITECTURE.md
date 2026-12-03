@@ -96,3 +96,5 @@ Both Popup and DevTools use `lib/assets/svg/` (`parse.ts`, `styles.ts`, `animati
 
 
 Chromium API references for these flows include [DevTools HAR data](https://developer.chrome.com/docs/extensions/reference/api/devtools/network), [inspected-window resources and reload](https://developer.chrome.com/docs/extensions/reference/api/devtools/inspectedWindow), [extension-context cross-origin requests](https://developer.chrome.com/docs/extensions/develop/concepts/network-requests), and [download state](https://developer.chrome.com/docs/extensions/reference/api/downloads).
+
+Batch ZIP parts use the existing Chrome downloads permission and wait for the requested download ID to reach complete or interrupted before releasing their local Blob URL. Cancellation stops future parts and cancels only the currently monitored request; a two-minute completion timeout also cancels that request. Completed parts remain saved. Browser confirmation and danger warnings are never accepted automatically.

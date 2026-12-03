@@ -7,8 +7,8 @@ import {
   type ReviewedAsset,
   reviewBatch,
 } from "../../lib/assets/batch";
-import { saveBlobUrl } from "../../lib/assets/export";
 import { selectedAssetBytes } from "../../lib/assets/metadata";
+import { waitForDownloadCompletion } from "../../lib/assets/native-download";
 import {
   PREVIEW_BACKGROUNDS,
   type PreviewBackground,
@@ -55,6 +55,8 @@ export function BatchDownload({
   const [status, setStatus] = useState("");
   const [failures, setFailures] = useState<BatchFailure[]>([]);
   const revision = useRef(0);
+  const operation = useRef<AbortController | null>(null);
+  const runAccepted = useRef(new Set<number>());
   const urlsRef = useRef(new ObjectUrlRegistry());
   const selectionKey = selected
     .map((asset) => asset.id)
@@ -95,6 +97,9 @@ export function BatchDownload({
     }
     internalSelection.current = null;
     revision.current += 1;
+    operation.current?.abort();
+    operation.current = null;
+    runAccepted.current.clear();
     setReview(null);
     setBusy(false);
     setStatus("");
@@ -105,12 +110,23 @@ export function BatchDownload({
     const urls = urlsRef.current;
     return () => {
       revision.current += 1;
+      operation.current?.abort();
       urls.dispose();
     };
   }, []);
 
   function cancel() {
     revision.current += 1;
+    operation.current?.abort();
+    operation.current = null;
+    if (runAccepted.current.size) {
+      applySelection(
+        selected
+          .map((asset) => asset.id)
+          .filter((id) => !runAccepted.current.has(id)),
+      );
+    }
+    runAccepted.current.clear();
     setReview(null);
     setBusy(false);
     setStatus("");
@@ -118,7 +134,9 @@ export function BatchDownload({
   }
 
   function applySelection(ids: number[]) {
-    internalSelection.current = [...ids].sort((a, b) => a - b).join(",");
+    const nextKey = [...ids].sort((a, b) => a - b).join(",");
+    if (nextKey === selectionKey) return;
+    internalSelection.current = nextKey;
     onSelect(ids);
   }
 
@@ -127,6 +145,8 @@ export function BatchDownload({
     verifiedOnly: boolean,
     current: number,
   ) {
+    const signal = operation.current?.signal;
+    if (!signal || signal.aborted) return;
     setReview(null);
     setBusy(true);
     const chosen = items.filter(
@@ -142,26 +162,34 @@ export function BatchDownload({
         active: () => current === revision.current,
         inspectSvg,
         canDownloadOriginal,
-        downloadOriginal,
-        savePart: async (zip, part, ids) => {
-          if (current !== revision.current) throw new Error("cancelled");
+        downloadOriginal: downloadOriginal
+          ? async (asset) => {
+              const id = await downloadOriginal(asset);
+              await waitForDownloadCompletion(id, signal);
+              return id;
+            }
+          : undefined,
+        savePart: async (zip, part) => {
+          if (signal.aborted) throw new Error("cancelled");
           const url = urlsRef.current.create(zip);
           try {
-            saveBlobUrl(
+            const id = await chrome.downloads.download({
               url,
-              part === 1
-                ? "frillens-assets.zip"
-                : `frillens-assets-${part}.zip`,
-            );
-            // Track handoff immediately; allow Chrome to acquire the Blob
-            // before releasing this part and constructing the next archive.
-            onHandedOff(ids);
-            await new Promise<void>((resolve) => setTimeout(resolve, 1000));
+              filename:
+                part === 1
+                  ? "frillens-assets.zip"
+                  : `frillens-assets-${part}.zip`,
+              conflictAction: "uniquify",
+            });
+            await waitForDownloadCompletion(id, signal);
           } finally {
             urlsRef.current.revoke(url);
           }
         },
-        onAccepted: onHandedOff,
+        onAccepted: (ids) => {
+          for (const id of ids) runAccepted.current.add(id);
+          onHandedOff(ids);
+        },
         progress: (done, total) =>
           setStatus(msg("batchExportProgress", [String(done), String(total)])),
       });
@@ -182,13 +210,20 @@ export function BatchDownload({
     } catch {
       if (current === revision.current) setStatus(msg("batchDownloadFailed"));
     } finally {
-      if (current === revision.current) setBusy(false);
+      if (current === revision.current) {
+        operation.current = null;
+        runAccepted.current.clear();
+        setBusy(false);
+      }
     }
   }
 
   async function download() {
     if (busy || review || !selected.length) return;
     const current = ++revision.current;
+    operation.current?.abort();
+    operation.current = new AbortController();
+    runAccepted.current.clear();
     setBusy(true);
     setStatus(msg("batchVerifyProgress", ["0", String(selected.length)]));
     setFailures([]);
