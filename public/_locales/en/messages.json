@@ -1051,5 +1051,14 @@
   "gpuInstancedDraws": { "message": "Instanced draws" },
   "gpuIndirectDraws": { "message": "Indirect draws" },
   "gpuComputeDispatches": { "message": "Compute dispatches" },
-  "gpuContextRestored": { "message": "Context restores" }
+  "gpuContextRestored": { "message": "Context restores" },
+  "shaderFindSource": { "message": "Find in shader" },
+  "shaderFindNext": { "message": "Find next" },
+  "shaderFindLine": { "message": "Line $1" },
+  "shaderFindEmpty": { "message": "No match" },
+  "shaderWarning_unclosed_comment": { "message": "Unclosed block comment" },
+  "shaderWarning_unbalanced_braces": { "message": "Unbalanced braces" },
+  "shaderWarning_no_entry_point_detected": {
+    "message": "No declared entry point found"
+  }
 }

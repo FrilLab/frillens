@@ -1045,5 +1045,16 @@
   "gpuInstancedDraws": { "message": "インスタンス描画" },
   "gpuIndirectDraws": { "message": "間接描画" },
   "gpuComputeDispatches": { "message": "コンピュートディスパッチ" },
-  "gpuContextRestored": { "message": "コンテキスト復元" }
+  "gpuContextRestored": { "message": "コンテキスト復元" },
+  "shaderFindSource": { "message": "シェーダー内を検索" },
+  "shaderFindNext": { "message": "次を検索" },
+  "shaderFindLine": { "message": "$1 行目" },
+  "shaderFindEmpty": { "message": "一致なし" },
+  "shaderWarning_unclosed_comment": {
+    "message": "閉じていないブロックコメント"
+  },
+  "shaderWarning_unbalanced_braces": { "message": "波括弧の対応が不正" },
+  "shaderWarning_no_entry_point_detected": {
+    "message": "宣言されたエントリーポイントが見つかりません"
+  }
 }
