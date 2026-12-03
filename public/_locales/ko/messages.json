@@ -963,5 +963,13 @@
   "imageDecodedEstimate": { "message": "디코딩 프레임 1개 (RGBA8 추정)" },
   "textureDecodedRgb32f": { "message": "디코딩 텍스처 (RGB32F 추정)" },
   "textureGpuEstimate": { "message": "GPU 텍스처 크기 추정" },
-  "shaderWorkgroupSize": { "message": "선언된 워크그룹 크기" }
+  "shaderWorkgroupSize": { "message": "선언된 워크그룹 크기" },
+  "mediaFileSave": { "message": "구조를 검사한 파일 저장" },
+  "mediaFileSaved": { "message": "컨테이너 구조 검사 후 파일을 저장했습니다." },
+  "mediaFileSaveFailed": {
+    "message": "컨테이너 검사 또는 파일 쓰기에 실패했습니다."
+  },
+  "mediaFileDestinationUnavailable": {
+    "message": "이 화면에서는 파일 저장을 사용할 수 없습니다."
+  }
 }

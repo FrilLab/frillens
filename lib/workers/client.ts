@@ -108,12 +108,13 @@ export class AssetWorker {
                 ),
               );
             },
-            job.operation === "media.stream" ||
-              job.operation === "archive.write"
-              ? 30_000
-              : job.operation === "media.inspect"
-                ? 20_000
-                : 10_000,
+            job.operation === "media.stream"
+              ? 120_000
+              : job.operation === "archive.write"
+                ? 30_000
+                : job.operation === "media.inspect"
+                  ? 20_000
+                  : 10_000,
           );
         },
         cleanup: () => {

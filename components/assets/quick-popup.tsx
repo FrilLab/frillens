@@ -17,6 +17,10 @@ import {
   saveBlobUrl,
 } from "../../lib/assets/export";
 import { extendedFormat } from "../../lib/assets/extended-formats";
+import {
+  chooseFileDestination,
+  supportsFileDestination,
+} from "../../lib/assets/file-destination";
 import { isMediaCategory } from "../../lib/assets/media";
 import {
   assetMetadata,
@@ -587,6 +591,54 @@ export function QuickAssetExplorer({
       }
     } finally {
       if (current === revision.current) setPreviewLoading(false);
+    }
+  }
+
+  async function saveInspectedMedia(asset: Asset) {
+    const current = revision.current;
+    const instance = session.current;
+    if (!instance) return;
+    const controller = new AbortController();
+    detailInspection.current?.abort();
+    detailInspection.current = controller;
+    setLargeProgress(0);
+    setDownloadStatus("");
+    try {
+      const format = asset.format;
+      const accept =
+        format === "mp4"
+          ? { "video/mp4": [".mp4"] }
+          : format === "mov"
+            ? { "video/quicktime": [".mov"] }
+            : format === "m4a"
+              ? { "audio/mp4": [".m4a"] }
+              : undefined;
+      const destination = await chooseFileDestination(asset.name, accept);
+      if (current !== revision.current || controller.signal.aborted) return;
+      if (!destination) {
+        setDownloadStatus("mediaFileDestinationUnavailable");
+        return;
+      }
+      const result = await instance.inspectLargeMedia(
+        asset,
+        controller.signal,
+        (bytes) => {
+          if (current === revision.current) setLargeProgress(bytes);
+        },
+        destination,
+      );
+      if (current === revision.current && !controller.signal.aborted)
+        setDownloadStatus(
+          result?.status === "valid" ? "mediaFileSaved" : "mediaFileSaveFailed",
+        );
+    } catch (error) {
+      if (
+        current === revision.current &&
+        !(error instanceof DOMException && error.name === "AbortError")
+      )
+        setDownloadStatus("mediaFileSaveFailed");
+    } finally {
+      if (current === revision.current) setLargeProgress(null);
     }
   }
 
@@ -1189,6 +1241,19 @@ export function QuickAssetExplorer({
                   )}
                 </div>
 
+                {expanded &&
+                  binaryDetails?.structure?.status === "valid" &&
+                  supportsFileDestination() && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={largeProgress !== null}
+                      onClick={() => void saveInspectedMedia(selected)}
+                    >
+                      {msg("mediaFileSave")}
+                    </Button>
+                  )}
                 <AssetDetailInfo
                   key={selected.id}
                   asset={selected}

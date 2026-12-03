@@ -963,5 +963,13 @@
   "imageDecodedEstimate": { "message": "デコード済み1フレーム (RGBA8 推定)" },
   "textureDecodedRgb32f": { "message": "デコード済みテクスチャ (RGB32F 推定)" },
   "textureGpuEstimate": { "message": "GPU テクスチャサイズ推定" },
-  "shaderWorkgroupSize": { "message": "宣言されたワークグループサイズ" }
+  "shaderWorkgroupSize": { "message": "宣言されたワークグループサイズ" },
+  "mediaFileSave": { "message": "構造確認済みファイルを保存" },
+  "mediaFileSaved": { "message": "コンテナー構造の確認後に保存しました。" },
+  "mediaFileSaveFailed": {
+    "message": "コンテナーの確認またはファイルの書き込みに失敗しました。"
+  },
+  "mediaFileDestinationUnavailable": {
+    "message": "この画面ではファイルを保存できません。"
+  }
 }

@@ -16,7 +16,6 @@ import {
   sleepWithSignal,
 } from "../runtime/session";
 import { MAX_STREAM_MEDIA_BYTES } from "../wasm/iso";
-import { assetWorker } from "../workers/client";
 import type { StreamInspection } from "../workers/protocol";
 import { needsPreviewVerification } from "./asset-trust";
 import { base64Bytes } from "./base64";
@@ -64,6 +63,7 @@ import {
   readObservedResource,
 } from "./resource-reader";
 import { isRasterFormat } from "./signatures";
+import { inspectMediaStream } from "./stream-media";
 import { resolveInlineSvgs } from "./svg/resolver";
 import { SVG_VISUAL_PROPERTIES } from "./svg/styles";
 import {
@@ -103,7 +103,8 @@ export interface PopupSession {
   inspectLargeMedia: (
     asset: Asset,
     signal: AbortSignal,
-    progress: (bytes: number) => void,
+    progress: (bytes: number, total: number) => void,
+    destination?: FileSystemFileHandle,
   ) => Promise<StreamInspection | null>;
   budgetSnapshot?: () => BudgetSnapshot;
 }
@@ -1313,7 +1314,8 @@ export function createPopupSession(
   async function inspectLargeMedia(
     asset: Asset,
     userSignal: AbortSignal,
-    progress: (bytes: number) => void,
+    progress: (bytes: number, total: number) => void,
+    destination?: FileSystemFileHandle,
   ): Promise<StreamInspection | null> {
     const current = assets.get(asset.id);
     const url = mediaSources.get(asset.id);
@@ -1466,12 +1468,15 @@ export function createPopupSession(
         },
         { highWaterMark: 0 },
       );
-      const result = await assetWorker.run(
-        { operation: "media.stream", stream, format: declared, size },
+      const result = await inspectMediaStream(
+        stream,
+        declared,
+        size,
         signal,
-        (bytes) => {
-          if (isCurrent()) progress(bytes);
+        (bytes, total) => {
+          if (isCurrent()) progress(bytes, total);
         },
+        destination,
       );
       if (!isCurrent()) return null;
       if (result.status === "protected" || result.status === "invalid")

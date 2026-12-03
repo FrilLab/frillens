@@ -78,7 +78,7 @@ describe("asset worker lifecycle", () => {
       expect.objectContaining({ job: expect.objectContaining({ stream }) }),
       [stream],
     ]);
-    await vi.advanceTimersByTimeAsync(29_999);
+    await vi.advanceTimersByTimeAsync(119_999);
     expect(fake.terminate).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     await waiting;

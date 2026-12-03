@@ -45,7 +45,7 @@ export async function observedMediaChunk(
           delete isolated.__frillensMediaRead;
       },
     };
-    const timer = setTimeout(state.close, 30_000);
+    const timer = setTimeout(state.close, 120_000);
     addEventListener("pagehide", state.close, { once: true });
     isolated.__frillensMediaRead = state;
     try {

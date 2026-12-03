@@ -963,5 +963,13 @@
   "imageDecodedEstimate": { "message": "One decoded frame (RGBA8 estimate)" },
   "textureDecodedRgb32f": { "message": "Decoded texture (RGB32F estimate)" },
   "textureGpuEstimate": { "message": "GPU texture size estimate" },
-  "shaderWorkgroupSize": { "message": "Declared workgroup size" }
+  "shaderWorkgroupSize": { "message": "Declared workgroup size" },
+  "mediaFileSave": { "message": "Save structure-checked file" },
+  "mediaFileSaved": { "message": "File saved after the container check." },
+  "mediaFileSaveFailed": {
+    "message": "The container check or file write failed."
+  },
+  "mediaFileDestinationUnavailable": {
+    "message": "File saving is unavailable in this view."
+  }
 }
