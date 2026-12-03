@@ -1,12 +1,13 @@
 import {
   httpUrl,
   MAX_BODY_CHARS,
+  MAX_MEDIA_BODY_CHARS,
   parseResourceMetadataList,
   type ResourceRequest,
 } from "../runtime/resource-bridge";
-import { isMediaFile } from "./media";
-import { readRecordedImage } from "./recorded-resource";
-import { MAX_ASSET_BYTES, networkImage } from "./resource";
+import { isMediaCategory, isMediaFile } from "./media";
+import { readRecordedBody, readRecordedImage } from "./recorded-resource";
+import { MAX_ASSET_BYTES, MAX_MEDIA_BYTES, networkImage } from "./resource";
 
 function bounded<T>(
   work: (resolve: (value: T) => void) => void,
@@ -57,10 +58,10 @@ export async function provideRecordedResource(request: ResourceRequest) {
         image.category !== "model" &&
         image.format !== "ktx2" &&
         image.format !== "hdr" &&
-        (image.category === "video"
+        (isMediaCategory(image.category)
           ? isMediaFile(image.format) &&
             image.size !== null &&
-            image.size <= MAX_ASSET_BYTES
+            image.size <= MAX_MEDIA_BYTES
           : image.size === null || image.size <= MAX_ASSET_BYTES),
     )
     .flatMap((image) => (image ? [image] : []));
@@ -68,7 +69,7 @@ export async function provideRecordedResource(request: ResourceRequest) {
     if (!(await currentDocument(request))) return null;
     return parseResourceMetadataList(
       images
-        .filter((image) => image.category !== "video")
+        .filter((image) => !isMediaCategory(image.category))
         .sort((a, b) => b.startedAt - a.startedAt)
         .map((image) => ({ url: image.url, observedSize: image.size })),
     );
@@ -86,19 +87,20 @@ export async function provideRecordedResource(request: ResourceRequest) {
   chrome.devtools.network.onNavigated.addListener(navigated);
   try {
     if (!(await currentDocument(request)) || !valid) return null;
-    if (request.media && match?.category !== "video") return null;
-    if (!request.media && match?.category === "video") return null;
-    const body = await readRecordedImage(
-      request.media ? undefined : url,
-      match?.read,
-      () => valid,
-    );
+    if (request.media && (!match || !isMediaCategory(match.category)))
+      return null;
+    if (!request.media && match && isMediaCategory(match.category)) return null;
+    const body =
+      request.media && match
+        ? await readRecordedBody(match.read, () => valid, MAX_MEDIA_BYTES)
+        : await readRecordedImage(url, match?.read, () => valid);
     if (!valid || !(await currentDocument(request))) return null;
     const { content, encoding } = body;
     let encoded = content;
     if (encoding === "") {
       const bytes = new TextEncoder().encode(content);
-      if (bytes.length > MAX_ASSET_BYTES) return null;
+      if (bytes.length > (request.media ? MAX_MEDIA_BYTES : MAX_ASSET_BYTES))
+        return null;
       let binary = "";
       for (let i = 0; i < bytes.length; i += 8192) {
         binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
@@ -107,7 +109,10 @@ export async function provideRecordedResource(request: ResourceRequest) {
     } else if (encoding !== "base64") {
       return null;
     }
-    if (encoded.length > MAX_BODY_CHARS) return null;
+    if (
+      encoded.length > (request.media ? MAX_MEDIA_BODY_CHARS : MAX_BODY_CHARS)
+    )
+      return null;
     const mime = match?.mime ?? "";
     return { body: encoded, mime };
   } catch {

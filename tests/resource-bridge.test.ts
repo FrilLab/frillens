@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   hostPermissionPattern,
   MAX_BODY_CHARS,
+  MAX_MEDIA_BODY_CHARS,
   parseResourceBody,
   parseResourceList,
   parseResourceMetadataList,
@@ -89,6 +90,21 @@ describe("recorded resource bridge boundary", () => {
       }),
     ).toBeNull();
     expect(parseResourceBody({ mime: "image/png", body: 42 })).toBeNull();
+  });
+
+  it("uses the larger bridge cap only for explicit media reads", () => {
+    const body = "a".repeat(MAX_BODY_CHARS + 4);
+    expect(parseResourceBody({ mime: "video/mp4", body }, true)?.body).toBe(
+      body,
+    );
+    expect(parseResourceBody({ mime: "video/mp4", body })).toBeNull();
+    expect(parseResourceBody({ mime: "image/png", body }, true)).toBeNull();
+    expect(
+      parseResourceBody(
+        { mime: "video/mp4", body: "a".repeat(MAX_MEDIA_BODY_CHARS + 1) },
+        true,
+      ),
+    ).toBeNull();
   });
 
   it("requests the exact host scheme, not all sites or subdomains", () => {

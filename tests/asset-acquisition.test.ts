@@ -6,11 +6,12 @@ import { assertExportable } from "../lib/assets/export";
 import { validateMediaBytes } from "../lib/assets/media";
 import {
   canDownloadUnverifiedImage,
+  canDownloadUnverifiedMedia,
   requestImageDownload,
   waitForDownloadCompletion,
   watchImageDownload,
 } from "../lib/assets/native-download";
-import { MAX_ASSET_BYTES } from "../lib/assets/resource";
+import { MAX_ASSET_BYTES, MAX_MEDIA_BYTES } from "../lib/assets/resource";
 import {
   processFetchedResult,
   readAuthorizedImage,
@@ -275,6 +276,88 @@ describe("asset acquisition and independent export", () => {
     );
   });
 
+  it("allows size-limited ordinary media but not protected or rejected media", () => {
+    const video = {
+      ...image,
+      format: "mp4" as const,
+      category: "video" as const,
+      size: 60 * 1024 * 1024,
+      status: "size_limit_exceeded" as const,
+    };
+    const url = "https://example.test/clip.mp4";
+    expect(canDownloadUnverifiedMedia(video, url)).toBe(true);
+    expect(
+      canDownloadUnverifiedMedia({ ...video, mediaStatus: "protected" }, url),
+    ).toBe(false);
+    expect(
+      canDownloadUnverifiedMedia(
+        { ...video, status: "export_restricted" },
+        url,
+      ),
+    ).toBe(false);
+    expect(
+      canDownloadUnverifiedMedia(video, "https://example.test/clip.m3u8"),
+    ).toBe(false);
+    expect(
+      canDownloadUnverifiedMedia(video, "blob:https://example.test/id"),
+    ).toBe(false);
+  });
+
+  it("detects audio separately and preserves bounded PCM WAV bytes", async () => {
+    const snapshot = parseDomSnapshot({
+      urls: [],
+      media: [
+        {
+          url: "https://example.test/song.mp3",
+          category: "audio",
+          duration: 12,
+        },
+        { url: "https://example.test/movie.mov", category: "video" },
+      ],
+    });
+    expect(snapshot.media).toMatchObject([
+      { format: "mp3", category: "audio", duration: 12 },
+      { format: "mov", category: "video" },
+    ]);
+    const bytes = new Uint8Array(46);
+    const view = new DataView(bytes.buffer);
+    for (const [offset, value] of [
+      [0, "RIFF"],
+      [8, "WAVE"],
+      [12, "fmt "],
+      [36, "data"],
+    ] as const) {
+      bytes.set(new TextEncoder().encode(value), offset);
+    }
+    view.setUint32(4, 38, true);
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, 8000, true);
+    view.setUint32(28, 16000, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    view.setUint32(40, 2, true);
+    const blob = validateMediaBytes(bytes, "wav");
+    expect(blob.type).toBe("audio/wav");
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(bytes);
+    expect(() => validateMediaBytes(bytes.slice(0, -1), "wav")).toThrow();
+    expect(() => validateMediaBytes(bytes, "mp3")).toThrow();
+  });
+
+  it("validates a complete MP4 larger than the image limit", () => {
+    const source = readFileSync(
+      new URL("../scripts/fixtures/fixture.mp4", import.meta.url),
+    );
+    const bytes = new Uint8Array(source.length + MAX_ASSET_BYTES);
+    bytes.set(source);
+    const box = new DataView(bytes.buffer, source.length);
+    box.setUint32(0, MAX_ASSET_BYTES);
+    bytes.set(new TextEncoder().encode("free"), source.length + 4);
+    expect(bytes.length).toBeGreaterThan(MAX_ASSET_BYTES);
+    expect(validateMediaBytes(bytes, "mp4").size).toBe(bytes.length);
+  });
+
   it("preserves original WebM and MP4 bytes and rejects partial or oversized media", async () => {
     for (const format of ["mp4", "webm"] as const) {
       const bytes = Uint8Array.from(
@@ -288,7 +371,7 @@ describe("asset acquisition and independent export", () => {
         validateMediaBytes(bytes.subarray(0, bytes.length - 1), format),
       ).toThrow();
       expect(() =>
-        validateMediaBytes(new Uint8Array(MAX_ASSET_BYTES + 1), format),
+        validateMediaBytes(new Uint8Array(MAX_MEDIA_BYTES + 1), format),
       ).toThrow("oversize");
     }
   });

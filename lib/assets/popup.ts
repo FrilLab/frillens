@@ -24,10 +24,10 @@ import {
 } from "./dom";
 import { exportName } from "./export";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
-import { isMediaFile } from "./media";
+import { isMediaCategory, isMediaFile } from "./media";
 import { type AssetSourceDetails, assetSourceDetails } from "./metadata";
 import {
-  canDownloadUnverifiedImage,
+  canDownloadUnverifiedOriginal,
   canPreviewNative,
   requestImageDownload,
 } from "./native-download";
@@ -36,6 +36,8 @@ import {
   canReadAsset,
   MAX_ASSET_BYTES,
   MAX_ASSETS,
+  MAX_MEDIA_BYTES,
+  maxBytesForFormat,
 } from "./resource";
 import {
   describeRead,
@@ -476,12 +478,21 @@ export function createPopupSession(
         const canAttempt =
           item.status !== "protected" &&
           item.status !== "stream_manifest" &&
-          (isBlob || Boolean(!item.status && url && bridge));
+          (isBlob ||
+            Boolean(
+              !item.status &&
+                url &&
+                isMediaFile(item.format) &&
+                (url.origin === origin || external),
+            ));
         const id = ++nextId;
         assets.set(id, {
           id,
-          name: url ? assetFilename(url, item.format) : `video-${id}`,
-          category: "video",
+          name: url
+            ? assetFilename(url, item.format)
+            : `${item.category}-${id}`,
+          category: item.category,
+          ...(item.duration ? { duration: item.duration } : {}),
           format: item.format,
           size: null,
           readable: canAttempt,
@@ -500,7 +511,7 @@ export function createPopupSession(
                 chrome.scripting.executeScript({
                   target,
                   func: readObservedResource,
-                  args: [item.url, MAX_ASSET_BYTES, origin, false],
+                  args: [item.url, MAX_MEDIA_BYTES, origin, false],
                 }),
                 10000,
                 op.signal,
@@ -508,22 +519,44 @@ export function createPopupSession(
               if (!op.isCurrent()) throw new Error("unavailable");
               return processFetchedResult(res[0]?.result ?? {}, "media");
             }
-            if (!bridge || !url) throw new Error("unavailable");
-            const response = await executeScriptWithTimeout(
-              requestRecordedResource({
-                ...bridge,
-                action: "read",
-                url: url.href,
-                media: true,
+            if (!url) throw new Error("unavailable");
+            if (bridge) {
+              const response = await executeScriptWithTimeout(
+                requestRecordedResource({
+                  ...bridge,
+                  action: "read",
+                  url: url.href,
+                  media: true,
+                }),
+                29000,
+                op.signal,
+              ).catch(() => null);
+              if (!op.isCurrent()) throw new Error("unavailable");
+              const body = parseResourceBody(response, true);
+              if (body) return processFetchedResult(body, "media");
+            }
+            const res = await executeScriptWithTimeout(
+              chrome.scripting.executeScript({
+                target,
+                func: readObservedResource,
+                args: [url.href, MAX_MEDIA_BYTES, origin, external],
               }),
               10000,
               op.signal,
             );
             if (!op.isCurrent()) throw new Error("unavailable");
-            return processFetchedResult(
-              parseResourceBody(response) ?? {},
-              "media",
-            );
+            const data = res[0]?.result;
+            let outcome: AcquisitionAttempt["outcome"] = "unavailable";
+            try {
+              const result = processFetchedResult(data ?? {}, "media");
+              outcome = "available";
+              return result;
+            } catch (error) {
+              if (data?.body) outcome = "rejected";
+              throw error;
+            } finally {
+              recordAttempt(id, describeRead("page_cors", outcome, data));
+            }
           });
       }
 
@@ -765,7 +798,7 @@ export function createPopupSession(
     } else {
       const reservation = budget.reserveRead(
         `popup:${asset.id}`,
-        asset.size ?? MAX_ASSET_BYTES,
+        asset.size ?? maxBytesForFormat(asset.format),
       );
       if (!reservation) {
         throw new SvgStageError(
@@ -850,7 +883,7 @@ export function createPopupSession(
       const updated: Asset = {
         ...base,
         ...classification,
-        ...(classification.category !== "video" && mediaStatus
+        ...(!isMediaCategory(classification.category) && mediaStatus
           ? { mediaStatus }
           : {}),
         category,
@@ -919,7 +952,7 @@ export function createPopupSession(
       !observedHttp.get(asset.id)?.dom ||
       !canReadAsset(current) ||
       !canPreviewNative(current) ||
-      current.category === "video" ||
+      isMediaCategory(current.category) ||
       !needsPreviewVerification(current) ||
       previewVerificationAttempts.has(asset.id) ||
       previewVerificationAttempts.size >= 20
@@ -983,7 +1016,7 @@ export function createPopupSession(
     return Boolean(
       current &&
         observedHttp.has(asset.id) &&
-        canDownloadUnverifiedImage(current),
+        canDownloadUnverifiedOriginal(current, observedHttp.get(asset.id)?.url),
     );
   }
 
@@ -1013,7 +1046,7 @@ export function createPopupSession(
     ) {
       throw new Error("unavailable");
     }
-    return requestImageDownload(url.href);
+    return requestImageDownload(url.href, current);
   }
 
   function dispose() {

@@ -18,6 +18,7 @@ import {
   prepareAssetExport,
   saveBlobUrl,
 } from "../../lib/assets/export";
+import { isMediaCategory } from "../../lib/assets/media";
 import { assetMetadata } from "../../lib/assets/metadata";
 import { watchImageDownload } from "../../lib/assets/native-download";
 import type { PreviewBackground } from "../../lib/assets/preview-background";
@@ -44,7 +45,9 @@ import {
   statusMessageKey,
 } from "./asset-thumbnail";
 import { AssetTrustLabel } from "./asset-trust";
+import { AudioPreview } from "./audio-preview";
 import { BatchDownload } from "./batch-download";
+import { MediaThumbnail } from "./media-thumbnail";
 import { ModelDetails, TextureDetails } from "./model-details";
 import { SvgSpritePreview } from "./svg-sprite-preview";
 import { VideoPreview } from "./video-preview";
@@ -56,6 +59,7 @@ const filters: { key: Filter; label: string }[] = [
   { key: "animation", label: "filterGif" },
   { key: "vector", label: "filterSvg" },
   { key: "video", label: "filterVideo" },
+  { key: "audio", label: "filterAudio" },
   { key: "model", label: "filterModel" },
 ];
 const message = (key: string, substitution?: string) =>
@@ -301,7 +305,16 @@ export function AssetExplorer() {
   async function downloadOriginal() {
     const instance = session.current;
     if (!selected || !instance || originalDownloadBusy) return;
-    if (!window.confirm(message("trustNativeConfirm"))) return;
+    if (
+      !window.confirm(
+        message(
+          isMediaCategory(selected.category)
+            ? "trustMediaNativeConfirm"
+            : "trustNativeConfirm",
+        ),
+      )
+    )
+      return;
     const current = revision.current;
     setOriginalDownloadBusy(true);
     setOriginalDownloadStatus("");
@@ -539,8 +552,11 @@ export function AssetExplorer() {
                       className="flex w-full min-w-0 flex-col gap-1 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       onClick={() => void select(asset)}
                     >
+                      {isMediaCategory(asset.category) && (
+                        <MediaThumbnail asset={asset} />
+                      )}
                       {asset.category !== "model" &&
-                        asset.category !== "video" &&
+                        !isMediaCategory(asset.category) &&
                         !isTextureFormat(asset.format) && (
                           <AssetThumbnail asset={asset} read={readThumbnail} />
                         )}
@@ -613,7 +629,7 @@ export function AssetExplorer() {
                   {message(`media_${selected.mediaStatus}`)}
                 </p>
               )}
-              {!canReadAsset(selected) && (
+              {!displayPreview && !canReadAsset(selected) && (
                 <p className="text-sm text-muted">
                   {message(
                     selected.status && selected.status !== "ready"
@@ -624,7 +640,7 @@ export function AssetExplorer() {
                   )}
                 </p>
               )}
-              {error && (
+              {error && !displayPreview && (
                 <p role="status" className="text-sm text-muted">
                   {message(error)}
                 </p>
@@ -637,10 +653,17 @@ export function AssetExplorer() {
                   onError={() => setPreviewFailed(true)}
                 />
               )}
+              {displayPreview && selected.category === "audio" && (
+                <AudioPreview
+                  key={displayPreview}
+                  src={displayPreview}
+                  onError={() => setPreviewFailed(true)}
+                />
+              )}
               {sprite && <SvgSpritePreview sprite={sprite} />}
               {displayPreview &&
                 !sprite &&
-                selected.category !== "video" &&
+                !isMediaCategory(selected.category) &&
                 !model &&
                 !texture && (
                   <img

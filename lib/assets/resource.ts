@@ -3,13 +3,17 @@ import { classifyAssetMimeType } from "./classify";
 
 export const MAX_ASSETS = 200;
 export const MAX_ASSET_BYTES = 5 * 1024 * 1024;
+export const MAX_MEDIA_BYTES = 16 * 1024 * 1024;
 export const MAX_MODEL_BYTES = 16 * 1024 * 1024;
 export const MAX_SESSION_MS = 10 * 60 * 1000;
 
 export function maxBytesForFormat(format: Asset["format"]): number {
-  return format === "glb" || format === "gltf"
-    ? MAX_MODEL_BYTES
-    : MAX_ASSET_BYTES;
+  if (format === "glb" || format === "gltf") return MAX_MODEL_BYTES;
+  if (
+    ["mp4", "webm", "mov", "mp3", "wav", "m4a", "ogg", "flac"].includes(format)
+  )
+    return MAX_MEDIA_BYTES;
+  return MAX_ASSET_BYTES;
 }
 
 const AMBIGUOUS_IMAGE_MIMES = new Set([
@@ -34,6 +38,12 @@ const EXT_CLASSIFICATION: Record<string, AssetClassification> = {
   svg: { format: "svg", category: "vector" },
   bmp: { format: "bmp", category: "image" },
   ico: { format: "ico", category: "image" },
+  mp3: { format: "mp3", category: "audio" },
+  wav: { format: "wav", category: "audio" },
+  m4a: { format: "m4a", category: "audio" },
+  ogg: { format: "ogg", category: "audio" },
+  opus: { format: "ogg", category: "audio" },
+  flac: { format: "flac", category: "audio" },
   mp4: { format: "mp4", category: "video" },
   webm: { format: "webm", category: "video" },
   mov: { format: "mov", category: "video" },
@@ -95,6 +105,7 @@ export function assetFilename(url: URL, format: Asset["format"]): string {
     extension === format ||
     (format === "hls" && extension === "m3u8") ||
     (format === "dash" && extension === "mpd") ||
+    (format === "ogg" && extension === "opus") ||
     (format === "jpeg" && extension === "jpg") ||
     (format === "png" && extension === "apng");
   if (matches && safe.length <= 100) return safe;

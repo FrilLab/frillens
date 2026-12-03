@@ -7,6 +7,7 @@ import {
   type ReviewedAsset,
   reviewBatch,
 } from "../../lib/assets/batch";
+import { isMediaCategory } from "../../lib/assets/media";
 import { selectedAssetBytes } from "../../lib/assets/metadata";
 import { waitForDownloadCompletion } from "../../lib/assets/native-download";
 import {
@@ -165,7 +166,11 @@ export function BatchDownload({
         downloadOriginal: downloadOriginal
           ? async (asset) => {
               const id = await downloadOriginal(asset);
-              await waitForDownloadCompletion(id, signal);
+              await waitForDownloadCompletion(
+                id,
+                signal,
+                isMediaCategory(asset.category) ? 30 * 60_000 : undefined,
+              );
               return id;
             }
           : undefined,

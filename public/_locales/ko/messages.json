@@ -877,5 +877,14 @@
   },
   "quickSanitizedConfirm": {
     "message": "원본 SVG에 제한된 요소가 있습니다. 정제된 버전을 다운로드할까요?"
+  },
+  "filterAudio": {
+    "message": "오디오"
+  },
+  "detailDuration": {
+    "message": "재생 시간"
+  },
+  "trustMediaNativeConfirm": {
+    "message": "미디어 원본 전체를 검증하지 못했습니다. Chrome이 원본 URL을 직접 다운로드하며 쿠키 또는 리디렉션을 사용할 수 있습니다. 계속할까요?"
   }
 }

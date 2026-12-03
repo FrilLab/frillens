@@ -1,6 +1,6 @@
 import { DOM_SCAN } from "./dom";
 import { isLocalBlobUrl } from "./local";
-import { MAX_ASSET_BYTES } from "./resource";
+import { MAX_ASSET_BYTES, MAX_MEDIA_BYTES } from "./resource";
 import { processFetchedResult, readObservedResource } from "./resource-reader";
 
 // DevTools eval returns JSON, not promises. A short-lived page-local job is
@@ -38,7 +38,7 @@ export async function readLocalBlob(
     Object.defineProperty(window, key, { value: state, configurable: true });
     setTimeout(() => { controller.abort(); delete window[key]; }, 12000);
     const read = (${readObservedResource.toString()});
-    read(url, ${MAX_ASSET_BYTES}, location.origin, false, controller.signal)
+    read(url, ${kind === "media" ? MAX_MEDIA_BYTES : MAX_ASSET_BYTES}, location.origin, false, controller.signal)
       .then(result => { state.result = result; });
     return { ok: true };
   })()`;

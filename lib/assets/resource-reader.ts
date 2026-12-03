@@ -8,7 +8,11 @@ import {
 } from "./content";
 import { decodeDataImage, imageFormat } from "./local";
 import { isMediaFile, validateMediaBytes } from "./media";
-import { isAmbiguousImageMime, MAX_ASSET_BYTES } from "./resource";
+import {
+  isAmbiguousImageMime,
+  MAX_ASSET_BYTES,
+  MAX_MEDIA_BYTES,
+} from "./resource";
 import { type SvgPipelineResult, SvgStageError } from "./svg/types";
 
 // Bundled as a self-contained injected function. In Quick Mode it runs in the
@@ -230,7 +234,7 @@ export function processFetchedResult(
     }
     return {
       blob: validateMediaBytes(
-        decodeBase64Body(data.body, MAX_ASSET_BYTES),
+        decodeBase64Body(data.body, MAX_MEDIA_BYTES),
         format,
       ),
     };
@@ -295,7 +299,7 @@ export function describeRead(
     typeof data?.size === "number" &&
     Number.isInteger(data.size) &&
     data.size >= 0 &&
-    data.size <= MAX_ASSET_BYTES
+    data.size <= MAX_MEDIA_BYTES
       ? data.size
       : null;
   return {

@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { prepareAssetExport } from "../../lib/assets/export";
+import { isMediaCategory } from "../../lib/assets/media";
 import { waitForDownloadCompletion } from "../../lib/assets/native-download";
 import {
   allowQuickNativeFallback,
@@ -48,7 +49,9 @@ export function AssetCardActions({
 
   useEffect(() => () => own.current?.abort(), []);
 
-  if (!supportsImageActions(asset)) return null;
+  const imageActions = supportsImageActions(asset);
+  const media = isMediaCategory(asset.category);
+  if (!imageActions && !media) return null;
   const readable = canReadAsset(asset);
 
   async function run(
@@ -101,9 +104,19 @@ export function AssetCardActions({
         ) {
           throw error;
         }
-        if (!window.confirm(msg("trustNativeConfirm"))) return;
+        if (
+          !window.confirm(
+            msg(media ? "trustMediaNativeConfirm" : "trustNativeConfirm"),
+          )
+        )
+          return;
         const id = await downloadOriginal(asset);
-        await waitForDownloadCompletion(id, signal);
+        await waitForDownloadCompletion(
+          id,
+          signal,
+          media ? 30 * 60_000 : undefined,
+          !media,
+        );
         if (!signal.aborted) onDownloaded(asset.id);
         return;
       }
@@ -143,30 +156,34 @@ export function AssetCardActions({
         >
           <ExternalLink size={13} aria-hidden="true" />
         </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-6"
-          disabled={busy}
-          aria-label={msg("detailGoogleImages")}
-          title={msg("detailGoogleImages")}
-          onClick={() => void run(() => openLensTab(source))}
-        >
-          <Search size={13} aria-hidden="true" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-6"
-          disabled={busy || !readable}
-          aria-label={msg("quickCopyImage")}
-          title={msg("quickCopyImage")}
-          onClick={copy}
-        >
-          <Copy size={13} aria-hidden="true" />
-        </Button>
+        {imageActions && (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-6"
+              disabled={busy}
+              aria-label={msg("detailGoogleImages")}
+              title={msg("detailGoogleImages")}
+              onClick={() => void run(() => openLensTab(source))}
+            >
+              <Search size={13} aria-hidden="true" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-6"
+              disabled={busy || !readable}
+              aria-label={msg("quickCopyImage")}
+              title={msg("quickCopyImage")}
+              onClick={copy}
+            >
+              <Copy size={13} aria-hidden="true" />
+            </Button>
+          </>
+        )}
         <Button
           type="button"
           variant="ghost"

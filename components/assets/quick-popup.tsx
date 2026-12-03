@@ -15,6 +15,7 @@ import {
   prepareAssetExport,
   saveBlobUrl,
 } from "../../lib/assets/export";
+import { isMediaCategory } from "../../lib/assets/media";
 import {
   assetMetadata,
   displayAssetSize,
@@ -61,7 +62,9 @@ import {
   statusMessageKey,
 } from "./asset-thumbnail";
 import { AssetTrustLabel } from "./asset-trust";
+import { AudioPreview } from "./audio-preview";
 import { BatchDownload } from "./batch-download";
+import { MediaThumbnail } from "./media-thumbnail";
 import { SvgSpritePreview } from "./svg-sprite-preview";
 import { VideoPreview } from "./video-preview";
 
@@ -73,6 +76,7 @@ const filters: { key: QuickFilter; label: string }[] = [
   { key: "animation", label: "filterGif" },
   { key: "vector", label: "filterSvg" },
   { key: "video", label: "filterVideo" },
+  { key: "audio", label: "filterAudio" },
 ];
 
 const msg = (key: string, sub?: string) => chrome.i18n.getMessage(key, sub);
@@ -560,7 +564,16 @@ export function QuickAssetExplorer({
   async function downloadOriginal() {
     const instance = session.current;
     if (!selected || !instance || !enabled || downloadBusy) return;
-    if (!window.confirm(msg("trustNativeConfirm"))) return;
+    if (
+      !window.confirm(
+        msg(
+          isMediaCategory(selected.category)
+            ? "trustMediaNativeConfirm"
+            : "trustNativeConfirm",
+        ),
+      )
+    )
+      return;
     const current = revision.current;
     setDownloadBusy(true);
     setDownloadStatus("");
@@ -633,7 +646,8 @@ export function QuickAssetExplorer({
     displayPreview &&
       !hasSvgEditor &&
       !sprite &&
-      selected?.category !== "video",
+      selected &&
+      !isMediaCategory(selected.category),
   );
 
   return (
@@ -867,23 +881,25 @@ export function QuickAssetExplorer({
                         onClick={() => void selectAsset(asset)}
                         className="flex w-full min-w-0 flex-col gap-1 rounded-sm text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        <QuickAssetThumbnail
-                          asset={asset}
-                          read={readThumbnail}
-                          verifyPreview={verifyPreview}
-                          preferValidated={
-                            session.current?.hasCachedSvg(asset) ?? false
-                          }
-                          onDimensions={reportDimensions}
-                          source={
-                            enabled
-                              ? asset.category === "video"
-                                ? null
-                                : (session.current?.previewSource(asset) ??
+                        {isMediaCategory(asset.category) ? (
+                          <MediaThumbnail asset={asset} />
+                        ) : (
+                          <QuickAssetThumbnail
+                            asset={asset}
+                            read={readThumbnail}
+                            verifyPreview={verifyPreview}
+                            preferValidated={
+                              session.current?.hasCachedSvg(asset) ?? false
+                            }
+                            onDimensions={reportDimensions}
+                            source={
+                              enabled
+                                ? (session.current?.previewSource(asset) ??
                                   null)
-                              : null
-                          }
-                        />
+                                : null
+                            }
+                          />
+                        )}
                         <span
                           className="w-full truncate font-medium"
                           title={asset.name}
@@ -949,7 +965,7 @@ export function QuickAssetExplorer({
                       {msg(`media_${selected.mediaStatus}`)}
                     </p>
                   )}
-                  {!canReadAsset(selected) && (
+                  {!displayPreview && !canReadAsset(selected) && (
                     <p className="text-xs text-muted">
                       {msg(
                         selected.status && selected.status !== "ready"
@@ -965,7 +981,7 @@ export function QuickAssetExplorer({
                     </p>
                   )}
 
-                  {previewError && (
+                  {previewError && !displayPreview && (
                     <p role="status" className="text-xs text-muted">
                       {msg(previewError)}
                     </p>
@@ -1005,10 +1021,20 @@ export function QuickAssetExplorer({
                       }}
                     />
                   )}
+                  {displayPreview && selected.category === "audio" && (
+                    <AudioPreview
+                      key={displayPreview}
+                      src={displayPreview}
+                      onError={() => {
+                        if (!preview) setNativeFailed(true);
+                        setPreviewError("statusRenderingFailed");
+                      }}
+                    />
+                  )}
                   {sprite && <SvgSpritePreview sprite={sprite} />}
                   {displayPreview &&
                     !sprite &&
-                    selected.category !== "video" && (
+                    !isMediaCategory(selected.category) && (
                       <img
                         key={displayPreview}
                         src={displayPreview}

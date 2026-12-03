@@ -21,7 +21,7 @@ import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
 import { DOM_SCAN, MAX_INLINE_TOTAL, parseDomSnapshot } from "./dom";
 import { exportName } from "./export";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
-import { isMediaFile, validateMediaBytes } from "./media";
+import { isMediaCategory, isMediaFile, validateMediaBytes } from "./media";
 import { type AssetSourceDetails, assetSourceDetails } from "./metadata";
 import {
   createModelBlob,
@@ -33,7 +33,7 @@ import {
   sniffModelFormat,
 } from "./model";
 import {
-  canDownloadUnverifiedImage,
+  canDownloadUnverifiedOriginal,
   canPreviewNative,
   requestImageDownload,
 } from "./native-download";
@@ -48,6 +48,7 @@ import {
   canReadAsset,
   MAX_ASSET_BYTES,
   MAX_ASSETS,
+  MAX_MEDIA_BYTES,
   MAX_MODEL_BYTES,
   MAX_SESSION_MS,
   maxBytesForFormat,
@@ -169,7 +170,7 @@ export function createInspectionSession(
         : undefined);
     const readable =
       !mediaStatus &&
-      (image.category === "video"
+      (isMediaCategory(image.category)
         ? image.size !== null && image.size > 0 && image.size <= maxBytes
         : image.size === null || (image.size > 0 && image.size <= maxBytes));
     const prevMeta = existing ? networkMeta.get(existing.id) : undefined;
@@ -348,7 +349,9 @@ export function createInspectionSession(
             isLocalBlobUrl(item.url) &&
             new URL(item.url).origin === documentOrigin;
           const format =
-            existing?.category === "video" && existing.format !== "unknown"
+            existing &&
+            isMediaCategory(existing.category) &&
+            existing.format !== "unknown"
               ? existing.format
               : item.format;
           const mediaStatus =
@@ -384,12 +387,13 @@ export function createInspectionSession(
             ...existing,
             id: assetId,
             format,
-            category: "video",
+            category: item.category,
+            ...(item.duration ? { duration: item.duration } : {}),
             name:
               existing?.name ??
               (item.url && !blob
                 ? assetFilename(new URL(item.url), format)
-                : `video-${assetId}`),
+                : `${item.category}-${assetId}`),
             size: existing?.size ?? null,
             readable:
               mediaStatus !== "protected" &&
@@ -397,7 +401,8 @@ export function createInspectionSession(
               Boolean(
                 blob ||
                   (!mediaStatus &&
-                    existing?.category === "video" &&
+                    existing &&
+                    isMediaCategory(existing.category) &&
                     existing.readable),
               ),
             ...(item.dimensions ? { dimensions: item.dimensions } : {}),
@@ -738,7 +743,7 @@ export function createInspectionSession(
       const updated: Asset = {
         ...base,
         ...classification,
-        ...(classification.category !== "video" && mediaStatus
+        ...(!isMediaCategory(classification.category) && mediaStatus
           ? { mediaStatus }
           : {}),
         category,
@@ -881,7 +886,7 @@ export function createInspectionSession(
       if (
         isModelFormat(asset.format) ||
         isTextureFormat(asset.format) ||
-        asset.category === "video"
+        isMediaCategory(asset.category)
       ) {
         if (!reader) throw responseUnavailable("missing_response_body");
         body = await readRecordedBody(
@@ -947,7 +952,7 @@ export function createInspectionSession(
       const { content, encoding } = body;
       if (isMediaFile(asset.format)) {
         const blob = validateMediaBytes(
-          decodeAssetBytes(content, encoding, "png"),
+          decodeAssetBytes(content, encoding, "png", MAX_MEDIA_BYTES),
           asset.format,
         );
         commitBlobToBudget(asset.id, blob);
@@ -1254,14 +1259,14 @@ export function createInspectionSession(
       active &&
         current &&
         observedUrls.has(asset.id) &&
-        canDownloadUnverifiedImage(current),
+        canDownloadUnverifiedOriginal(current, observedUrls.get(asset.id)),
     );
   }
 
   async function downloadOriginal(asset: Asset): Promise<number> {
     const url = observedUrls.get(asset.id);
     if (!url || !canDownloadOriginal(asset)) throw new Error("unavailable");
-    return requestImageDownload(url);
+    return requestImageDownload(url, assets.get(asset.id));
   }
 
   return {

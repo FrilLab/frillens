@@ -4,7 +4,7 @@ import { isWithinRasterBounds, parseRasterDimensions } from "./dimensions";
 import { imageFormat } from "./local";
 import { assertPlayableMedia, isMediaFile, validateMediaBytes } from "./media";
 import { inspectModel, modelFormat } from "./model";
-import { MAX_ASSET_BYTES } from "./resource";
+import { MAX_MEDIA_BYTES } from "./resource";
 import { matchesRasterSignature } from "./signatures";
 import { resolveSvgExportArtifact } from "./svg/export";
 import { prepareSvgPipelineFromSource } from "./svg/preview";
@@ -34,7 +34,7 @@ export function exportName(asset: Asset, blob: Blob): string {
   if (!format || asset.format === format) return asset.name;
   if (format === "png" && /\.apng$/i.test(asset.name)) return asset.name;
   const stem = asset.name.replace(
-    /\.(?:png|apng|jpe?g|webp|avif|gif|svg|bmp|ico|ktx2|hdr|glb|gltf|mp4|webm|mov|unknown)$/i,
+    /\.(?:png|apng|jpe?g|webp|avif|gif|svg|bmp|ico|ktx2|hdr|glb|gltf|mp4|webm|mov|mp3|wav|m4a|ogg|opus|flac|unknown)$/i,
     "",
   );
   return `${stem}.${format === "jpeg" ? "jpg" : format}`;
@@ -43,7 +43,7 @@ export function exportName(asset: Asset, blob: Blob): string {
 export async function assertExportable(blob: Blob): Promise<void> {
   const type = classifyAssetMimeType(blob.type)?.format ?? "unknown";
   if (isMediaFile(type)) {
-    if (blob.size > MAX_ASSET_BYTES)
+    if (blob.size > MAX_MEDIA_BYTES)
       throw new SvgStageError(
         "oversize",
         "decoding",
