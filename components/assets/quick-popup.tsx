@@ -121,7 +121,9 @@ export function QuickAssetExplorer({
   const [previewBackground, setPreviewBackground] =
     useState<PreviewBackground>("checkerboard");
   const [preview, setPreview] = useState<string | null>(null);
-  const [binaryDetails, setBinaryDetails] = useState<BinaryDetails | null>(null);
+  const [binaryDetails, setBinaryDetails] = useState<BinaryDetails | null>(
+    null,
+  );
   const [svgCode, setSvgCode] = useState("");
   const sprite = useMemo(() => inspectSvgSprite(svgCode), [svgCode]);
   const [originalOpen, setOriginalOpen] = useState(false);
@@ -1117,9 +1119,9 @@ export function QuickAssetExplorer({
                 <AssetDetailInfo
                   key={selected.id}
                   asset={selected}
-                   binaryDetails={binaryDetails}
-                   read={readAsset}
-                   inspectSvg={inspectSvg}
+                  binaryDetails={binaryDetails}
+                  read={readAsset}
+                  inspectSvg={inspectSvg}
                   source={session.current?.sourceDetails(selected) ?? null}
                 />
 

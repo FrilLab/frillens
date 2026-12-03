@@ -64,7 +64,10 @@ export async function inspectBinaryDetails(blob: Blob): Promise<BinaryDetails> {
     blob.type === "image/svg+xml"
   )
     return {};
-  if (!/^(image|audio|video)\//.test(blob.type) && blob.type !== "application/mxf")
+  if (
+    !/^(image|audio|video)\//.test(blob.type) &&
+    blob.type !== "application/mxf"
+  )
     return {};
   const details: BinaryDetails = {};
   try {

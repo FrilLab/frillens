@@ -75,13 +75,17 @@ export function canDownloadUnverifiedOriginal(asset: Asset, source: unknown) {
     const ext = url?.pathname.split(".").pop()?.toLowerCase();
     return Boolean(
       url &&
-      ext &&
-      definition.extensions.includes(ext) &&
-      !asset.mediaStatus &&
-      assetTrust(asset) !== "unsafe" &&
-      !["invalid_svg", "export_restricted"].includes(asset.status ?? "") &&
-      !["invalid_svg", "export_restricted"].includes(asset.diagnostic?.status ?? "") &&
-      !/^(?:http_status_|redirect_requires|permission_revoked|origin_not_allowed|document_changed)/.test(asset.diagnostic?.reason ?? ""),
+        ext &&
+        definition.extensions.includes(ext) &&
+        !asset.mediaStatus &&
+        assetTrust(asset) !== "unsafe" &&
+        !["invalid_svg", "export_restricted"].includes(asset.status ?? "") &&
+        !["invalid_svg", "export_restricted"].includes(
+          asset.diagnostic?.status ?? "",
+        ) &&
+        !/^(?:http_status_|redirect_requires|permission_revoked|origin_not_allowed|document_changed)/.test(
+          asset.diagnostic?.reason ?? "",
+        ),
     );
   }
   return isMediaCategory(asset.category)
@@ -98,16 +102,21 @@ export async function requestImageDownload(
   const filename = sanitizeLeafFilename(url.pathname.split("/").pop() ?? "");
   const media = asset && isMediaCategory(asset.category);
   const extended = asset && extendedFormat(asset.format);
-  if (asset && (media || extended) && !canDownloadUnverifiedOriginal(asset, url.href))
+  if (
+    asset &&
+    (media || extended) &&
+    !canDownloadUnverifiedOriginal(asset, url.href)
+  )
     throw new Error("unavailable");
   try {
     return await chrome.downloads.download({
       url: url.href,
-      filename: (media || extended) && asset
-        ? assetFilename(url, asset.format)
-        : /\.(?:png|apng|jpe?g|webp|avif|gif|svg|bmp|ico)$/i.test(filename)
-          ? filename
-          : `${filename.slice(0, 90)}.download`,
+      filename:
+        (media || extended) && asset
+          ? assetFilename(url, asset.format)
+          : /\.(?:png|apng|jpe?g|webp|avif|gif|svg|bmp|ico)$/i.test(filename)
+            ? filename
+            : `${filename.slice(0, 90)}.download`,
       conflictAction: "uniquify",
     });
   } catch {

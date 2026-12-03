@@ -487,7 +487,10 @@ export function createPopupSession(
             const data = res[0]?.result;
             let outcome: AcquisitionAttempt["outcome"] = "unavailable";
             try {
-              const result = await processObservedResult(data ?? {}, asset.format);
+              const result = await processObservedResult(
+                data ?? {},
+                asset.format,
+              );
               outcome = "available";
               return result;
             } catch (error) {
@@ -594,7 +597,11 @@ export function createPopupSession(
                 op.signal,
               );
               if (!op.isCurrent()) throw new Error("unavailable");
-              return processObservedResult(res[0]?.result ?? {}, item.format, "media");
+              return processObservedResult(
+                res[0]?.result ?? {},
+                item.format,
+                "media",
+              );
             }
             if (!url) throw new Error("unavailable");
             if (bridge) {
@@ -610,7 +617,8 @@ export function createPopupSession(
               ).catch(() => null);
               if (!op.isCurrent()) throw new Error("unavailable");
               const body = parseResourceBody(response, true);
-              if (body) return processObservedResult(body, item.format, "media");
+              if (body)
+                return processObservedResult(body, item.format, "media");
             }
             const res = await executeScriptWithTimeout(
               chrome.scripting.executeScript({
@@ -625,7 +633,11 @@ export function createPopupSession(
             const data = res[0]?.result;
             let outcome: AcquisitionAttempt["outcome"] = "unavailable";
             try {
-              const result = await processObservedResult(data ?? {}, item.format, "media");
+              const result = await processObservedResult(
+                data ?? {},
+                item.format,
+                "media",
+              );
               outcome = "available";
               return result;
             } catch (error) {

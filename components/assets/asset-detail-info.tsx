@@ -67,7 +67,9 @@ export function AssetDetailInfo({
     },
     {
       label: "detailSampleRate",
-      value: binaryDetails?.sampleRate ? `${binaryDetails.sampleRate} Hz` : null,
+      value: binaryDetails?.sampleRate
+        ? `${binaryDetails.sampleRate} Hz`
+        : null,
     },
     { label: "detailChannels", value: binaryDetails?.channels },
     { label: "detailHttpStatus", value: source?.httpStatus?.toString() },

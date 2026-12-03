@@ -967,7 +967,12 @@ export function createInspectionSession(
       const { content, encoding } = body;
       if (extendedFormat(asset.format)) {
         const blob = await inspectExtendedBytes(
-          decodeAssetBytes(content, encoding, "png", maxBytesForFormat(asset.format)),
+          decodeAssetBytes(
+            content,
+            encoding,
+            "png",
+            maxBytesForFormat(asset.format),
+          ),
           asset.format,
         );
         if (!isCurrent()) throw responseUnavailable("inspection_changed");

@@ -19,9 +19,7 @@ describe("extended download-only formats", () => {
     expect(classifyExtendedExtension("exe")).toBeNull();
     expect(
       parseDomSnapshot({
-        media: [
-          { url: "https://example.test/movie.avi", category: "video" },
-        ],
+        media: [{ url: "https://example.test/movie.avi", category: "video" }],
       }).media?.[0]?.format,
     ).toBe("avi");
   });
@@ -45,7 +43,10 @@ describe("extended download-only formats", () => {
       canDownloadUnverifiedOriginal(asset, "https://example.test/movie.exe"),
     ).toBe(false);
     expect(
-      canDownloadUnverifiedOriginal({ ...asset, mediaStatus: "protected" }, url),
+      canDownloadUnverifiedOriginal(
+        { ...asset, mediaStatus: "protected" },
+        url,
+      ),
     ).toBe(false);
     expect(
       canDownloadUnverifiedOriginal({ ...asset, status: "invalid_svg" }, url),

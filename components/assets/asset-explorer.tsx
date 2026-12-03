@@ -95,7 +95,9 @@ export function AssetExplorer() {
   const [previewBackground, setPreviewBackground] =
     useState<PreviewBackground>("checkerboard");
   const [preview, setPreview] = useState<string | null>(null);
-  const [binaryDetails, setBinaryDetails] = useState<BinaryDetails | null>(null);
+  const [binaryDetails, setBinaryDetails] = useState<BinaryDetails | null>(
+    null,
+  );
   const [svgCode, setSvgCode] = useState("");
   const sprite = useMemo(() => inspectSvgSprite(svgCode), [svgCode]);
   const [svgCopied, setSvgCopied] = useState(false);
@@ -715,9 +717,9 @@ export function AssetExplorer() {
               <AssetDetailInfo
                 key={selected.id}
                 asset={selected}
-                 binaryDetails={binaryDetails}
-                 read={readAsset}
-                 inspectSvg={inspectSvg}
+                binaryDetails={binaryDetails}
+                read={readAsset}
+                inspectSvg={inspectSvg}
                 source={session.current?.sourceDetails(selected) ?? null}
               />
               {import.meta.env.DEV && (
