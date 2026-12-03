@@ -738,7 +738,7 @@
     "message": "사이드 패널을 열지 못했습니다."
   },
   "sidePanelTabAccess": {
-    "message": "HTTP(S) 페이지에서 사용할 수 있습니다. 현재 탭에서 FrilLens 팝업을 열고 ON으로 전환하세요."
+    "message": "ON을 눌러 HTTP(S) 사이트 접근을 승인하세요. Chrome에 전체 사이트 선택적 권한이 유지될 수 있으며, 탐지는 직접 ON으로 전환한 탭에서만 수행됩니다."
   },
   "closeAssetDetail": {
     "message": "상세 정보 닫기"

@@ -738,7 +738,7 @@
     "message": "サイドパネルを開けませんでした。"
   },
   "sidePanelTabAccess": {
-    "message": "HTTP(S) ページで使用できます。このタブで FrilLens のポップアップを開き、ON にしてください。"
+    "message": "ON にして HTTP(S) サイトへのアクセスを許可してください。全サイトへの任意の権限は Chrome に保持される場合があります。検出は ON にしたタブだけで行います。"
   },
   "closeAssetDetail": {
     "message": "詳細を閉じる"
