@@ -4,6 +4,7 @@ import {
   MAX_BODY_CHARS,
   parseResourceBody,
   parseResourceList,
+  parseResourceMetadataList,
   parseResourceRequest,
 } from "../lib/runtime/resource-bridge";
 
@@ -52,6 +53,28 @@ describe("recorded resource bridge boundary", () => {
         Array.from({ length: 300 }, (_, i) => `https://cdn.test/${i}.png`),
       ),
     ).toHaveLength(200);
+  });
+
+  it("retains bounded recorded sizes without accepting invalid metadata", () => {
+    expect(
+      parseResourceMetadataList([
+        { url: request.url, observedSize: 19149 },
+        { url: request.url, observedSize: 1 },
+        { url: "https://cdn.test/unknown.svg", observedSize: 0 },
+        { url: "https://cdn.test/invalid.svg", observedSize: -1 },
+        { url: "https://cdn.test/fraction.svg", observedSize: 1.5 },
+        { url: "https://cdn.test/huge.svg", observedSize: 1e12 },
+        "https://cdn.test/legacy.svg",
+        { url: "file:///tmp/private.svg", observedSize: 12 },
+      ]),
+    ).toEqual([
+      { url: "https://cdn.test/wood.svg?v=1", observedSize: 19149 },
+      { url: "https://cdn.test/unknown.svg" },
+      { url: "https://cdn.test/invalid.svg" },
+      { url: "https://cdn.test/fraction.svg" },
+      { url: "https://cdn.test/huge.svg" },
+      { url: "https://cdn.test/legacy.svg" },
+    ]);
   });
 
   it("does not accept an oversized body or invalid payload type", () => {

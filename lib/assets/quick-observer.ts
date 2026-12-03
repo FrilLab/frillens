@@ -7,6 +7,7 @@ export function quickObserver(
   if (location.origin !== expectedOrigin) return false;
   type Observation = {
     urls: Set<string>;
+    sizes: Map<string, number>;
     stop: () => void;
   };
   const scope = globalThis as typeof globalThis & {
@@ -20,6 +21,7 @@ export function quickObserver(
   if (existing) return true;
 
   const urls = new Set<string>();
+  const sizes = new Map<string, number>();
   let retained = 0;
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -73,11 +75,18 @@ export function quickObserver(
   }
 
   function observeEntries(entries: PerformanceEntry[]) {
-    for (const entry of entries.slice(-200)) {
-      if (entry.entryType === "resource") {
-        const resource = entry as PerformanceResourceTiming;
-        if (resource.initiatorType === "img") add(resource.name);
-      }
+    for (const entry of entries.slice(-1000)) {
+      if (entry.entryType !== "resource") continue;
+      const resource = entry as PerformanceResourceTiming;
+      if (resource.initiatorType !== "img") continue;
+      add(resource.name);
+      const size = resource.decodedBodySize;
+      if (!Number.isSafeInteger(size) || size <= 0) continue;
+      try {
+        const url = new URL(resource.name);
+        url.hash = "";
+        if (urls.has(url.href)) sizes.set(url.href, size);
+      } catch {}
     }
   }
 
@@ -91,12 +100,13 @@ export function quickObserver(
     document.removeEventListener("load", loaded, true);
     window.removeEventListener("pagehide", stop);
     urls.clear();
+    sizes.clear();
     if (scope.__frillensQuickObservationV1 === observation) {
       delete scope.__frillensQuickObservationV1;
     }
   }
 
-  const observation = { urls, stop };
+  const observation = { urls, sizes, stop };
   scope.__frillensQuickObservationV1 = observation;
   try {
     // Observe current and subsequent image URL metadata only.

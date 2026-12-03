@@ -79,6 +79,40 @@ export function parseResourceList(value: unknown): string[] {
   return [...urls];
 }
 
+export interface RecordedResourceMetadata {
+  url: string;
+  observedSize?: number;
+}
+
+/** Project only bounded, advisory response-body metadata, never headers. */
+export function parseResourceMetadataList(
+  value: unknown,
+): RecordedResourceMetadata[] {
+  if (!Array.isArray(value)) return [];
+  const records = new Map<string, RecordedResourceMetadata>();
+  let chars = 0;
+  for (const item of value.slice(0, MAX_ASSETS)) {
+    const record =
+      typeof item === "object" && item !== null
+        ? (item as Record<string, unknown>)
+        : null;
+    const url = httpUrl(record ? record.url : item)?.href;
+    if (!url || records.has(url) || chars + url.length > 524288) continue;
+    const size = record?.observedSize;
+    records.set(url, {
+      url,
+      ...(typeof size === "number" &&
+      Number.isSafeInteger(size) &&
+      size > 0 &&
+      size <= MAX_ASSET_BYTES
+        ? { observedSize: size }
+        : {}),
+    });
+    chars += url.length;
+  }
+  return [...records.values()];
+}
+
 export function parseResourceBody(value: unknown): ResourceBody | null {
   if (typeof value !== "object" || value === null) return null;
   const data = value as Record<string, unknown>;

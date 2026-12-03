@@ -1,7 +1,7 @@
 import {
   httpUrl,
   MAX_BODY_CHARS,
-  parseResourceList,
+  parseResourceMetadataList,
   type ResourceRequest,
 } from "../runtime/resource-bridge";
 import { isMediaFile } from "./media";
@@ -66,10 +66,11 @@ export async function provideRecordedResource(request: ResourceRequest) {
     .flatMap((image) => (image ? [image] : []));
   if (request.action === "list") {
     if (!(await currentDocument(request))) return null;
-    return parseResourceList(
+    return parseResourceMetadataList(
       images
         .filter((image) => image.category !== "video")
-        .map((image) => image.url),
+        .sort((a, b) => b.startedAt - a.startedAt)
+        .map((image) => ({ url: image.url, observedSize: image.size })),
     );
   }
   const url = httpUrl(request.url)?.href;

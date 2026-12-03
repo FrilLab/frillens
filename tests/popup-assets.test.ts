@@ -308,7 +308,12 @@ describe("Quick Mode popup session", () => {
     const timeOrigin = 1700000000000;
     const sendMessage = vi.fn(
       async (message: { request: { action: string; url?: string } }) => {
-        if (message.request.action === "list") return [url, network];
+        if (message.request.action === "list") {
+          return [
+            { url, observedSize: 19149 },
+            { url: network, observedSize: 68 },
+          ];
+        }
         if (message.request.url === url) {
           return {
             mime: "image/svg+xml",
@@ -338,6 +343,11 @@ describe("Quick Mode popup session", () => {
     if (!wood || !png) throw new Error("missing recorded candidates");
     expect(wood.sources).toEqual(["dom", "network"]);
     expect(png.sources).toEqual(["network"]);
+    expect(wood.observedSize).toBe(19149);
+    expect(png.observedSize).toBe(68);
+    expect(wood.size).toBeNull();
+    expect(png.size).toBeNull();
+    expect(sendMessage).toHaveBeenCalledTimes(1);
     expect((await session.read(wood)).type).toBe("image/svg+xml");
     expect((await session.read(png)).type).toBe("image/png");
     expect(executeMock).toHaveBeenCalledTimes(1);
