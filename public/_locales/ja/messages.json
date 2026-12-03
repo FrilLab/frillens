@@ -816,7 +816,7 @@
     "message": "元のURLを新しいタブで開く"
   },
   "detailGoogleImages": {
-    "message": "ファイル名でGoogle画像検索"
+    "message": "Google Lensで画像検索"
   },
   "detailFileSize": {
     "message": "ファイルサイズ"
@@ -844,5 +844,11 @@
   },
   "detailActionFailed": {
     "message": "操作を完了できませんでした。"
+  },
+  "detailLensConfirm": {
+    "message": "元の画像URLとクエリパラメータがGoogle Lensに送信され、Googleが保存する場合があります。公開画像で共有権限がある場合のみ続行してください。"
+  },
+  "detailLensManual": {
+    "message": "公開検索に適したURLがありません。保存した画像を手動でアップロードするためGoogle画像検索を開きますか？FrilLensから画像やURLは送信されません。"
   }
 }

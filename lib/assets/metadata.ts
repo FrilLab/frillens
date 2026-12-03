@@ -65,10 +65,28 @@ export function aspectRatio(width: number, height: number): string | null {
   return `${width / a}:${height / a}`;
 }
 
-/** Search the file name only, never send its source URL or query parameters. */
-export function googleImageSearchUrl(name: string): string {
-  const url = new URL("https://www.google.com/search");
-  url.searchParams.set("tbm", "isch");
-  url.searchParams.set("q", name.slice(0, 100));
+/** Only submit an observed URL after explicit consent. Never upload bytes. */
+export function googleLensSearchUrl(source: string | null): string | null {
+  const image = httpUrl(source);
+  if (!image) return null;
+  const host = image.hostname.toLowerCase().replace(/\.$/, "");
+  // Avoid sending local hosts, IP addresses, or signed/authenticated URLs.
+  if (
+    !host.includes(".") ||
+    /(?:^|\.)(?:localhost|local|internal|lan|test|invalid|home|onion)$/.test(
+      host,
+    ) ||
+    /^[\d.]+$/.test(host) ||
+    host.includes(":") ||
+    [...image.searchParams.keys()].some((key) =>
+      /token|signature|credential|authorization|auth|secret|password|api[_-]?key|^key$|^sig$|^x-amz-|^x-goog-|^sas$|^sv$|^se$|^sp$|^sr$/i.test(
+        key,
+      ),
+    )
+  ) {
+    return null;
+  }
+  const url = new URL("https://lens.google.com/uploadbyurl");
+  url.searchParams.set("url", image.href);
   return url.href;
 }

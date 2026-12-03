@@ -1060,7 +1060,6 @@ export function QuickAssetExplorer({
                       download={downloadStatus}
                     />
                   )}
-
                 </div>
 
                 <AssetDetailInfo

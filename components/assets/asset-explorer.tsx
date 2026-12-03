@@ -770,7 +770,6 @@ export function AssetExplorer() {
                   />
                 </div>
               )}
-
             </>
           )}
         </div>

@@ -6,7 +6,7 @@ When the user explicitly starts inspection in the DevTools panel, FrilLens exami
 
 Selecting a network asset or loading a visible SVG thumbnail reads its existing response body through DevTools for local validation and preview. If missing, an exact observed image URL may be matched to an existing current-page resource and read via getContent. No new HTTP request is issued. SVG assets are decoded in memory, rendered via local Blob URLs in `<img>` elements, and checked against the export security policy before download; no captured markup is executed. Download is a separate explicit action for resources the user has permission to save. Stopping, navigation, panel destruction or a 10-minute timeout clears inspection data and revokes preview URLs. Same-origin navigation resumes only within the original ten-minute deadline; cross-origin navigation stops inspection. Files explicitly downloaded by the user are not deleted.
 
-No account, analytics, remote transmission or persistent browsing storage is used. Future permissions and data handling changes require documentation and review before release.
+No account, analytics, automatic remote transmission or persistent browsing storage is used. Explicit external search is described below. Future permissions and data handling changes require documentation and review before release.
 
 Questions: [repository issues](https://github.com/FrilLab/frillens/issues). Do not post private data.
 
@@ -38,3 +38,7 @@ The sidePanel permission displays the same Quick Mode interface beside the page.
 
 
 Selected ordinary video previews use browser-native metadata loading with referrers suppressed. The inspected document's existing media Blob or a complete bounded DevTools response may be held temporarily for validation and explicit export. Streaming and protected media are reported as metadata and are never reconstructed. The developer build displays bounded local diagnostics without cookies, headers, request URLs, or source bodies.
+
+## Optional external image search
+
+The asset detail view offers Google Lens reverse image search. Only after the user clicks the search action and confirms that the image is public and its URL may be shared does FrilLens open a Google Lens tab containing the observed HTTP(S) image URL, including non-credential query parameters. Google may fetch the image and retain the submitted URL under its own privacy policy. Obvious local/IP hosts and known authentication or signing query parameters are excluded from direct submission; this is not proof that other URLs are public. For local, inline or excluded sources, the action opens Google Images for manual upload without submitting any URL or image bytes. FrilLens does not upload image bytes automatically, send cookies to Google, collect search results, or store search history. No Google host access is requested.

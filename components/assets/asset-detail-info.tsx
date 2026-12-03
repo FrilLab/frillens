@@ -6,7 +6,7 @@ import {
   aspectRatio,
   displayAssetSize,
   formatAssetBytes,
-  googleImageSearchUrl,
+  googleLensSearchUrl,
 } from "../../lib/assets/metadata";
 import { httpUrl } from "../../lib/runtime/resource-bridge";
 import type { Asset } from "../../types/asset";
@@ -74,6 +74,16 @@ export function AssetDetailInfo({
     void openTab(url.href);
   }
 
+  function searchImage() {
+    const target = googleLensSearchUrl(url?.href ?? null);
+    if (target) {
+      if (!window.confirm(msg("detailLensConfirm"))) return;
+      void openTab(target);
+    } else if (window.confirm(msg("detailLensManual"))) {
+      void openTab("https://images.google.com/");
+    }
+  }
+
   return (
     <div className="shrink-0 space-y-2 rounded-md border border-border p-2">
       <div className="flex items-center justify-between gap-1">
@@ -118,7 +128,7 @@ export function AssetDetailInfo({
               className="size-6"
               title={msg("detailGoogleImages")}
               aria-label={msg("detailGoogleImages")}
-              onClick={() => void openTab(googleImageSearchUrl(asset.name))}
+              onClick={searchImage}
             >
               <Search size={13} aria-hidden="true" />
             </Button>

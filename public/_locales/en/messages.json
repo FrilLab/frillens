@@ -816,7 +816,7 @@
     "message": "Open original URL in new tab"
   },
   "detailGoogleImages": {
-    "message": "Search Google Images by filename"
+    "message": "Search image with Google Lens"
   },
   "detailFileSize": {
     "message": "File size"
@@ -844,5 +844,11 @@
   },
   "detailActionFailed": {
     "message": "Could not complete the action."
+  },
+  "detailLensConfirm": {
+    "message": "Google Lens will receive the original image URL, including any query parameters. Google may store the URL. Confirm only if this image is public and you are allowed to share it."
+  },
+  "detailLensManual": {
+    "message": "This image has no suitable public URL. Open Google Images to manually upload a saved image? No image or URL will be sent by FrilLens."
   }
 }
