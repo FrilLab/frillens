@@ -520,40 +520,44 @@ export function AssetExplorer() {
                       );
                     }}
                   />
-                  <button
-                    type="button"
-                    aria-pressed={selected?.id === asset.id}
-                    className={`flex w-full min-w-0 flex-col gap-1 rounded-md border p-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected?.id === asset.id ? "border-[#1186ce]" : "border-border hover:bg-accent"}`}
-                    onClick={() => void select(asset)}
+                  <div
+                    className={`flex min-w-0 flex-1 flex-col gap-1 rounded-md border p-2 ${selected?.id === asset.id ? "border-[#1186ce]" : "border-border hover:bg-accent"}`}
                   >
-                    {asset.category !== "model" &&
-                      asset.category !== "video" &&
-                      !isTextureFormat(asset.format) && (
-                        <AssetThumbnail asset={asset} read={readThumbnail} />
-                      )}
-                    <span className="flex items-center justify-between gap-1 text-xs text-muted">
-                      <Image size={14} aria-hidden="true" />
-                      {asset.format.toUpperCase()}
-                    </span>
-                    <span
-                      className="truncate text-xs font-medium"
-                      title={asset.name}
+                    <button
+                      type="button"
+                      aria-pressed={selected?.id === asset.id}
+                      className="flex w-full min-w-0 flex-col gap-1 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      onClick={() => void select(asset)}
                     >
-                      {asset.name}
-                    </span>
-                    <span className="text-xs text-muted">
-                      {sizeLabel(asset.size)}
-                      {asset.dimensions
-                        ? ` · ${asset.dimensions.width}×${asset.dimensions.height}`
-                        : ""}
-                    </span>
-                    <span className="text-xs text-muted">
-                      {asset.sources
-                        .map((source) => message(`source_${source}`))
-                        .join(" · ")}
-                    </span>
+                      {asset.category !== "model" &&
+                        asset.category !== "video" &&
+                        !isTextureFormat(asset.format) && (
+                          <AssetThumbnail asset={asset} read={readThumbnail} />
+                        )}
+                      <span className="flex items-center justify-between gap-1 text-xs text-muted">
+                        <Image size={14} aria-hidden="true" />
+                        {asset.format.toUpperCase()}
+                      </span>
+                      <span
+                        className="truncate text-xs font-medium"
+                        title={asset.name}
+                      >
+                        {asset.name}
+                      </span>
+                      <span className="text-xs text-muted">
+                        {sizeLabel(asset.size)}
+                        {asset.dimensions
+                          ? ` · ${asset.dimensions.width}×${asset.dimensions.height}`
+                          : ""}
+                      </span>
+                      <span className="text-xs text-muted">
+                        {asset.sources
+                          .map((source) => message(`source_${source}`))
+                          .join(" · ")}
+                      </span>
+                    </button>
                     <AssetTrustLabel asset={asset} />
-                  </button>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -566,6 +570,7 @@ export function AssetExplorer() {
           ) : (
             <>
               <p className="break-all text-xs text-muted">{selected.name}</p>
+              <AssetTrustLabel asset={selected} showVerified />
               {loading && (
                 <p role="status" className="py-6 text-sm text-muted">
                   {message("previewLoading")}
