@@ -153,7 +153,7 @@
     "message": "Preparing ZIP…"
   },
   "batchLimit": {
-    "message": "Up to 20 files / 25 MiB. Save authorized assets only."
+    "message": "Select all eligible assets. ZIPs are split at 25 MiB of file data."
   },
   "filterModel": {
     "message": "3D"
@@ -857,7 +857,13 @@
   "trustNotChecked": {
     "message": "Not checked"
   },
-  "batchNextSelected": {
-    "message": "Next $1 selected"
+  "batchVerifyProgress": {
+    "message": "Checking $1/$2"
+  },
+  "batchExportProgress": {
+    "message": "Preparing $1/$2"
+  },
+  "batchExportResult": {
+    "message": "ZIPs: $1 · Submitted: $2 · Skipped: $3"
   }
 }

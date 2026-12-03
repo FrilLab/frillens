@@ -3,10 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import {
   type BatchFailure,
   batchSelection,
-  nextBatchSelection,
+  exportReviewedBatch,
   type ReviewedAsset,
   reviewBatch,
-  reviewedZip,
 } from "../../lib/assets/batch";
 import { saveBlobUrl } from "../../lib/assets/export";
 import { selectedAssetBytes } from "../../lib/assets/metadata";
@@ -15,7 +14,6 @@ import {
   type PreviewBackground,
 } from "../../lib/assets/preview-background";
 import type { SvgPipelineResult } from "../../lib/assets/svg/types";
-import { MAX_BATCH_FILES } from "../../lib/assets/zip";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
 import type { Asset } from "../../types/asset";
 import { Button } from "../ui/button";
@@ -30,7 +28,6 @@ interface Props {
   onHandedOff: (ids: number[]) => void;
   read: (asset: Asset) => Promise<Blob>;
   inspectSvg?: (asset: Asset) => Promise<SvgPipelineResult | null>;
-  compact?: boolean;
   canDownloadOriginal?: (asset: Asset) => boolean;
   downloadOriginal?: (asset: Asset) => Promise<number>;
   previewBackground: PreviewBackground;
@@ -48,7 +45,6 @@ export function BatchDownload({
   onHandedOff,
   read,
   inspectSvg,
-  compact = false,
   canDownloadOriginal,
   downloadOriginal,
   previewBackground,
@@ -76,10 +72,7 @@ export function BatchDownload({
     (asset) => !visible.some((item) => item.id === asset.id),
   ).length;
 
-  const capacity = Math.min(
-    MAX_BATCH_FILES,
-    Math.max(visible.length, selected.length),
-  );
+  const capacity = Math.max(visible.length, selected.length);
   const selectionLabel = msg("batchSelected", [
     `${selected.length}/${capacity}`,
   ]);
@@ -95,7 +88,6 @@ export function BatchDownload({
     if (checkbox.current) checkbox.current.indeterminate = partial;
   }, [partial]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: cancel pending work when selected IDs change.
   useEffect(() => {
     if (internalSelection.current === selectionKey) {
       internalSelection.current = null;
@@ -125,6 +117,11 @@ export function BatchDownload({
     setFailures([]);
   }
 
+  function applySelection(ids: number[]) {
+    internalSelection.current = [...ids].sort((a, b) => a - b).join(",");
+    onSelect(ids);
+  }
+
   async function saveReview(
     items: ReviewedAsset[],
     verifiedOnly: boolean,
@@ -132,75 +129,54 @@ export function BatchDownload({
   ) {
     setReview(null);
     setBusy(true);
+    const chosen = items.filter(
+      (item) => !verifiedOnly || item.trust === "verified",
+    );
+    if (verifiedOnly) applySelection(chosen.map((item) => item.asset.id));
+    setStatus(msg("batchExportProgress", ["0", String(chosen.length)]));
     try {
-      const chosen = verifiedOnly
-        ? items.filter((item) => item.trust === "verified")
-        : items;
-      const zip = reviewedZip(chosen, verifiedOnly);
-      const accepted: number[] = [];
-      if (current !== revision.current) return;
-      if (zip) {
-        const url = urlsRef.current.create(zip);
-        try {
-          saveBlobUrl(url, "frillens-assets.zip");
-          const ids = chosen
-            .filter((item) => item.entry)
-            .map((item) => item.asset.id);
-          accepted.push(...ids);
-          onHandedOff(ids);
-        } finally {
-          urlsRef.current.scheduleRevoke(url, 30000);
-        }
-      }
-      const failedFiles = chosen.flatMap((item) =>
-        item.failure ? [item.failure] : [],
+      const result = await exportReviewedBatch({
+        reviewed: items,
+        verifiedOnly,
+        read,
+        active: () => current === revision.current,
+        inspectSvg,
+        canDownloadOriginal,
+        downloadOriginal,
+        savePart: async (zip, part, ids) => {
+          if (current !== revision.current) throw new Error("cancelled");
+          const url = urlsRef.current.create(zip);
+          try {
+            saveBlobUrl(
+              url,
+              part === 1 ? "frillens-assets.zip" : `frillens-assets-${part}.zip`,
+            );
+            // Track handoff immediately; allow Chrome to acquire the Blob
+            // before releasing this part and constructing the next archive.
+            onHandedOff(ids);
+            await new Promise<void>((resolve) => setTimeout(resolve, 1000));
+          } finally {
+            urlsRef.current.revoke(url);
+          }
+        },
+        onAccepted: onHandedOff,
+        progress: (done, total) =>
+          setStatus(msg("batchExportProgress", [String(done), String(total)])),
+      });
+      if (!result || current !== revision.current) return;
+      setFailures(result.failures);
+      applySelection(
+        chosen
+          .map((item) => item.asset.id)
+          .filter((id) => !result.accepted.includes(id)),
       );
-      let requested = 0;
-      for (const item of chosen) {
-        if (current !== revision.current) return;
-        if (!item.native) continue;
-        try {
-          if (!downloadOriginal) throw new Error("unavailable");
-          await downloadOriginal(item.asset);
-          if (current !== revision.current) return;
-          accepted.push(item.asset.id);
-          onHandedOff([item.asset.id]);
-          requested += 1;
-        } catch {
-          failedFiles.push({
-            name: item.asset.name,
-            reason: "download_failed",
-          });
-        }
-      }
-      if (current !== revision.current) return;
-      setFailures(failedFiles);
-      if (failedFiles.length || requested || !zip) {
-        setStatus(
-          msg("batchReviewResult", [
-            String(chosen.filter((item) => item.entry).length),
-            String(requested),
-            String(failedFiles.length),
-          ]),
-        );
-      }
-      if (accepted.length || verifiedOnly) {
-        const next = nextBatchSelection(
-          visible.map((asset) => asset.id),
-          selected.map((asset) => asset.id),
-          handedOff,
-          accepted,
-          verifiedOnly,
-        );
-        const nextKey = [...next].sort((a, b) => a - b).join(",");
-        if (nextKey !== selectionKey) {
-          internalSelection.current = nextKey;
-          onSelect(next);
-        }
-        if (!failedFiles.length && !requested && next.length) {
-          setStatus(msg("batchNextSelected", [String(next.length)]));
-        }
-      }
+      setStatus(
+        msg("batchExportResult", [
+          String(result.parts),
+          String(result.accepted.length),
+          String(result.failures.length),
+        ]),
+      );
     } catch {
       if (current === revision.current) setStatus(msg("batchDownloadFailed"));
     } finally {
@@ -212,7 +188,7 @@ export function BatchDownload({
     if (busy || review || !selected.length) return;
     const current = ++revision.current;
     setBusy(true);
-    setStatus("");
+    setStatus(msg("batchVerifyProgress", ["0", String(selected.length)]));
     setFailures([]);
     try {
       const items = await reviewBatch(
@@ -221,6 +197,9 @@ export function BatchDownload({
         () => current === revision.current,
         inspectSvg,
         canDownloadOriginal,
+        undefined,
+        (done, total) =>
+          setStatus(msg("batchVerifyProgress", [String(done), String(total)])),
       );
       if (!items || current !== revision.current) return;
       if (items.some((item) => item.trust !== "verified")) {
@@ -255,7 +234,7 @@ export function BatchDownload({
             className="accent-[#1186ce]"
             aria-label={msg("selectVisible")}
             checked={all}
-            disabled={ids.length === 0 && selected.length === 0}
+            disabled={busy || (ids.length === 0 && selected.length === 0)}
             onChange={(event) => {
               cancel();
               onSelect(event.target.checked ? ids : []);
@@ -327,9 +306,9 @@ export function BatchDownload({
           </ul>
         </details>
       )}
-      {(status || (!compact && (busy || visible.length > MAX_BATCH_FILES))) && (
+      {(status || busy) && (
         <p role="status" className="text-xs text-muted">
-          {status || (busy ? msg("batchPreparing") : msg("batchLimit"))}
+          {status || msg("batchPreparing")}
         </p>
       )}
     </div>

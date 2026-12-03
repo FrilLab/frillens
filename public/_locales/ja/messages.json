@@ -153,7 +153,7 @@
     "message": "ZIP準備中…"
   },
   "batchLimit": {
-    "message": "最大20件 / 25 MiB。使用許可のある素材のみ保存してください。"
+    "message": "対象アセットをすべて選択できます。ZIPはファイルデータ25 MiBごとに分割されます。"
   },
   "filterModel": {
     "message": "3D"
@@ -857,7 +857,13 @@
   "trustNotChecked": {
     "message": "未確認"
   },
-  "batchNextSelected": {
-    "message": "次の$1件を選択しました"
+  "batchVerifyProgress": {
+    "message": "検証中 $1/$2"
+  },
+  "batchExportProgress": {
+    "message": "準備中 $1/$2"
+  },
+  "batchExportResult": {
+    "message": "ZIP: $1 · リクエスト: $2 · 除外: $3"
   }
 }

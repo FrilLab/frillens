@@ -35,7 +35,6 @@ import {
 import { canReadAsset } from "../../lib/assets/resource";
 import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import { SVG_BUDGETS } from "../../lib/assets/svg/types";
-import { MAX_BATCH_FILES } from "../../lib/assets/zip";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
 import {
   authorizeQuickTab,
@@ -775,9 +774,6 @@ export function QuickAssetExplorer({
                   placeholder={msg("searchAssets")}
                 />
               </div>
-              <span className="shrink-0 text-[11px] text-muted">
-                {msg("assetCount", String(visible.length))}
-              </span>
             </div>
 
             <p className="text-[11px] text-muted">{msg("assetCoverageHint")}</p>
@@ -832,7 +828,6 @@ export function QuickAssetExplorer({
                 inspectSvg={inspectSvg}
                 previewBackground={previewBackground}
                 onPreviewBackgroundChange={setPreviewBackground}
-                compact
               />
             )}
 
@@ -858,16 +853,12 @@ export function QuickAssetExplorer({
                         className="absolute top-2 left-2 z-10 accent-[#1186ce]"
                         aria-label={`${msg("selectAsset")} ${asset.name}`}
                         checked={batchIds.includes(asset.id)}
-                        disabled={
-                          !readable ||
-                          (batchIds.length >= MAX_BATCH_FILES &&
-                            !batchIds.includes(asset.id))
-                        }
+                        disabled={!readable}
                         onChange={(event) => {
                           const checked = event.target.checked;
                           setBatchIds((ids) =>
                             checked
-                              ? [...ids, asset.id].slice(0, MAX_BATCH_FILES)
+                              ? [...new Set([...ids, asset.id])]
                               : ids.filter((id) => id !== asset.id),
                           );
                         }}

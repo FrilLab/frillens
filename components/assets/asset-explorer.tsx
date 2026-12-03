@@ -25,7 +25,6 @@ import { canReadAsset, MAX_ASSETS } from "../../lib/assets/resource";
 import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import { SVG_BUDGETS } from "../../lib/assets/svg/types";
 import { isTextureFormat } from "../../lib/assets/texture";
-import { MAX_BATCH_FILES } from "../../lib/assets/zip";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
 import { createTrackedTimers } from "../../lib/runtime/session";
 import type { Asset, AssetCategory } from "../../types/asset";
@@ -472,7 +471,6 @@ export function AssetExplorer() {
         className="flex items-center justify-between text-xs text-muted"
         role="status"
       >
-        <span>{message("assetCount", String(visible.length))}</span>
         <span>{message(active ? "inspectionActive" : "inspectionIdle")}</span>
       </div>
       {active && (
@@ -520,16 +518,14 @@ export function AssetExplorer() {
                     aria-label={`${message("selectAsset")} ${asset.name}`}
                     checked={batchIds.includes(asset.id)}
                     disabled={
-                      (!canReadAsset(asset) &&
-                        !session.current?.canDownloadOriginal(asset)) ||
-                      (batchIds.length >= MAX_BATCH_FILES &&
-                        !batchIds.includes(asset.id))
+                      !canReadAsset(asset) &&
+                      !session.current?.canDownloadOriginal(asset)
                     }
                     onChange={(event) => {
                       const checked = event.target.checked;
                       setBatchIds((ids) =>
                         checked
-                          ? [...ids, asset.id].slice(0, MAX_BATCH_FILES)
+                          ? [...new Set([...ids, asset.id])]
                           : ids.filter((id) => id !== asset.id),
                       );
                     }}

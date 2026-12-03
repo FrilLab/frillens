@@ -2,12 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import {
   batchSelection,
   buildBatchZip,
-  nextBatchSelection,
+  exportReviewedBatch,
   orderBatchAssets,
   reviewBatch,
-  reviewedZip,
 } from "../lib/assets/batch";
-import { MAX_BATCH_FILES } from "../lib/assets/zip";
+import { MAX_BATCH_BYTES } from "../lib/assets/zip";
 import type { Asset } from "../types/asset";
 
 const asset = (id: number): Asset => ({
@@ -31,49 +30,22 @@ describe("batch selection", () => {
     expect(batchSelection([], []).all).toBe(false);
   });
 
-  it("deduplicates and respects the file limit", () => {
+  it("deduplicates without a 20-file selection limit", () => {
     const visible = Array.from({ length: 30 }, (_, i) => i + 1);
     const result = batchSelection([1, ...visible], []);
-    expect(result.ids).toHaveLength(MAX_BATCH_FILES);
-    expect(new Set(result.ids).size).toBe(MAX_BATCH_FILES);
+    expect(result.ids).toHaveLength(30);
+    expect(new Set(result.ids).size).toBe(30);
     expect(batchSelection(visible, result.ids).all).toBe(true);
   });
 });
 
 describe("batch progress", () => {
-  const ids = Array.from({ length: 45 }, (_, i) => i + 1);
-  const first = ids.slice(0, MAX_BATCH_FILES);
-  const second = ids.slice(MAX_BATCH_FILES, MAX_BATCH_FILES * 2);
-
-  it("moves accepted assets to the end and selects the next batch", () => {
-    const sent = new Set(first);
+  it("moves submitted assets to the end in discovery order", () => {
     expect(
-      orderBatchAssets(ids.map(asset), sent).map((item) => item.id),
-    ).toEqual([...ids.slice(MAX_BATCH_FILES), ...first]);
-    expect(nextBatchSelection(ids, first, new Set(), first, false)).toEqual(
-      second,
-    );
-    expect(nextBatchSelection(ids, second, sent, second, false)).toEqual(
-      ids.slice(MAX_BATCH_FILES * 2),
-    );
-  });
-
-  it("keeps failed selections and does not reselect excluded assets", () => {
-    expect(
-      nextBatchSelection(ids, first, new Set(), first.slice(1), false),
-    ).toEqual([1]);
-    expect(
-      nextBatchSelection(ids, first, new Set(), first.slice(1), true),
-    ).toEqual([]);
-    expect(nextBatchSelection(ids, [1, 2], new Set(), [1, 2], false)).toEqual(
-      [],
-    );
-  });
-
-  it("does not cycle back to already submitted assets", () => {
-    expect(
-      nextBatchSelection(first, first, new Set(), first, false),
-    ).toEqual([]);
+      orderBatchAssets([asset(1), asset(2), asset(3)], new Set([2])).map(
+        (item) => item.id,
+      ),
+    ).toEqual([1, 3, 2]);
   });
 });
 
@@ -143,9 +115,96 @@ describe("download review", () => {
       "unverified",
     ]);
     expect(items?.[1]?.native).toBe(true);
-    const zip = reviewedZip(items ?? [], true);
-    const contents = new TextDecoder().decode(await zip?.arrayBuffer());
-    expect(contents).toContain("image-1.gif");
-    expect(contents).not.toContain("image-2.gif");
+    expect(items?.every((item) => !item.entry)).toBe(true);
+    const savePart = vi.fn(async (zip: Blob) => {
+      const contents = new TextDecoder().decode(await zip.arrayBuffer());
+      expect(contents).toContain("image-1.gif");
+      expect(contents).not.toContain("image-2.gif");
+    });
+    const result = await exportReviewedBatch({
+      reviewed: items ?? [],
+      verifiedOnly: true,
+      read: async () => new Blob(),
+      active: () => true,
+      savePart,
+      onAccepted: () => {},
+      prepare,
+    });
+    expect(result?.accepted).toEqual([1]);
+    expect(savePart).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("large downloads", () => {
+  it("reviews more than twenty files without retaining their bytes", async () => {
+    const selected = Array.from({ length: 45 }, (_, i) => asset(i + 1));
+    const prepare = async (item: Asset) => ({
+      blob: new Blob(["GIF89a"], { type: "image/gif" }),
+      filename: item.name,
+    });
+    const items = await reviewBatch(
+      selected,
+      async () => new Blob(),
+      () => true,
+      undefined,
+      undefined,
+      prepare,
+    );
+    expect(items).toHaveLength(45);
+    expect(items?.every((item) => !item.entry)).toBe(true);
+    const savePart = vi.fn(async () => {});
+    const result = await exportReviewedBatch({
+      reviewed: items ?? [],
+      verifiedOnly: false,
+      read: async () => new Blob(),
+      active: () => true,
+      savePart,
+      onAccepted: () => {},
+      prepare,
+    });
+    expect(result?.accepted).toHaveLength(45);
+    expect(result?.parts).toBe(1);
+    expect(savePart).toHaveBeenCalledTimes(1);
+  });
+
+  it("splits ZIPs by actual bytes without dropping entries", async () => {
+    const selected = [asset(1), asset(2), asset(3)];
+    const prepare = async (item: Asset) => ({
+      blob: new Blob([new Uint8Array(Math.floor(MAX_BATCH_BYTES / 2) + 1)]),
+      filename: item.name,
+    });
+    const savePart = vi.fn(async () => {});
+    const result = await exportReviewedBatch({
+      reviewed: selected.map((item) => ({ asset: item, trust: "verified" })),
+      verifiedOnly: false,
+      read: async () => new Blob(),
+      active: () => true,
+      savePart,
+      onAccepted: () => {},
+      prepare,
+    });
+    expect(result?.accepted).toEqual([1, 2, 3]);
+    expect(result?.parts).toBe(3);
+    expect(savePart).toHaveBeenCalledTimes(3);
+  });
+
+  it("skips an asset whose verification changes after review", async () => {
+    const savePart = vi.fn(async () => {});
+    const result = await exportReviewedBatch({
+      reviewed: [{ asset: asset(1), trust: "verified" }],
+      verifiedOnly: true,
+      read: async () => new Blob(),
+      active: () => true,
+      savePart,
+      onAccepted: () => {},
+      prepare: async () => ({
+        blob: new Blob(["changed"]),
+        filename: "changed.svg",
+        mode: "sanitized",
+      }),
+    });
+    expect(result?.accepted).toEqual([]);
+    expect(result?.failures).toHaveLength(1);
+    expect(savePart).not.toHaveBeenCalled();
   });
 });
