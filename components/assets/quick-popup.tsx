@@ -339,6 +339,12 @@ export function QuickAssetExplorer({
     [],
   );
 
+  const resolvePreviewSize = useCallback(
+    (asset: Asset) =>
+      session.current?.resolvePreviewSize(asset) ?? Promise.resolve(),
+    [],
+  );
+
   const reportDimensions = useCallback(
     (id: number, width: number, height: number) =>
       session.current?.reportDimensions(id, width, height),
@@ -847,6 +853,7 @@ export function QuickAssetExplorer({
                         <QuickAssetThumbnail
                           asset={asset}
                           read={readThumbnail}
+                          resolveSize={resolvePreviewSize}
                           preferValidated={
                             session.current?.hasCachedSvg(asset) ?? false
                           }

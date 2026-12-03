@@ -232,6 +232,75 @@ describe("Quick Mode popup session", () => {
     session.dispose();
   });
 
+  it("resolves missing preview sizes after opt-in and reuses the read", async () => {
+    let current: PopupInspectionState | undefined;
+    const url = "https://example.test/assets/gold.svg";
+    executeMock.mockResolvedValueOnce([
+      {
+        result: {
+          urls: [
+            { url, source: "dom" },
+            {
+              url: "https://example.test/known.png",
+              source: "dom",
+              observedSize: 128,
+            },
+          ],
+          svgs: [],
+        },
+      },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    await session.inspect(true);
+    const [unknown, known] = current?.assets ?? [];
+    if (!unknown || !known) throw new Error("missing assets");
+    await session.resolvePreviewSize(known);
+    expect(executeMock).toHaveBeenCalledTimes(1);
+    executeMock.mockResolvedValueOnce([
+      {
+        result: {
+          mime: "image/svg+xml",
+          body: Buffer.from(SVG).toString("base64"),
+        },
+      },
+    ]);
+    await session.resolvePreviewSize(unknown);
+    expect(current?.assets[0]?.size).toBeGreaterThan(0);
+    expect(session.hasCachedSvg(unknown)).toBe(true);
+    await session.resolvePreviewSize(unknown);
+    await session.read(unknown);
+    expect(executeMock).toHaveBeenCalledTimes(2);
+    session.clear();
+    await session.resolvePreviewSize(unknown);
+    expect(executeMock).toHaveBeenCalledTimes(2);
+    session.dispose();
+  });
+
+  it("does not repeat blocked preview size reads or hide the native URL", async () => {
+    let current: PopupInspectionState | undefined;
+    const url = "https://example.test/blocked.png";
+    executeMock.mockResolvedValueOnce([
+      { result: { urls: [{ url, source: "dom" }], svgs: [] } },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    await session.inspect(true);
+    const asset = current?.assets[0];
+    if (!asset) throw new Error("missing asset");
+    executeMock.mockResolvedValueOnce([
+      { result: { failed: true, reason: "fetch_failed_or_blocked" } },
+    ]);
+    await session.resolvePreviewSize(asset);
+    await session.resolvePreviewSize(asset);
+    expect(current?.assets[0]?.size).toBeNull();
+    expect(session.previewSource(asset)).toBe(url);
+    expect(executeMock).toHaveBeenCalledTimes(2);
+    session.dispose();
+  });
+
   it("allows external candidates only after opt-in", async () => {
     let current: PopupInspectionState | undefined;
     executeMock.mockResolvedValueOnce([

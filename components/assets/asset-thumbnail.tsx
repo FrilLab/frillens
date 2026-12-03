@@ -5,6 +5,7 @@ import {
   parseRasterDimensions,
 } from "../../lib/assets/dimensions";
 import { imageFormat } from "../../lib/assets/local";
+import { displayAssetSize } from "../../lib/assets/metadata";
 import { canReadAsset } from "../../lib/assets/resource";
 import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import {
@@ -260,14 +261,44 @@ export function QuickAssetThumbnail({
   source,
   onDimensions,
   preferValidated = false,
+  resolveSize,
 }: {
   asset: Asset;
   read: (asset: Asset) => Promise<Blob>;
   source: string | null;
   onDimensions?: DimensionsReporter | undefined;
   preferValidated?: boolean;
+  resolveSize?: (asset: Asset) => Promise<void>;
 }) {
   const [failedSource, setFailedSource] = useState<string | null>(null);
+  const nativeRef = useRef<HTMLSpanElement | null>(null);
+  const latest = useRef(asset);
+  latest.current = asset;
+  const id = asset.id;
+  const native = Boolean(source && failedSource !== source && !preferValidated);
+  const needsSize = canReadAsset(asset) && displayAssetSize(asset) === null;
+
+  useEffect(() => {
+    if (!native || !needsSize || !resolveSize || !nativeRef.current) return;
+    let cancelled = false;
+    let cancelQueued: (() => void) | undefined;
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      cancelQueued = enqueue(async () => {
+        if (!cancelled && latest.current.id === id) {
+          await resolveSize(latest.current).catch(() => {});
+        }
+      });
+    });
+    observer.observe(nativeRef.current);
+    return () => {
+      cancelled = true;
+      observer.disconnect();
+      cancelQueued?.();
+    };
+  }, [id, native, needsSize, resolveSize]);
+
   if (!source || failedSource === source || preferValidated) {
     return (
       <AssetThumbnail
@@ -279,7 +310,10 @@ export function QuickAssetThumbnail({
     );
   }
   return (
-    <span className="asset-preview-background flex aspect-[3/2] w-full items-center justify-center overflow-hidden rounded-sm">
+    <span
+      ref={nativeRef}
+      className="asset-preview-background flex aspect-[3/2] w-full items-center justify-center overflow-hidden rounded-sm"
+    >
       <img
         src={source}
         alt=""
