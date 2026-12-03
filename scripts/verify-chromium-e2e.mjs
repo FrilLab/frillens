@@ -509,6 +509,14 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
         shaderText?.includes("inline-vert.glsl") && shaderText?.includes("runtime-"),
         `Shader Inspector missing inline or runtime-hook shaders: ${shaderText}`,
       );
+      await panelFrame.getByText("inline-vert.glsl", { exact: true }).first().evaluate((el) => el.click());
+      const find = panelFrame.getByRole("textbox", { name: "Find in shader" });
+      await find.fill("gl_Position");
+      await panelFrame.getByRole("button", { name: "Find next" }).evaluate((el) => el.click());
+      const selectedText = await panelFrame.locator("#shader-source").evaluate((field) =>
+        field.value.slice(field.selectionStart, field.selectionEnd),
+      );
+      assert.equal(selectedText, "gl_Position", "Shader search did not select the original text");
       await panelFrame.getByRole("button", { name: /^Stop$/i }).evaluate((el) => el.click());
       await dtPage.waitForTimeout(300);
       const leakedShaderHook = await page.evaluate(() => Boolean(window.__frillens_shader_hook__));
