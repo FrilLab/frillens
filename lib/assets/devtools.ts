@@ -8,6 +8,7 @@ import type { ModelDetails, TextureMetadata } from "../../types/model";
 import { SessionResourceBudget } from "../runtime/budget";
 import { hostPermissionPattern } from "../runtime/resource-bridge";
 import { createOperationScope } from "../runtime/session";
+import { inspectExtendedBytes } from "./binary-inspection";
 import { readLocalBlob } from "./blob-reader";
 import { classifyAssetMimeType } from "./classify";
 import {
@@ -20,6 +21,7 @@ import {
 import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
 import { DOM_SCAN, MAX_INLINE_TOTAL, parseDomSnapshot } from "./dom";
 import { exportName } from "./export";
+import { extendedFormat } from "./extended-formats";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
 import { isMediaCategory, isMediaFile, validateMediaBytes } from "./media";
 import { type AssetSourceDetails, assetSourceDetails } from "./metadata";
@@ -380,7 +382,11 @@ export function createInspectionSession(
                   )
                 ).blob,
             );
-          } else if (item.url && isMediaFile(format) && !mediaStatus) {
+          } else if (
+            item.url &&
+            (isMediaFile(format) || extendedFormat(format)) &&
+            !mediaStatus
+          ) {
             observedUrls.set(assetId, item.url);
           }
           assets.set(assetId, {
@@ -959,6 +965,16 @@ export function createInspectionSession(
       }
       if (!isCurrent()) throw responseUnavailable("inspection_changed");
       const { content, encoding } = body;
+      if (extendedFormat(asset.format)) {
+        const blob = await inspectExtendedBytes(
+          decodeAssetBytes(content, encoding, "png", maxBytesForFormat(asset.format)),
+          asset.format,
+        );
+        if (!isCurrent()) throw responseUnavailable("inspection_changed");
+        commitBlobToBudget(asset.id, blob);
+        updateAssetAfterRead(asset, blob);
+        return blob;
+      }
       if (isMediaFile(asset.format)) {
         const blob = validateMediaBytes(
           decodeAssetBytes(content, encoding, "png", MAX_MEDIA_BYTES),

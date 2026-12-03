@@ -1,6 +1,7 @@
 import type { Asset } from "../../types/asset";
 import { httpUrl } from "../runtime/resource-bridge";
 import { assetTrust } from "./asset-trust";
+import { extendedFormat } from "./extended-formats";
 import { isMediaCategory, isMediaFile } from "./media";
 import {
   assetFilename,
@@ -10,6 +11,7 @@ import {
 import { SvgStageError } from "./svg/types";
 
 export function canPreviewNative(asset: Asset): boolean {
+  if (extendedFormat(asset.format)) return false;
   const { width, height } = asset.dimensions ?? { width: 0, height: 0 };
   return (
     (asset.status !== "size_limit_exceeded" ||
@@ -67,6 +69,21 @@ export function canDownloadUnverifiedMedia(
 }
 
 export function canDownloadUnverifiedOriginal(asset: Asset, source: unknown) {
+  const definition = extendedFormat(asset.format);
+  if (definition) {
+    const url = httpUrl(source);
+    const ext = url?.pathname.split(".").pop()?.toLowerCase();
+    return Boolean(
+      url &&
+      ext &&
+      definition.extensions.includes(ext) &&
+      !asset.mediaStatus &&
+      assetTrust(asset) !== "unsafe" &&
+      !["invalid_svg", "export_restricted"].includes(asset.status ?? "") &&
+      !["invalid_svg", "export_restricted"].includes(asset.diagnostic?.status ?? "") &&
+      !/^(?:http_status_|redirect_requires|permission_revoked|origin_not_allowed|document_changed)/.test(asset.diagnostic?.reason ?? ""),
+    );
+  }
   return isMediaCategory(asset.category)
     ? canDownloadUnverifiedMedia(asset, source)
     : canDownloadUnverifiedImage(asset);
@@ -80,12 +97,13 @@ export async function requestImageDownload(
   if (!url) throw new Error("unavailable");
   const filename = sanitizeLeafFilename(url.pathname.split("/").pop() ?? "");
   const media = asset && isMediaCategory(asset.category);
-  if (media && !canDownloadUnverifiedMedia(asset, url.href))
+  const extended = asset && extendedFormat(asset.format);
+  if (asset && (media || extended) && !canDownloadUnverifiedOriginal(asset, url.href))
     throw new Error("unavailable");
   try {
     return await chrome.downloads.download({
       url: url.href,
-      filename: media
+      filename: (media || extended) && asset
         ? assetFilename(url, asset.format)
         : /\.(?:png|apng|jpe?g|webp|avif|gif|svg|bmp|ico)$/i.test(filename)
           ? filename

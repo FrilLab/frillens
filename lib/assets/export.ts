@@ -1,6 +1,7 @@
 import type { Asset } from "../../types/asset";
 import { classifyAssetMimeType } from "./classify";
 import { isWithinRasterBounds, parseRasterDimensions } from "./dimensions";
+import { extendedFormat } from "./extended-formats";
 import { imageFormat } from "./local";
 import { assertPlayableMedia, isMediaFile, validateMediaBytes } from "./media";
 import { inspectModel, modelFormat } from "./model";
@@ -126,6 +127,14 @@ export async function prepareAssetExport(
   inspectSvg?: (asset: Asset) => Promise<SvgPipelineResult | null>,
   svgRepresentation?: "svg" | "png",
 ): Promise<PreparedExport> {
+  // A supported signature is not complete validation. Use the existing consented native path.
+  if (extendedFormat(asset.format))
+    throw new SvgStageError(
+      "unavailable",
+      "export_preparation",
+      "source_unavailable",
+      "unsupported_preview_format",
+    );
   const blob = await read(asset);
   if (blob.type === "image/svg+xml") {
     const pipeline =
