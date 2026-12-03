@@ -373,6 +373,41 @@ describe("Quick Mode popup session", () => {
     }
   });
 
+  it("retains observed byte size after a rejected image signature", async () => {
+    let current: PopupInspectionState | undefined;
+    executeMock.mockResolvedValueOnce([
+      {
+        result: {
+          urls: [{ url: "https://example.test/image.jpg", source: "dom" }],
+        },
+      },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    try {
+      await session.inspect(true);
+      const image = current?.assets[0];
+      if (!image) throw new Error("missing image");
+      executeMock.mockResolvedValueOnce([
+        {
+          result: {
+            mime: "image/jpeg",
+            status: 200,
+            size: atob(PNG_1X1).length,
+            body: PNG_1X1,
+          },
+        },
+      ]);
+      await session.verifyPreview(image);
+      expect(current?.assets[0]?.observedSize).toBe(atob(PNG_1X1).length);
+      expect(current?.assets[0]?.size).toBeNull();
+      expect(current?.assets[0]?.diagnostic?.reason).toBe("signature_mismatch");
+    } finally {
+      session.dispose();
+    }
+  });
+
   it("reports checking during explicit reads used by batch downloads", async () => {
     let current: PopupInspectionState | undefined;
     executeMock.mockResolvedValueOnce([

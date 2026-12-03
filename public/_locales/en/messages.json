@@ -886,5 +886,20 @@
   },
   "trustMediaNativeConfirm": {
     "message": "The full media file is not verified. Chrome will download the original URL directly; cookies or redirects may be used. Continue?"
+  },
+  "detailBlocked": {
+    "message": "Blocked"
+  },
+  "detailOpenBlocked": {
+    "message": "Original URL blocked"
+  },
+  "trustSignatureMismatchReason": {
+    "message": "The response MIME type does not match the file signature. The original is blocked; a visible preview does not establish safety."
+  },
+  "trustMimeMismatchReason": {
+    "message": "The response declares a MIME type not accepted for this asset. The original is blocked."
+  },
+  "trustUnrecognizedReason": {
+    "message": "The received bytes do not match a supported image signature. The original is blocked."
   }
 }

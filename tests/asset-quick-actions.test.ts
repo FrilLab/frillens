@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   allowQuickNativeFallback,
+  originalTabBlockReason,
   originalTabUrl,
   supportsImageActions,
 } from "../lib/assets/quick-actions";
+import { assetTrust, trustReason } from "../lib/assets/asset-trust";
 import { SvgStageError } from "../lib/assets/svg/types";
 import type { Asset } from "../types/asset";
 
@@ -42,6 +44,37 @@ describe("thumbnail actions", () => {
         "https://example.com/image.svg",
       ),
     ).toBeNull();
+  });
+
+  it("distinguishes a byte limit from a real signature mismatch", () => {
+    const url = "https://example.com/image.webp";
+    const limited: Asset = {
+      ...asset,
+      status: "size_limit_exceeded",
+      diagnostic: {
+        stage: "response_availability",
+        status: "size_limit_exceeded",
+        reason: "response_oversize",
+      },
+    };
+    expect(assetTrust(limited)).toBe("unverified");
+    expect(trustReason(limited)).toBe("trustLimitReason");
+    expect(originalTabBlockReason(limited, url)).toBeNull();
+    const mismatch: Asset = {
+      ...asset,
+      status: "invalid_svg",
+      diagnostic: {
+        stage: "mime_classification",
+        status: "invalid_svg",
+        reason: "signature_mismatch",
+      },
+    };
+    expect(assetTrust(mismatch)).toBe("unsafe");
+    expect(originalTabBlockReason(mismatch, url)).toBe(
+      "trustSignatureMismatchReason",
+    );
+    expect(originalTabUrl(mismatch, url)).toBeNull();
+    expect(originalTabBlockReason(asset, null)).toBe("detailNoSourceUrl");
   });
 
   it("never falls back to native download after a security or size rejection", () => {

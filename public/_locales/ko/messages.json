@@ -886,5 +886,20 @@
   },
   "trustMediaNativeConfirm": {
     "message": "미디어 원본 전체를 검증하지 못했습니다. Chrome이 원본 URL을 직접 다운로드하며 쿠키 또는 리디렉션을 사용할 수 있습니다. 계속할까요?"
+  },
+  "detailBlocked": {
+    "message": "차단됨"
+  },
+  "detailOpenBlocked": {
+    "message": "원본 URL 열기 차단"
+  },
+  "trustSignatureMismatchReason": {
+    "message": "응답 MIME 유형과 실제 파일 시그니처가 일치하지 않습니다. 원본 열기가 차단됩니다. 미리보기가 보여도 안전성을 보장하지 않습니다."
+  },
+  "trustMimeMismatchReason": {
+    "message": "응답 MIME 유형이 이 에셋에 허용된 형식이 아니므로 원본 열기가 차단됩니다."
+  },
+  "trustUnrecognizedReason": {
+    "message": "받은 바이트에서 지원하는 이미지 시그니처를 확인하지 못했습니다. 원본 열기가 차단됩니다."
   }
 }

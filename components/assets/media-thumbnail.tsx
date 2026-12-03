@@ -55,7 +55,7 @@ export function MediaThumbnail({
   return (
     <span
       ref={anchor}
-      className="asset-preview-background relative flex aspect-[3/2] w-full flex-col items-center justify-center gap-1 overflow-hidden rounded-sm text-muted"
+      className="asset-preview-background relative flex aspect-[3/2] w-full shrink-0 flex-col items-center justify-center gap-1 overflow-hidden rounded-sm text-muted"
     >
       <Icon size={24} aria-hidden="true" />
       <span className="text-[11px] font-medium">

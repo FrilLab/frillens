@@ -1,5 +1,6 @@
-import { Check, Copy, ExternalLink, Search } from "lucide-react";
+import { Check, Copy, ExternalLink, Lock, Search } from "lucide-react";
 import { useState } from "react";
+import { assetTrust } from "../../lib/assets/asset-trust";
 import {
   type AssetSourceDetails,
   aspectRatio,
@@ -10,7 +11,7 @@ import {
 import {
   openLensTab,
   openOriginalTab,
-  originalTabUrl,
+  originalTabBlockReason,
 } from "../../lib/assets/quick-actions";
 import { httpUrl } from "../../lib/runtime/resource-bridge";
 import type { Asset } from "../../types/asset";
@@ -28,6 +29,8 @@ export function AssetDetailInfo({
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState(false);
   const url = httpUrl(source?.url);
+  const unsafe = assetTrust(asset) === "unsafe";
+  const blockedReason = originalTabBlockReason(asset, url?.href);
   const size = displayAssetSize(asset);
   const ratio = asset.dimensions
     ? aspectRatio(asset.dimensions.width, asset.dimensions.height)
@@ -95,13 +98,20 @@ export function AssetDetailInfo({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-6"
-                disabled={!originalTabUrl(asset, url.href)}
-                title={msg("detailOpenSource")}
-                aria-label={msg("detailOpenSource")}
+                className={unsafe ? "h-6 w-auto px-1 text-red-700 disabled:opacity-100 dark:text-red-400" : "size-6"}
+                disabled={Boolean(blockedReason)}
+                tooltip={blockedReason ? `${msg("detailOpenBlocked")}: ${msg(blockedReason)}` : msg("detailOpenSource")}
+                aria-label={blockedReason ? msg("detailOpenBlocked") : msg("detailOpenSource")}
                 onClick={openSource}
               >
-                <ExternalLink size={13} aria-hidden="true" />
+                {unsafe ? (
+                  <>
+                    <Lock size={13} aria-hidden="true" />
+                    <span className="text-[10px]">{msg("detailBlocked")}</span>
+                  </>
+                ) : (
+                  <ExternalLink size={13} aria-hidden="true" />
+                )}
               </Button>
             </>
           )}

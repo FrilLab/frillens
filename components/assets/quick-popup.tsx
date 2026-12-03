@@ -849,7 +849,7 @@ export function QuickAssetExplorer({
               </p>
             ) : (
               <ul
-                className={`grid grid-cols-2 gap-2 ${expanded ? "sm:grid-cols-3" : "max-h-72 overflow-y-auto pr-0.5"}`}
+                className={`grid auto-rows-max grid-cols-2 items-start gap-2 ${expanded ? "sm:grid-cols-3" : "max-h-72 overflow-y-auto pr-0.5"}`}
               >
                 {visible.map((asset) => {
                   const readable =
@@ -879,7 +879,7 @@ export function QuickAssetExplorer({
                         type="button"
                         aria-pressed={selected?.id === asset.id}
                         onClick={() => void selectAsset(asset)}
-                        className="flex w-full min-w-0 flex-col gap-1 rounded-sm text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="flex w-full min-w-0 shrink-0 flex-col gap-1 rounded-sm text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {isMediaCategory(asset.category) ? (
                           <MediaThumbnail
@@ -966,7 +966,7 @@ export function QuickAssetExplorer({
                 <div
                   className={
                     largePreview
-                      ? "flex min-h-48 flex-1 flex-col gap-2"
+                      ? "flex shrink-0 flex-col gap-2"
                       : "shrink-0 space-y-2"
                   }
                 >
@@ -1050,7 +1050,7 @@ export function QuickAssetExplorer({
                         src={displayPreview}
                         referrerPolicy="no-referrer"
                         alt={msg("previewTitle")}
-                        className={`w-full rounded-sm object-contain asset-preview-background ${largePreview ? "min-h-32 flex-1" : "max-h-36"}`}
+                        className={`w-full rounded-sm object-contain asset-preview-background ${largePreview ? (expanded ? "h-[clamp(320px,45dvh,560px)] shrink-0" : "h-80 shrink-0") : "max-h-36"}`}
                         onLoad={(event) => {
                           const img = event.currentTarget;
                           if (
