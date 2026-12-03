@@ -51,6 +51,7 @@ import type { Asset, AssetCategory } from "../../types/asset";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
+import { AssetCardActions } from "./asset-card-actions";
 import { AssetDetailHeader } from "./asset-detail-header";
 import { AssetDetailInfo } from "./asset-detail-info";
 import { AssetDiagnostics } from "./asset-diagnostics";
@@ -104,6 +105,7 @@ export function QuickAssetExplorer({
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const selected = state.assets.find((asset) => asset.id === selectedId);
   const [batchIds, setBatchIds] = useState<number[]>([]);
+  const quickActionLock = useRef<AbortController | null>(null);
   const [handedOff, setHandedOff] = useState<ReadonlySet<number>>(
     () => new Set(),
   );
@@ -166,6 +168,7 @@ export function QuickAssetExplorer({
       if (disposed) return;
       setState(next);
       if (!next.scanned) {
+        quickActionLock.current?.abort();
         revision.current += 1;
         stopDownloadWatch.current?.();
         urls.clear();
@@ -678,27 +681,23 @@ export function QuickAssetExplorer({
               <PanelRight size={15} aria-hidden="true" />
             </Button>
           )}
-          <span className="group relative inline-flex">
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              className="size-7 text-muted"
-              aria-label={msg("popupDevtoolsHelp")}
-              aria-describedby="quick-devtools-help"
-            >
-              <CircleHelp size={15} aria-hidden="true" />
-            </Button>
-            <span
-              id="quick-devtools-help"
-              role="tooltip"
-              className="pointer-events-none absolute top-full right-0 z-30 hidden w-48 rounded-md border border-border bg-background p-2 text-xs text-foreground shadow-sm group-hover:block group-focus-within:block"
-            >
-              {shortcut
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="size-7 text-muted"
+            aria-label={msg("popupHelp")}
+            wideTooltip
+            tooltip={[
+              shortcut
                 ? msg("popupDevtoolsHint", shortcut)
-                : msg("popupDevtoolsMenuHint")}
-            </span>
-          </span>
+                : msg("popupDevtoolsMenuHint"),
+              msg("assetCoverageHint"),
+              msg("exportNotice"),
+            ].join("\n\n")}
+          >
+            <CircleHelp size={15} aria-hidden="true" />
+          </Button>
           <span className="text-xs text-muted">
             {msg(enabled ? "popupOn" : "popupOff")}
           </span>
@@ -776,7 +775,6 @@ export function QuickAssetExplorer({
               </div>
             </div>
 
-            <p className="text-[11px] text-muted">{msg("assetCoverageHint")}</p>
             <div className="flex flex-wrap gap-1">
               {filters.map((item) => (
                 <Button
@@ -899,6 +897,25 @@ export function QuickAssetExplorer({
                           {assetMetadata(asset)}
                         </span>
                       </button>
+                      <AssetCardActions
+                        asset={asset}
+                        source={
+                          session.current?.sourceDetails(asset)?.url ?? null
+                        }
+                        read={readAsset}
+                        inspectSvg={inspectSvg}
+                        canDownloadOriginal={(item) =>
+                          session.current?.canDownloadOriginal(item) ?? false
+                        }
+                        downloadOriginal={(item) =>
+                          session.current?.downloadOriginal(item) ??
+                          Promise.reject(new Error("unavailable"))
+                        }
+                        onDownloaded={(id) =>
+                          setHandedOff((previous) => new Set([...previous, id]))
+                        }
+                        lock={quickActionLock}
+                      />
                       <AssetTrustLabel asset={asset} />
                     </li>
                   );

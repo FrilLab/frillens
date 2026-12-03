@@ -206,7 +206,6 @@ export function ElementInspector() {
           </Button>
         </div>
       </div>
-      <p className="text-xs text-muted">{message("elementHint")}</p>
       {busy && <p role="status">{message("previewLoading")}</p>}
       {error && <p role="status">{message("elementUnavailable")}</p>}
       {details && (
@@ -285,7 +284,6 @@ export function ElementInspector() {
               timers={timersRef.current}
             />
           )}
-          <p className="text-xs text-muted">{message("elementNotice")}</p>
         </>
       )}
     </section>

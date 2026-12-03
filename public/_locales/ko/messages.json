@@ -865,5 +865,17 @@
   },
   "batchExportResult": {
     "message": "ZIP: $1개 · 완료: $2개 · 제외: $3개"
+  },
+  "quickCopyImage": {
+    "message": "이미지 복사 (PNG 스냅샷, 최대 2048 px)"
+  },
+  "quickImageCopied": {
+    "message": "이미지 복사 완료"
+  },
+  "quickActionBusy": {
+    "message": "다른 이미지 작업이 진행 중입니다"
+  },
+  "quickSanitizedConfirm": {
+    "message": "원본 SVG에 제한된 요소가 있습니다. 정제된 버전을 다운로드할까요?"
   }
 }

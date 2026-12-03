@@ -865,5 +865,17 @@
   },
   "batchExportResult": {
     "message": "ZIP: $1 · 完了: $2 · 除外: $3"
+  },
+  "quickCopyImage": {
+    "message": "画像をコピー（PNG、最大2048 px）"
+  },
+  "quickImageCopied": {
+    "message": "画像をコピーしました"
+  },
+  "quickActionBusy": {
+    "message": "別の画像操作を実行中です"
+  },
+  "quickSanitizedConfirm": {
+    "message": "元のSVGに制限対象の要素があります。無害化したバージョンをダウンロードしますか？"
   }
 }

@@ -1,0 +1,102 @@
+import type { Asset } from "../../types/asset";
+import { httpUrl } from "../runtime/resource-bridge";
+import { assetTrust, diagnosticTrust } from "./asset-trust";
+import { prepareAssetExport } from "./export";
+import { imageFormat } from "./local";
+import { googleLensSearchUrl } from "./metadata";
+import { SvgStageError } from "./svg/types";
+
+type Read = Parameters<typeof prepareAssetExport>[1];
+type InspectSvg = Parameters<typeof prepareAssetExport>[2];
+
+export function supportsImageActions(asset: Asset): boolean {
+  return (
+    ["image", "animation", "vector"].includes(asset.category) &&
+    !["ktx2", "hdr"].includes(asset.format)
+  );
+}
+
+export function originalTabUrl(asset: Asset, source: unknown): string | null {
+  return assetTrust(asset) === "unsafe"
+    ? null
+    : (httpUrl(source)?.href ?? null);
+}
+
+export function openOriginalTab(asset: Asset, source: unknown) {
+  const url = originalTabUrl(asset, source);
+  if (!url) return Promise.resolve();
+  if (
+    (assetTrust(asset) !== "verified" || asset.format === "svg") &&
+    !window.confirm(chrome.i18n.getMessage("detailOpenSourceConfirm"))
+  ) {
+    return Promise.resolve();
+  }
+  return chrome.tabs.create({ url }).then(() => {});
+}
+
+export function openLensTab(source: string | null) {
+  const url = googleLensSearchUrl(source);
+  const key = url ? "detailLensConfirm" : "detailLensManual";
+  if (!window.confirm(chrome.i18n.getMessage(key))) return Promise.resolve();
+  return chrome.tabs
+    .create({ url: url ?? "https://images.google.com/" })
+    .then(() => {});
+}
+
+export function allowQuickNativeFallback(
+  asset: Asset,
+  error: unknown,
+): boolean {
+  return (
+    assetTrust(asset) !== "unsafe" &&
+    !(
+      error instanceof SvgStageError &&
+      (diagnosticTrust(error.diagnostic) === "unsafe" ||
+        ["invalid_svg", "export_restricted", "size_limit_exceeded"].includes(
+          error.diagnostic.status,
+        ))
+    )
+  );
+}
+
+/** Copy a bounded, validated PNG snapshot, not the low-resolution tile. */
+export async function prepareClipboardImage(
+  asset: Asset,
+  read: Read,
+  inspectSvg: InspectSvg,
+  signal: AbortSignal,
+): Promise<Blob> {
+  const prepared = await prepareAssetExport(asset, read, inspectSvg);
+  signal.throwIfAborted();
+  if (!imageFormat(prepared.blob.type)) throw new Error("unsupported");
+  const url = URL.createObjectURL(prepared.blob);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    signal.throwIfAborted();
+    const scale = Math.min(
+      1,
+      2048 / image.naturalWidth,
+      2048 / image.naturalHeight,
+    );
+    if (!Number.isFinite(scale) || scale <= 0)
+      throw new Error("invalid dimensions");
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("unavailable");
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const png = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error("unavailable"));
+      }, "image/png");
+    });
+    signal.throwIfAborted();
+    return png;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}

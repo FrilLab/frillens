@@ -293,9 +293,11 @@ export function BatchDownload({
           className="flex min-w-0 shrink-0 items-center gap-1"
         >
           {PREVIEW_BACKGROUNDS.map(({ value, label }) => (
-            <button
+            <Button
               key={value}
               type="button"
+              variant="ghost"
+              size="icon"
               aria-label={msg(label)}
               aria-pressed={previewBackground === value}
               data-preview-background={value}

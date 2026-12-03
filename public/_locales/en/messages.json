@@ -865,5 +865,17 @@
   },
   "batchExportResult": {
     "message": "ZIPs: $1 · Completed: $2 · Skipped: $3"
+  },
+  "quickCopyImage": {
+    "message": "Copy image (PNG snapshot, up to 2048 px)"
+  },
+  "quickImageCopied": {
+    "message": "Image copied"
+  },
+  "quickActionBusy": {
+    "message": "Another image action is in progress"
+  },
+  "quickSanitizedConfirm": {
+    "message": "The original SVG contains restricted features. Download the sanitized version instead?"
   }
 }
