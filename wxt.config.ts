@@ -9,6 +9,9 @@ export default defineConfig({
     description: "__MSG_extensionDescription__",
     default_locale: "en",
     version: "0.1.0",
+    content_security_policy: {
+      extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
+    },
     permissions: [
       "activeTab",
       "downloads",

@@ -1,10 +1,20 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 
 const dir = ".output/chrome-mv3";
 const manifest = JSON.parse(readFileSync(`${dir}/manifest.json`, "utf8"));
 assert.equal(manifest.manifest_version, 3);
 assert.equal(manifest.default_locale, "en");
+assert.equal(
+  manifest.content_security_policy?.extension_pages,
+  "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
+);
+assert.ok(
+  readdirSync(dir, { recursive: true }).some((name) =>
+    String(name).endsWith(".wasm"),
+  ),
+  "Missing packaged MediaInfo WASM",
+);
 assert.equal(manifest.devtools_page, "devtools.html");
 assert.equal(manifest.action?.default_popup, "popup.html");
 assert.ok(existsSync(`${dir}/popup.html`));

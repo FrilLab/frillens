@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { prepareAssetExport } from "../../lib/assets/export";
+import { extendedFormat } from "../../lib/assets/extended-formats";
 import { isMediaCategory } from "../../lib/assets/media";
 import { waitForDownloadCompletion } from "../../lib/assets/native-download";
 import {
@@ -51,7 +52,7 @@ export function AssetCardActions({
 
   const imageActions = supportsImageActions(asset);
   const media = isMediaCategory(asset.category);
-  if (!imageActions && !media) return null;
+  if (!imageActions && !media && !extendedFormat(asset.format)) return null;
   const readable = canReadAsset(asset);
   const blockedReason = originalTabBlockReason(asset, source);
 

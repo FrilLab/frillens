@@ -1,5 +1,6 @@
 import { Check, Copy, ExternalLink, Search } from "lucide-react";
 import { useState } from "react";
+import type { BinaryDetails } from "../../lib/assets/binary-inspection";
 import {
   type AssetSourceDetails,
   aspectRatio,
@@ -21,9 +22,11 @@ const msg = (key: string) => chrome.i18n.getMessage(key);
 export function AssetDetailInfo({
   asset,
   source,
+  binaryDetails,
 }: {
   asset: Asset;
   source: AssetSourceDetails | null;
+  binaryDetails?: BinaryDetails | null;
 }) {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState(false);
@@ -39,6 +42,23 @@ export function AssetDetailInfo({
       value: size === null ? "—" : `${formatAssetBytes(size)} · ${size} B`,
     },
     { label: "detailMime", value: source?.mime },
+    { label: "detailDetectedFormat", value: binaryDetails?.detected },
+    { label: "detailContainer", value: binaryDetails?.container },
+    { label: "detailVideoCodec", value: binaryDetails?.videoCodec },
+    { label: "detailAudioCodec", value: binaryDetails?.audioCodec },
+    {
+      label: "detailBitrate",
+      value: binaryDetails?.bitrate ? `${binaryDetails.bitrate} bps` : null,
+    },
+    {
+      label: "detailFrameRate",
+      value: binaryDetails?.frameRate ? `${binaryDetails.frameRate} FPS` : null,
+    },
+    {
+      label: "detailSampleRate",
+      value: binaryDetails?.sampleRate ? `${binaryDetails.sampleRate} Hz` : null,
+    },
+    { label: "detailChannels", value: binaryDetails?.channels },
     { label: "detailHttpStatus", value: source?.httpStatus?.toString() },
     { label: "detailAspectRatio", value: ratio },
     {

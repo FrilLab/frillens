@@ -11,10 +11,15 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { orderBatchAssets } from "../../lib/assets/batch";
 import {
+  type BinaryDetails,
+  inspectBinaryDetails,
+} from "../../lib/assets/binary-inspection";
+import {
   exportName,
   prepareAssetExport,
   saveBlobUrl,
 } from "../../lib/assets/export";
+import { extendedFormat } from "../../lib/assets/extended-formats";
 import { isMediaCategory } from "../../lib/assets/media";
 import {
   assetMetadata,
@@ -116,6 +121,7 @@ export function QuickAssetExplorer({
   const [previewBackground, setPreviewBackground] =
     useState<PreviewBackground>("checkerboard");
   const [preview, setPreview] = useState<string | null>(null);
+  const [binaryDetails, setBinaryDetails] = useState<BinaryDetails | null>(null);
   const [svgCode, setSvgCode] = useState("");
   const sprite = useMemo(() => inspectSvgSprite(svgCode), [svgCode]);
   const [originalOpen, setOriginalOpen] = useState(false);
@@ -151,6 +157,7 @@ export function QuickAssetExplorer({
     previewUrl.current = null;
     setSelectedId(null);
     setPreview(null);
+    setBinaryDetails(null);
     setSvgCode("");
     setOriginalOpen(false);
     setSvgCopied(false);
@@ -181,6 +188,7 @@ export function QuickAssetExplorer({
         setBatchIds([]);
         setHandedOff(new Set());
         setPreview(null);
+        setBinaryDetails(null);
         setSvgCode("");
         setOriginalOpen(false);
         setSvgCopied(false);
@@ -475,6 +483,7 @@ export function QuickAssetExplorer({
     previewUrl.current = null;
     setSelectedId(asset.id);
     setPreview(null);
+    setBinaryDetails(null);
     setSvgCode("");
     setOriginalOpen(false);
     setSvgCopied(false);
@@ -503,6 +512,15 @@ export function QuickAssetExplorer({
       setSvgCode(code);
       setExportRestricted(Boolean(svgInfo && !svgInfo.exportDecision.allowed));
       setDownloadName(exportName(asset, blob));
+      void inspectBinaryDetails(blob)
+        .then((info) => {
+          if (current === revision.current) setBinaryDetails(info);
+        })
+        .catch(() => {});
+      if (extendedFormat(asset.format)) {
+        setExportRestricted(true);
+        return;
+      }
       const url = urlsRef.current.create(blob);
       previewUrl.current = url;
       setPreview(url);
@@ -1099,6 +1117,7 @@ export function QuickAssetExplorer({
                 <AssetDetailInfo
                   key={selected.id}
                   asset={selected}
+                   binaryDetails={binaryDetails}
                   source={session.current?.sourceDetails(selected) ?? null}
                 />
 
@@ -1196,6 +1215,7 @@ export function QuickAssetExplorer({
                       className="h-auto min-h-7 min-w-0 whitespace-normal"
                       disabled={
                         !canReadAsset(selected) ||
+                        Boolean(extendedFormat(selected.format)) ||
                         downloadBusy ||
                         exportRestricted
                       }

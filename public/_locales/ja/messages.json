@@ -901,5 +901,32 @@
   },
   "trustUnrecognizedReason": {
     "message": "受信データに対応する画像シグネチャが見つかりません。元のURLをブロックします。"
+  },
+  "trustExtendedReason": {
+    "message": "追加対応形式です。全体の検証は未実施ですが元のファイルを保存できる場合があります。"
+  },
+  "detailDetectedFormat": {
+    "message": "検出形式"
+  },
+  "detailContainer": {
+    "message": "コンテナ"
+  },
+  "detailVideoCodec": {
+    "message": "映像コーデック"
+  },
+  "detailAudioCodec": {
+    "message": "音声コーデック"
+  },
+  "detailBitrate": {
+    "message": "ビットレート"
+  },
+  "detailFrameRate": {
+    "message": "フレームレート"
+  },
+  "detailSampleRate": {
+    "message": "サンプルレート"
+  },
+  "detailChannels": {
+    "message": "チャンネル"
   }
 }
