@@ -5,7 +5,10 @@ import type {
   AssetSource,
 } from "../../types/asset";
 import type { ModelDetails, TextureMetadata } from "../../types/model";
-import { type BudgetSnapshot, createAssetSessionBudget } from "../runtime/budget";
+import {
+  type BudgetSnapshot,
+  createAssetSessionBudget,
+} from "../runtime/budget";
 import { hostPermissionPattern } from "../runtime/resource-bridge";
 import { createOperationScope } from "../runtime/session";
 import { inspectExtendedBytes } from "./binary-inspection";
