@@ -1,6 +1,5 @@
-import { Check, Copy, ExternalLink, Lock, Search } from "lucide-react";
+import { Check, Copy, ExternalLink, Search } from "lucide-react";
 import { useState } from "react";
-import { assetTrust } from "../../lib/assets/asset-trust";
 import {
   type AssetSourceDetails,
   aspectRatio,
@@ -29,7 +28,6 @@ export function AssetDetailInfo({
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState(false);
   const url = httpUrl(source?.url);
-  const unsafe = assetTrust(asset) === "unsafe";
   const blockedReason = originalTabBlockReason(asset, url?.href);
   const size = displayAssetSize(asset);
   const ratio = asset.dimensions
@@ -98,17 +96,12 @@ export function AssetDetailInfo({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className={
-                  unsafe
-                    ? "h-6 w-auto px-1 text-red-700 disabled:opacity-100 dark:text-red-400"
-                    : "size-6"
-                }
+                className="size-6"
                 disabled={Boolean(blockedReason)}
                 tooltip={
-                  blockedReason
-                    ? `${msg("detailOpenBlocked")}: ${msg(blockedReason)}`
-                    : msg("detailOpenSource")
+                  blockedReason ? msg("detailBlocked") : msg("detailOpenSource")
                 }
+                dangerTooltip={Boolean(blockedReason)}
                 aria-label={
                   blockedReason
                     ? msg("detailOpenBlocked")
@@ -116,14 +109,7 @@ export function AssetDetailInfo({
                 }
                 onClick={openSource}
               >
-                {unsafe ? (
-                  <>
-                    <Lock size={13} aria-hidden="true" />
-                    <span className="text-[10px]">{msg("detailBlocked")}</span>
-                  </>
-                ) : (
-                  <ExternalLink size={13} aria-hidden="true" />
-                )}
+                <ExternalLink size={13} aria-hidden="true" />
               </Button>
             </>
           )}

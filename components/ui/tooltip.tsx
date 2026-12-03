@@ -5,11 +5,13 @@ export function Tooltip({
   id,
   text,
   wide = false,
+  danger = false,
   children,
 }: {
   id: string;
   text: string;
   wide?: boolean;
+  danger?: boolean;
   children: ReactNode;
 }) {
   const anchor = useRef<HTMLSpanElement>(null);
@@ -80,7 +82,7 @@ export function Tooltip({
         id={id}
         role="tooltip"
         popover="manual"
-        className={`pointer-events-none fixed inset-auto m-0 whitespace-pre-line rounded-md border border-border bg-background p-2 text-left text-xs leading-relaxed text-foreground shadow-md ${wide ? "w-[min(320px,calc(100vw-16px))]" : "max-w-[min(240px,calc(100vw-16px))]"}`}
+        className={`pointer-events-none fixed inset-auto m-0 whitespace-pre-line rounded-md border border-border bg-background p-2 text-left text-xs leading-relaxed shadow-md ${danger ? "font-semibold text-red-700 dark:text-red-400" : "text-foreground"} ${wide ? "w-[min(320px,calc(100vw-16px))]" : "max-w-[min(240px,calc(100vw-16px))]"}`}
       >
         {text}
       </span>

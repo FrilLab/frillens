@@ -3,11 +3,9 @@ import {
   Download,
   ExternalLink,
   LoaderCircle,
-  Lock,
   Search,
 } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
-import { assetTrust } from "../../lib/assets/asset-trust";
 import { prepareAssetExport } from "../../lib/assets/export";
 import { isMediaCategory } from "../../lib/assets/media";
 import { waitForDownloadCompletion } from "../../lib/assets/native-download";
@@ -55,7 +53,6 @@ export function AssetCardActions({
   const media = isMediaCategory(asset.category);
   if (!imageActions && !media) return null;
   const readable = canReadAsset(asset);
-  const unsafe = assetTrust(asset) === "unsafe";
   const blockedReason = originalTabBlockReason(asset, source);
 
   async function run(
@@ -152,27 +149,18 @@ export function AssetCardActions({
           type="button"
           variant="ghost"
           size="icon"
-          className={
-            unsafe
-              ? "size-6 text-red-700 disabled:opacity-100 dark:text-red-400"
-              : "size-6"
-          }
+          className="size-6"
           disabled={busy || Boolean(blockedReason)}
           aria-label={
             blockedReason ? msg("detailOpenBlocked") : msg("detailOpenSource")
           }
           tooltip={
-            blockedReason
-              ? `${msg("detailOpenBlocked")}: ${msg(blockedReason)}`
-              : msg("detailOpenSource")
+            blockedReason ? msg("detailBlocked") : msg("detailOpenSource")
           }
+          dangerTooltip={Boolean(blockedReason)}
           onClick={() => void run(() => openOriginalTab(asset, source))}
         >
-          {unsafe ? (
-            <Lock size={13} aria-hidden="true" />
-          ) : (
-            <ExternalLink size={13} aria-hidden="true" />
-          )}
+          <ExternalLink size={13} aria-hidden="true" />
         </Button>
         {imageActions && (
           <>
