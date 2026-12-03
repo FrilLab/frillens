@@ -528,11 +528,11 @@ export function createPopupSession(
                   url: url.href,
                   media: true,
                 }),
-                10000,
+                29000,
                 op.signal,
               ).catch(() => null);
               if (!op.isCurrent()) throw new Error("unavailable");
-              const body = parseResourceBody(response);
+              const body = parseResourceBody(response, true);
               if (body) return processFetchedResult(body, "media");
             }
             const res = await executeScriptWithTimeout(

@@ -1,8 +1,10 @@
-import { MAX_ASSET_BYTES, MAX_ASSETS } from "../assets/resource";
+import { classifyAssetMimeType } from "../assets/classify";
+import { MAX_ASSET_BYTES, MAX_ASSETS, MAX_MEDIA_BYTES } from "../assets/resource";
 
 export const BRIDGE_PORT = "frillens-recorded-resources";
 export const BRIDGE_MESSAGE = "frillens-recorded-request";
 export const MAX_BODY_CHARS = Math.ceil(MAX_ASSET_BYTES / 3) * 4;
+export const MAX_MEDIA_BODY_CHARS = Math.ceil(MAX_MEDIA_BYTES / 3) * 4;
 
 export interface ResourceRequest {
   tabId: number;
@@ -113,18 +115,21 @@ export function parseResourceMetadataList(
   return [...records.values()];
 }
 
-export function parseResourceBody(value: unknown): ResourceBody | null {
+export function parseResourceBody(value: unknown, media = false): ResourceBody | null {
   if (typeof value !== "object" || value === null) return null;
   const data = value as Record<string, unknown>;
   if (
     typeof data.body !== "string" ||
     !data.body ||
-    data.body.length > MAX_BODY_CHARS ||
+    data.body.length > (media ? MAX_MEDIA_BODY_CHARS : MAX_BODY_CHARS) ||
     typeof data.mime !== "string" ||
     data.mime.length > 128
   ) {
     return null;
   }
+  const category = classifyAssetMimeType(data.mime)?.category;
+  if (media && category !== "video" && category !== "audio") return null;
+  if (!media && (category === "video" || category === "audio")) return null;
   return { body: data.body, mime: data.mime };
 }
 

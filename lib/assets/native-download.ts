@@ -143,6 +143,7 @@ export function waitForDownloadCompletion(
   id: number,
   signal: AbortSignal,
   timeoutMs = 120_000,
+  cancelOnAbort = true,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -161,7 +162,7 @@ export function waitForDownloadCompletion(
     function abort() {
       if (settled) return;
       // Only cancel the ID returned by our own download request.
-      void chrome.downloads.cancel(id).catch(() => {});
+      if (cancelOnAbort) void chrome.downloads.cancel(id).catch(() => {});
       finish(new Error("download_cancelled"));
     }
 

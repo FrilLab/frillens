@@ -4,7 +4,7 @@ import { isWithinRasterBounds, parseRasterDimensions } from "./dimensions";
 import { imageFormat } from "./local";
 import { assertPlayableMedia, isMediaFile, validateMediaBytes } from "./media";
 import { inspectModel, modelFormat } from "./model";
-import { MAX_ASSET_BYTES, MAX_MEDIA_BYTES } from "./resource";
+import { MAX_MEDIA_BYTES } from "./resource";
 import { matchesRasterSignature } from "./signatures";
 import { resolveSvgExportArtifact } from "./svg/export";
 import { prepareSvgPipelineFromSource } from "./svg/preview";

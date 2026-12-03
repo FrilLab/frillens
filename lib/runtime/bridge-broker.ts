@@ -13,6 +13,7 @@ export function createResourceBroker() {
     number,
     {
       port: chrome.runtime.Port;
+      media: boolean;
       finish: (value: unknown) => void;
     }
   >();
@@ -66,7 +67,8 @@ export function createResourceBroker() {
       httpUrl(tab.url)?.origin !== parsed.origin ||
       intent[key] !== parsed.origin ||
       ports.get(parsed.tabId) !== port ||
-      pending.size >= 4
+      pending.size >= 4 ||
+      (parsed.media && [...pending.values()].some((job) => job.media))
     ) {
       return null;
     }
@@ -78,7 +80,7 @@ export function createResourceBroker() {
         resolve(result);
       };
       const timer = setTimeout(() => finish(null), 28000);
-      pending.set(id, { port, finish });
+      pending.set(id, { port, media: parsed.media === true, finish });
       try {
         port.postMessage({ type: "request", id, request: parsed });
       } catch {
@@ -98,7 +100,7 @@ export function createResourceBroker() {
     }
     return parsed.action === "list"
       ? parseResourceMetadataList(response)
-      : parseResourceBody(response);
+      : parseResourceBody(response, parsed.media === true);
   }
 
   function invalidate(tabId: number) {
