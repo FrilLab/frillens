@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { startFixtureServers } from "./asset-fixture.mjs";
+import { createFixtureAssets, makeLargeFixtureGlb, makeMeshoptFixtureGlb } from "./fixtures/assets.mjs";
 
 const EXTENSION_DIR = resolve(".output/chrome-mv3");
 const EVIDENCE_PATH = resolve(".output/chromium-evidence.json");
@@ -141,7 +146,11 @@ async function verifyDirectBrowserFixtures(browser, primaryOrigin, manifest) {
 }
 
 async function verifyExtensionRuntime(primaryOrigin, manifest) {
-  const userDataDir = `/tmp/frillens-e2e-${Date.now()}`;
+  const userDataDir = mkdtempSync(resolve(tmpdir(), "frillens-e2e-"));
+  mkdirSync(resolve(userDataDir, "Default"));
+  writeFileSync(resolve(userDataDir, "Default/Preferences"), JSON.stringify({
+    devtools: { preferences: { currentDockState: JSON.stringify("undocked") } },
+  }));
   const context = await chromium.launchPersistentContext(userDataDir, {
     headless: false,
     acceptDownloads: true,
@@ -163,27 +172,48 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
     await page.waitForLoadState("networkidle");
     await page.waitForTimeout(1000);
 
+    // Chromium exposes the native DevTools frontend as an "other" CDP target on Linux.
+    process.env.PW_CHROMIUM_ATTACH_TO_OTHER = "1";
     const cdp = await chromium.connectOverCDP("http://127.0.0.1:9241");
     try {
       const cdpCtx = cdp.contexts()[0];
-      const dtPage = cdpCtx.pages().find((p) => p.url().startsWith("devtools://"));
-      assert.ok(dtPage, "DevTools window did not open");
+      const isDevTools = (candidate) => candidate.url().startsWith("devtools://");
+      let dtPage = cdpCtx.pages().find(isDevTools);
+      if (!dtPage) {
+        const inspectedSession = await context.newCDPSession(page);
+        const browserSession = await cdp.newBrowserCDPSession();
+        try {
+          const { targetInfo } = await inspectedSession.send("Target.getTargetInfo");
+          await browserSession.send("Target.openDevTools", { targetId: targetInfo.targetId });
+          dtPage = cdpCtx.pages().find(isDevTools) ?? await cdpCtx.waitForEvent("page", {
+            predicate: isDevTools, timeout: 10000,
+          });
+        } finally {
+          await inspectedSession.detach();
+          await browserSession.detach();
+        }
+      }
       const dtErrors = [];
       dtPage.on("pageerror", (err) => dtErrors.push(err.message));
 
-      const panelInfo = await dtPage.evaluate(async () => {
-        const legacy = await import("./ui/legacy/legacy.js");
-        const iv = legacy.InspectorView.InspectorView.instance();
-        const panels = iv.tabbedPane.tabIds();
-        const fril = panels.find((id) => id.includes("FrilLens"));
-        if (fril) await iv.showPanel(fril);
-        return { panels, fril };
-      });
-      assert.ok(panelInfo.fril, "FrilLens panel missing from DevTools");
-      await dtPage.waitForTimeout(800);
-
-      const panelFrame = dtPage.frames().find((f) => f.url().endsWith("/panel.html"));
-      assert.ok(panelFrame, "panel.html iframe did not load");
+      let panelReady = false;
+      const panelDeadline = performance.now() + 20_000;
+      while (!panelReady && performance.now() < panelDeadline) {
+        panelReady = await dtPage.evaluate(async () => {
+          const legacy = await import("./ui/legacy/legacy.js");
+          const view = legacy.InspectorView.InspectorView.instance();
+          const id = view.tabbedPane.tabIds().find((item) => item.includes("FrilLens"));
+          if (!id) return false;
+          await view.showPanel(id);
+          return true;
+        }).catch(() => false);
+        if (!panelReady) await delay(150);
+      }
+      assert.ok(panelReady, "Chromium DevTools did not initialize the FrilLens panel");
+      const isFrilLens = (frame) => frame.url().endsWith("/panel.html");
+      const panelFrame = dtPage.frames().find(isFrilLens) ?? await dtPage.waitForEvent(
+        "framenavigated", { predicate: isFrilLens, timeout: 10000 },
+      );
       const extId = new URL(panelFrame.url()).host;
 
       // Reload page with DevTools open to capture HAR entries
@@ -239,6 +269,10 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
         gltfPanelText?.includes("Structural"),
         `Expected Structural validation on complete fixture.gltf, got: ${gltfPanelText}`,
       );
+      await panelFrame.getByRole("button", { name: "3D view", exact: true }).evaluate((el) => el.click());
+      const externalCanvas = panelFrame.getByRole("region", { name: "3D view" }).locator("canvas");
+      await externalCanvas.waitFor();
+      await panelFrame.getByRole("button", { name: "Fit view" }).waitFor();
       const pkgBtn = panelFrame.getByRole("button", { name: /Download package \(ZIP\)/i });
       assert.equal(await pkgBtn.isDisabled(), false, "Complete fixture.gltf should enable package ZIP");
       const [pkgDownload] = await Promise.all([
@@ -309,7 +343,6 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await panelFrame.getByText("The WebGL context was lost. Reopen the 3D view to retry.", { exact: true }).waitFor();
       assert.equal(await modelCanvas.count(), 0);
       console.log(`3D viewer ready in ${viewerMs.toFixed(1)} ms; ${renderedPixels} nonempty pixels.`);
-
       await panelFrame.getByRole("button", { name: "Inspect texture", exact: true }).evaluate((el) => el.click());
       const embeddedCanvas = panelFrame.getByRole("region", { name: "Inspect texture" }).locator("canvas");
       await embeddedCanvas.waitFor();
@@ -339,22 +372,57 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await panelFrame.getByRole("button", { name: "Inspect texture", exact: true }).evaluate((el) => el.click());
       await panelFrame.getByRole("slider", { name: "Exposure" }).waitFor();
 
+      const require = createRequire(import.meta.url);
+      const testEncoder = createRequire(require.resolve("@types/three/package.json")).resolve("meshoptimizer/encoder");
+      const { MeshoptEncoder } = await import(pathToFileURL(testEncoder));
+      await MeshoptEncoder.ready;
+      const originalFixture = createFixtureAssets().models["fixture.glb"][1];
+      const largeFixture = makeLargeFixtureGlb(originalFixture, 24 * 1024 * 1024, true);
+      const meshoptFixture = makeMeshoptFixtureGlb(originalFixture, MeshoptEncoder.encodeGltfBuffer.bind(MeshoptEncoder));
+      const additionalViewerPixels = {};
+      for (const [name, buffer] of [["large-preview.glb", largeFixture], ["meshopt-preview.glb", meshoptFixture]]) {
+        const modelFilter = panelFrame.getByRole("button", { name: /^3D$/i });
+        if (await modelFilter.getAttribute("aria-pressed") !== "true") await modelFilter.evaluate((el) => el.click());
+        await panelFrame.locator("#local-model-file").setInputFiles({ name, mimeType: "model/gltf-binary", buffer });
+        await panelFrame.getByRole("button", { name: "3D view", exact: true }).evaluate((el) => el.click());
+        const canvas = panelFrame.getByRole("region", { name: "3D view" }).locator("canvas");
+        await canvas.waitFor({ timeout: 12000 }).catch(async (error) => {
+          console.error(name, await panelFrame.locator("body").innerText(), dtErrors);
+          throw error;
+        });
+        await panelFrame.getByRole("button", { name: "Fit view" }).waitFor();
+        const pixels = await canvas.evaluate((element) => new Promise((resolve) => {
+          [...element.closest("section").parentElement.parentElement.querySelectorAll("button")]
+            .find((button) => button.textContent === "Fit view").click();
+          requestAnimationFrame(() => {
+            const gl = element.getContext("webgl2");
+            const data = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
+            gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, data);
+            resolve(data.filter((value, index) => index % 4 === 3 && value > 0).length);
+          });
+        }));
+        assert.ok(pixels > 100, `${name} should render more than 100 pixels, observed ${pixels}`);
+        additionalViewerPixels[name] = pixels;
+      }
+      console.log({ additionalViewerPixels });
+
       await panelFrame.getByRole("button", { name: "Fonts", exact: true }).evaluate((el) => el.click());
-      await panelFrame.locator('button:has-text("fixture.woff")').first().evaluate((el) => el.click());
+      await panelFrame.locator('button:has-text("fixture.woff2")').first().evaluate((el) => el.click());
       await panelFrame.getByText("FrilLens Fixture", { exact: true }).waitFor();
       const fontIframe = panelFrame.locator('iframe[title="Font preview"]');
       await fontIframe.waitFor();
       await panelFrame.getByRole("textbox", { name: "Sample text" }).fill("ABBA 00");
       const sampleLocator = panelFrame.frameLocator('iframe[title="Font preview"]').locator("body");
       await sampleLocator.getByText("ABBA 00", { exact: true }).waitFor();
+      await panelFrame.getByRole("slider", { name: /wght/i }).waitFor();
       assert.equal(await fontIframe.evaluate((frame) => frame.contentDocument.fonts.size), 1);
       assert.equal(await panelFrame.locator('iframe[title="Font preview"]').evaluate((frame) => frame.ownerDocument.fonts.size), 0);
       const [fontDownload] = await Promise.all([
         dtPage.waitForEvent("download"),
         panelFrame.getByRole("button", { name: "Download", exact: true }).last().evaluate((el) => el.click()),
       ]);
-      assert.equal(fontDownload.suggestedFilename(), "fixture.woff");
-      assert.deepEqual(readFileSync(await fontDownload.path()), readFileSync(new URL("./fixtures/fixture.woff", import.meta.url)));
+      assert.equal(fontDownload.suggestedFilename(), "fixture.woff2");
+      assert.deepEqual(readFileSync(await fontDownload.path()), readFileSync(new URL("./fixtures/fixture.woff2", import.meta.url)));
       await panelFrame.getByRole("button", { name: "All", exact: true }).evaluate((el) => el.click());
 
       // Stop clears results
@@ -420,10 +488,11 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await panelFrame.getByRole("searchbox").fill("");
       await panelFrame.locator('button:has-text("recovered-effects.svg")').first().evaluate((el) => el.click());
       const safeSvgButton = panelFrame.getByRole("button", { name: "Download sanitized SVG", exact: true });
-      await safeSvgButton.waitFor();
+      const readySvgButton = safeSvgButton.and(panelFrame.locator("button:enabled"));
+      await readySvgButton.waitFor();
       const [safeSvg] = await Promise.all([
         dtPage.waitForEvent("download"),
-        safeSvgButton.evaluate((el) => el.click()),
+        readySvgButton.evaluate((el) => el.click()),
       ]);
       assert.equal(safeSvg.suggestedFilename(), "recovered-effects.sanitized.svg");
       const sanitized = readFileSync(await safeSvg.path(), "utf8");
@@ -444,15 +513,17 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await panelFrame.getByRole("button", { name: "Video", exact: true }).evaluate((el) => el.click());
       await panelFrame.locator('button:has-text("fixture.webm")').first().evaluate((el) => el.click());
       await panelFrame.locator("video").first().waitFor();
+      const webmButton = panelFrame.getByRole("button", { name: "Download", exact: true }).last().and(panelFrame.locator("button:enabled"));
+      await webmButton.waitFor();
       const [webm] = await Promise.all([
         dtPage.waitForEvent("download"),
-        panelFrame.getByRole("button", { name: "Download", exact: true }).last().evaluate((el) => el.click()),
+        webmButton.evaluate((el) => el.click()),
       ]);
       assert.equal(webm.suggestedFilename(), "fixture.webm");
       assert.equal(sha256Bytes(readFileSync(await webm.path())), sha256Bytes(readFileSync(new URL("./fixtures/fixture.webm", import.meta.url))));
       const mp4Tile = panelFrame.locator('button:has-text("fixture.mp4")').first();
       await mp4Tile.evaluate((el) => el.click());
-      const mp4Button = panelFrame.getByRole("button", { name: "Download", exact: true }).last();
+      const mp4Button = panelFrame.getByRole("button", { name: "Download", exact: true }).last().and(panelFrame.locator("button:enabled"));
       await mp4Button.waitFor();
       await panelFrame.locator('video[src^="blob:"]').first().waitFor();
       const [mp4] = await Promise.all([
@@ -528,6 +599,15 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await panelFrame.getByRole("button", { name: /Start capture/i }).evaluate((el) => el.click());
       await dtPage.waitForTimeout(300);
       await page.click("#draw");
+      await page.evaluate(() => {
+        const canvas = document.querySelector("#gl-canvas");
+        const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
+        const resource = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, resource);
+        gl.bufferData(gl.ARRAY_BUFFER, 128, gl.STATIC_DRAW);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Uint8Array([1]));
+        gl.deleteBuffer(resource);
+      });
       await dtPage.waitForTimeout(600);
       const liveGpuText = await panelFrame.locator("section").textContent();
       assert.ok(liveGpuText?.includes("Draw calls"), "Live GPU Inspector summary missing during polling");
@@ -536,6 +616,9 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       const gpuText = await panelFrame.locator("section").textContent();
       assert.ok(gpuText?.includes("Draw calls"), "GPU Inspector summary missing");
       assert.ok(gpuText?.includes("Compute dispatches"), "GPU dispatch counter missing");
+      const sizeRequests = await panelFrame.getByText("Numeric buffer size requests (B)", { exact: true })
+        .evaluate((label) => Number(label.nextElementSibling?.textContent));
+      assert.ok(sizeRequests >= 128, "GPU capture needs the actual numeric buffer size argument");
       assert.ok(gpuText?.includes("Main-thread frame cadence"), "Capture cadence missing");
       const leakedGpuHook = await page.evaluate(() => Boolean(window.__frillens_gpu_capture__));
       assert.equal(leakedGpuHook, false, "GPU capture hook leaked after Stop capture!");
@@ -557,6 +640,7 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await cdp.close();
       return {
         browserVersion: version,
+        additionalViewerPixels,
         extensionId: extId,
         devtoolsErrors: dtErrors,
         popupErrors,
@@ -577,6 +661,7 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
     }
   } finally {
     await context.close();
+    rmSync(userDataDir, { recursive: true, force: true });
   }
 }
 

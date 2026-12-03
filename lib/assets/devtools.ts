@@ -12,6 +12,7 @@ import {
 import { hostPermissionPattern } from "../runtime/resource-bridge";
 import { createOperationScope } from "../runtime/session";
 import { assetWorker } from "../workers/client";
+import { base64Bytes } from "./base64";
 import { inspectExtendedBytes } from "./binary-inspection";
 import { readLocalBlob } from "./blob-reader";
 import { classifyAssetMimeType } from "./classify";
@@ -106,6 +107,11 @@ export interface InspectionSession {
     blob: Blob,
     signal?: AbortSignal,
   ) => Promise<ModelDetails>;
+  modelRenderSource?: (
+    asset: Asset,
+    blob: Blob,
+    signal: AbortSignal,
+  ) => Promise<Blob>;
   modelPackage?: (asset: Asset, blob: Blob) => Promise<BuiltModelPackage>;
   extractModelTextures?: (
     asset: Asset,
@@ -145,6 +151,7 @@ export function createInspectionSession(
   let srcObjectId: number | undefined;
   const ambiguousNetwork = new Map<string, NetworkImage>();
   const recordedBuffers = new Map<string, NetworkBinaryBuffer>();
+  const repeatedDependencyUrls = new Set<string>();
   const modelDepUrls = new Map<number, Map<string, string>>();
   const networkMeta = new Map<
     number,
@@ -250,6 +257,15 @@ export function createInspectionSession(
     if (image) {
       // Allow 50ms sub-millisecond clock rounding between HAR ISO timestamps and performance.timeOrigin.
       if (image.startedAt < Math.floor(timeOrigin) - 50) return;
+      const previousId = urls.get(image.url);
+      const previous =
+        previousId === undefined ? undefined : networkMeta.get(previousId);
+      if (
+        previous &&
+        previous.startedAt !== image.startedAt &&
+        repeatedDependencyUrls.size < MAX_ASSETS
+      )
+        repeatedDependencyUrls.add(image.url);
       registerNetworkCandidate(image);
       return;
     }
@@ -259,6 +275,13 @@ export function createInspectionSession(
         recordedBuffers.size < MAX_ASSETS ||
         recordedBuffers.has(binCandidate.url)
       ) {
+        const previous = recordedBuffers.get(binCandidate.url);
+        if (
+          previous &&
+          previous.startedAt !== binCandidate.startedAt &&
+          repeatedDependencyUrls.size < MAX_ASSETS
+        )
+          repeatedDependencyUrls.add(binCandidate.url);
         recordedBuffers.set(binCandidate.url, binCandidate);
       }
       return;
@@ -623,6 +646,7 @@ export function createInspectionSession(
     srcObjectId = undefined;
     ambiguousNetwork.clear();
     recordedBuffers.clear();
+    repeatedDependencyUrls.clear();
     modelDepUrls.clear();
     networkMeta.clear();
     inline.clear();
@@ -1256,6 +1280,99 @@ export function createInspectionSession(
     }
   }
 
+  async function modelRenderSource(
+    asset: Asset,
+    blob: Blob,
+    userSignal: AbortSignal,
+  ) {
+    if (asset.format !== "gltf") return blob;
+    const op = scope.begin();
+    const signal = AbortSignal.any([op.signal, userSignal]);
+    const reservation = budget.reserveRead(
+      `model-preview:${asset.id}`,
+      MAX_MODEL_BYTES,
+    );
+    try {
+      if (!reservation) throw new Error("model dependency budget");
+      const details = await modelDetails(asset, blob, signal);
+      const dependencies = details.dependencies.filter(
+        (dep) => dep.sourceKind === "external",
+      );
+      if (!dependencies.length) return blob;
+      if (!details.packageReady || dependencies.length > 24)
+        throw new Error("model dependencies");
+      const targets = modelDepUrls.get(asset.id);
+      const doc: {
+        buffers?: Array<{ uri?: string }>;
+        images?: Array<{ uri?: string }>;
+      } = JSON.parse(await blob.text());
+      let documentBudget = MAX_MODEL_BYTES - blob.size;
+      for (const dep of dependencies) {
+        signal.throwIfAborted();
+        const href = targets?.get(dep.id);
+        if (!href || repeatedDependencyUrls.has(href) || !dep.safeRelativePath)
+          throw new Error("ambiguous model dependency");
+        const id = urls.get(href);
+        const reader =
+          dep.role === "buffer"
+            ? recordedBuffers.get(href)?.read
+            : id !== undefined && networkMeta.has(id)
+              ? readers.get(id)
+              : undefined;
+        if (!reader) throw new Error("unrecorded model dependency");
+        const limit = Math.min(
+          Math.floor(documentBudget / 4) * 3,
+          dep.role === "buffer" ? MAX_MODEL_BYTES : MAX_ASSET_BYTES,
+        );
+        if (limit < 1) throw new Error("model dependency budget");
+        const body = await readRecordedBody(
+          reader,
+          () => active && !signal.aborted,
+          limit,
+        );
+        if (body.encoding !== "base64" || body.content.length > documentBudget)
+          throw new Error("model dependency encoding");
+        const bytes = base64Bytes(body.content);
+        if (
+          !bytes.length ||
+          bytes.length > limit ||
+          (dep.role === "buffer" &&
+            dep.byteLength !== null &&
+            bytes.length < dep.byteLength)
+        )
+          throw new Error("model dependency length");
+        const element =
+          dep.role === "buffer"
+            ? doc.buffers?.[dep.index]
+            : doc.images?.[dep.index];
+        const raster = dep.role === "image" ? sniffImageFormat(bytes) : null;
+        if (
+          !element ||
+          (dep.role === "image" &&
+            raster !== "png" &&
+            raster !== "jpeg" &&
+            raster !== "webp")
+        )
+          throw new Error("model dependency format");
+        const mime = raster ? `image/${raster}` : "application/octet-stream";
+        const uri = `data:${mime};base64,${body.content}`;
+        documentBudget -= uri.length;
+        if (documentBudget < 0) throw new Error("model dependency budget");
+        element.uri = uri;
+      }
+      signal.throwIfAborted();
+      const result = new Blob([JSON.stringify(doc)], {
+        type: "model/gltf+json",
+      });
+      if (result.size > MAX_MODEL_BYTES)
+        throw new Error("model dependency budget");
+      return result;
+    } finally {
+      reservation?.release();
+      op.cancel();
+    }
+  }
+
   async function modelPackage(
     asset: Asset,
     blob: Blob,
@@ -1403,6 +1520,7 @@ export function createInspectionSession(
     inspectSvg,
     modelDetails,
     modelPackage,
+    modelRenderSource,
     extractModelTextures,
     textureDetails,
     budgetSnapshot: () => budget.snapshot(),
