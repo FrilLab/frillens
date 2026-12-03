@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { startFixtureServers } from "./asset-fixture.mjs";
 import { createFixtureAssets, makeLargeFixtureGlb, makeMeshoptFixtureGlb } from "./fixtures/assets.mjs";
@@ -195,23 +196,20 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       const dtErrors = [];
       dtPage.on("pageerror", (err) => dtErrors.push(err.message));
 
-      await dtPage.waitForFunction(async () => {
-        try {
-          const common = await import("./core/common/common.js");
-          common.Settings.Settings.instance();
+      let panelReady = false;
+      const panelDeadline = performance.now() + 20_000;
+      while (!panelReady && performance.now() < panelDeadline) {
+        panelReady = await dtPage.evaluate(async () => {
           const legacy = await import("./ui/legacy/legacy.js");
-          return legacy.InspectorView.InspectorView.instance().tabbedPane.tabIds()
-            .some((id) => id.includes("FrilLens"));
-        } catch {
-          return false;
-        }
-      }, null, { polling: 100, timeout: 15000 });
-      await dtPage.evaluate(async () => {
-        const legacy = await import("./ui/legacy/legacy.js");
-        const view = legacy.InspectorView.InspectorView.instance();
-        const id = view.tabbedPane.tabIds().find((item) => item.includes("FrilLens"));
-        if (id) await view.showPanel(id);
-      });
+          const view = legacy.InspectorView.InspectorView.instance();
+          const id = view.tabbedPane.tabIds().find((item) => item.includes("FrilLens"));
+          if (!id) return false;
+          await view.showPanel(id);
+          return true;
+        }).catch(() => false);
+        if (!panelReady) await delay(150);
+      }
+      assert.ok(panelReady, "Chromium DevTools did not initialize the FrilLens panel");
       const isFrilLens = (frame) => frame.url().endsWith("/panel.html");
       const panelFrame = dtPage.frames().find(isFrilLens) ?? await dtPage.waitForEvent(
         "framenavigated", { predicate: isFrilLens, timeout: 10000 },
