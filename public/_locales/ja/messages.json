@@ -934,5 +934,34 @@
   "mediaStructureComplete": {
     "message": "ファイル末尾まで対応する構造を検査済み"
   },
-  "mediaStructureUnavailable": { "message": "構造の検査が利用できないか未完了" }
+  "mediaStructureUnavailable": {
+    "message": "構造の検査が利用できないか未完了"
+  },
+  "modelPrimitives": { "message": "プリミティブ" },
+  "modelVertexEntries": { "message": "宣言された頂点エントリ" },
+  "modelDeclaredTriangles": { "message": "宣言された三角形" },
+  "modelSkins": { "message": "スキン" },
+  "modelPrimitiveModes": { "message": "プリミティブモード" },
+  "modelPrimitiveMode0": { "message": "点" },
+  "modelPrimitiveMode1": { "message": "線" },
+  "modelPrimitiveMode2": { "message": "ラインループ" },
+  "modelPrimitiveMode3": { "message": "ラインストリップ" },
+  "modelPrimitiveMode4": { "message": "三角形" },
+  "modelPrimitiveMode5": { "message": "三角形ストリップ" },
+  "modelPrimitiveMode6": { "message": "三角形ファン" },
+  "modelIndexTypes": { "message": "インデックス型" },
+  "modelLocalBounds": { "message": "宣言されたメッシュローカル境界" },
+  "modelSparseAccessors": { "message": "スパースアクセサーが含まれます。" },
+  "imageBitDepth": { "message": "ビット深度" },
+  "imageAlpha": { "message": "アルファチャンネル" },
+  "imageAnimation": { "message": "アニメーション" },
+  "imageFrameCount": { "message": "宣言されたフレーム数" },
+  "imageColorSpace": { "message": "色空間" },
+  "imagePresent": { "message": "あり" },
+  "imageAbsent": { "message": "なし" },
+  "colorLinear": { "message": "リニア" },
+  "imageDecodedEstimate": { "message": "デコード済み1フレーム (RGBA8 推定)" },
+  "textureDecodedRgb32f": { "message": "デコード済みテクスチャ (RGB32F 推定)" },
+  "textureGpuEstimate": { "message": "GPU テクスチャサイズ推定" },
+  "shaderWorkgroupSize": { "message": "宣言されたワークグループサイズ" }
 }

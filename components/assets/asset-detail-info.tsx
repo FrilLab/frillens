@@ -54,6 +54,29 @@ export function AssetDetailInfo({
     },
     { label: "detailMime", value: source?.mime },
     { label: "detailDetectedFormat", value: binaryDetails?.detected },
+    { label: "imageBitDepth", value: binaryDetails?.bitDepth },
+    {
+      label: "imageAlpha",
+      value:
+        binaryDetails?.alpha === undefined
+          ? null
+          : msg(binaryDetails.alpha ? "imagePresent" : "imageAbsent"),
+    },
+    {
+      label: "imageAnimation",
+      value:
+        binaryDetails?.animated === undefined
+          ? null
+          : msg(binaryDetails.animated ? "imagePresent" : "imageAbsent"),
+    },
+    { label: "imageFrameCount", value: binaryDetails?.frames },
+    { label: "imageColorSpace", value: binaryDetails?.srgb ? "sRGB" : null },
+    {
+      label: "imageDecodedEstimate",
+      value: binaryDetails?.rgba8Bytes
+        ? formatAssetBytes(binaryDetails.rgba8Bytes)
+        : null,
+    },
     { label: "detailContainer", value: binaryDetails?.container },
     {
       label: "mediaStructureLabel",

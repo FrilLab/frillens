@@ -1,5 +1,13 @@
-import type { MediaFormat } from "../../types/asset";
+import type {
+  MediaFormat,
+  ModelFormat,
+  TextureFormat,
+} from "../../types/asset";
+import type { ModelDetails, TextureMetadata } from "../../types/model";
+import type { ShaderLanguage, ShaderStage } from "../../types/shader";
 import type { BinaryDetails } from "../assets/binary-inspection";
+import type { DependencyResolutionRequest } from "../assets/model";
+import type { analyzeShaderMetadata } from "../shaders/analyze";
 import type { IsoStatus } from "../wasm/iso";
 
 export interface StreamInspection {
@@ -13,7 +21,20 @@ export interface ArchiveEntry {
   blob: Blob;
 }
 
+export interface ModelInspection {
+  details: ModelDetails;
+  dependencies: DependencyResolutionRequest[];
+}
+
 export type Job =
+  | { operation: "model.inspect"; blob: Blob; format: ModelFormat }
+  | { operation: "texture.inspect"; blob: Blob; format: TextureFormat }
+  | {
+      operation: "shader.inspect";
+      source: string;
+      language: ShaderLanguage;
+      stage: ShaderStage;
+    }
   | {
       operation: "archive.write";
       entries: ArchiveEntry[];
@@ -32,7 +53,13 @@ export type JobResult<T extends Job> = T extends { operation: "media.inspect" }
   ? BinaryDetails
   : T extends { operation: "media.stream" }
     ? StreamInspection
-    : true;
+    : T extends { operation: "model.inspect" }
+      ? ModelInspection
+      : T extends { operation: "texture.inspect" }
+        ? TextureMetadata
+        : T extends { operation: "shader.inspect" }
+          ? ReturnType<typeof analyzeShaderMetadata>
+          : true;
 
 export interface JobId {
   id: number;

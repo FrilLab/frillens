@@ -234,6 +234,7 @@ export function AssetExplorer() {
   async function select(asset: Asset) {
     detailInspection.current?.abort();
     detailInspection.current = new AbortController();
+    const signal = detailInspection.current.signal;
     const current = ++revision.current;
     stopDownloadWatch.current?.();
     setOriginalDownloadStatus("");
@@ -269,10 +270,10 @@ export function AssetExplorer() {
           : "";
       const details =
         asset.category === "model"
-          ? await instance.modelDetails(asset, blob)
+          ? await instance.modelDetails(asset, blob, signal)
           : null;
       const texDetails = isTextureFormat(asset.format)
-        ? await instance.textureDetails(asset, blob)
+        ? await instance.textureDetails(asset, blob, signal)
         : null;
       if (current !== revision.current) return;
       setSvgCode(code);
@@ -284,10 +285,7 @@ export function AssetExplorer() {
       }
       setDownloadName(exportName(asset, blob));
       void assetWorker
-        .run(
-          { operation: "media.inspect", blob },
-          detailInspection.current?.signal,
-        )
+        .run({ operation: "media.inspect", blob }, signal)
         .then((info) => {
           if (current === revision.current) setBinaryDetails(info);
         })

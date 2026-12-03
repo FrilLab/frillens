@@ -354,6 +354,30 @@ function analyzeWgsl(
   }
 }
 
+function workgroupDeclarations(
+  source: string,
+  language: ShaderLanguage,
+): string[] {
+  const code =
+    language === "glsl" ? source.replace(/^\s*#[^\r\n]*/gm, "") : source;
+  const pattern =
+    language === "wgsl"
+      ? /@workgroup_size\s*\(([^()]{1,96})\)/g
+      : /\blayout\s*\(([^()]{1,160})\)\s*in\s*;/g;
+  const groups = new Set<string>();
+  for (const match of code.matchAll(pattern)) {
+    const declaration = match[1];
+    if (
+      !declaration ||
+      (language === "glsl" && !/\blocal_size_[xyz]\s*=/.test(declaration))
+    )
+      continue;
+    groups.add(declaration.trim().replace(/\s+/g, " "));
+    if (groups.size >= 16) break;
+  }
+  return [...groups];
+}
+
 export function analyzeShaderMetadata(
   source: string,
   language: ShaderLanguage,
@@ -368,6 +392,7 @@ export function analyzeShaderMetadata(
   | "version"
   | "entryPoints"
   | "uniforms"
+  | "workgroups"
   | "parseWarnings"
   | "partial"
 > {
@@ -407,6 +432,7 @@ export function analyzeShaderMetadata(
     warnings.push("no_entry_point_detected");
   }
 
+  const workgroups = workgroupDeclarations(stripped, language);
   return {
     stage,
     stages,
@@ -416,6 +442,7 @@ export function analyzeShaderMetadata(
     version,
     entryPoints,
     uniforms,
+    ...(workgroups.length ? { workgroups } : {}),
     ...(warnings.length > 0 ? { parseWarnings: warnings, partial: true } : {}),
   };
 }

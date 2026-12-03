@@ -312,6 +312,12 @@ export function ShaderInspector() {
                     </p>
                   )}
 
+                  {!!entry.workgroups?.length && (
+                    <p className="text-xs text-muted">
+                      {msg("shaderWorkgroupSize")} ·{" "}
+                      {entry.workgroups.join(" · ")}
+                    </p>
+                  )}
                   {entry.uniforms.length > 0 && (
                     <div className="space-y-1">
                       <h4 className="text-xs font-medium">

@@ -1,10 +1,26 @@
+import type { ShaderStage } from "../../types/shader";
 import { inspectBinaryDetails } from "../assets/binary-inspection";
-import { streamChunks } from "../assets/binary-source";
+import { blobSource, streamChunks } from "../assets/binary-source";
 import { assertMediaStructure, isMediaFile } from "../assets/media";
-import { MAX_MEDIA_BYTES } from "../assets/resource";
+import {
+  type DependencyResolutionRequest,
+  inspectModel,
+} from "../assets/model";
+import {
+  MAX_ASSET_BYTES,
+  MAX_MEDIA_BYTES,
+  MAX_MODEL_BYTES,
+} from "../assets/resource";
 import { SvgStageError } from "../assets/svg/types";
+import { inspectTexture } from "../assets/texture";
 import { MAX_BATCH_BYTES, MAX_BATCH_FILES } from "../assets/zip";
+import {
+  analyzeShaderMetadata,
+  MAX_SHADER_BYTES,
+  validateShaderSource,
+} from "../shaders/analyze";
 import { blobChunks, inspectIso, MAX_STREAM_MEDIA_BYTES } from "../wasm/iso";
+import { loadCore } from "../wasm/loader";
 import { writeArchive } from "./archive";
 import { type ArchiveEntry, hasJobId, type Response } from "./protocol";
 
@@ -123,6 +139,30 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       });
       return;
     }
+    if ("operation" in job && job.operation === "shader.inspect") {
+      if (
+        !("source" in job) ||
+        typeof job.source !== "string" ||
+        job.source.length > MAX_SHADER_BYTES ||
+        !validateShaderSource(job.source) ||
+        !("language" in job) ||
+        (job.language !== "glsl" && job.language !== "wgsl") ||
+        !("stage" in job) ||
+        !["unknown", "vertex", "fragment", "compute", "multi"].includes(
+          String(job.stage),
+        )
+      ) {
+        send({ id, session, kind: "error", code: "invalid" });
+        return;
+      }
+      const result = analyzeShaderMetadata(
+        job.source,
+        job.language,
+        job.stage as ShaderStage,
+      );
+      send({ id, session, kind: "result", result });
+      return;
+    }
     if (
       !("blob" in job) ||
       !(job.blob instanceof Blob) ||
@@ -132,6 +172,58 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       return;
     }
     const blob = job.blob;
+    if (
+      "operation" in job &&
+      job.operation === "model.inspect" &&
+      "format" in job &&
+      (job.format === "glb" || job.format === "gltf") &&
+      blob.size <= MAX_MODEL_BYTES
+    ) {
+      if (job.format === "glb") {
+        const core = await loadCore().catch(() => null);
+        if (core) {
+          const source = blobSource(blob);
+          const layout = new core.GlbHeaders(
+            await source.read(0, 12, controller.signal),
+            blob.size,
+          );
+          try {
+            let offset = 12;
+            while (!layout.finished()) {
+              offset = layout.chunk(
+                await source.read(offset, 8, controller.signal),
+              );
+            }
+          } finally {
+            layout.free();
+          }
+        }
+      }
+      const dependencies: DependencyResolutionRequest[] = [];
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      const details = inspectModel(bytes, job.format, {
+        resolveDependency: (request) => {
+          dependencies.push(request);
+          return { status: "missing", matchedAsset: null };
+        },
+      });
+      send({ id, session, kind: "result", result: { details, dependencies } });
+      return;
+    }
+    if (
+      "operation" in job &&
+      job.operation === "texture.inspect" &&
+      "format" in job &&
+      (job.format === "ktx2" || job.format === "hdr") &&
+      blob.size <= MAX_ASSET_BYTES
+    ) {
+      const result = inspectTexture(
+        new Uint8Array(await blob.arrayBuffer()),
+        job.format,
+      );
+      send({ id, session, kind: "result", result });
+      return;
+    }
     if ("operation" in job && job.operation === "media.inspect") {
       const result = await inspectBinaryDetails(job.blob, controller.signal);
       send(

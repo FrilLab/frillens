@@ -49,7 +49,20 @@ export interface BufferReference {
   name: string;
 }
 
+export interface GeometrySummary {
+  primitives: number;
+  vertices: number | null;
+  triangles: number | null;
+  modes: number[];
+  indexTypes: string[];
+  sparse: boolean;
+  bounds: { min: number[]; max: number[] } | null;
+}
+
 export interface ModelDetails {
+  geometry: GeometrySummary;
+  skins: number;
+  bufferCount: number;
   version: string;
   generator: string | null;
   scenes: number;
@@ -91,5 +104,8 @@ export interface TextureMetadata {
   encoding: string;
   validationStatus: TextureValidationStatus;
   orientation?: string;
+  gpuBytes?: number;
+  decodedBytes?: number;
+  colorSpace?: "srgb" | "linear";
   warnings?: string[];
 }

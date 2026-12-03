@@ -11,6 +11,7 @@ import {
 } from "../runtime/budget";
 import { hostPermissionPattern } from "../runtime/resource-bridge";
 import { createOperationScope } from "../runtime/session";
+import { assetWorker } from "../workers/client";
 import { inspectExtendedBytes } from "./binary-inspection";
 import { readLocalBlob } from "./blob-reader";
 import { classifyAssetMimeType } from "./classify";
@@ -36,6 +37,7 @@ import {
   extractEmbeddedModelTextures,
   inspectModel,
   isModelFormat,
+  resolveInspectedModel,
   sniffModelFormat,
 } from "./model";
 import {
@@ -98,13 +100,21 @@ export interface InspectionSession {
   downloadOriginal: (asset: Asset) => Promise<number>;
   read: (asset: Asset, allowAuthorized?: boolean) => Promise<Blob>;
   inspectSvg: (asset: Asset) => Promise<SvgPipelineResult | null>;
-  modelDetails: (asset: Asset, blob: Blob) => Promise<ModelDetails>;
+  modelDetails: (
+    asset: Asset,
+    blob: Blob,
+    signal?: AbortSignal,
+  ) => Promise<ModelDetails>;
   modelPackage?: (asset: Asset, blob: Blob) => Promise<BuiltModelPackage>;
   extractModelTextures?: (
     asset: Asset,
     blob: Blob,
   ) => Promise<ExtractedModelTextureFile[]>;
-  textureDetails: (asset: Asset, blob: Blob) => Promise<TextureMetadata>;
+  textureDetails: (
+    asset: Asset,
+    blob: Blob,
+    signal?: AbortSignal,
+  ) => Promise<TextureMetadata>;
   budgetSnapshot?: () => BudgetSnapshot;
 }
 
@@ -1137,10 +1147,13 @@ export function createInspectionSession(
     }
   }
 
-  async function modelDetails(asset: Asset, blob: Blob): Promise<ModelDetails> {
+  async function modelDetails(
+    asset: Asset,
+    blob: Blob,
+    signal?: AbortSignal,
+  ): Promise<ModelDetails> {
     if (!isModelFormat(asset.format)) throw new Error("not a model");
     const base = [...urls].find(([, id]) => id === asset.id)?.[0];
-    const bytes = new Uint8Array(await blob.arrayBuffer());
     const resolvedTargets = new Map<string, string>();
     const resolveDep: DependencyResolver = (req) => {
       const href = resolveTargetUrl(base, req.uri);
@@ -1197,11 +1210,36 @@ export function createInspectionSession(
       }
       return { status: "missing", matchedAsset: null };
     };
-    const details = inspectModel(bytes, asset.format, {
-      resolveDependency: resolveDep,
-    });
-    modelDepUrls.set(asset.id, resolvedTargets);
-    return details;
+    const op = scope.begin();
+    const jobSignal = signal ? AbortSignal.any([signal, op.signal]) : op.signal;
+    try {
+      let details: ModelDetails;
+      if (typeof Worker === "undefined") {
+        details = inspectModel(
+          new Uint8Array(await blob.arrayBuffer()),
+          asset.format,
+          {
+            resolveDependency: resolveDep,
+          },
+        );
+      } else {
+        const result = await assetWorker.run(
+          { operation: "model.inspect", blob, format: asset.format },
+          jobSignal,
+        );
+        jobSignal.throwIfAborted();
+        details = resolveInspectedModel(
+          result.details,
+          result.dependencies,
+          resolveDep,
+        );
+      }
+      jobSignal.throwIfAborted();
+      modelDepUrls.set(asset.id, resolvedTargets);
+      return details;
+    } finally {
+      op.cancel();
+    }
   }
 
   async function modelPackage(
@@ -1283,10 +1321,23 @@ export function createInspectionSession(
   async function textureDetails(
     asset: Asset,
     blob: Blob,
+    signal?: AbortSignal,
   ): Promise<TextureMetadata> {
     if (!isTextureFormat(asset.format)) throw new Error("not a texture");
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    return inspectTexture(bytes, asset.format);
+    if (typeof Worker === "undefined")
+      return inspectTexture(
+        new Uint8Array(await blob.arrayBuffer()),
+        asset.format,
+      );
+    const op = scope.begin();
+    try {
+      return await assetWorker.run(
+        { operation: "texture.inspect", blob, format: asset.format },
+        signal ? AbortSignal.any([op.signal, signal]) : op.signal,
+      );
+    } finally {
+      op.cancel();
+    }
   }
 
   function canDownloadOriginal(asset: Asset): boolean {

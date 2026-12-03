@@ -32,6 +32,7 @@ export interface ShaderEntry {
   lines: number;
   version: string | null;
   entryPoints: string[];
+  workgroups?: string[];
   uniforms: ShaderUniform[];
   parseWarnings?: string[];
   partial?: boolean;

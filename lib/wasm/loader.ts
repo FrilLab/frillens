@@ -1,6 +1,15 @@
 interface CoreBindings {
   default: () => Promise<unknown>;
   abi_version: () => number;
+  raster_header: (bytes: Uint8Array) => Uint32Array;
+  GlbHeaders: new (
+    prefix: Uint8Array,
+    total: number,
+  ) => {
+    chunk: (header: Uint8Array) => number;
+    finished: () => boolean;
+    free: () => void;
+  };
   ZipArchive: new () => {
     begin: (name: string, size: number, deflate: boolean) => Uint8Array;
     append: (chunk: Uint8Array) => Uint8Array;

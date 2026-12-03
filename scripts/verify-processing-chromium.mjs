@@ -1,11 +1,36 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { createReadStream, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, createReadStream, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 
-const extension = resolve(".output/chrome-mv3");
+const packaged = resolve(".output/chrome-mv3");
+const baseline = process.argv.includes("--benchmark");
+const temporary = baseline ? mkdtempSync(resolve(tmpdir(), "frillens-processing-")) : null;
+const extension = temporary ?? packaged;
+if (temporary) {
+  cpSync(packaged, temporary, { recursive: true });
+  const local = createRequire(import.meta.url);
+  const { build } = await import(pathToFileURL(createRequire(local.resolve("wxt")).resolve("vite")).href);
+  const entry = resolve(".output/processing-baseline.ts");
+  const exports = [
+    ["validateMediaBytes", "media"],
+    ["createAssetZip", "zip"],
+    ["inspectModel", "model"],
+    ["inspectTexture", "texture"],
+    ["parseRasterDimensions", "dimensions"],
+  ];
+  writeFileSync(entry, exports.map(([name, module]) =>
+    `export { ${name} } from ${JSON.stringify(resolve(`lib/assets/${module}.ts`))};`).join("\n"));
+  await build({
+    configFile: false, publicDir: false,
+    build: { outDir: resolve(temporary, "bench"), lib: { entry, formats: ["es"], fileName: "baseline" } },
+  });
+}
 const fixtures = resolve(".output/processing-fixtures");
 mkdirSync(fixtures, { recursive: true });
 const media = new Map();
@@ -46,7 +71,7 @@ try {
   const origin = `chrome-extension://${new URL(service.url()).host}`;
   const page = context.pages()[0] ?? await context.newPage();
   await page.goto(`${origin}/popup.html`);
-  const results = await page.evaluate(async ({ url, workerName }) => {
+  const results = await page.evaluate(async ({ url, workerName, baseline }) => {
     const worker = new Worker(`/assets/${workerName}`, { type: "module" });
     const job = (id, payload, transfer = []) => new Promise((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error("Worker timed out")), 20_000);
@@ -89,6 +114,34 @@ try {
       const repeated = await job(2, { operation: "media.validate", format: "mp4", blob });
       const warmWorkerMs = performance.now() - warm;
       const details = await job(3, { operation: "media.inspect", blob });
+      const png = new Blob([Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg=="), (char) => char.charCodeAt(0))], { type: "image/png" });
+      const raster = await job(30, { operation: "media.inspect", blob: png });
+      const hdr = new Blob(["#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 1\n", new Uint8Array([32, 64, 128, 128])], { type: "image/vnd.radiance" });
+      const texture = await job(31, { operation: "texture.inspect", format: "hdr", blob: hdr });
+      const json = JSON.stringify({
+        asset: { version: "2.0" },
+        accessors: [{ type: "VEC3", componentType: 5126, count: 3 }],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+        buffers: [{ byteLength: 12 * 1024 * 1024 }],
+      });
+      const padded = new TextEncoder().encode(json.padEnd(Math.ceil(json.length / 4) * 4));
+      const bin = new Uint8Array(12 * 1024 * 1024);
+      const prefix = new Uint8Array(20);
+      const header = new DataView(prefix.buffer);
+      header.setUint32(0, 0x46546c67, true);
+      header.setUint32(4, 2, true);
+      header.setUint32(8, prefix.length + padded.length + 8 + bin.length, true);
+      header.setUint32(12, padded.length, true);
+      header.setUint32(16, 0x4e4f534a, true);
+      const binHeader = new Uint8Array(8);
+      new DataView(binHeader.buffer).setUint32(0, bin.length, true);
+      binHeader.set([66, 73, 78, 0], 4);
+      const glb = new Blob([prefix, padded, binHeader, bin], { type: "model/gltf-binary" });
+      const modelStart = performance.now();
+      const model = await job(32, { operation: "model.inspect", format: "glb", blob: glb });
+      const modelMs = performance.now() - modelStart;
+      const shader = await job(33, { operation: "shader.inspect", language: "wgsl", stage: "unknown",
+        source: "@compute @workgroup_size(8, 4) fn main() {}" });
       const archiveStarted = performance.now();
       let archiveBytes = 0;
       const archive = new WritableStream({ write(chunk) { archiveBytes += chunk.byteLength; } });
@@ -115,11 +168,49 @@ try {
       const response = await fetch(new URL("/50.mp4", url));
       const stream = bounded(response.body);
       const incorrectLength = await job(20, { operation: "media.stream", stream, format: "mp4", size: 50 }, [stream]);
-      return { streams, incorrectLength, archiveResult, archiveMs, archiveBytes, smallZip, sampleZip, abi: wasm.abi_version(), bytes: blob.size, playback, validated, repeated, details, wasmInitMs, coldWorkerMs, warmWorkerMs };
+      let timings;
+      if (baseline) {
+        const original = await import("/bench/baseline.js");
+        const longTasks = [];
+        const observer = new PerformanceObserver((list) => longTasks.push(...list.getEntries()));
+        observer.observe({ type: "longtask" });
+        async function measure(run) {
+          const start = performance.now();
+          const value = await run();
+          const end = performance.now();
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          const tasks = longTasks.filter((task) => task.startTime > start - 2 && task.startTime < end);
+          return { ms: end - start, longTasks: tasks.map((task) => task.duration), ...(value ? { value } : {}) };
+        }
+        const originalMedia = await measure(async () => {
+          original.validateMediaBytes(new Uint8Array(await blob.arrayBuffer()), "mp4");
+        });
+        const originalArchive = await measure(async () => original.createAssetZip([
+          { name: "fixture.mp4", bytes: new Uint8Array(await blob.arrayBuffer()) },
+          { name: "fixture.css", bytes: new Uint8Array(await css.arrayBuffer()) },
+        ]).size);
+        const queuedMedia = await measure(() => job(40, { operation: "media.validate", format: "mp4", blob }));
+        const originalModel = await measure(async () => {
+          original.inspectModel(new Uint8Array(await glb.arrayBuffer()), "glb");
+        });
+        const originalTexture = await measure(async () => {
+          original.inspectTexture(new Uint8Array(await hdr.arrayBuffer()), "hdr");
+        });
+        const originalHeaders = await measure(async () => {
+          const bytes = new Uint8Array(await png.arrayBuffer());
+          for (let i = 0; i < 20; i++) original.parseRasterDimensions(bytes, "png");
+        });
+        const workerHeaders = await measure(async () => {
+          for (let i = 0; i < 20; i++) await job(100 + i, { operation: "media.inspect", blob: png });
+        });
+        observer.disconnect();
+        timings = { originalMedia, originalArchive, queuedMedia, originalModel, originalTexture, originalHeaders, workerHeaders };
+      }
+      return { raster, texture, model, modelMs, shader, timings, streams, incorrectLength, archiveResult, archiveMs, archiveBytes, smallZip, sampleZip, abi: wasm.abi_version(), bytes: blob.size, playback, validated, repeated, details, wasmInitMs, coldWorkerMs, warmWorkerMs };
     } finally {
       worker.terminate();
     }
-  }, { url: `http://127.0.0.1:${server.address().port}/24.mp4`, workerName });
+  }, { url: `http://127.0.0.1:${server.address().port}/24.mp4`, workerName, baseline });
   assert.equal(results.abi, 1);
   assert.equal(results.playback.width, 640);
   assert.ok(results.playback.duration > 0);
@@ -132,6 +223,11 @@ try {
   assert.ok(results.streams[0].length < 32 * 1024 * 1024);
   assert.ok(results.streams[1].length > 32 * 1024 * 1024);
   assert.equal(results.incorrectLength.result.status, "incomplete");
+  assert.equal(results.raster.result.bitDepth, 8);
+  assert.equal(results.raster.result.alpha, true);
+  assert.equal(results.texture.result.decodedBytes, 12);
+  assert.equal(results.model.result.details.geometry.triangles, 1);
+  assert.deepEqual(results.shader.result.workgroups, ["8, 4"]);
   assert.equal(results.archiveResult.result, true);
   assert.equal(results.smallZip.result, true);
   assert.ok(results.archiveBytes < results.bytes + 1024);
@@ -145,4 +241,5 @@ try {
 } finally {
   await context?.close();
   server.close();
+  if (temporary) rmSync(temporary, { recursive: true, force: true });
 }

@@ -94,3 +94,38 @@ impl ZipArchive {
             .map_err(archive_error)
     }
 }
+
+#[wasm_bindgen]
+pub struct GlbHeaders(frillens_binary::GlbLayout);
+
+#[wasm_bindgen]
+impl GlbHeaders {
+    #[wasm_bindgen(constructor)]
+    pub fn new(prefix: &[u8], total: u32) -> Result<Self, JsValue> {
+        frillens_binary::GlbLayout::new(prefix, total)
+            .map(Self)
+            .map_err(|_| JsValue::from_str("invalid GLB header"))
+    }
+
+    pub fn chunk(&mut self, header: &[u8]) -> Result<u32, JsValue> {
+        self.0
+            .chunk(header)
+            .map_err(|_| JsValue::from_str("invalid GLB chunk"))
+    }
+
+    pub fn finished(&self) -> bool {
+        self.0.finished()
+    }
+}
+
+#[wasm_bindgen]
+pub fn raster_header(bytes: &[u8]) -> Vec<u32> {
+    frillens_binary::raster_header(bytes).map_or_else(Vec::new, |header| {
+        vec![
+            header.bit_depth.into(),
+            header.alpha.map_or(2, u32::from),
+            header.frames,
+            u32::from(header.srgb),
+        ]
+    })
+}
