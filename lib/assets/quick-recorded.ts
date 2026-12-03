@@ -109,7 +109,9 @@ export async function provideRecordedResource(request: ResourceRequest) {
     } else if (encoding !== "base64") {
       return null;
     }
-    if (encoded.length > (request.media ? MAX_MEDIA_BODY_CHARS : MAX_BODY_CHARS))
+    if (
+      encoded.length > (request.media ? MAX_MEDIA_BODY_CHARS : MAX_BODY_CHARS)
+    )
       return null;
     const mime = match?.mime ?? "";
     return { body: encoded, mime };

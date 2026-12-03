@@ -346,7 +346,9 @@ describe("asset acquisition and independent export", () => {
   });
 
   it("validates a complete MP4 larger than the image limit", () => {
-    const source = readFileSync(new URL("../scripts/fixtures/fixture.mp4", import.meta.url));
+    const source = readFileSync(
+      new URL("../scripts/fixtures/fixture.mp4", import.meta.url),
+    );
     const bytes = new Uint8Array(source.length + MAX_ASSET_BYTES);
     bytes.set(source);
     const box = new DataView(bytes.buffer, source.length);

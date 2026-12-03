@@ -94,10 +94,17 @@ describe("recorded resource bridge boundary", () => {
 
   it("uses the larger bridge cap only for explicit media reads", () => {
     const body = "a".repeat(MAX_BODY_CHARS + 4);
-    expect(parseResourceBody({ mime: "video/mp4", body }, true)?.body).toBe(body);
+    expect(parseResourceBody({ mime: "video/mp4", body }, true)?.body).toBe(
+      body,
+    );
     expect(parseResourceBody({ mime: "video/mp4", body })).toBeNull();
     expect(parseResourceBody({ mime: "image/png", body }, true)).toBeNull();
-    expect(parseResourceBody({ mime: "video/mp4", body: "a".repeat(MAX_MEDIA_BODY_CHARS + 1) }, true)).toBeNull();
+    expect(
+      parseResourceBody(
+        { mime: "video/mp4", body: "a".repeat(MAX_MEDIA_BODY_CHARS + 1) },
+        true,
+      ),
+    ).toBeNull();
   });
 
   it("requests the exact host scheme, not all sites or subdomains", () => {

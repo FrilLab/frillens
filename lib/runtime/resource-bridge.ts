@@ -1,5 +1,9 @@
 import { classifyAssetMimeType } from "../assets/classify";
-import { MAX_ASSET_BYTES, MAX_ASSETS, MAX_MEDIA_BYTES } from "../assets/resource";
+import {
+  MAX_ASSET_BYTES,
+  MAX_ASSETS,
+  MAX_MEDIA_BYTES,
+} from "../assets/resource";
 
 export const BRIDGE_PORT = "frillens-recorded-resources";
 export const BRIDGE_MESSAGE = "frillens-recorded-request";
@@ -115,7 +119,10 @@ export function parseResourceMetadataList(
   return [...records.values()];
 }
 
-export function parseResourceBody(value: unknown, media = false): ResourceBody | null {
+export function parseResourceBody(
+  value: unknown,
+  media = false,
+): ResourceBody | null {
   if (typeof value !== "object" || value === null) return null;
   const data = value as Record<string, unknown>;
   if (
