@@ -146,9 +146,7 @@ export function createQuickDetectionController() {
         return Number.isSafeInteger(id) && id >= 0 ? [id] : [];
       });
       await Promise.all(
-        tabIds.map((tabId) =>
-          queue(tabId, () => reconcile(tabId, "status")),
-        ),
+        tabIds.map((tabId) => queue(tabId, () => reconcile(tabId, "status"))),
       );
     },
   };

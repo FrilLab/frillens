@@ -697,9 +697,7 @@ export function QuickAssetExplorer({
       )}
 
       {tabAccess === "unsupported" && !controlBusy && (
-        <p className="py-4 text-xs text-muted">
-          {msg("popupUnsupportedPage")}
-        </p>
+        <p className="py-4 text-xs text-muted">{msg("popupUnsupportedPage")}</p>
       )}
       {tabAccess === "permission" && !enabled && (
         <p className="py-4 text-xs text-muted">{msg("sidePanelTabAccess")}</p>
