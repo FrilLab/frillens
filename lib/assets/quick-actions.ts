@@ -53,7 +53,9 @@ export function allowQuickNativeFallback(
     !(
       error instanceof SvgStageError &&
       (diagnosticTrust(error.diagnostic) === "unsafe" ||
-        ["invalid_svg", "export_restricted"].includes(error.diagnostic.status) ||
+        ["invalid_svg", "export_restricted"].includes(
+          error.diagnostic.status,
+        ) ||
         (error.diagnostic.status === "size_limit_exceeded" &&
           !isMediaCategory(asset.category)))
     )

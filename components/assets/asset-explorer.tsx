@@ -305,7 +305,16 @@ export function AssetExplorer() {
   async function downloadOriginal() {
     const instance = session.current;
     if (!selected || !instance || originalDownloadBusy) return;
-    if (!window.confirm(message(isMediaCategory(selected.category) ? "trustMediaNativeConfirm" : "trustNativeConfirm"))) return;
+    if (
+      !window.confirm(
+        message(
+          isMediaCategory(selected.category)
+            ? "trustMediaNativeConfirm"
+            : "trustNativeConfirm",
+        ),
+      )
+    )
+      return;
     const current = revision.current;
     setOriginalDownloadBusy(true);
     setOriginalDownloadStatus("");

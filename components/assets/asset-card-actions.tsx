@@ -104,9 +104,18 @@ export function AssetCardActions({
         ) {
           throw error;
         }
-        if (!window.confirm(msg(media ? "trustMediaNativeConfirm" : "trustNativeConfirm"))) return;
+        if (
+          !window.confirm(
+            msg(media ? "trustMediaNativeConfirm" : "trustNativeConfirm"),
+          )
+        )
+          return;
         const id = await downloadOriginal(asset);
-        await waitForDownloadCompletion(id, signal, media ? 30 * 60_000 : undefined);
+        await waitForDownloadCompletion(
+          id,
+          signal,
+          media ? 30 * 60_000 : undefined,
+        );
         if (!signal.aborted) onDownloaded(asset.id);
         return;
       }

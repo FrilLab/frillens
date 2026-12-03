@@ -286,10 +286,21 @@ describe("asset acquisition and independent export", () => {
     };
     const url = "https://example.test/clip.mp4";
     expect(canDownloadUnverifiedMedia(video, url)).toBe(true);
-    expect(canDownloadUnverifiedMedia({ ...video, mediaStatus: "protected" }, url)).toBe(false);
-    expect(canDownloadUnverifiedMedia({ ...video, status: "export_restricted" }, url)).toBe(false);
-    expect(canDownloadUnverifiedMedia(video, "https://example.test/clip.m3u8")).toBe(false);
-    expect(canDownloadUnverifiedMedia(video, "blob:https://example.test/id")).toBe(false);
+    expect(
+      canDownloadUnverifiedMedia({ ...video, mediaStatus: "protected" }, url),
+    ).toBe(false);
+    expect(
+      canDownloadUnverifiedMedia(
+        { ...video, status: "export_restricted" },
+        url,
+      ),
+    ).toBe(false);
+    expect(
+      canDownloadUnverifiedMedia(video, "https://example.test/clip.m3u8"),
+    ).toBe(false);
+    expect(
+      canDownloadUnverifiedMedia(video, "blob:https://example.test/id"),
+    ).toBe(false);
   });
 
   it("detects audio separately and preserves bounded PCM WAV bytes", async () => {

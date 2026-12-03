@@ -8,7 +8,11 @@ import {
 } from "./content";
 import { decodeDataImage, imageFormat } from "./local";
 import { isMediaFile, validateMediaBytes } from "./media";
-import { isAmbiguousImageMime, MAX_ASSET_BYTES, MAX_MEDIA_BYTES } from "./resource";
+import {
+  isAmbiguousImageMime,
+  MAX_ASSET_BYTES,
+  MAX_MEDIA_BYTES,
+} from "./resource";
 import { type SvgPipelineResult, SvgStageError } from "./svg/types";
 
 // Bundled as a self-contained injected function. In Quick Mode it runs in the

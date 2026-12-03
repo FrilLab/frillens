@@ -564,7 +564,16 @@ export function QuickAssetExplorer({
   async function downloadOriginal() {
     const instance = session.current;
     if (!selected || !instance || !enabled || downloadBusy) return;
-    if (!window.confirm(msg(isMediaCategory(selected.category) ? "trustMediaNativeConfirm" : "trustNativeConfirm"))) return;
+    if (
+      !window.confirm(
+        msg(
+          isMediaCategory(selected.category)
+            ? "trustMediaNativeConfirm"
+            : "trustNativeConfirm",
+        ),
+      )
+    )
+      return;
     const current = revision.current;
     setDownloadBusy(true);
     setDownloadStatus("");

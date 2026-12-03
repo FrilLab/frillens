@@ -166,7 +166,11 @@ export function BatchDownload({
         downloadOriginal: downloadOriginal
           ? async (asset) => {
               const id = await downloadOriginal(asset);
-              await waitForDownloadCompletion(id, signal, isMediaCategory(asset.category) ? 30 * 60_000 : undefined);
+              await waitForDownloadCompletion(
+                id,
+                signal,
+                isMediaCategory(asset.category) ? 30 * 60_000 : undefined,
+              );
               return id;
             }
           : undefined,

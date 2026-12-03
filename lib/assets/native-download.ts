@@ -2,13 +2,18 @@ import type { Asset } from "../../types/asset";
 import { httpUrl } from "../runtime/resource-bridge";
 import { assetTrust } from "./asset-trust";
 import { isMediaCategory, isMediaFile } from "./media";
-import { assetFilename, maxBytesForFormat, sanitizeLeafFilename } from "./resource";
+import {
+  assetFilename,
+  maxBytesForFormat,
+  sanitizeLeafFilename,
+} from "./resource";
 import { SvgStageError } from "./svg/types";
 
 export function canPreviewNative(asset: Asset): boolean {
   const { width, height } = asset.dimensions ?? { width: 0, height: 0 };
   return (
-    (asset.status !== "size_limit_exceeded" || isMediaCategory(asset.category)) &&
+    (asset.status !== "size_limit_exceeded" ||
+      isMediaCategory(asset.category)) &&
     (asset.size === null ||
       isMediaCategory(asset.category) ||
       asset.size <= maxBytesForFormat(asset.format)) &&
@@ -45,12 +50,16 @@ export function canDownloadUnverifiedMedia(
   if (asset.mediaStatus || assetTrust(asset) === "unsafe") return false;
   if (
     asset.status &&
-    !["ready", "loading", "source_unavailable", "size_limit_exceeded"].includes(asset.status)
+    !["ready", "loading", "source_unavailable", "size_limit_exceeded"].includes(
+      asset.status,
+    )
   )
     return false;
   const reason = asset.diagnostic?.reason ?? "";
   if (
-    /^(?:http_status_|redirect_requires|permission_revoked|origin_not_allowed|document_changed)/.test(reason)
+    /^(?:http_status_|redirect_requires|permission_revoked|origin_not_allowed|document_changed)/.test(
+      reason,
+    )
   )
     return false;
   const ext = url.pathname.split(".").pop()?.toLowerCase();
@@ -71,7 +80,8 @@ export async function requestImageDownload(
   if (!url) throw new Error("unavailable");
   const filename = sanitizeLeafFilename(url.pathname.split("/").pop() ?? "");
   const media = asset && isMediaCategory(asset.category);
-  if (media && !canDownloadUnverifiedMedia(asset, url.href)) throw new Error("unavailable");
+  if (media && !canDownloadUnverifiedMedia(asset, url.href))
+    throw new Error("unavailable");
   try {
     return await chrome.downloads.download({
       url: url.href,
