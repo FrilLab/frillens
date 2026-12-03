@@ -57,7 +57,10 @@ function boundedText(value: unknown): string | undefined {
 }
 
 /** User-opened detail only. No new URL fetch, cover art or external parser code. */
-export async function inspectBinaryDetails(blob: Blob): Promise<BinaryDetails> {
+export async function inspectBinaryDetails(
+  blob: Blob,
+  signal?: AbortSignal,
+): Promise<BinaryDetails> {
   if (
     !blob.size ||
     blob.size > MAX_MEDIA_BYTES ||
@@ -71,7 +74,10 @@ export async function inspectBinaryDetails(blob: Blob): Promise<BinaryDetails> {
     return {};
   const details: BinaryDetails = {};
   try {
-    const detected = await detect(new Uint8Array(await blob.arrayBuffer()));
+    signal?.throwIfAborted();
+    const detected = await detect(
+      new Uint8Array(await blob.slice(0, 256 * 1024).arrayBuffer()),
+    );
     const name = boundedText(detected?.ext);
     if (name) details.detected = name.toUpperCase();
   } catch {
@@ -92,8 +98,12 @@ export async function inspectBinaryDetails(blob: Blob): Promise<BinaryDetails> {
     });
     try {
       let readBytes = 0;
+      let reads = 0;
       const result = await info.analyzeData(blob.size, async (size, offset) => {
+        signal?.throwIfAborted();
         if (
+          ++reads > 512 ||
+          size > 1024 * 1024 ||
           !Number.isSafeInteger(size) ||
           !Number.isSafeInteger(offset) ||
           size < 0 ||

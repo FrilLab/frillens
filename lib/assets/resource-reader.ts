@@ -10,6 +10,7 @@ import {
 import { extendedFormat } from "./extended-formats";
 import { decodeDataImage, imageFormat } from "./local";
 import { isMediaFile, validateMediaBytes } from "./media";
+import { validatedMediaBlob } from "./media-processing";
 import {
   isAmbiguousImageMime,
   MAX_ASSET_BYTES,
@@ -118,6 +119,7 @@ export async function readObservedResource(
       // for identity responses, and a missing header supplies no size evidence.
       const encoding = response.headers.get("content-encoding");
       if (
+        !external &&
         response.headers.has("content-length") &&
         (!encoding || encoding.toLowerCase() === "identity") &&
         Number.isSafeInteger(length) &&
@@ -435,10 +437,27 @@ export async function processObservedResult(
   data: Parameters<typeof processFetchedResult>[0],
   format: AssetFormat,
   kind: "image" | "media" = "image",
+  signal?: AbortSignal,
 ): Promise<ReturnType<typeof processFetchedResult>> {
   const extended = extendedFormat(format);
-  if (!extended || typeof data.body !== "string" || data.reason)
+  if (typeof data.body !== "string" || data.reason)
     return processFetchedResult(data, kind);
+  if (!extended) {
+    if (kind === "media") {
+      const declared = classifyAssetMimeType(
+        typeof data.mime === "string" ? data.mime : "",
+      )?.format;
+      if (declared && isMediaFile(declared))
+        return {
+          blob: await validatedMediaBlob(
+            decodeBase64Body(data.body, MAX_MEDIA_BYTES),
+            declared,
+            signal,
+          ),
+        };
+    }
+    return processFetchedResult(data, kind);
+  }
   const mime = typeof data.mime === "string" ? data.mime : "";
   const declared = classifyAssetMimeType(mime);
   if (

@@ -1,0 +1,37 @@
+import type { MediaFormat } from "../../types/asset";
+import type { BinaryDetails } from "../assets/binary-inspection";
+
+export type Job =
+  | { operation: "media.inspect"; blob: Blob }
+  | { operation: "media.validate"; blob: Blob; format: MediaFormat };
+
+export type JobResult<T extends Job> = T extends { operation: "media.inspect" }
+  ? BinaryDetails
+  : true;
+
+export interface JobId {
+  id: number;
+  session: number;
+}
+
+export type Request = JobId & ({ kind: "run"; job: Job } | { kind: "cancel" });
+export type Response = JobId &
+  (
+    | { kind: "progress"; completed: number; total: number }
+    | { kind: "result"; result: JobResult<Job> }
+    | { kind: "error"; code: "invalid" | "limit" | "unavailable" }
+    | { kind: "cancelled" }
+  );
+
+export function hasJobId(
+  value: unknown,
+): value is JobId & Record<string, unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "id" in value &&
+    Number.isSafeInteger(value.id) &&
+    "session" in value &&
+    Number.isSafeInteger(value.session)
+  );
+}

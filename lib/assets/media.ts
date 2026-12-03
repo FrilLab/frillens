@@ -23,7 +23,7 @@ export function isMediaCategory(category: AssetCategory): boolean {
   return category === "video" || category === "audio";
 }
 
-const MEDIA_MIME: Record<MediaFormat, string> = {
+export const MEDIA_MIME: Record<MediaFormat, string> = {
   mp3: "audio/mpeg",
   wav: "audio/wav",
   m4a: "audio/mp4",
@@ -282,10 +282,10 @@ function ordinaryFlac(bytes: Uint8Array): boolean {
   return false;
 }
 
-export function validateMediaBytes(
-  bytes: Uint8Array<ArrayBuffer>,
+export function assertMediaStructure(
+  bytes: Uint8Array,
   format: MediaFormat,
-): Blob {
+): void {
   if (bytes.length > MAX_MEDIA_BYTES) {
     throw new SvgStageError(
       "oversize",
@@ -314,6 +314,13 @@ export function validateMediaBytes(
       "unsupported_or_incomplete_media_container",
     );
   }
+}
+
+export function validateMediaBytes(
+  bytes: Uint8Array<ArrayBuffer>,
+  format: MediaFormat,
+): Blob {
+  assertMediaStructure(bytes, format);
   return new Blob([bytes], { type: MEDIA_MIME[format] });
 }
 

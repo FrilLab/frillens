@@ -3,9 +3,9 @@ import { classifyAssetMimeType } from "./classify";
 import { isWithinRasterBounds, parseRasterDimensions } from "./dimensions";
 import { extendedFormat } from "./extended-formats";
 import { imageFormat } from "./local";
-import { assertPlayableMedia, isMediaFile, validateMediaBytes } from "./media";
+import { assertPlayableMedia, isMediaFile } from "./media";
+import { validateMediaBlob } from "./media-processing";
 import { inspectModel, modelFormat } from "./model";
-import { MAX_MEDIA_BYTES } from "./resource";
 import { matchesRasterSignature } from "./signatures";
 import { resolveSvgExportArtifact } from "./svg/export";
 import { prepareSvgPipelineFromSource } from "./svg/preview";
@@ -44,14 +44,7 @@ export function exportName(asset: Asset, blob: Blob): string {
 export async function assertExportable(blob: Blob): Promise<void> {
   const type = classifyAssetMimeType(blob.type)?.format ?? "unknown";
   if (isMediaFile(type)) {
-    if (blob.size > MAX_MEDIA_BYTES)
-      throw new SvgStageError(
-        "oversize",
-        "decoding",
-        "size_limit_exceeded",
-        "media_bytes_exceeded",
-      );
-    validateMediaBytes(new Uint8Array(await blob.arrayBuffer()), type);
+    await validateMediaBlob(blob, type);
     await assertPlayableMedia(blob);
     return;
   }

@@ -3,7 +3,7 @@ import { defineConfig } from "wxt";
 
 export default defineConfig({
   modules: ["@wxt-dev/module-react"],
-  vite: () => ({ plugins: [tailwindcss()] }),
+  vite: () => ({ plugins: [tailwindcss()], worker: { format: "es" } }),
   manifest: {
     name: "__MSG_extensionName__",
     description: "__MSG_extensionDescription__",

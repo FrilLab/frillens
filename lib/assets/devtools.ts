@@ -26,7 +26,8 @@ import { DOM_SCAN, MAX_INLINE_TOTAL, parseDomSnapshot } from "./dom";
 import { exportName } from "./export";
 import { extendedFormat } from "./extended-formats";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
-import { isMediaCategory, isMediaFile, validateMediaBytes } from "./media";
+import { isMediaCategory, isMediaFile } from "./media";
+import { validatedMediaBlob } from "./media-processing";
 import { type AssetSourceDetails, assetSourceDetails } from "./metadata";
 import {
   createModelBlob,
@@ -984,10 +985,12 @@ export function createInspectionSession(
         return blob;
       }
       if (isMediaFile(asset.format)) {
-        const blob = validateMediaBytes(
+        const blob = await validatedMediaBlob(
           decodeAssetBytes(content, encoding, "png", MAX_MEDIA_BYTES),
           asset.format,
+          op.signal,
         );
+        if (!isCurrent()) throw responseUnavailable("inspection_changed");
         commitBlobToBudget(asset.id, blob);
         updateAssetAfterRead(asset, blob);
         return blob;

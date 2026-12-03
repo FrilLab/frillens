@@ -9,10 +9,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { orderBatchAssets } from "../../lib/assets/batch";
-import {
-  type BinaryDetails,
-  inspectBinaryDetails,
-} from "../../lib/assets/binary-inspection";
+import type { BinaryDetails } from "../../lib/assets/binary-inspection";
 import {
   createInspectionSession,
   type InspectionSession,
@@ -33,6 +30,7 @@ import { SVG_BUDGETS } from "../../lib/assets/svg/types";
 import { isTextureFormat } from "../../lib/assets/texture";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
 import { createTrackedTimers } from "../../lib/runtime/session";
+import { assetWorker } from "../../lib/workers/client";
 import type { Asset, AssetCategory } from "../../types/asset";
 import type {
   ModelDetails as Details,
@@ -119,6 +117,8 @@ export function AssetExplorer() {
   const [originalDownloadBusy, setOriginalDownloadBusy] = useState(false);
   const [originalDownloadStatus, setOriginalDownloadStatus] = useState("");
   const revision = useRef(0);
+  const detailInspection = useRef<AbortController | null>(null);
+  useEffect(() => () => detailInspection.current?.abort(), []);
   const timersRef = useRef(createTrackedTimers());
   const urlsRef = useRef(new ObjectUrlRegistry());
 
@@ -132,6 +132,7 @@ export function AssetExplorer() {
         timers.clear(reloadTimer.current);
         reloadTimer.current = null;
         setReloadBusy(false);
+        detailInspection.current?.abort();
         revision.current += 1;
         stopDownloadWatch.current?.();
         setOriginalDownloadStatus("");
@@ -185,6 +186,7 @@ export function AssetExplorer() {
   );
 
   function resetSelection(clearBatch = true) {
+    detailInspection.current?.abort();
     revision.current += 1;
     stopDownloadWatch.current?.();
     setOriginalDownloadStatus("");
@@ -230,6 +232,8 @@ export function AssetExplorer() {
   }
 
   async function select(asset: Asset) {
+    detailInspection.current?.abort();
+    detailInspection.current = new AbortController();
     const current = ++revision.current;
     stopDownloadWatch.current?.();
     setOriginalDownloadStatus("");
@@ -279,7 +283,11 @@ export function AssetExplorer() {
         setDimensions(`${texDetails.width} × ${texDetails.height}`);
       }
       setDownloadName(exportName(asset, blob));
-      void inspectBinaryDetails(blob)
+      void assetWorker
+        .run(
+          { operation: "media.inspect", blob },
+          detailInspection.current?.signal,
+        )
         .then((info) => {
           if (current === revision.current) setBinaryDetails(info);
         })

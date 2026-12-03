@@ -10,10 +10,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { orderBatchAssets } from "../../lib/assets/batch";
-import {
-  type BinaryDetails,
-  inspectBinaryDetails,
-} from "../../lib/assets/binary-inspection";
+import type { BinaryDetails } from "../../lib/assets/binary-inspection";
 import {
   exportName,
   prepareAssetExport,
@@ -53,6 +50,7 @@ import {
   openQuickSidePanel,
   reloadCurrentTab,
 } from "../../lib/runtime/tab-controls";
+import { assetWorker } from "../../lib/workers/client";
 import type { Asset, AssetCategory } from "../../types/asset";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -143,6 +141,8 @@ export function QuickAssetExplorer({
   const previewUrl = useRef<string | null>(null);
   const stopDownloadWatch = useRef<(() => void) | null>(null);
   const revision = useRef(0);
+  const detailInspection = useRef<AbortController | null>(null);
+  useEffect(() => () => detailInspection.current?.abort(), []);
   const scanRevision = useRef(0);
   const controlRevision = useRef(0);
   const tabIdRef = useRef<number | null>(null);
@@ -153,6 +153,7 @@ export function QuickAssetExplorer({
   const urlsRef = useRef(new ObjectUrlRegistry());
 
   function resetPreview() {
+    detailInspection.current?.abort();
     revision.current += 1;
     stopDownloadWatch.current?.();
     urlsRef.current.revoke(previewUrl.current);
@@ -182,6 +183,7 @@ export function QuickAssetExplorer({
       setState(next);
       if (!next.scanned) {
         quickActionLock.current?.abort();
+        detailInspection.current?.abort();
         revision.current += 1;
         stopDownloadWatch.current?.();
         urls.clear();
@@ -479,6 +481,8 @@ export function QuickAssetExplorer({
   }
 
   async function selectAsset(asset: Asset) {
+    detailInspection.current?.abort();
+    detailInspection.current = new AbortController();
     const current = ++revision.current;
     stopDownloadWatch.current?.();
     urlsRef.current.revoke(previewUrl.current);
@@ -514,7 +518,11 @@ export function QuickAssetExplorer({
       setSvgCode(code);
       setExportRestricted(Boolean(svgInfo && !svgInfo.exportDecision.allowed));
       setDownloadName(exportName(asset, blob));
-      void inspectBinaryDetails(blob)
+      void assetWorker
+        .run(
+          { operation: "media.inspect", blob },
+          detailInspection.current?.signal,
+        )
         .then((info) => {
           if (current === revision.current) setBinaryDetails(info);
         })

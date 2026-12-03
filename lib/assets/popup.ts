@@ -604,6 +604,7 @@ export function createPopupSession(
                 res[0]?.result ?? {},
                 item.format,
                 "media",
+                op.signal,
               );
             }
             if (!url) throw new Error("unavailable");
@@ -621,7 +622,12 @@ export function createPopupSession(
               if (!op.isCurrent()) throw new Error("unavailable");
               const body = parseResourceBody(response, true);
               if (body)
-                return processObservedResult(body, item.format, "media");
+                return processObservedResult(
+                  body,
+                  item.format,
+                  "media",
+                  op.signal,
+                );
             }
             const res = await executeScriptWithTimeout(
               chrome.scripting.executeScript({
@@ -640,6 +646,7 @@ export function createPopupSession(
                 data ?? {},
                 item.format,
                 "media",
+                op.signal,
               );
               outcome = "available";
               return result;
