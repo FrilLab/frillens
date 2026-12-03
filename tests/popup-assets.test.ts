@@ -203,7 +203,7 @@ describe("Quick Mode popup session", () => {
     const session = createPopupSession((next) => {
       current = next;
     });
-    await session.inspect();
+    await session.inspect(true);
     const asset = current?.assets[0];
     if (!asset) throw new Error("missing asset");
 
