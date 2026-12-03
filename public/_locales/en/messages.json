@@ -928,5 +928,40 @@
   },
   "detailChannels": {
     "message": "Channels"
-  }
+  },
+  "mediaStructureProcessing": { "message": "Inspecting container" },
+  "mediaStructureLabel": { "message": "Container structure" },
+  "mediaStructureComplete": {
+    "message": "Supported structure checked through end of file"
+  },
+  "mediaStructureUnavailable": {
+    "message": "Structure check unavailable or incomplete"
+  },
+  "modelPrimitives": { "message": "Primitives" },
+  "modelVertexEntries": { "message": "Declared vertex entries" },
+  "modelDeclaredTriangles": { "message": "Declared triangles" },
+  "modelSkins": { "message": "Skins" },
+  "modelPrimitiveModes": { "message": "Primitive modes" },
+  "modelPrimitiveMode0": { "message": "Points" },
+  "modelPrimitiveMode1": { "message": "Lines" },
+  "modelPrimitiveMode2": { "message": "Line loop" },
+  "modelPrimitiveMode3": { "message": "Line strip" },
+  "modelPrimitiveMode4": { "message": "Triangles" },
+  "modelPrimitiveMode5": { "message": "Triangle strip" },
+  "modelPrimitiveMode6": { "message": "Triangle fan" },
+  "modelIndexTypes": { "message": "Index types" },
+  "modelLocalBounds": { "message": "Declared mesh-local bounds" },
+  "modelSparseAccessors": { "message": "Sparse accessors are present." },
+  "imageBitDepth": { "message": "Bit depth" },
+  "imageAlpha": { "message": "Alpha channel" },
+  "imageAnimation": { "message": "Animation" },
+  "imageFrameCount": { "message": "Declared frames" },
+  "imageColorSpace": { "message": "Color space" },
+  "imagePresent": { "message": "Present" },
+  "imageAbsent": { "message": "Absent" },
+  "colorLinear": { "message": "Linear" },
+  "imageDecodedEstimate": { "message": "One decoded frame (RGBA8 estimate)" },
+  "textureDecodedRgb32f": { "message": "Decoded texture (RGB32F estimate)" },
+  "textureGpuEstimate": { "message": "GPU texture size estimate" },
+  "shaderWorkgroupSize": { "message": "Declared workgroup size" }
 }

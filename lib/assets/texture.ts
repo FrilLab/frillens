@@ -122,6 +122,37 @@ function validateHdrScanlines(
   return "validated_payload";
 }
 
+// Logical allocation for known GPU formats, excluding device-specific padding.
+function gpuTextureBytes(
+  vkFormat: number,
+  width: number,
+  height: number,
+  depth: number,
+  levels: number,
+  layers: number,
+  faces: number,
+) {
+  const rgba8 = [37, 43, 44, 50].includes(vkFormat);
+  if (!rgba8 && (vkFormat < 131 || vkFormat > 146)) return undefined;
+  const block = rgba8 ? 1 : 4;
+  const bytes = rgba8
+    ? 4
+    : vkFormat <= 134 || vkFormat === 139 || vkFormat === 140
+      ? 8
+      : 16;
+  let total = 0;
+  for (let level = 0; level < Math.max(levels, 1); level++) {
+    const factor = 2 ** level;
+    total +=
+      Math.ceil(Math.max(1, Math.floor(width / factor)) / block) *
+      Math.ceil(Math.max(1, Math.floor(height / factor)) / block) *
+      Math.max(1, Math.floor(depth / factor)) *
+      bytes;
+  }
+  total *= Math.max(layers, 1) * Math.max(faces, 1);
+  return Number.isSafeInteger(total) ? total : undefined;
+}
+
 export function inspectTexture(
   bytes: Uint8Array,
   format: TextureFormat,
@@ -221,6 +252,20 @@ export function inspectTexture(
       }
     }
 
+    const gpuBytes = gpuTextureBytes(
+      vkFormat,
+      width,
+      height,
+      depth,
+      levels,
+      layers,
+      faces,
+    );
+    const colorSpace = [43, 50, 132, 134, 136, 138, 146].includes(vkFormat)
+      ? "srgb"
+      : gpuBytes === undefined
+        ? undefined
+        : "linear";
     return {
       format: "ktx2",
       width,
@@ -230,6 +275,8 @@ export function inspectTexture(
       layers: Math.max(1, layers),
       faces: Math.max(1, faces),
       encoding: `vkFormat:${vkFormat} (${scheme})`,
+      ...(gpuBytes !== undefined ? { gpuBytes } : {}),
+      ...(colorSpace ? { colorSpace } : {}),
       validationStatus,
       ...(warnings.length ? { warnings } : {}),
     };
@@ -315,6 +362,9 @@ export function inspectTexture(
   }
   return {
     format: "hdr",
+    ...(encoding === "32-bit_rle_rgbe"
+      ? { decodedBytes: width * height * 12, colorSpace: "linear" }
+      : {}),
     width,
     height,
     depth: 1,

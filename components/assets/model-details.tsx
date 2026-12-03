@@ -1,4 +1,5 @@
 import { Download } from "lucide-react";
+import { formatAssetBytes } from "../../lib/assets/metadata";
 import type {
   ModelDetails as Details,
   TextureMetadata,
@@ -21,6 +22,11 @@ export function ModelDetails({
     ["modelScenes", details.scenes],
     ["modelNodes", details.nodes],
     ["modelMeshes", details.meshes],
+    ["modelPrimitives", details.geometry.primitives],
+    ["modelVertexEntries", details.geometry.vertices ?? "—"],
+    ["modelDeclaredTriangles", details.geometry.triangles ?? "—"],
+    ["modelSkins", details.skins],
+    ["modelBuffers", details.bufferCount],
     ["modelMaterials", details.materials],
     ["modelTextures", details.textures],
     ["modelImages", details.images],
@@ -70,11 +76,33 @@ export function ModelDetails({
             key={label}
             className="flex justify-between gap-2 border-b border-border py-1"
           >
-            <dt className="text-muted">{msg(label)}</dt>
+            <dt className="text-muted">{msg(label ?? "")}</dt>
             <dd>{value}</dd>
           </div>
         ))}
       </dl>
+      {details.geometry.modes.length > 0 && (
+        <p className="text-xs text-muted">
+          {msg("modelPrimitiveModes")} ·{" "}
+          {details.geometry.modes
+            .map((mode) => msg(`modelPrimitiveMode${mode}`))
+            .join(", ")}
+        </p>
+      )}
+      {details.geometry.indexTypes.length > 0 && (
+        <p className="text-xs text-muted">
+          {msg("modelIndexTypes")} · {details.geometry.indexTypes.join(", ")}
+        </p>
+      )}
+      {details.geometry.bounds && (
+        <p className="text-xs text-muted">
+          {msg("modelLocalBounds")} · [{details.geometry.bounds.min.join(", ")}]
+          → [{details.geometry.bounds.max.join(", ")}]
+        </p>
+      )}
+      {details.geometry.sparse && (
+        <p className="text-xs text-muted">{msg("modelSparseAccessors")}</p>
+      )}
       {details.accessorTypes.length > 0 && (
         <p className="text-xs text-muted">
           {msg("modelAccessorTypes")}: {details.accessorTypes.join(", ")}
@@ -185,6 +213,20 @@ export function TextureDetails({ texture }: { texture: TextureMetadata }) {
     ["textureLevels", texture.levels],
     ["textureLayers", texture.layers],
     ["textureFaces", texture.faces],
+    ...(texture.colorSpace
+      ? [
+          [
+            "imageColorSpace",
+            texture.colorSpace === "srgb" ? "sRGB" : msg("colorLinear"),
+          ],
+        ]
+      : []),
+    ...(texture.decodedBytes
+      ? [["textureDecodedRgb32f", formatAssetBytes(texture.decodedBytes)]]
+      : []),
+    ...(texture.gpuBytes
+      ? [["textureGpuEstimate", formatAssetBytes(texture.gpuBytes)]]
+      : []),
   ] as const;
 
   return (
@@ -202,7 +244,7 @@ export function TextureDetails({ texture }: { texture: TextureMetadata }) {
             key={label}
             className="flex justify-between gap-2 border-b border-border py-1"
           >
-            <dt className="text-muted">{msg(label)}</dt>
+            <dt className="text-muted">{msg(label ?? "")}</dt>
             <dd>{value}</dd>
           </div>
         ))}

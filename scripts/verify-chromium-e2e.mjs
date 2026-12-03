@@ -319,7 +319,18 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await panelFrame.locator('button:has-text("download-only.png")').first().evaluate((el) => el.click());
       const originalButton = panelFrame.getByRole("button", { name: "Download original (unverified)", exact: true });
       await originalButton.waitFor();
-      await originalButton.evaluate((el) => el.click());
+      const consent = dtPage.waitForEvent("dialog", { timeout: 5000 });
+      const clickOriginal = originalButton.evaluate((el) => el.click());
+      const confirmation = await consent;
+      try {
+        assert.equal(confirmation.type(), "confirm");
+        assert.match(confirmation.message(), /^The original URL response is not verified\./);
+      } catch (error) {
+        await confirmation.dismiss();
+        throw error;
+      }
+      await confirmation.accept();
+      await clickOriginal;
       await panelFrame.getByText("Original download completed.", { exact: true }).waitFor();
       await panelFrame.getByRole("searchbox").fill("");
       await panelFrame.locator('button:has-text("recovered-effects.svg")').first().evaluate((el) => el.click());
@@ -368,14 +379,15 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       const localMedia = panelFrame.getByRole("button", { name: /video-[0-9]+/ });
       await localMedia.nth(1).waitFor();
       await localMedia.nth(0).evaluate((el) => el.click());
-      await panelFrame.getByText("Stream or document-local Blob", { exact: true }).waitFor();
-      assert.equal(await panelFrame.locator("video").count(), 0);
+      const previewDetail = panelFrame.getByRole("heading", { name: "Preview", exact: true }).locator("..");
+      await previewDetail.getByRole("paragraph").filter({ hasText: /^Stream or document-local Blob$/ }).waitFor();
+      assert.equal(await previewDetail.locator("video").count(), 0);
       await localMedia.nth(1).evaluate((el) => el.click());
-      await panelFrame.locator('video[src^="blob:"]').first().waitFor();
+      await previewDetail.locator('video[src^="blob:"]').waitFor();
 
       await panelFrame.locator('button:has-text("stream.m3u8")').first().evaluate((el) => el.click());
-      await panelFrame.getByText("Streaming manifest", { exact: true }).waitFor();
-      assert.equal(await panelFrame.locator("video").count(), 0);
+      await previewDetail.getByRole("paragraph").filter({ hasText: /^Streaming manifest$/ }).waitFor();
+      assert.equal(await previewDetail.locator("video").count(), 0);
       await panelFrame.getByRole("button", { name: /^Stop$/i }).evaluate((el) => el.click());
 
       // Return to primary fixture page for Motion / Shader / GPU checks

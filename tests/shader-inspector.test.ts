@@ -11,6 +11,21 @@ import {
 } from "../lib/shaders/devtools";
 
 describe("shader analysis", () => {
+  it("reports declared workgroups without scanning comments or directives", () => {
+    expect(
+      analyzeShaderMetadata(
+        "// @workgroup_size(42)\n@compute @workgroup_size(BLOCK, 2) fn run() {}",
+        "wgsl",
+      ).workgroups,
+    ).toEqual(["BLOCK, 2"]);
+    expect(
+      analyzeShaderMetadata(
+        "#define HIDDEN layout(local_size_x=99) in;\nlayout(local_size_x=8, local_size_y=4) in;\nvoid main() {}",
+        "glsl",
+      ).workgroups,
+    ).toEqual(["local_size_x=8, local_size_y=4"]);
+  });
+
   it("distinguishes MIME-confirmed vs path-inferred shaders and rejects JS", () => {
     expect(classifyShaderResource("application/wgsl", "/a.txt")).toEqual({
       language: "wgsl",

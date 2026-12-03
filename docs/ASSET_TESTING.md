@@ -166,4 +166,22 @@ Open the Side Panel directly from Chrome without invoking the toolbar action on 
 
 Quick Mode automatic verification: scan at least 25 accessible images and scroll through the grid. Confirm image 21 and later are checked, verified labels disappear, and blocked reads are not repeated. Select all and begin batch review; the same card status updates must reflect actual reads. With at least 25 observed ordinary media items, confirm sequential metadata-only HEAD probes continue beyond 20 without marking the media verified. Existing discovery bounds and memory/concurrency limits still apply.
 
-Media size regression: inspect a complete ordinary MP4 of approximately 24 MiB. Confirm the body is eligible for the 32 MiB media cap, the session can reserve and retain it, and the verified download still requires the existing container and browser checks. A file above 32 MiB stays unverified and eligible for the existing consented native original path only if allowed. Keep 5 MiB image and 25 MiB ZIP limits. Actual CORS, timeout, codec and recorded-response availability can still prevent verification.
+Media size regression: inspect a complete ordinary MP4 of approximately 24 MiB. Confirm the body is eligible for the 32 MiB media cap, the session can reserve and retain it, and the verified download still requires the existing container and browser checks. A file above 32 MiB stays unverified. Eligible same-origin ISO media can show a separate container inspection result, and eligible URLs retain the existing consented native original path. Keep 5 MiB image and 25 MiB ZIP limits. Actual CORS, timeout, codec and recorded-response availability can still prevent verification.
+
+## Worker and WASM processing
+
+`pnpm test:processing` launches the packaged extension in Playwright Chromium. Install Chromium with `pnpm exec playwright-core install chromium` and provide FFmpeg with libx264 and `unzip`. The harness generates its own playable FFmpeg fixtures under ignored `.output/`. It checks the packaged Worker and WASM ABI, MediaInfo, Chromium H.264 decoding, MP4/WebM/MOV/MP3/WAV/FLAC structure checks, MP4 streams near 32 MiB and at 50 and 100 MiB, unknown and mismatched lengths, truncated input, stream cancellation, PNG metadata, GLB geometry, HDR estimates, WGSL workgroups, and a mixed ZIP checked independently with `unzip -t`. It exercises the Worker from an actual extension page. Trusted toolbar permission prompts and the OS save picker still require interactive testing.
+
+Use `pnpm test:processing --benchmark` for a local comparison with the contemporaneous TypeScript validation, metadata and ZIP paths in a temporary unpacked extension. The baseline compares computation paths on identical inputs; it excludes DevTools acquisition, rendering and file output. Results are recorded in `.output/processing-chromium.json`.
+
+Sample run on Apple Silicon macOS, Playwright Chromium, loopback server, single observations:
+
+| Workload | TypeScript main thread | Worker |
+| --- | ---: | ---: |
+| 25,291,672-byte MP4 container validation | 28.6 ms | 14.0 ms warm |
+| 104,871,990-byte sequential MP4 | Complete-body cap | 430.7 ms, including loopback transfer |
+| 12 MiB GLB detail | 4.6 ms | 11.8 ms |
+| 20 small PNG headers | 0.4 ms, dimension checks | 5.5 ms, richer detail and 20 messages |
+| 24 MiB MP4 and repeated CSS in ZIP | 1,539 ms; 1,531 ms main-thread long task | 60 ms, streamed sink |
+
+The mixed ZIP shrank from 25,317,490 to 25,292,033 bytes. WASM initialization took 26.5 ms, cold Worker validation took 37.6 ms, and a stalled stream acknowledged cancellation in 1.9 ms in this run. No long task was observed for the sampled warm Worker media or image jobs. The ZIP Worker time includes message transfer and a counting sink, not OS file writes. The production Quick Mode scripting bridge adds Base64 overhead to streaming that the loopback Worker benchmark does not include. Process peak memory was not measured. The resource reservation, chunk sizes and parser state limits are documented in [Architecture](ARCHITECTURE.md).

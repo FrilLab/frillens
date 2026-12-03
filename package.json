@@ -6,9 +6,13 @@
   "license": "MIT",
   "description": "Frontend rendering resource inspector and developer tools.",
   "scripts": {
-    "dev": "wxt",
-    "build": "wxt build",
-    "zip": "wxt zip",
+    "dev": "pnpm wasm:build && wxt",
+    "build": "pnpm wasm:build && wxt build",
+    "zip": "pnpm wasm:build && wxt zip",
+    "wasm:build": "node scripts/build-wasm.mjs",
+    "rust:fmt": "cargo fmt --all -- --check",
+    "rust:clippy": "cargo clippy --locked --workspace --all-targets -- -D warnings",
+    "rust:test": "cargo test --locked --workspace",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "typecheck": "wxt prepare && tsc --noEmit",
@@ -16,7 +20,8 @@
     "test:watch": "vitest",
     "verify:manifest": "node scripts/verify-manifest.mjs",
     "fixture": "node scripts/asset-fixture.mjs",
-    "test:e2e": "node scripts/verify-chromium-e2e.mjs"
+    "test:e2e": "node scripts/verify-chromium-e2e.mjs",
+    "test:processing": "node scripts/verify-processing-chromium.mjs"
   },
   "dependencies": {
     "@radix-ui/react-slot": "1.5.0",

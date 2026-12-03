@@ -1,4 +1,6 @@
 import type { Asset } from "../../types/asset";
+import type { ArchiveEntry } from "../workers/protocol";
+import { buildZipPart } from "./archive-export";
 import { type AssetTrust, assetTrust, diagnosticTrust } from "./asset-trust";
 import { assertExportable, exportName, prepareAssetExport } from "./export";
 import { sanitizeLeafFilename } from "./resource";
@@ -7,12 +9,7 @@ import {
   SvgStageError,
   type SvgStatus,
 } from "./svg/types";
-import {
-  createAssetZip,
-  MAX_BATCH_BYTES,
-  MAX_BATCH_FILES,
-  type ZipEntry,
-} from "./zip";
+import { MAX_BATCH_BYTES, MAX_BATCH_FILES } from "./zip";
 
 export interface BatchFailure {
   name: string;
@@ -52,7 +49,7 @@ export async function buildBatchZip(
   count: number;
   failed: number;
 } | null> {
-  const entries: ZipEntry[] = [];
+  const entries: ArchiveEntry[] = [];
   let bytes = 0;
   let failed = Math.max(0, selected.length - MAX_BATCH_FILES);
   for (const extra of selected.slice(MAX_BATCH_FILES)) {
@@ -99,10 +96,8 @@ export async function buildBatchZip(
         });
         continue;
       }
-      const data = new Uint8Array(await blob.arrayBuffer());
-      if (!active()) return null;
-      entries.push({ name: filename, bytes: data });
-      bytes += data.length;
+      entries.push({ name: filename, blob });
+      bytes += blob.size;
     } catch (error) {
       failed += 1;
       const diagnostic =
@@ -120,7 +115,7 @@ export async function buildBatchZip(
   }
   if (!active()) return null;
   return {
-    zip: entries.length ? createAssetZip(entries) : null,
+    zip: entries.length ? await buildZipPart(entries) : null,
     count: entries.length,
     failed,
   };
@@ -129,7 +124,7 @@ export async function buildBatchZip(
 export interface ReviewedAsset {
   asset: Asset;
   trust: AssetTrust;
-  entry?: ZipEntry;
+  entry?: ArchiveEntry;
   native?: boolean;
   failure?: BatchFailure;
 }
@@ -176,8 +171,7 @@ async function reviewAsset(
         },
       };
     }
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    return active() ? { asset, trust, entry: { name, bytes } } : null;
+    return active() ? { asset, trust, entry: { name, blob } } : null;
   } catch (error) {
     if (!active()) return null;
     const diagnostic =
@@ -239,6 +233,8 @@ export interface BatchExportOptions {
   canDownloadOriginal?: CanDownloadOriginal | undefined;
   downloadOriginal?: ((asset: Asset) => Promise<number>) | undefined;
   savePart: (zip: Blob, part: number, ids: number[]) => Promise<void>;
+  saveStream?: ((entries: ArchiveEntry[]) => Promise<void>) | undefined;
+  signal?: AbortSignal | undefined;
   onAccepted: (ids: number[]) => void;
   progress?: Progress;
   prepare?: typeof prepareAssetExport;
@@ -255,6 +251,8 @@ export async function exportReviewedBatch({
   canDownloadOriginal,
   downloadOriginal,
   savePart,
+  saveStream,
+  signal,
   onAccepted,
   progress,
   prepare = prepareAssetExport,
@@ -264,7 +262,7 @@ export async function exportReviewedBatch({
   );
   const accepted: number[] = [];
   const failures: BatchFailure[] = [];
-  let entries: ZipEntry[] = [];
+  let entries: ArchiveEntry[] = [];
   let pending: Asset[] = [];
   let bytes = 0;
   let parts = 0;
@@ -274,7 +272,12 @@ export async function exportReviewedBatch({
     if (!entries.length || !active()) return;
     const ids = pending.map((asset) => asset.id);
     try {
-      await savePart(createAssetZip(entries), parts + 1, ids);
+      if (saveStream && parts === 0) await saveStream(entries);
+      else {
+        const zip = await buildZipPart(entries, signal);
+        if (!active()) return;
+        await savePart(zip, parts + 1, ids);
+      }
       parts += 1;
       if (active()) {
         accepted.push(...ids);
@@ -332,14 +335,14 @@ export async function exportReviewedBatch({
       } else {
         if (
           entries.length >= MAX_BATCH_FILES ||
-          bytes + actual.entry.bytes.length > MAX_BATCH_BYTES
+          bytes + actual.entry.blob.size > MAX_BATCH_BYTES
         ) {
           await flush();
           if (!active()) return null;
         }
         entries.push(actual.entry);
         pending.push(item.asset);
-        bytes += actual.entry.bytes.length;
+        bytes += actual.entry.blob.size;
       }
     }
     progress?.(index + 1, chosen.length);

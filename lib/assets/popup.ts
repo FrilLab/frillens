@@ -15,7 +15,12 @@ import {
   SessionOperationError,
   sleepWithSignal,
 } from "../runtime/session";
+import { MAX_STREAM_MEDIA_BYTES } from "../wasm/iso";
+import { assetWorker } from "../workers/client";
+import type { StreamInspection } from "../workers/protocol";
 import { needsPreviewVerification } from "./asset-trust";
+import { base64Bytes } from "./base64";
+import { BINARY_CHUNK_BYTES } from "./binary-source";
 import { classifyAssetMimeType } from "./classify";
 import { createSvgPipelineFromBytes } from "./content";
 import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
@@ -31,13 +36,14 @@ import {
 import { exportName } from "./export";
 import { extendedFormat } from "./extended-formats";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
-import { isMediaCategory, isMediaFile } from "./media";
+import { isMediaCategory, isMediaFile, MEDIA_MIME } from "./media";
 import { type AssetSourceDetails, assetSourceDetails } from "./metadata";
 import {
   canDownloadUnverifiedOriginal,
   canPreviewNative,
   requestImageDownload,
 } from "./native-download";
+import { observedMediaChunk } from "./observed-stream";
 import { quickMediaSnapshot } from "./quick-observer";
 import {
   assetFilename,
@@ -94,6 +100,11 @@ export interface PopupSession {
   reportDimensions: (id: number, width: number, height: number) => void;
   canDownloadOriginal: (asset: Asset) => boolean;
   downloadOriginal: (asset: Asset) => Promise<number>;
+  inspectLargeMedia: (
+    asset: Asset,
+    signal: AbortSignal,
+    progress: (bytes: number) => void,
+  ) => Promise<StreamInspection | null>;
   budgetSnapshot?: () => BudgetSnapshot;
 }
 
@@ -166,6 +177,8 @@ export function createPopupSession(
   >();
   const svgPipelines = new Map<number, SvgPipelineResult>();
   const permissionOrigins = new Map<number, string>();
+  const mediaSources = new Map<number, string>();
+  let streaming = false;
   const observedHttp = new Map<number, { url: string; dom: boolean }>();
   const previewVerificationAttempts = new Set<number>();
   const mediaMetadataAttempts = new Set<number>();
@@ -211,6 +224,7 @@ export function createPopupSession(
     svgPipelines.clear();
     permissionOrigins.clear();
     observedHttp.clear();
+    mediaSources.clear();
     previewVerificationAttempts.clear();
     mediaMetadataAttempts.clear();
     mediaProbeTail = Promise.resolve();
@@ -538,6 +552,7 @@ export function createPopupSession(
           };
           if (item.status === "protected") {
             readers.delete(existing.id);
+            mediaSources.delete(existing.id);
             observedHttp.delete(existing.id);
             readCache.delete(existing.id);
             budget.evict(`popup:${existing.id}`);
@@ -586,6 +601,8 @@ export function createPopupSession(
         ) {
           observedHttp.set(id, { url: url.href, dom: true });
         }
+        if (canAttempt && (isBlob || url?.origin === origin))
+          mediaSources.set(id, item.url);
         if (canAttempt)
           readers.set(id, async () => {
             if (!op.isCurrent()) throw new Error("unavailable");
@@ -604,6 +621,7 @@ export function createPopupSession(
                 res[0]?.result ?? {},
                 item.format,
                 "media",
+                op.signal,
               );
             }
             if (!url) throw new Error("unavailable");
@@ -621,7 +639,12 @@ export function createPopupSession(
               if (!op.isCurrent()) throw new Error("unavailable");
               const body = parseResourceBody(response, true);
               if (body)
-                return processObservedResult(body, item.format, "media");
+                return processObservedResult(
+                  body,
+                  item.format,
+                  "media",
+                  op.signal,
+                );
             }
             const res = await executeScriptWithTimeout(
               chrome.scripting.executeScript({
@@ -640,6 +663,7 @@ export function createPopupSession(
                 data ?? {},
                 item.format,
                 "media",
+                op.signal,
               );
               outcome = "available";
               return result;
@@ -1286,6 +1310,196 @@ export function createPopupSession(
     return requestImageDownload(url.href, current);
   }
 
+  async function inspectLargeMedia(
+    asset: Asset,
+    userSignal: AbortSignal,
+    progress: (bytes: number) => void,
+  ): Promise<StreamInspection | null> {
+    const current = assets.get(asset.id);
+    const url = mediaSources.get(asset.id);
+    const { format } = current ?? asset;
+    const localBlob = url !== undefined && isLocalBlobUrl(url);
+    const isoFormat =
+      format === "mp4" || format === "mov" || format === "m4a" ? format : null;
+    const expectedMime = isoFormat ? MEDIA_MIME[isoFormat] : null;
+    const tabId = activeTabId;
+    const documentId = activeDocumentId;
+    const origin = activeOrigin;
+    if (
+      streaming ||
+      !current ||
+      (current.mediaStatus &&
+        !(localBlob && current.mediaStatus === "stream_or_blob")) ||
+      current.status === "export_restricted" ||
+      current.status === "invalid_svg" ||
+      !url ||
+      tabId === null ||
+      !documentId ||
+      !origin ||
+      userSignal.aborted ||
+      (!isoFormat && !(localBlob && format === "unknown"))
+    )
+      return null;
+    const op = scope.begin();
+    const signal = AbortSignal.any([op.signal, userSignal]);
+    const reservation = budget.reserveRead(
+      `stream:${asset.id}`,
+      4 * BINARY_CHUNK_BYTES,
+    );
+    if (!reservation) {
+      op.cancel();
+      return { scope: "container", status: "limit", bytes: 0 };
+    }
+    const token = crypto.randomUUID();
+    const target = { tabId, documentIds: [documentId] };
+    const execute = (action: "open" | "read" | "close") =>
+      chrome.scripting.executeScript({
+        target,
+        func: observedMediaChunk,
+        args: [
+          token,
+          action,
+          url,
+          origin,
+          expectedMime,
+          MAX_STREAM_MEDIA_BYTES,
+        ],
+      });
+    function isCurrent() {
+      const latest = assets.get(asset.id);
+      return (
+        !signal.aborted &&
+        mediaSources.get(asset.id) === url &&
+        latest !== undefined &&
+        (!latest.mediaStatus ||
+          (localBlob && latest.mediaStatus === "stream_or_blob")) &&
+        latest.status !== "export_restricted" &&
+        latest.status !== "invalid_svg"
+      );
+    }
+    function block(reason: string) {
+      const latest = assets.get(asset.id);
+      if (!latest || !isCurrent()) return;
+      const error = new SvgStageError(
+        "unsupported",
+        "security_validation",
+        "export_restricted",
+        reason,
+      );
+      assets.set(asset.id, {
+        ...latest,
+        status: error.diagnostic.status,
+        diagnostic: error.diagnostic,
+      });
+      emit({ assets: [...assets.values()] });
+    }
+    streaming = true;
+    let opened = false;
+    try {
+      const [tab] = await chrome.tabs.query({
+        active: true,
+        currentWindow: true,
+      });
+      if (
+        !isCurrent() ||
+        tab?.id !== tabId ||
+        isInspectableTabUrl(tab.url).origin !== origin
+      )
+        return null;
+      opened = true;
+      const response = await executeScriptWithTimeout(
+        execute("open"),
+        8000,
+        signal,
+      );
+      const source = response[0]?.result;
+      if (!isCurrent() || !source) return null;
+      if (source.reason === "mime" || source.reason === "restricted") {
+        block(
+          source.reason === "mime"
+            ? "unsupported_mime"
+            : "media_source_restricted",
+        );
+        return null;
+      }
+      if (source.reason)
+        return {
+          scope: "container",
+          bytes: 0,
+          status: source.reason === "limit" ? "limit" : "unavailable",
+        };
+      const declared =
+        typeof source.mime === "string"
+          ? classifyAssetMimeType(source.mime)?.format
+          : undefined;
+      if (
+        (declared !== "mp4" && declared !== "mov" && declared !== "m4a") ||
+        (isoFormat && isoFormat !== declared)
+      )
+        return null;
+      const size = source.size ?? null;
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            if (!isCurrent()) throw new Error("inspection_changed");
+            const response = await executeScriptWithTimeout(
+              execute("read"),
+              8000,
+              signal,
+            );
+            const item = response[0]?.result;
+            if (
+              !isCurrent() ||
+              typeof item?.body !== "string" ||
+              item.body.length > Math.ceil(BINARY_CHUNK_BYTES / 3) * 4
+            )
+              throw new Error("incomplete");
+            const bytes = base64Bytes(item.body);
+            if (
+              bytes.length > BINARY_CHUNK_BYTES ||
+              (!bytes.length && !item.done)
+            )
+              throw new Error("invalid chunk");
+            if (bytes.length) controller.enqueue(bytes);
+            if (item.done) controller.close();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      const result = await assetWorker.run(
+        { operation: "media.stream", stream, format: declared, size },
+        signal,
+        (bytes) => {
+          if (isCurrent()) progress(bytes);
+        },
+      );
+      if (!isCurrent()) return null;
+      if (result.status === "protected" || result.status === "invalid")
+        block(
+          result.status === "protected"
+            ? "protected_media_container"
+            : "invalid_media_container",
+        );
+      return result;
+    } catch {
+      return signal.aborted
+        ? null
+        : { scope: "container", status: "unavailable", bytes: 0 };
+    } finally {
+      op.cancel();
+      if (opened) {
+        // The document also releases its own reader after navigation or expiry.
+        await executeScriptWithTimeout(
+          execute("close"),
+          1000,
+          new AbortController().signal,
+        ).catch(() => {});
+      }
+      reservation.release();
+      streaming = false;
+    }
+  }
+
   function dispose() {
     clear();
     scope.dispose();
@@ -1301,6 +1515,7 @@ export function createPopupSession(
     readThumbnail,
     verifyPreview,
     probeMediaMetadata,
+    inspectLargeMedia,
     hasCachedSvg,
     inspectSvg,
     getTabHost,

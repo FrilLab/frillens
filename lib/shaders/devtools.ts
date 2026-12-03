@@ -18,6 +18,7 @@ import {
   createOperationScope,
   evalInspectedWindow,
 } from "../runtime/session";
+import { assetWorker } from "../workers/client";
 import {
   analyzeShaderMetadata,
   classifyShaderResource,
@@ -696,11 +697,19 @@ export function createShaderSession(
 
       if (!active || !op.isCurrent()) throw new Error("unavailable");
       const source = decodeShaderContent(content, encoding);
-      const meta = analyzeShaderMetadata(
-        source,
-        candidate.language,
-        candidate.stage,
-      );
+      const meta =
+        typeof Worker === "undefined"
+          ? analyzeShaderMetadata(source, candidate.language, candidate.stage)
+          : await assetWorker.run(
+              {
+                operation: "shader.inspect",
+                source,
+                language: candidate.language,
+                stage: candidate.stage,
+              },
+              op.signal,
+            );
+      if (!active || !op.isCurrent()) throw new Error("unavailable");
       const entry: ShaderEntry = {
         id: candidate.id,
         name: candidate.name,

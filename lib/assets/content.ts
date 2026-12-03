@@ -1,4 +1,5 @@
 import type { ImageFormat } from "../../types/asset";
+import { base64Bytes } from "./base64";
 import { isWithinRasterBounds, parseRasterDimensions } from "./dimensions";
 import { MAX_ASSET_BYTES } from "./resource";
 import { matchesRasterSignature, sniffImageFormat } from "./signatures";
@@ -49,7 +50,7 @@ export function decodeAssetBytes(
         "base64_oversize",
       );
     }
-    const binary = atob(compact);
+    const binary = base64Bytes(compact);
     if (binary.length === 0 || binary.length > maxBytes) {
       throw new SvgStageError(
         "oversize",
@@ -58,7 +59,7 @@ export function decodeAssetBytes(
         "decoded_oversize",
       );
     }
-    return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    return binary;
   }
   throw new SvgStageError(
     "unsupported",

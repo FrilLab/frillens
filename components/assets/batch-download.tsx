@@ -1,6 +1,11 @@
 import { Download, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
+  chooseArchiveDestination,
+  saveArchiveToFile,
+} from "../../lib/assets/archive-export";
+import { assetTrust } from "../../lib/assets/asset-trust";
+import {
   type BatchFailure,
   batchSelection,
   exportReviewedBatch,
@@ -15,6 +20,7 @@ import {
   type PreviewBackground,
 } from "../../lib/assets/preview-background";
 import type { SvgPipelineResult } from "../../lib/assets/svg/types";
+import { MAX_BATCH_BYTES, MAX_BATCH_FILES } from "../../lib/assets/zip";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
 import type { Asset } from "../../types/asset";
 import { Button } from "../ui/button";
@@ -31,6 +37,7 @@ interface Props {
   inspectSvg?: (asset: Asset) => Promise<SvgPipelineResult | null>;
   canDownloadOriginal?: (asset: Asset) => boolean;
   downloadOriginal?: (asset: Asset) => Promise<number>;
+  fileDestination?: boolean;
   previewBackground: PreviewBackground;
   onPreviewBackgroundChange: (color: PreviewBackground) => void;
 }
@@ -48,6 +55,7 @@ export function BatchDownload({
   inspectSvg,
   canDownloadOriginal,
   downloadOriginal,
+  fileDestination,
   previewBackground,
   onPreviewBackgroundChange,
 }: Props) {
@@ -145,6 +153,7 @@ export function BatchDownload({
     items: ReviewedAsset[],
     verifiedOnly: boolean,
     current: number,
+    destination?: FileSystemFileHandle | null,
   ) {
     const signal = operation.current?.signal;
     if (!signal || signal.aborted) return;
@@ -173,6 +182,10 @@ export function BatchDownload({
               );
               return id;
             }
+          : undefined,
+        signal,
+        saveStream: destination
+          ? (entries) => saveArchiveToFile(entries, destination, signal)
           : undefined,
         savePart: async (zip, part) => {
           if (signal.aborted) throw new Error("cancelled");
@@ -233,6 +246,18 @@ export function BatchDownload({
     setStatus(msg("batchVerifyProgress", ["0", String(selected.length)]));
     setFailures([]);
     try {
+      // Keep the native picker inside the initiating gesture and use it only
+      // when the selected verified payloads are expected to fit one part.
+      const usePicker =
+        fileDestination &&
+        selected.length <= MAX_BATCH_FILES &&
+        selected.every(
+          (asset) => assetTrust(asset) === "verified" && asset.size !== null,
+        ) &&
+        selected.reduce((sum, asset) => sum + (asset.size ?? 0), 0) <=
+          MAX_BATCH_BYTES;
+      const destination = usePicker ? await chooseArchiveDestination() : null;
+      if (current !== revision.current) return;
       const items = await reviewBatch(
         selected,
         read,
@@ -247,10 +272,16 @@ export function BatchDownload({
       if (items.some((item) => item.trust !== "verified")) {
         setReview(items);
       } else {
-        await saveReview(items, false, current);
+        await saveReview(items, false, current, destination);
       }
-    } catch {
-      if (current === revision.current) setStatus(msg("batchDownloadFailed"));
+    } catch (error) {
+      if (current === revision.current) {
+        setStatus(
+          error instanceof DOMException && error.name === "AbortError"
+            ? ""
+            : msg("batchDownloadFailed"),
+        );
+      }
     } finally {
       if (current === revision.current) setBusy(false);
     }

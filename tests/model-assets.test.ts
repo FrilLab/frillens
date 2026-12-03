@@ -86,6 +86,53 @@ describe("glTF and texture metadata", () => {
     );
   });
 
+  it("summarizes indexed, non-indexed and non-triangle primitives using declared bounds", () => {
+    const model = {
+      asset: { version: "2.0" },
+      accessors: [
+        {
+          type: "VEC3",
+          componentType: 5126,
+          count: 4,
+          min: [-1, 0, 0],
+          max: [1, 2, 3],
+        },
+        { type: "SCALAR", componentType: 5123, count: 6 },
+      ],
+      meshes: [
+        {
+          primitives: [
+            { attributes: { POSITION: 0 }, indices: 1 },
+            { attributes: { POSITION: 0 }, mode: 5 },
+            { attributes: { POSITION: 0 }, mode: 1 },
+          ],
+        },
+      ],
+    };
+    const encode = () => new TextEncoder().encode(JSON.stringify(model));
+    expect(inspectModel(encode(), "gltf").geometry).toEqual({
+      vertices: 12,
+      triangles: 4,
+      primitives: 3,
+      modes: [1, 4, 5],
+      indexTypes: ["UNSIGNED_SHORT"],
+      sparse: false,
+      bounds: { min: [-1, 0, 0], max: [1, 2, 3] },
+    });
+    const compressed = {
+      ...model,
+      extensionsUsed: ["EXT_meshopt_compression"],
+    };
+    expect(
+      inspectModel(new TextEncoder().encode(JSON.stringify(compressed)), "gltf")
+        .geometry,
+    ).toMatchObject({
+      vertices: null,
+      triangles: null,
+      bounds: null,
+    });
+  });
+
   it("parses KTX2 and Radiance HDR header metadata and rejects malformed files", () => {
     const ktx2 = new Uint8Array(80);
     ktx2.set(
@@ -110,6 +157,8 @@ describe("glTF and texture metadata", () => {
       layers: 1,
       faces: 1,
       encoding: "vkFormat:37 (Zstandard)",
+      colorSpace: "linear",
+      gpuBytes: 696320,
       validationStatus: "header_only",
       warnings: ["header_only_payload"],
     });

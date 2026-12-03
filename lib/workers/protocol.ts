@@ -1,0 +1,141 @@
+import type {
+  MediaFormat,
+  ModelFormat,
+  TextureFormat,
+} from "../../types/asset";
+import type { ModelDetails, TextureMetadata } from "../../types/model";
+import type { ShaderLanguage, ShaderStage } from "../../types/shader";
+import type { BinaryDetails } from "../assets/binary-inspection";
+import type { DependencyResolutionRequest } from "../assets/model";
+import type { analyzeShaderMetadata } from "../shaders/analyze";
+import type { IsoStatus } from "../wasm/iso";
+
+export interface StreamInspection {
+  scope: "container";
+  status: IsoStatus;
+  bytes: number;
+}
+
+export interface ArchiveEntry {
+  name: string;
+  blob: Blob;
+}
+
+export interface ModelInspection {
+  details: ModelDetails;
+  dependencies: DependencyResolutionRequest[];
+}
+
+export type Job =
+  | { operation: "model.inspect"; blob: Blob; format: ModelFormat }
+  | { operation: "texture.inspect"; blob: Blob; format: TextureFormat }
+  | {
+      operation: "shader.inspect";
+      source: string;
+      language: ShaderLanguage;
+      stage: ShaderStage;
+    }
+  | {
+      operation: "archive.write";
+      entries: ArchiveEntry[];
+      output: WritableStream<Uint8Array>;
+    }
+  | { operation: "media.inspect"; blob: Blob }
+  | { operation: "media.validate"; blob: Blob; format: MediaFormat }
+  | {
+      operation: "media.stream";
+      stream: ReadableStream<Uint8Array>;
+      format: "mp4" | "mov" | "m4a";
+      size: number | null;
+    };
+
+export type JobResult<T extends Job> = T extends { operation: "media.inspect" }
+  ? BinaryDetails
+  : T extends { operation: "media.stream" }
+    ? StreamInspection
+    : T extends { operation: "model.inspect" }
+      ? ModelInspection
+      : T extends { operation: "texture.inspect" }
+        ? TextureMetadata
+        : T extends { operation: "shader.inspect" }
+          ? ReturnType<typeof analyzeShaderMetadata>
+          : true;
+
+export interface JobId {
+  id: number;
+  session: number;
+}
+
+export type Request = JobId & ({ kind: "run"; job: Job } | { kind: "cancel" });
+export type Response = JobId &
+  (
+    | { kind: "progress"; completed: number; total: number }
+    | { kind: "result"; result: JobResult<Job> }
+    | { kind: "error"; code: "invalid" | "limit" | "unavailable" }
+    | { kind: "cancelled" }
+  );
+
+export function hasJobId(
+  value: unknown,
+): value is JobId & Record<string, unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "id" in value &&
+    Number.isSafeInteger(value.id) &&
+    "session" in value &&
+    Number.isSafeInteger(value.session)
+  );
+}
+
+export function matchesResult(job: Job, value: unknown): boolean {
+  if (job.operation === "media.validate" || job.operation === "archive.write")
+    return value === true;
+  if (typeof value !== "object" || value === null) return false;
+  switch (job.operation) {
+    case "media.stream":
+      return (
+        "scope" in value &&
+        value.scope === "container" &&
+        "bytes" in value &&
+        typeof value.bytes === "number" &&
+        Number.isSafeInteger(value.bytes) &&
+        value.bytes >= 0 &&
+        "status" in value &&
+        typeof value.status === "string" &&
+        [
+          "valid",
+          "invalid",
+          "incomplete",
+          "limit",
+          "protected",
+          "unavailable",
+        ].includes(value.status)
+      );
+    case "model.inspect":
+      return (
+        "details" in value &&
+        typeof value.details === "object" &&
+        value.details !== null &&
+        "dependencies" in value &&
+        Array.isArray(value.dependencies) &&
+        value.dependencies.length <= 200
+      );
+    case "texture.inspect":
+      return (
+        "format" in value &&
+        value.format === job.format &&
+        "width" in value &&
+        typeof value.width === "number"
+      );
+    case "shader.inspect":
+      return (
+        "size" in value &&
+        typeof value.size === "number" &&
+        "entryPoints" in value &&
+        Array.isArray(value.entryPoints)
+      );
+    case "media.inspect":
+      return !Array.isArray(value);
+  }
+}

@@ -3,6 +3,7 @@ import type {
   BufferReference,
   DependencyStatus,
   ExtractedEmbeddedTexture,
+  GeometrySummary,
   ModelDependency,
   ModelDetails,
   ModelValidationCoverage,
@@ -393,7 +394,7 @@ function validateModelStructure(
     const byteOffset = nonNegSafeInt(bv.byteOffset, 0);
     const byteLength = nonNegSafeInt(bv.byteLength);
     const targetBufLen = bufferLengths[bufferIndex] ?? 0;
-    if (byteOffset + byteLength > targetBufLen) {
+    if (byteOffset > targetBufLen || byteLength > targetBufLen - byteOffset) {
       throw new Error("bufferView exceeds buffer length");
     }
     let byteStride: number | undefined;
@@ -445,11 +446,29 @@ function validateModelStructure(
     }
     const count =
       acc.count !== undefined ? nonNegSafeInt(acc.count) : undefined;
+    const matrixSide =
+      acc.type === "MAT2"
+        ? 2
+        : acc.type === "MAT3"
+          ? 3
+          : acc.type === "MAT4"
+            ? 4
+            : 0;
+    const columnBytes = compSize === undefined ? 0 : matrixSide * compSize;
+    const columnStride = Math.ceil(columnBytes / 4) * 4;
+    const alignment = matrixSide ? 4 : compSize;
     if (viewInfo) {
       if (accOffset > viewInfo.byteLength) {
         throw new Error("accessor offset exceeds bufferView");
       }
-      if (compSize !== undefined && accOffset % compSize !== 0) {
+      if (
+        alignment !== undefined &&
+        compSize !== undefined &&
+        (accOffset % compSize !== 0 ||
+          ((viewInfo.byteOffset % alignment) + (accOffset % alignment)) %
+            alignment !==
+            0)
+      ) {
         throw new Error("unaligned accessor byteOffset");
       }
       if (
@@ -458,13 +477,18 @@ function validateModelStructure(
         count !== undefined &&
         count > 0
       ) {
-        const elementBytes = compSize * elemComponents;
+        const elementBytes = matrixSide
+          ? columnStride * matrixSide
+          : compSize * elemComponents;
+        const lastElementBytes = matrixSide
+          ? columnStride * (matrixSide - 1) + columnBytes
+          : elementBytes;
         const stride = viewInfo.byteStride ?? elementBytes;
         if (stride < elementBytes) {
           throw new Error("bufferView stride smaller than element");
         }
-        const requiredBytes = accOffset + (count - 1) * stride + elementBytes;
-        if (requiredBytes > viewInfo.byteLength) {
+        const available = viewInfo.byteLength - accOffset - lastElementBytes;
+        if (available < 0 || count - 1 > Math.floor(available / stride)) {
           throw new Error("accessor exceeds bufferView length");
         }
       }
@@ -490,7 +514,8 @@ function validateModelStructure(
       const indOff = nonNegSafeInt(indicesObj.byteOffset, 0);
       if (
         indOff % indSize !== 0 ||
-        indOff + sparseCount * indSize > indBv.byteLength
+        indBv.byteOffset % indSize !== 0 ||
+        sparseCount > Math.floor((indBv.byteLength - indOff) / indSize)
       ) {
         throw new Error("sparse indices exceed bufferView length");
       }
@@ -499,10 +524,24 @@ function validateModelStructure(
       const valBv = views[valBvIdx];
       if (!valBv) throw new Error("invalid sparse values bufferView");
       const valOff = nonNegSafeInt(valuesObj.byteOffset, 0);
-      if (compSize !== undefined && elemComponents !== undefined) {
+      if (
+        alignment !== undefined &&
+        compSize !== undefined &&
+        elemComponents !== undefined
+      ) {
+        const elementBytes = matrixSide
+          ? columnStride * matrixSide
+          : compSize * elemComponents;
+        const trailingPadding = matrixSide ? columnStride - columnBytes : 0;
         if (
           valOff % compSize !== 0 ||
-          valOff + sparseCount * compSize * elemComponents > valBv.byteLength
+          ((valBv.byteOffset % alignment) + (valOff % alignment)) %
+            alignment !==
+            0 ||
+          sparseCount >
+            Math.floor(
+              (valBv.byteLength - valOff + trailingPadding) / elementBytes,
+            )
         ) {
           throw new Error("sparse values exceed bufferView length");
         }
@@ -694,6 +733,191 @@ function classifySafeRelativeDependencyUri(rawUri: string): string | null {
   if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rawUri)) return null;
   const clean = rawUri.split("#", 1)[0]?.split("?", 1)[0] ?? "";
   return validateSafeZipRelativePath(clean);
+}
+
+type ParsedModel = ReturnType<typeof validateModelStructure>;
+
+function vertexBounds(value: unknown): number[] | null {
+  if (
+    !Array.isArray(value) ||
+    value.length !== 3 ||
+    !value.every(
+      (component) =>
+        typeof component === "number" && Number.isFinite(component),
+    )
+  )
+    return null;
+  return value;
+}
+
+function geometrySummary(parsed: ParsedModel): GeometrySummary {
+  let primitives = 0;
+  let vertices = 0;
+  let triangles = 0;
+  let incompleteVertices = false;
+  let incompleteTriangles = false;
+  let incompleteBounds = false;
+  const modes = new Set<number>();
+  const indexTypes = new Set<string>();
+  const bounds = {
+    min: [Infinity, Infinity, Infinity],
+    max: [-Infinity, -Infinity, -Infinity],
+  };
+  const meshopt = parsed.extensionsUsed.includes("EXT_meshopt_compression");
+  for (const item of collection(parsed.model.meshes)) {
+    for (const raw of collection(object(item).primitives)) {
+      primitives += 1;
+      const primitive = object(raw);
+      const mode = primitive.mode ?? 4;
+      if (
+        typeof mode === "number" &&
+        Number.isInteger(mode) &&
+        mode >= 0 &&
+        mode <= 6
+      )
+        modes.add(mode);
+      else incompleteTriangles = true;
+      const attrs =
+        primitive.attributes === undefined ? {} : object(primitive.attributes);
+      const position = Number.isInteger(attrs.POSITION)
+        ? object(parsed.accessors[attrs.POSITION as number])
+        : {};
+      const indexed = typeof primitive.indices === "number";
+      const index = indexed
+        ? object(parsed.accessors[primitive.indices as number])
+        : null;
+      if (index?.componentType === 5121) indexTypes.add("UNSIGNED_BYTE");
+      if (index?.componentType === 5123) indexTypes.add("UNSIGNED_SHORT");
+      if (index?.componentType === 5125) indexTypes.add("UNSIGNED_INT");
+      const compressed =
+        meshopt ||
+        (primitive.extensions !== undefined &&
+          Object.hasOwn(
+            object(primitive.extensions),
+            "KHR_draco_mesh_compression",
+          ));
+      const count =
+        position.type === "VEC3" && typeof position.count === "number"
+          ? position.count
+          : null;
+      if (compressed || count === null || count < 1) incompleteVertices = true;
+      else vertices += count;
+      if (mode === 4 || mode === 5 || mode === 6) {
+        const elements = indexed ? index?.count : count;
+        if (
+          compressed ||
+          typeof elements !== "number" ||
+          elements < 3 ||
+          (mode === 4 && elements % 3 !== 0)
+        )
+          incompleteTriangles = true;
+        else triangles += mode === 4 ? elements / 3 : elements - 2;
+      }
+      const min = vertexBounds(position.min);
+      const max = vertexBounds(position.max);
+      if (
+        compressed ||
+        !min ||
+        !max ||
+        min.some((value, axis) => value > (max[axis] ?? -Infinity))
+      )
+        incompleteBounds = true;
+      else
+        for (const axis of [0, 1, 2]) {
+          bounds.min[axis] = Math.min(
+            bounds.min[axis] ?? Infinity,
+            min[axis] ?? Infinity,
+          );
+          bounds.max[axis] = Math.max(
+            bounds.max[axis] ?? -Infinity,
+            max[axis] ?? -Infinity,
+          );
+        }
+    }
+  }
+  return {
+    primitives,
+    vertices:
+      !incompleteVertices && Number.isSafeInteger(vertices) ? vertices : null,
+    triangles:
+      !incompleteTriangles && Number.isSafeInteger(triangles)
+        ? triangles
+        : null,
+    modes: [...modes].sort((a, b) => a - b),
+    indexTypes: [...indexTypes].sort(),
+    sparse: parsed.accessors.some(
+      (accessor) => object(accessor).sparse !== undefined,
+    ),
+    bounds: primitives > 0 && !incompleteBounds ? bounds : null,
+  };
+}
+
+function modelCoverage(
+  dependencies: ModelDependency[],
+  extensions: string[],
+): Pick<ModelDetails, "validationCoverage" | "packageReady"> {
+  const unsupported = extensions.some(
+    (ext) => !SUPPORTED_CORE_EXTENSIONS.has(ext),
+  );
+  const incomplete = dependencies.some(
+    ({ status }) =>
+      status === "missing" ||
+      status === "ambiguous" ||
+      status === "invalid_uri",
+  );
+  const validationCoverage: ModelValidationCoverage = unsupported
+    ? "unsupported_extension"
+    : incomplete
+      ? "incomplete_dependencies"
+      : "structural";
+  const paths = new Set<string>();
+  const packageReady =
+    validationCoverage === "structural" &&
+    dependencies.every((dep) => {
+      if (dep.status !== "validated" && dep.status !== "present") return false;
+      if (dep.sourceKind !== "external") return true;
+      const path = dep.safeRelativePath?.toLowerCase();
+      if (!path || paths.has(path)) return false;
+      paths.add(path);
+      return true;
+    });
+  return { validationCoverage, packageReady };
+}
+
+export function resolveInspectedModel(
+  details: ModelDetails,
+  requests: DependencyResolutionRequest[],
+  resolve: DependencyResolver,
+): ModelDetails {
+  const results = new Map(
+    requests.map((request) => [
+      `${request.role}:${request.index}`,
+      resolve(request),
+    ]),
+  );
+  const dependencies = details.dependencies.map((dep) => {
+    const result = results.get(dep.id);
+    if (!result) return dep;
+    return {
+      ...dep,
+      status: result.status,
+      matchedAsset: result.matchedAsset,
+      byteLength:
+        dep.role === "image" ? (result.byteLength ?? null) : dep.byteLength,
+    };
+  });
+  const references = details.references.map((reference) => {
+    const result = results.get(`image:${reference.index}`);
+    return result
+      ? { ...reference, matchedAsset: result.matchedAsset }
+      : reference;
+  });
+  return {
+    ...details,
+    references,
+    dependencies,
+    ...modelCoverage(dependencies, details.extensionsRequired),
+  };
 }
 
 export function inspectModel(
@@ -925,45 +1149,6 @@ export function inspectModel(
     );
   }
 
-  const hasUnsupportedReqExt = parsed.extensionsRequired.some(
-    (ext) => !SUPPORTED_CORE_EXTENSIONS.has(ext),
-  );
-  const hasIncompleteDeps = dependencies.some(
-    (dep) =>
-      dep.status === "missing" ||
-      dep.status === "ambiguous" ||
-      dep.status === "invalid_uri",
-  );
-  const validationCoverage: ModelValidationCoverage = hasUnsupportedReqExt
-    ? "unsupported_extension"
-    : hasIncompleteDeps
-      ? "incomplete_dependencies"
-      : "structural";
-
-  const seenPaths = new Set<string>();
-  let pathCollision = false;
-  for (const dep of dependencies) {
-    if (dep.sourceKind === "external") {
-      if (!dep.safeRelativePath) {
-        pathCollision = true;
-        break;
-      }
-      const lower = dep.safeRelativePath.toLowerCase();
-      if (seenPaths.has(lower)) {
-        pathCollision = true;
-        break;
-      }
-      seenPaths.add(lower);
-    }
-  }
-
-  const packageReady =
-    validationCoverage === "structural" &&
-    !pathCollision &&
-    dependencies.every(
-      (dep) => dep.status === "validated" || dep.status === "present",
-    );
-
   const checksPerformed = [
     format === "glb"
       ? "GLB header & chunk order (JSON/BIN)"
@@ -977,6 +1162,9 @@ export function inspectModel(
 
   return {
     version: "2.0",
+    geometry: geometrySummary(parsed),
+    skins: collection(parsed.model.skins).length,
+    bufferCount: parsed.rawBuffers.length,
     generator,
     scenes: collection(parsed.model.scenes).length,
     nodes: collection(parsed.model.nodes).length,
@@ -993,11 +1181,10 @@ export function inspectModel(
     extensionsRequired: parsed.extensionsRequired,
     notes,
     references,
-    validationCoverage,
+    ...modelCoverage(dependencies, parsed.extensionsRequired),
     checksPerformed,
     dependencies,
     embeddedTextures,
-    packageReady,
   };
 }
 

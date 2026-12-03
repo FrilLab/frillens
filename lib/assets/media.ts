@@ -23,7 +23,7 @@ export function isMediaCategory(category: AssetCategory): boolean {
   return category === "video" || category === "audio";
 }
 
-const MEDIA_MIME: Record<MediaFormat, string> = {
+export const MEDIA_MIME: Record<MediaFormat, string> = {
   mp3: "audio/mpeg",
   wav: "audio/wav",
   m4a: "audio/mp4",
@@ -45,11 +45,25 @@ function ordinaryMp4(bytes: Uint8Array, format: MediaFormat): boolean {
   let movie = false;
   let samples = false;
   for (let boxes = 0; offset + 8 <= bytes.length && boxes < 4096; boxes++) {
-    const size = view.getUint32(offset);
+    const declared = view.getUint32(offset);
     const type = text(bytes, offset + 4, 4);
-    if (size < 8 || offset + size > bytes.length) return false;
-    if (type === "ftyp" && size >= 16) {
-      const brand = text(bytes, offset + 8, 4);
+    const headerSize = declared === 1 ? 16 : 8;
+    if (offset + headerSize > bytes.length) return false;
+    const size =
+      declared === 1
+        ? Number(view.getBigUint64(offset + 8))
+        : declared === 0
+          ? bytes.length - offset
+          : declared;
+    if (
+      !Number.isSafeInteger(size) ||
+      size < headerSize ||
+      size > bytes.length - offset
+    )
+      return false;
+    const start = offset + headerSize;
+    if (type === "ftyp" && size >= headerSize + 8) {
+      const brand = text(bytes, start, 4);
       header =
         format === "mov"
           ? brand === "qt  "
@@ -60,12 +74,12 @@ function ordinaryMp4(bytes: Uint8Array, format: MediaFormat): boolean {
       // Refuse protected sample entries and fragmented or encrypted metadata.
       // This conservative check may also reject metadata containing these tags.
       const metadata = new TextDecoder("latin1").decode(
-        bytes.subarray(offset + 8, offset + size),
+        bytes.subarray(start, offset + size),
       );
       if (/encv|enca|sinf|pssh|mvex|tenc|senc/.test(metadata)) return false;
       movie = true;
     }
-    if (type === "mdat" && size > 8) samples = true;
+    if (type === "mdat" && size > headerSize) samples = true;
     offset += size;
   }
   return header && movie && samples && offset === bytes.length;
@@ -268,10 +282,10 @@ function ordinaryFlac(bytes: Uint8Array): boolean {
   return false;
 }
 
-export function validateMediaBytes(
-  bytes: Uint8Array<ArrayBuffer>,
+export function assertMediaStructure(
+  bytes: Uint8Array,
   format: MediaFormat,
-): Blob {
+): void {
   if (bytes.length > MAX_MEDIA_BYTES) {
     throw new SvgStageError(
       "oversize",
@@ -300,6 +314,13 @@ export function validateMediaBytes(
       "unsupported_or_incomplete_media_container",
     );
   }
+}
+
+export function validateMediaBytes(
+  bytes: Uint8Array<ArrayBuffer>,
+  format: MediaFormat,
+): Blob {
+  assertMediaStructure(bytes, format);
   return new Blob([bytes], { type: MEDIA_MIME[format] });
 }
 

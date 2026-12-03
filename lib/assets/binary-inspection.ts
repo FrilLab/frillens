@@ -1,9 +1,20 @@
 import type { AssetFormat } from "../../types/asset";
+import { loadCore } from "../wasm/loader";
+import type { StreamInspection } from "../workers/protocol";
+import { isWithinRasterBounds, parseRasterDimensions } from "./dimensions";
 import { extendedFormat } from "./extended-formats";
+import { imageFormat } from "./local";
 import { MAX_MEDIA_BYTES, maxBytesForFormat } from "./resource";
 import { SvgStageError } from "./svg/types";
 
 export interface BinaryDetails {
+  structure?: StreamInspection;
+  bitDepth?: number;
+  alpha?: boolean;
+  animated?: boolean;
+  frames?: number;
+  srgb?: boolean;
+  rgba8Bytes?: number;
   detected?: string;
   container?: string;
   videoCodec?: string;
@@ -57,7 +68,10 @@ function boundedText(value: unknown): string | undefined {
 }
 
 /** User-opened detail only. No new URL fetch, cover art or external parser code. */
-export async function inspectBinaryDetails(blob: Blob): Promise<BinaryDetails> {
+export async function inspectBinaryDetails(
+  blob: Blob,
+  signal?: AbortSignal,
+): Promise<BinaryDetails> {
   if (
     !blob.size ||
     blob.size > MAX_MEDIA_BYTES ||
@@ -70,15 +84,36 @@ export async function inspectBinaryDetails(blob: Blob): Promise<BinaryDetails> {
   )
     return {};
   const details: BinaryDetails = {};
-  try {
-    const detected = await detect(new Uint8Array(await blob.arrayBuffer()));
-    const name = boundedText(detected?.ext);
-    if (name) details.detected = name.toUpperCase();
-  } catch {
-    // Unknown type is not evidence of unsafe contents.
-  }
-  if (!/^(audio|video)\//.test(blob.type) && blob.type !== "application/mxf")
+  signal?.throwIfAborted();
+  const header = new Uint8Array(await blob.slice(0, 256 * 1024).arrayBuffer());
+  const detected = await detect(header).catch(() => undefined);
+  const name = boundedText(detected?.ext);
+  if (name) details.detected = name.toUpperCase();
+  if (!/^(audio|video)\//.test(blob.type) && blob.type !== "application/mxf") {
+    const format = imageFormat(blob.type);
+    if (!format || format === "svg") return details;
+    const dimensions = parseRasterDimensions(header, format);
+    if (dimensions && isWithinRasterBounds(dimensions)) {
+      details.rgba8Bytes = dimensions.width * dimensions.height * 4;
+      if (
+        dimensions.animated === true ||
+        (blob.size === header.length && dimensions.animated === false)
+      )
+        details.animated = dimensions.animated;
+    }
+    if (format === "png" || format === "jpeg" || format === "webp") {
+      const core = await loadCore().catch(() => null);
+      const result = core?.raster_header(header);
+      if (result?.length === 4) {
+        const [depth, alpha, frames, srgb] = result;
+        if (depth) details.bitDepth = depth;
+        if (alpha === 0 || alpha === 1) details.alpha = alpha === 1;
+        if (frames) details.frames = frames;
+        if (srgb) details.srgb = true;
+      }
+    }
     return details;
+  }
   try {
     const [{ default: createMediaInfo }, { default: wasmUrl }] =
       await Promise.all([
@@ -92,8 +127,12 @@ export async function inspectBinaryDetails(blob: Blob): Promise<BinaryDetails> {
     });
     try {
       let readBytes = 0;
+      let reads = 0;
       const result = await info.analyzeData(blob.size, async (size, offset) => {
+        signal?.throwIfAborted();
         if (
+          ++reads > 512 ||
+          size > 1024 * 1024 ||
           !Number.isSafeInteger(size) ||
           !Number.isSafeInteger(offset) ||
           size < 0 ||
@@ -121,7 +160,7 @@ export async function inspectBinaryDetails(blob: Blob): Promise<BinaryDetails> {
       };
       for (const [key, value] of Object.entries(fields)) {
         const safe = boundedText(value);
-        if (safe) details[key as keyof BinaryDetails] = safe;
+        if (safe) details[key as keyof typeof fields] = safe;
       }
     } finally {
       info.close();

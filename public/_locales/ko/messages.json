@@ -928,5 +928,40 @@
   },
   "detailChannels": {
     "message": "채널"
-  }
+  },
+  "mediaStructureProcessing": { "message": "컨테이너 검사 중" },
+  "mediaStructureLabel": { "message": "컨테이너 구조" },
+  "mediaStructureComplete": {
+    "message": "파일 끝까지 지원되는 구조 검사 완료"
+  },
+  "mediaStructureUnavailable": {
+    "message": "구조 검사가 불가능하거나 완료되지 않음"
+  },
+  "modelPrimitives": { "message": "프리미티브" },
+  "modelVertexEntries": { "message": "선언된 정점 항목" },
+  "modelDeclaredTriangles": { "message": "선언된 삼각형" },
+  "modelSkins": { "message": "스킨" },
+  "modelPrimitiveModes": { "message": "프리미티브 모드" },
+  "modelPrimitiveMode0": { "message": "점" },
+  "modelPrimitiveMode1": { "message": "선" },
+  "modelPrimitiveMode2": { "message": "선 루프" },
+  "modelPrimitiveMode3": { "message": "선 스트립" },
+  "modelPrimitiveMode4": { "message": "삼각형" },
+  "modelPrimitiveMode5": { "message": "삼각형 스트립" },
+  "modelPrimitiveMode6": { "message": "삼각형 팬" },
+  "modelIndexTypes": { "message": "인덱스 유형" },
+  "modelLocalBounds": { "message": "선언된 메시 로컬 경계" },
+  "modelSparseAccessors": { "message": "희소 접근자가 포함되어 있습니다." },
+  "imageBitDepth": { "message": "비트 깊이" },
+  "imageAlpha": { "message": "알파 채널" },
+  "imageAnimation": { "message": "애니메이션" },
+  "imageFrameCount": { "message": "선언된 프레임" },
+  "imageColorSpace": { "message": "색 공간" },
+  "imagePresent": { "message": "있음" },
+  "imageAbsent": { "message": "없음" },
+  "colorLinear": { "message": "선형" },
+  "imageDecodedEstimate": { "message": "디코딩 프레임 1개 (RGBA8 추정)" },
+  "textureDecodedRgb32f": { "message": "디코딩 텍스처 (RGB32F 추정)" },
+  "textureGpuEstimate": { "message": "GPU 텍스처 크기 추정" },
+  "shaderWorkgroupSize": { "message": "선언된 워크그룹 크기" }
 }

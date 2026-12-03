@@ -1,5 +1,6 @@
 import type { AcquisitionAttempt, AssetFormat } from "../../types/asset";
 import { hostPermissionPattern } from "../runtime/resource-bridge";
+import { base64Bytes } from "./base64";
 import { inspectExtendedBytes } from "./binary-inspection";
 import { classifyAssetMimeType } from "./classify";
 import {
@@ -10,6 +11,7 @@ import {
 import { extendedFormat } from "./extended-formats";
 import { decodeDataImage, imageFormat } from "./local";
 import { isMediaFile, validateMediaBytes } from "./media";
+import { validatedMediaBlob } from "./media-processing";
 import {
   isAmbiguousImageMime,
   MAX_ASSET_BYTES,
@@ -65,7 +67,11 @@ export async function readObservedResource(
           reason: "redirect_requires_observed_destination",
         };
       }
-      if (!response.ok || response.status === 206) {
+      if (
+        !response.ok ||
+        response.status === 206 ||
+        response.headers.has("content-range")
+      ) {
         await response.body?.cancel().catch(() => {});
         return {
           failed: true,
@@ -110,6 +116,17 @@ export async function readObservedResource(
       } finally {
         await reader.cancel().catch(() => {});
       }
+      // Fetch yields decoded bytes. Content-Length describes those bytes only
+      // for identity responses, and a missing header supplies no size evidence.
+      const encoding = response.headers.get("content-encoding");
+      if (
+        parsed.origin === location.origin &&
+        response.headers.has("content-length") &&
+        (!encoding || encoding.toLowerCase() === "identity") &&
+        Number.isSafeInteger(length) &&
+        size !== length
+      )
+        return { failed: true, reason: "resource_read_failed" };
       let binary = "";
       for (const chunk of chunks) {
         for (let i = 0; i < chunk.length; i += 8192) {
@@ -145,9 +162,9 @@ function decodeBase64Body(
       "base64_oversize",
     );
   }
-  let binary: string;
+  let binary: Uint8Array<ArrayBuffer>;
   try {
-    binary = atob(body);
+    binary = base64Bytes(body);
   } catch {
     throw new SvgStageError(
       "invalid",
@@ -172,7 +189,7 @@ function decodeBase64Body(
       "decoded_oversize",
     );
   }
-  return Uint8Array.from(binary, (c) => c.charCodeAt(0));
+  return binary;
 }
 
 export function processFetchedResult(
@@ -421,10 +438,27 @@ export async function processObservedResult(
   data: Parameters<typeof processFetchedResult>[0],
   format: AssetFormat,
   kind: "image" | "media" = "image",
+  signal?: AbortSignal,
 ): Promise<ReturnType<typeof processFetchedResult>> {
   const extended = extendedFormat(format);
-  if (!extended || typeof data.body !== "string" || data.reason)
+  if (typeof data.body !== "string" || data.reason)
     return processFetchedResult(data, kind);
+  if (!extended) {
+    if (kind === "media") {
+      const declared = classifyAssetMimeType(
+        typeof data.mime === "string" ? data.mime : "",
+      )?.format;
+      if (declared && isMediaFile(declared))
+        return {
+          blob: await validatedMediaBlob(
+            decodeBase64Body(data.body, MAX_MEDIA_BYTES),
+            declared,
+            signal,
+          ),
+        };
+    }
+    return processFetchedResult(data, kind);
+  }
   const mime = typeof data.mime === "string" ? data.mime : "";
   const declared = classifyAssetMimeType(mime);
   if (
