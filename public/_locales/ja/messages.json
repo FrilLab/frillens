@@ -1018,7 +1018,12 @@
   "modelViewerContextLost": {
     "message": "WebGLコンテキストが失われました。3Dビューを開き直してください。"
   },
-  "textureViewerTitle": { "message": "テクスチャを検査" },
+  "textureViewerTitle": { "message": "検査" },
+  "textureInspectorRegion": { "message": "テクスチャ検査" },
+  "gifPlay": { "message": "再生" },
+  "gifPause": { "message": "一時停止" },
+  "gifFrame": { "message": "フレーム" },
+  "gifFrameUnavailable": { "message": "フレームを操作できないため、静止画像のみ表示します。" },
   "textureDownloadSnapshot": { "message": "検査結果のPNGをダウンロード" },
   "textureViewerRepresentation": { "message": "テクスチャの表示結果" },
   "textureViewerChannel": { "message": "チャンネル" },
