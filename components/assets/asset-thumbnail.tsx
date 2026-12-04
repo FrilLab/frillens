@@ -1,6 +1,10 @@
 import { Image as ImageIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { needsPreviewVerification } from "../../lib/assets/asset-trust";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  assetTrust,
+  hasPreviewEvidence,
+  withinAutomaticPreviewLimit,
+} from "../../lib/assets/asset-trust";
 import {
   isWithinRasterBounds,
   parseRasterDimensions,
@@ -168,6 +172,12 @@ export function AssetThumbnail({
   const [failed, setFailed] = useState("");
   const [failedFallback, setFailedFallback] = useState<string | null>(null);
   const readable = canReadAsset(asset);
+  const withinLimit = withinAutomaticPreviewLimit(asset);
+  const automatic =
+    readable &&
+    withinLimit &&
+    hasPreviewEvidence(asset) &&
+    assetTrust(asset) !== "unsafe";
   const id = asset.id;
   const latest = useRef(asset);
   latest.current = asset;
@@ -175,7 +185,7 @@ export function AssetThumbnail({
   useEffect(() => {
     setSrc("");
     setFailed("");
-    if (!readable || !ref.current) return;
+    if (!automatic || !ref.current) return;
     let cancelled = false;
     let url = "";
     let cancelQueued: (() => void) | undefined;
@@ -212,13 +222,17 @@ export function AssetThumbnail({
       cancelQueued?.();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [id, readable, read, onDimensions]);
+  }, [id, automatic, read, onDimensions]);
 
   const assetStatusKey =
     asset.status && asset.status !== "ready" && asset.status !== "loading"
       ? statusMessageKey(asset.status)
       : "statusSourceUnavailable";
-  const status = !readable ? assetStatusKey : failed || "previewLoading";
+  const status = !withinLimit
+    ? "statusSizeLimitExceeded"
+    : !readable || assetTrust(asset) === "unsafe"
+      ? assetStatusKey
+      : failed || "previewLoading";
   return (
     <span
       ref={ref}
@@ -242,6 +256,18 @@ export function AssetThumbnail({
           decoding="async"
           referrerPolicy="no-referrer"
           className="h-full w-full object-contain"
+          onLoad={(event) => {
+            const { naturalWidth, naturalHeight } = event.currentTarget;
+            if (
+              !naturalWidth ||
+              !naturalHeight ||
+              naturalWidth * naturalHeight > SVG_BUDGETS.maxDecodedPixels
+            ) {
+              setFailedFallback(fallbackSource);
+            } else {
+              onDimensions?.(asset.id, naturalWidth, naturalHeight);
+            }
+          }}
           onError={() => setFailedFallback(fallbackSource)}
         />
       ) : (
@@ -254,107 +280,39 @@ export function AssetThumbnail({
   );
 }
 
-/** Native image-only preview; a failed URL falls back to validated bytes. */
+/** Verify once in the bounded thumbnail queue before rendering cached bytes.
+ * Keep native fallback only for unavailable acquisition, not unsafe content.
+ */
 export function QuickAssetThumbnail({
   asset,
   read,
   source,
   onDimensions,
-  preferValidated = false,
   verifyPreview,
 }: {
   asset: Asset;
   read: (asset: Asset) => Promise<Blob>;
   source: string | null;
   onDimensions?: DimensionsReporter | undefined;
-  preferValidated?: boolean;
-  verifyPreview?: (asset: Asset) => Promise<void>;
+  verifyPreview: (asset: Asset) => Promise<void>;
 }) {
-  const [failedSource, setFailedSource] = useState<string | null>(null);
-  const [loadedSource, setLoadedSource] = useState<string | null>(null);
-  const nativeRef = useRef<HTMLSpanElement | null>(null);
-  const latest = useRef(asset);
-  latest.current = asset;
-  const id = asset.id;
-  const native = Boolean(source && failedSource !== source && !preferValidated);
-  const needsVerification =
-    canReadAsset(asset) && needsPreviewVerification(asset);
-
-  useEffect(() => {
-    // For an unknown-size native preview, wait for intrinsic dimensions before
-    // replaying the URL for verification. The session may exclude a single pixel.
-    if (
-      !native ||
-      (!asset.dimensions && loadedSource !== source) ||
-      !needsVerification ||
-      !verifyPreview ||
-      !nativeRef.current
-    )
-      return;
-    let cancelled = false;
-    let cancelQueued: (() => void) | undefined;
-    const observer = new IntersectionObserver((entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return;
-      observer.disconnect();
-      cancelQueued = enqueue(async () => {
-        if (!cancelled && latest.current.id === id) {
-          await verifyPreview(latest.current).catch(() => {});
-        }
-      });
-    });
-    observer.observe(nativeRef.current);
-    return () => {
-      cancelled = true;
-      observer.disconnect();
-      cancelQueued?.();
-    };
-  }, [
-    id,
-    native,
-    asset.dimensions,
-    loadedSource,
-    source,
-    needsVerification,
-    verifyPreview,
-  ]);
-
-  if (!source || failedSource === source || preferValidated) {
-    return (
-      <AssetThumbnail
-        asset={asset}
-        read={read}
-        onDimensions={onDimensions}
-        fallbackSource={failedSource === source ? null : source}
-      />
-    );
-  }
+  const prepare = useCallback(
+    async (item: Asset) => {
+      await verifyPreview(item);
+      return read(item);
+    },
+    [read, verifyPreview],
+  );
   return (
-    <span
-      ref={nativeRef}
-      className="asset-preview-background flex aspect-[3/2] w-full shrink-0 items-center justify-center overflow-hidden rounded-sm"
-    >
-      <img
-        src={source}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        referrerPolicy="no-referrer"
-        className="h-full w-full object-contain"
-        onLoad={(event) => {
-          const { naturalWidth, naturalHeight } = event.currentTarget;
-          if (
-            !naturalWidth ||
-            !naturalHeight ||
-            naturalWidth * naturalHeight > SVG_BUDGETS.maxDecodedPixels
-          ) {
-            setFailedSource(source);
-          } else {
-            onDimensions?.(asset.id, naturalWidth, naturalHeight);
-            setLoadedSource(source);
-          }
-        }}
-        onError={() => setFailedSource(source)}
-      />
-    </span>
+    <AssetThumbnail
+      asset={asset}
+      read={prepare}
+      onDimensions={onDimensions}
+      fallbackSource={
+        asset.status === "source_unavailable" && assetTrust(asset) !== "unsafe"
+          ? source
+          : null
+      }
+    />
   );
 }

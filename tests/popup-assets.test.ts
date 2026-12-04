@@ -713,7 +713,7 @@ describe("Quick Mode popup session", () => {
     session.dispose();
   });
 
-  it("retains unknown HTTP candidates without automatic reads", async () => {
+  it("enriches unknown HTTP images only when observed evidence warrants a read", async () => {
     let current: PopupInspectionState | undefined;
     const pixel = "https://cdn.other.test/sync.php";
     const image = "https://example.test/image.php?id=1";
@@ -744,7 +744,7 @@ describe("Quick Mode popup session", () => {
     expect(session.previewSource(dynamic)).not.toBe(pixel);
     expect(session.previewSource(dynamic)).toBe(image);
     expect(session.canDownloadOriginal(dynamic)).toBe(true);
-    await session.verifyPreview(dynamic);
+    await session.verifyPreview(delayed);
     expect(executeMock).toHaveBeenCalledTimes(1);
     session.reportDimensions(delayed.id, 1, 1);
     expect(current?.assets).toHaveLength(1);
@@ -755,8 +755,11 @@ describe("Quick Mode popup session", () => {
     executeMock.mockResolvedValueOnce([
       { result: { mime: "image/png", body: PNG_1X1 } },
     ]);
-    await session.read(dynamic);
+    await session.verifyPreview(dynamic);
     expect(current?.assets[0]?.format).toBe("png");
+    expect(assetTrust(current?.assets[0] ?? dynamic)).toBe("verified");
+    expect((await session.readThumbnail(dynamic)).type).toBe("image/png");
+    expect(executeMock).toHaveBeenCalledTimes(2);
     session.dispose();
   });
 

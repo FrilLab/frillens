@@ -16,6 +16,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { assetTrust } from "../../lib/assets/asset-trust";
 import { orderBatchAssets } from "../../lib/assets/batch";
 import type { BinaryDetails } from "../../lib/assets/binary-inspection";
 import {
@@ -527,10 +528,16 @@ export function AssetExplorer() {
     handedOff,
   );
 
-  const displayPreview =
-    selected && !previewFailed
-      ? (preview ?? session.current?.previewSource(selected))
+  const nativeSource =
+    selected &&
+    !previewFailed &&
+    (isMediaCategory(selected.category) ||
+      (!loading &&
+        assetTrust(selected) !== "unsafe" &&
+        (selected.status === "source_unavailable" || !canReadAsset(selected))))
+      ? session.current?.previewSource(selected)
       : null;
+  const displayPreview = selected && !previewFailed ? preview ?? nativeSource : null;
 
   return (
     <section className="space-y-3" data-preview-background={previewBackground}>

@@ -1449,14 +1449,15 @@ export function createPopupSession(
   async function readThumbnail(asset: Asset): Promise<Blob> {
     const current = assets.get(asset.id);
     if (!current || !activeOrigin) throw new Error("unavailable");
-    // DOM/CSS HTTP thumbnails must not trigger an additional body fetch.
-    // Reuse validated bytes already acquired by an explicit detail read.
+    // Prefer validated bytes from the thumbnail verification or detail read.
+    // A previously verified, evicted preview may be reacquired when needed.
     if (
       (current.sources.includes("dom") ||
         current.sources.includes("background")) &&
       !current.sources.includes("data") &&
       !current.sources.includes("blob") &&
-      !readCache.has(current.id)
+      !readCache.has(current.id) &&
+      current.status !== "ready"
     ) {
       throw new Error("unavailable");
     }
@@ -1465,8 +1466,8 @@ export function createPopupSession(
 
   async function verifyPreview(asset: Asset): Promise<void> {
     const current = assets.get(asset.id);
-    // Only after Quick Mode ON and a visible native image preview.
-    // The thumbnail queue bounds concurrency, not the total attempt count.
+    // Only after Quick Mode ON and a visible thumbnail becomes eligible.
+    // Verify before preview; the shared queue bounds concurrency.
     if (
       !state.scanned ||
       !activeOrigin ||

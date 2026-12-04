@@ -1,5 +1,6 @@
 import type { Asset } from "../../types/asset";
 import { extendedFormat } from "./extended-formats";
+import { maxBytesForFormat } from "./resource";
 import type { SvgDiagnostic } from "./svg/types";
 
 export type AssetTrust = "verified" | "unverified" | "unsafe";
@@ -39,10 +40,29 @@ export function assetTrust(asset: Asset): AssetTrust {
   return "unverified";
 }
 
+/** Keep unknown resources in the existing list. Use available evidence to
+ * decide whether an automatic body read is warranted, not whether it is safe.
+ */
+export function hasPreviewEvidence(asset: Asset): boolean {
+  return Boolean(
+    asset.format !== "unknown" ||
+      asset.dimensions ||
+      asset.observedSize ||
+      asset.sources.some((source) =>
+        ["network", "data", "blob", "inline"].includes(source),
+      ),
+  );
+}
+
+export function withinAutomaticPreviewLimit(asset: Asset): boolean {
+  return (asset.size ?? asset.observedSize ?? 0) <= maxBytesForFormat(asset.format);
+}
+
 /** An observed format and byte count are not content validation. */
 export function needsPreviewVerification(asset: Asset): boolean {
   return (
-    asset.format !== "unknown" &&
+    hasPreviewEvidence(asset) &&
+    withinAutomaticPreviewLimit(asset) &&
     !extendedFormat(asset.format) &&
     !asset.diagnostic &&
     asset.status === undefined
