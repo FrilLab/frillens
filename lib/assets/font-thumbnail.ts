@@ -1,15 +1,21 @@
 import type { Asset, FontFormat } from "../../types/asset";
 import { assetTrust } from "./asset-trust";
 import { inspectFontBlob, isFontFormat } from "./font";
-import { canReadAsset, MAX_ASSETS } from "./resource";
+import { canReadAsset, MAX_ASSET_BYTES, MAX_ASSETS } from "./resource";
 
 export const MAX_AUTO_FONT_THUMBNAIL_BYTES = 1024 * 1024;
 const WIDTH = 192;
 const HEIGHT = 112;
 const MAX_THUMBNAIL_CHARS = 128 * 1024;
 
-/** Advisory admission; the existing reader still validates exact bytes. */
-export function canAutoPreviewFont(asset: Asset): boolean {
+/** Verification and rasterization have separate admission limits.
+ * Missing size is allowed only for an explicitly bounded page-observed read,
+ * never for automatic acquisition of an unknown-size HAR body.
+ */
+export function canAutoVerifyFont(
+  asset: Asset,
+  allowUnknownSize = false,
+): boolean {
   const size = asset.size ?? asset.observedSize;
   return (
     asset.category === "font" &&
@@ -20,9 +26,17 @@ export function canAutoPreviewFont(asset: Asset): boolean {
     (asset.status === undefined ||
       asset.status === "loading" ||
       asset.status === "ready") &&
+    (size === undefined || size === null
+      ? allowUnknownSize && asset.sources.includes("dom")
+      : Number.isSafeInteger(size) && size > 0 && size <= MAX_ASSET_BYTES)
+  );
+}
+
+export function canAutoPreviewFont(asset: Asset): boolean {
+  const size = asset.size ?? asset.observedSize;
+  return (
+    canAutoVerifyFont(asset) &&
     typeof size === "number" &&
-    Number.isSafeInteger(size) &&
-    size > 0 &&
     size <= MAX_AUTO_FONT_THUMBNAIL_BYTES
   );
 }

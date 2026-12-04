@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { isFontFormat } from "../../lib/assets/font";
 import {
   canAutoPreviewFont,
+  canAutoVerifyFont,
   createFontThumbnailQueue,
   makeFontThumbnail,
 } from "../../lib/assets/font-thumbnail";
@@ -13,55 +14,85 @@ const queue = createFontThumbnailQueue();
 export function FontThumbnail({
   asset,
   read,
+  allowUnknownSize = false,
 }: {
   asset: Asset;
   read: (asset: Asset) => Promise<Blob>;
+  allowUnknownSize?: boolean;
 }) {
   const anchor = useRef<HTMLSpanElement>(null);
   const latest = useRef(asset);
   latest.current = asset;
-  const [visible, setVisible] = useState(false);
+  const [seen, setSeen] = useState(false);
   const [result, setResult] = useState<{ key: string; src: string } | null>(
     null,
   );
-  const completed = useRef<string | null>(null);
+  const completed = useRef<{
+    key: string;
+    ready: boolean;
+    rendered: boolean;
+  } | null>(null);
   const key = `${asset.id}:${asset.revision ?? 0}:${asset.format}`;
-  const eligible = canAutoPreviewFont(asset);
+  const eligible = canAutoVerifyFont(asset, allowUnknownSize);
+  const retryAfterExplicitRead =
+    asset.status === "ready" &&
+    completed.current?.key === key &&
+    !completed.current.ready &&
+    !completed.current.rendered;
 
   useEffect(() => {
     const node = anchor.current;
     if (!node || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(([entry]) => {
-      setVisible(Boolean(entry?.isIntersecting));
-    });
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        setSeen(true);
+        observer.disconnect();
+      },
+      { rootMargin: "160px" },
+    );
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
 
   useEffect(() => {
-    if (!visible || !eligible || completed.current === key) return;
+    if (
+      !seen ||
+      !eligible ||
+      (completed.current?.key === key && !retryAfterExplicitRead)
+    )
+      return;
     return queue.enqueue(async (signal) => {
       const current = latest.current;
       const currentKey = `${current.id}:${current.revision ?? 0}:${current.format}`;
       if (
         signal.aborted ||
         currentKey !== key ||
-        !canAutoPreviewFont(current) ||
+        !canAutoVerifyFont(current, allowUnknownSize) ||
         !isFontFormat(current.format)
       )
         return;
+      let acquired = false;
+      let rendered = false;
       try {
         const blob = await read(current);
         signal.throwIfAborted();
+        acquired = true;
+        // A verified larger font may remain a format-only card.
+        if (!canAutoPreviewFont({ ...current, size: blob.size })) return;
         const src = await makeFontThumbnail(blob, current.format, signal);
-        if (!signal.aborted) setResult({ key, src });
+        if (!signal.aborted) {
+          rendered = true;
+          setResult({ key, src });
+        }
       } catch {
         // Session owns acquisition diagnostics. No unvalidated font fallback.
       } finally {
-        if (!signal.aborted) completed.current = key;
+        if (!signal.aborted)
+          completed.current = { key, ready: acquired, rendered };
       }
     });
-  }, [eligible, key, read, visible]);
+  }, [allowUnknownSize, eligible, key, read, retryAfterExplicitRead, seen]);
 
   const src = eligible && result?.key === key ? result.src : null;
   return (
