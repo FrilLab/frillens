@@ -47,8 +47,8 @@
   "filterImage": {
     "message": "画像"
   },
-  "filterGif": {
-    "message": "GIF"
+  "filterAnimated": {
+    "message": "アニメーション"
   },
   "filterSvg": {
     "message": "SVG"
@@ -1020,10 +1020,10 @@
   },
   "textureViewerTitle": { "message": "検査" },
   "textureInspectorRegion": { "message": "テクスチャ検査" },
-  "gifPlay": { "message": "再生" },
-  "gifPause": { "message": "一時停止" },
-  "gifFrame": { "message": "フレーム" },
-  "gifFrameUnavailable": {
+  "animationPlay": { "message": "再生" },
+  "animationPause": { "message": "一時停止" },
+  "animationFrame": { "message": "フレーム" },
+  "animationFrameUnavailable": {
     "message": "フレームを操作できないため、静止画像のみ表示します。"
   },
   "textureDownloadSnapshot": { "message": "検査結果のPNGをダウンロード" },

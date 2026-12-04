@@ -82,21 +82,31 @@ async function verifyDirectBrowserFixtures(browser, primaryOrigin, manifest) {
     assert.ok(item.ok, `Positive fixture failed Chromium decode: ${JSON.stringify(item)}`);
   }
 
-  // Verify multi-frame animated fixtures (APNG, animated WebP, animated GIF) via Chromium ImageDecoder
+  // Verify native animated tracks and composited pixel output.
   const animatedChecks = await page.evaluate(async () => {
     const targets = [
       ["/animated.apng", "image/png"],
       ["/animated.webp", "image/webp"],
       ["/fixture.gif", "image/gif"],
+      ["/animated.avif", "image/avif"],
     ];
     const results = [];
     for (const [url, type] of targets) {
       const buf = await (await fetch(url)).arrayBuffer();
-      const dec = new ImageDecoder({ data: buf, type });
+      if (!await ImageDecoder.isTypeSupported(type)) {
+        results.push({ url, supported: false });
+        continue;
+      }
+      const dec = new ImageDecoder({ data: buf, type, preferAnimation: true });
       await dec.tracks.ready;
       const track = dec.tracks.selectedTrack;
+      if (!track?.animated) {
+        results.push({ url, supported: false });
+        dec.close();
+        continue;
+      }
       const f0 = await dec.decode({ frameIndex: 0 });
-      const f1 = track.frameCount > 1 ? await dec.decode({ frameIndex: 1 }) : null;
+      const f1 = track.frameCount > 1 ? await dec.decode({ frameIndex: track.frameCount - 1 }) : null;
       const sample = (vf) => {
         const c = document.createElement("canvas");
         c.width = 4;
@@ -108,6 +118,8 @@ async function verifyDirectBrowserFixtures(browser, primaryOrigin, manifest) {
       };
       results.push({
         url,
+        supported: true,
+        durationUs: f0.image.duration,
         animated: track.animated,
         frameCount: track.frameCount,
         p0: sample(f0),
@@ -118,8 +130,10 @@ async function verifyDirectBrowserFixtures(browser, primaryOrigin, manifest) {
     return results;
   });
   for (const item of animatedChecks) {
+    if (!item.supported && item.url === "/animated.avif") continue;
     assert.equal(item.animated, true, `${item.url} not detected as animated`);
-    assert.ok(item.frameCount >= 2, `${item.url} frameCount < 2`);
+    assert.equal(item.frameCount, item.url === "/animated.avif" ? 4 : 2);
+    assert.ok(item.durationUs > 0, `${item.url} frame timing unavailable`);
     assert.notDeepEqual(item.p0, item.p1, `${item.url} frames identical`);
   }
 
@@ -769,7 +783,7 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
   }
 }
 
-async function verifyQuickViews(primaryOrigin, manifest) {
+async function verifyQuickViews(primaryOrigin, manifest, directReport) {
   const scratch = mkdtempSync(resolve(tmpdir(), "frillens-quick-e2e-"));
   const extension = resolve(scratch, "extension");
   cpSync(EXTENSION_DIR, extension, { recursive: true });
@@ -986,7 +1000,7 @@ async function verifyQuickViews(primaryOrigin, manifest) {
       assert.doesNotMatch(await tooltip.innerText(), /open Chrome DevTools/i);
       await popup.keyboard.press("Escape");
       const close = popup.getByRole("button", { name: "Close details", exact: true });
-      for (const file of ["fixture.png", "fixture.gif", "fixture.svg"]) {
+      for (const file of ["fixture.png", "fixture.gif", "animated.webp", "animated.apng", "animated.avif", "fixture.svg"]) {
         await tile(popup, file).evaluate((node) => node.click());
         const image = popup.getByRole("img", { name: "Preview", exact: true });
         await image.waitFor();
@@ -998,22 +1012,35 @@ async function verifyQuickViews(primaryOrigin, manifest) {
           ]);
           assert.equal(sha256Bytes(readFileSync(await download.path())), manifest.hashes["fixture.png"]);
         }
-        if (file === "fixture.gif") {
+        const animation = directReport.animatedChecks.find(({ url }) => url === `/${file}`);
+        if (animation) {
+          const [original] = await Promise.all([
+            popup.waitForEvent("download"),
+            popup.getByRole("button", { name: "Download", exact: true }).last().evaluate((node) => node.click()),
+          ]);
+          assert.equal(sha256Bytes(readFileSync(await original.path())), manifest.hashes[file]);
           const toggle = popup.getByRole("button", { name: "Inspect", exact: true });
           await toggle.click();
           const inspector = popup.getByRole("region", { name: "Inspector", exact: true });
           const canvas = inspector.locator("canvas");
           await canvas.waitFor();
           assert.equal(await image.count(), 0, "Inspector replaces the original preview");
+          if (!animation.supported) {
+            await inspector.getByText("Frame controls unavailable; static snapshot only.").waitFor();
+            assert.equal(await inspector.getByRole("slider", { name: "Frame", exact: true }).count(), 0);
+            await close.evaluate((node) => node.click());
+            continue;
+          }
           const frames = inspector.getByRole("slider", { name: "Frame", exact: true });
           await frames.waitFor();
-          assert.equal(await frames.getAttribute("max"), "1");
+          assert.equal(await frames.getAttribute("max"), String(animation.frameCount - 1));
           assert.equal(await frames.inputValue(), "0");
           const first = await canvas.evaluate((node) => Array.from(node.getContext("2d").getImageData(0, 0, 1, 1).data));
           await inspector.getByRole("button", { name: "Play", exact: true }).click();
+          await popup.waitForFunction(() => document.querySelector('section[aria-label="Inspector"] input[type="range"]')?.value !== "0");
           await inspector.getByRole("button", { name: "Pause", exact: true }).click();
           await frames.press("End");
-          assert.equal(await frames.inputValue(), "1");
+          assert.equal(await frames.inputValue(), String(animation.frameCount - 1));
           await popup.waitForFunction((previous) => {
             const node = document.querySelector('section[aria-label="Inspector"] canvas');
             if (!node) return false;
@@ -1031,7 +1058,8 @@ async function verifyQuickViews(primaryOrigin, manifest) {
             popup.waitForEvent("download"),
             inspector.getByRole("button", { name: "Download inspected PNG", exact: true }).click(),
           ]);
-          await assertDownloadName(popup, snapshot, "fixture-red-frame002.png");
+          const stem = file.slice(0, file.lastIndexOf("."));
+          await assertDownloadName(popup, snapshot, `${stem}-red-frame${String(animation.frameCount).padStart(3, "0")}.png`);
           const actual = await popup.evaluate(async (bytes) => {
             const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
             try {
@@ -1053,6 +1081,31 @@ async function verifyQuickViews(primaryOrigin, manifest) {
         }
         await close.evaluate((node) => node.click());
       }
+      for (const file of ["fixture.avif", "fixture.webp"]) {
+        await tile(popup, file).evaluate((node) => node.click());
+        await popup.getByRole("button", { name: "Inspect", exact: true }).waitFor();
+        await close.evaluate((node) => node.click());
+      }
+      const animatedFilter = popup.getByRole("button", { name: "Animated", exact: true });
+      const allFilter = popup.getByRole("button", { name: "All", exact: true });
+      await animatedFilter.evaluate((node) => node.click());
+      for (const file of ["fixture.gif", "animated.webp", "animated.apng", "animated.avif"])
+        await tile(popup, file).waitFor();
+      for (const file of ["fixture.png", "fixture.webp", "fixture.avif"])
+        assert.equal(await tile(popup, file).count(), 0, file);
+      await allFilter.evaluate((node) => node.click());
+
+      await popup.evaluate(() => {
+        window.frillensTestTypeSupported = ImageDecoder.isTypeSupported;
+        ImageDecoder.isTypeSupported = async () => false;
+      });
+      await tile(popup, "animated.webp").evaluate((node) => node.click());
+      await popup.getByRole("button", { name: "Inspect", exact: true }).click();
+      await popup.getByText("Frame controls unavailable; static snapshot only.").waitFor();
+      assert.ok(await popup.getByRole("button", { name: "Download inspected PNG", exact: true }).isEnabled());
+      await close.evaluate((node) => node.click());
+      await popup.evaluate(() => { ImageDecoder.isTypeSupported = window.frillensTestTypeSupported; });
+
       const safe = popup.getByRole("button", { name: "Safe", exact: true });
       assert.equal(await safe.getAttribute("aria-pressed"), "true");
       await safe.evaluate((node) => node.click());
@@ -1452,7 +1505,7 @@ async function main() {
     const nativeQuick = full ? null : await verifyNativeQuickViews(
       EXTENSION_DIR, servers.primaryOrigin, servers.secondaryOrigin,
     );
-    const quickViews = await verifyQuickViews(servers.primaryOrigin, servers.manifest);
+    const quickViews = await verifyQuickViews(servers.primaryOrigin, servers.manifest, directReport);
 
     const evidence = {
       profile: profile.name,

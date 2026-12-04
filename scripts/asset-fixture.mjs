@@ -117,7 +117,7 @@ transition:transform 250ms cubic-bezier(0.2,0.8,0.2,1)}
 <div id="grid"><img src="/fixture.png"><img src="/fixture.png">
 <img src="/rgb.png"><img src="/indexed.png"><img src="/interlaced.png"><img src="/animated.apng">
 <img src="/fixture.jpg"><img src="/exif-rotated.jpg"><img src="/fixture.avif"><img src="/fixture.gif">
-<img src="/fixture.webp"><img src="/animated.webp"><img src="/fixture.bmp"><img src="/fixture.ico">
+<img src="/fixture.webp"><img src="/animated.webp"><img src="/animated.avif"><img src="/fixture.bmp"><img src="/fixture.ico">
 <img src="/fixture.svg"><img srcset="/fixture.png 1x, /fixture.webp 2x" src="/fixture.png">
 <img src="/fixture.png?sample=1"><video poster="/fixture.webp"></video>
 <div id="background"></div>

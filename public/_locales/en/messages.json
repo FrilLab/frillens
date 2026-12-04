@@ -47,8 +47,8 @@
   "filterImage": {
     "message": "Images"
   },
-  "filterGif": {
-    "message": "GIF"
+  "filterAnimated": {
+    "message": "Animated"
   },
   "filterSvg": {
     "message": "SVG"
@@ -1022,10 +1022,10 @@
   },
   "textureViewerTitle": { "message": "Inspect" },
   "textureInspectorRegion": { "message": "Inspector" },
-  "gifPlay": { "message": "Play" },
-  "gifPause": { "message": "Pause" },
-  "gifFrame": { "message": "Frame" },
-  "gifFrameUnavailable": {
+  "animationPlay": { "message": "Play" },
+  "animationPause": { "message": "Pause" },
+  "animationFrame": { "message": "Frame" },
+  "animationFrameUnavailable": {
     "message": "Frame controls unavailable; static snapshot only."
   },
   "textureDownloadSnapshot": { "message": "Download inspected PNG" },

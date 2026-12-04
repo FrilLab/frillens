@@ -47,8 +47,8 @@
   "filterImage": {
     "message": "이미지"
   },
-  "filterGif": {
-    "message": "GIF"
+  "filterAnimated": {
+    "message": "애니메이션"
   },
   "filterSvg": {
     "message": "SVG"
@@ -1020,10 +1020,10 @@
   },
   "textureViewerTitle": { "message": "검사" },
   "textureInspectorRegion": { "message": "텍스처 검사" },
-  "gifPlay": { "message": "재생" },
-  "gifPause": { "message": "일시 정지" },
-  "gifFrame": { "message": "프레임" },
-  "gifFrameUnavailable": {
+  "animationPlay": { "message": "재생" },
+  "animationPause": { "message": "일시 정지" },
+  "animationFrame": { "message": "프레임" },
+  "animationFrameUnavailable": {
     "message": "프레임을 제어할 수 없어 정지 이미지만 표시합니다."
   },
   "textureDownloadSnapshot": { "message": "검사 결과 PNG 다운로드" },

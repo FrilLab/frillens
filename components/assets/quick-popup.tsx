@@ -143,7 +143,7 @@ const TextureViewer = lazy(() => import("./texture-viewer"));
 const filters: { key: AssetFilter; label: string }[] = [
   { key: "all", label: "filterAll" },
   { key: "image", label: "filterImage" },
-  { key: "animation", label: "filterGif" },
+  { key: "animation", label: "filterAnimated" },
   { key: "vector", label: "filterSvg" },
   { key: "video", label: "filterVideo" },
   { key: "audio", label: "filterAudio" },

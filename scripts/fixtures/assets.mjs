@@ -633,6 +633,7 @@ export function createFixtureAssets() {
       "fixture.webp": ["image/webp", webpLossy],
       "animated.webp": ["image/webp", webpAnimated],
       "fixture.avif": ["image/avif", avif],
+      "animated.avif": ["image/avif", readFileSync(new URL("./animated.avif", import.meta.url))],
       "fixture.gif": ["image/gif", gif],
     },
     negatives: {
