@@ -427,4 +427,79 @@ describe("DevTools asset inspection session", () => {
     expect(navListeners.size).toBe(0);
     session.dispose();
   });
+
+  it("continues scanning for late DOM models without network events", () => {
+    let urls: unknown[] = [];
+    evalMock.mockImplementation(
+      (expr: string, cb: (r: unknown, e: unknown) => void) => {
+        cb(
+          expr === DOCUMENT_INFO_QUERY
+            ? { timeOrigin: 1_700_000_000_000, origin: "https://example.test" }
+            : { urls, svgs: [] },
+          undefined,
+        );
+      },
+    );
+    harMock.mockImplementation((cb: (log: { entries: unknown[] }) => void) =>
+      cb({ entries: [] }),
+    );
+    let assets: Asset[] = [];
+    let active = false;
+    const session = createInspectionSession(
+      (list) => {
+        assets = list;
+      },
+      (flag) => {
+        active = flag;
+      },
+    );
+    session.start();
+    urls = [
+      {
+        url: "https://example.test/late.glb",
+        source: "dom",
+        observedSize: 1024,
+      },
+    ];
+    vi.advanceTimersByTime(5000);
+    expect(active).toBe(true);
+    expect(assets[0]?.format).toBe("glb");
+    expect(assets[0]?.observedSize).toBe(1024);
+    session.stop();
+    const calls = evalMock.mock.calls.length;
+    vi.advanceTimersByTime(15000);
+    expect(evalMock).toHaveBeenCalledTimes(calls);
+    session.dispose();
+  });
+
+  it("keeps detection on after same-document navigation", () => {
+    evalMock.mockImplementation(
+      (expr: string, cb: (r: unknown, e: unknown) => void) => {
+        cb(
+          expr === DOCUMENT_INFO_QUERY
+            ? { timeOrigin: 1_700_000_000_000, origin: "https://example.test" }
+            : { urls: [], svgs: [] },
+          undefined,
+        );
+      },
+    );
+    harMock.mockImplementation((cb: (log: { entries: unknown[] }) => void) =>
+      cb({ entries: [] }),
+    );
+    let active = false;
+    const session = createInspectionSession(
+      () => {},
+      (flag) => {
+        active = flag;
+      },
+    );
+    session.start();
+    for (const fn of [...navListeners]) fn("https://example.test/#model");
+    vi.advanceTimersByTime(5000);
+    expect(active).toBe(true);
+    expect(harMock).toHaveBeenCalledTimes(2);
+    expect(reqListeners.size).toBe(1);
+    expect(navListeners.size).toBe(1);
+    session.dispose();
+  });
 });
