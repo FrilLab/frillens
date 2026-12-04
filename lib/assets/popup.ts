@@ -85,7 +85,11 @@ import {
   readObservedResource,
 } from "./resource-reader";
 import { isRasterFormat } from "./signatures";
-import { inspectMediaStream } from "./stream-media";
+import {
+  inspectMediaStream,
+  largeMediaRoute,
+  streamMediaFormat,
+} from "./stream-media";
 import { resolveInlineSvgs } from "./svg/resolver";
 import { SVG_VISUAL_PROPERTIES } from "./svg/styles";
 import {
@@ -1942,14 +1946,7 @@ export function createPopupSession(
     const url = mediaSources.get(asset.id);
     const { format } = current ?? asset;
     const localBlob = url !== undefined && isLocalBlobUrl(url);
-    const streamFormat =
-      format === "mp4" ||
-      format === "mov" ||
-      format === "m4a" ||
-      format === "wav" ||
-      format === "mp3"
-        ? format
-        : null;
+    const streamFormat = streamMediaFormat(format);
     const expectedMime = streamFormat ? MEDIA_MIME[streamFormat] : null;
     const tabId = activeTabId;
     const documentId = activeDocumentId;
@@ -2137,6 +2134,17 @@ export function createPopupSession(
     progress: (bytes: number, total: number) => void,
     destination?: FileSystemFileHandle,
   ): Promise<StreamInspection | null> {
+    const current = assets.get(asset.id);
+    if (current && largeMediaRoute(current) === "original") {
+      return {
+        scope: "container",
+        status:
+          (current.size ?? current.observedSize ?? 0) > MAX_STREAM_MEDIA_BYTES
+            ? "limit"
+            : "unavailable",
+        bytes: 0,
+      };
+    }
     const source = await openObservedMedia(asset, userSignal);
     if (!source || !("stream" in source)) return source;
     try {
@@ -2179,9 +2187,8 @@ export function createPopupSession(
         !current.mediaStatus &&
         current.status !== "export_restricted" &&
         current.status !== "invalid_svg" &&
-        ["mp4", "mov", "m4a", "wav", "mp3"].includes(current.format) &&
-        ((current.size ?? current.observedSize ?? 0) > MAX_MEDIA_BYTES ||
-          current.status === "size_limit_exceeded"),
+        streamMediaFormat(current.format) &&
+        largeMediaRoute(current) === "stream",
     );
   }
 
