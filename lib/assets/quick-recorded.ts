@@ -72,6 +72,47 @@ export async function provideRecordedResource(request: ResourceRequest) {
       })),
     );
   }
+  if (request.font) {
+    const url = httpUrl(request.url)?.href;
+    if (!url || request.media) return null;
+    const match = entries
+      .map(networkImage)
+      .flatMap((entry) => (entry ? [entry] : []))
+      .filter(
+        (entry) =>
+          entry.url === url &&
+          entry.startedAt >= Math.floor(request.timeOrigin) - 50,
+      )
+      .sort((a, b) => b.startedAt - a.startedAt)[0];
+    if (
+      !match ||
+      match.category !== "font" ||
+      match.size === null ||
+      match.size > MAX_ASSET_BYTES
+    )
+      return null;
+    let valid = true;
+    const navigated = () => {
+      valid = false;
+    };
+    chrome.devtools.network.onNavigated.addListener(navigated);
+    try {
+      if (!(await currentDocument(request)) || !valid) return null;
+      const body = await readRecordedBody(match.read, () => valid);
+      if (
+        body.encoding !== "base64" ||
+        !valid ||
+        !(await currentDocument(request)) ||
+        !valid
+      )
+        return null;
+      return { body: body.content, mime: `font/${match.format}` };
+    } catch {
+      return null;
+    } finally {
+      chrome.devtools.network.onNavigated.removeListener(navigated);
+    }
+  }
   const images = entries
     .map(networkImage)
     .filter(

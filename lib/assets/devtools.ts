@@ -1088,12 +1088,16 @@ export function createInspectionSession(
         isTextureFormat(asset.format) ||
         isMediaCategory(asset.category)
       ) {
-        if (!reader) throw responseUnavailable("missing_response_body");
-        body = await readRecordedBody(
-          reader,
-          isCurrent,
-          maxBytesForFormat(asset.format),
-        );
+        if (isFontFormat(asset.format) && !reader) {
+          body = await readRecordedImage(targetUrl, undefined, isCurrent);
+        } else {
+          if (!reader) throw responseUnavailable("missing_response_body");
+          body = await readRecordedBody(
+            reader,
+            isCurrent,
+            maxBytesForFormat(asset.format),
+          );
+        }
       } else {
         try {
           const recorded = await readRecordedImage(

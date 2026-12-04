@@ -117,6 +117,19 @@ describe("recorded resource bridge boundary", () => {
     ).toBeNull();
   });
 
+  it("keeps recorded font reads separate from media and image responses", () => {
+    expect(parseResourceRequest({ ...request, font: true })?.font).toBe(true);
+    expect(
+      parseResourceRequest({ ...request, font: true, media: true }),
+    ).toBeNull();
+    expect(
+      parseResourceBody({ mime: "font/woff2", body: "YWJj" }, false, true),
+    ).toEqual({ mime: "font/woff2", body: "YWJj" });
+    expect(
+      parseResourceBody({ mime: "image/png", body: "YWJj" }, false, true),
+    ).toBeNull();
+  });
+
   it("requests the exact host scheme, not all sites or subdomains", () => {
     expect(hostPermissionPattern(request.url)).toBe("https://cdn.test/*");
     expect(hostPermissionPattern("https://user:pass@cdn.test/a")).toBeNull();

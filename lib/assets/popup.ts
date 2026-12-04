@@ -460,7 +460,8 @@ export function createPopupSession(
         if (
           isNonAssetMime(metadata?.mime ?? "") ||
           (classification &&
-            (isAdvancedAsset(classification) ||
+            ((isAdvancedAsset(classification) &&
+              classification.category !== "font") ||
               isMediaCategory(classification.category)))
         )
           continue;
@@ -475,17 +476,107 @@ export function createPopupSession(
         ...new Set([...asset.sources, ...sources]),
       ];
 
+      function registerAdvancedReader(asset: Asset, url: string) {
+        const id = asset.id;
+        if (asset.format === "glb") glbSources.set(id, url);
+        readers.set(id, async () => {
+          const limit = maxBytesForFormat(asset.format);
+          if (
+            !op.isCurrent() ||
+            activeTabId !== tabId ||
+            activeDocumentId !== documentId
+          )
+            throw new Error("unavailable");
+          let body: { body?: string; mime?: string; reason?: string } | null =
+            null;
+          if (asset.category === "font" && bridge && recordedUrls.has(url)) {
+            const recorded = await executeScriptWithTimeout(
+              requestRecordedResource({
+                ...bridge,
+                action: "read",
+                url,
+                font: true,
+              }),
+              29000,
+              op.signal,
+            ).catch(() => null);
+            if (!op.isCurrent()) throw new Error("unavailable");
+            body = parseResourceBody(recorded, false, true);
+          }
+          if (!body) {
+            // Network-only font candidates may use recorded bytes but must not
+            // replay their URL. Page-observed fonts use the existing CORS reader.
+            if (!observed.has(url)) throw new Error("unavailable");
+            const response = await executeScriptWithTimeout(
+              chrome.scripting.executeScript({
+                target,
+                func: readObservedResource,
+                args: [url, limit, origin, asset.category === "font" && external],
+              }),
+              10000,
+              op.signal,
+            );
+            body = response[0]?.result ?? null;
+          }
+          if (!op.isCurrent()) throw new Error("unavailable");
+          if (!body?.body) return processFetchedResult(body ?? {});
+          const mime =
+            body.mime?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+          const known = classifyAssetMimeType(mime);
+          const format = asset.format;
+          if (
+            known?.format !== format &&
+            !(!known && mime === "application/octet-stream")
+          ) {
+            throw new SvgStageError(
+              "unsupported",
+              "mime_classification",
+              "export_restricted",
+              "unsupported_mime",
+            );
+          }
+          if (body.body.length > Math.ceil(limit / 3) * 4)
+            throw new RangeError("body size");
+          const bytes = base64Bytes(body.body);
+          if (!bytes.length || bytes.length > limit)
+            throw new RangeError("body size");
+          const canonical =
+            format === "glb"
+              ? "model/gltf-binary"
+              : format === "gltf"
+                ? "model/gltf+json"
+                : format === "ktx2"
+                  ? "image/ktx2"
+                  : format === "hdr"
+                    ? "image/vnd.radiance"
+                    : `font/${format}`;
+          const blob = new Blob([bytes], { type: canonical });
+          await inspectAdvancedAsset(blob, format, op.signal);
+          return { blob };
+        });
+      }
+
       function registerImage(item: DomImage): boolean {
-        const advanced =
-          item.classification && isAdvancedAsset(item.classification);
+        const recorded = recordedUrls.get(item.url);
+        const recordedClassification = classifyAssetMimeType(recorded?.mime ?? "");
+        const candidate =
+          recordedClassification?.category === "font" &&
+          (!item.classification || item.classification.category === "font")
+            ? recordedClassification
+            : item.classification;
+        const advanced = candidate && isAdvancedAsset(candidate);
+        const font = candidate?.category === "font";
+        const recordedFont = recordedClassification?.category === "font";
+        const sameOriginCandidate = new URL(item.url).origin === origin;
         if (
           advanced &&
           (!documentId ||
-            new URL(item.url).origin !== origin ||
-            !observed.has(item.url))
+            (font
+              ? (!sameOriginCandidate && !external) ||
+                (!observed.has(item.url) && !(external && recordedFont))
+              : !sameOriginCandidate || !observed.has(item.url)))
         )
           return false;
-        const recorded = recordedUrls.get(item.url);
         if (!advanced) {
           if (isNonAssetMime(recorded?.mime ?? ""))
             return suppressImage(item.url, urls.get(item.url), false);
@@ -502,7 +593,7 @@ export function createPopupSession(
           !isAdvancedAsset(mimeClassification) &&
           !isMediaCategory(mimeClassification.category)
             ? mimeClassification
-            : item.classification;
+            : candidate;
         const observedSize = item.observedSize ?? recorded?.observedSize;
         const itemSources: AssetSource[] = observed.has(item.url)
           ? [...(item.sources ?? [item.source])]
@@ -541,6 +632,8 @@ export function createPopupSession(
           }
           if (JSON.stringify(next) === JSON.stringify(existing)) return false;
           assets.set(existing.id, next);
+          if (font && next.category === "font" && existing.category !== "font")
+            registerAdvancedReader(next, item.url);
           return true;
         }
         if (assets.size >= MAX_ASSETS) return false;
@@ -578,55 +671,7 @@ export function createPopupSession(
           });
         }
         if (advanced) {
-          if (asset.format === "glb") glbSources.set(id, item.url);
-          readers.set(id, async () => {
-            const limit = maxBytesForFormat(asset.format);
-            const response = await executeScriptWithTimeout(
-              chrome.scripting.executeScript({
-                target,
-                func: readObservedResource,
-                args: [item.url, limit, origin, false],
-              }),
-              10000,
-              op.signal,
-            );
-            const body = response[0]?.result;
-            if (!op.isCurrent()) throw new Error("unavailable");
-            if (!body?.body) return processFetchedResult(body ?? {});
-            const mime =
-              body.mime?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
-            const known = classifyAssetMimeType(mime);
-            const format = asset.format;
-            if (
-              known?.format !== format &&
-              !(!known && mime === "application/octet-stream")
-            ) {
-              throw new SvgStageError(
-                "unsupported",
-                "mime_classification",
-                "export_restricted",
-                "unsupported_mime",
-              );
-            }
-            if (body.body.length > Math.ceil(limit / 3) * 4)
-              throw new RangeError("body size");
-            const bytes = base64Bytes(body.body);
-            if (!bytes.length || bytes.length > limit)
-              throw new RangeError("body size");
-            const canonical =
-              format === "glb"
-                ? "model/gltf-binary"
-                : format === "gltf"
-                  ? "model/gltf+json"
-                  : format === "ktx2"
-                    ? "image/ktx2"
-                    : format === "hdr"
-                      ? "image/vnd.radiance"
-                      : `font/${format}`;
-            const blob = new Blob([bytes], { type: canonical });
-            await inspectAdvancedAsset(blob, format, op.signal);
-            return { blob };
-          });
+          registerAdvancedReader(asset, item.url);
           return true;
         }
         const imageHost =
@@ -1000,7 +1045,8 @@ export function createPopupSession(
               if (
                 !observed.has(url) &&
                 classification &&
-                (isAdvancedAsset(classification) ||
+                ((isAdvancedAsset(classification) &&
+                  classification.category !== "font") ||
                   isMediaCategory(classification.category))
               )
                 continue;

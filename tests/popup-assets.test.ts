@@ -99,6 +99,97 @@ describe("Quick Mode popup session", () => {
     }
   });
 
+  it("discovers external fonts only after opt-in, with document-scoped reads", async () => {
+    const url = "https://cdn.test/roboto.woff2";
+    const snapshot = [
+      {
+        documentId: "font-fixture",
+        result: {
+          origin: "https://example.test",
+          urls: [{ url, source: "dom", observedSize: 8192 }],
+        },
+      },
+    ];
+    let current: PopupInspectionState | undefined;
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    try {
+      executeMock.mockResolvedValueOnce(snapshot);
+      await session.inspect(false);
+      expect(current?.assets).toHaveLength(0);
+      executeMock.mockResolvedValueOnce(snapshot);
+      await session.inspect(true);
+      expect(current?.assets[0]).toMatchObject({
+        category: "font",
+        format: "woff2",
+        observedSize: 8192,
+      });
+      const font = current?.assets[0];
+      if (!font) throw new Error("missing font");
+      expect(session.previewSource(font)).toBeNull();
+      expect(executeMock).toHaveBeenCalledTimes(2);
+      executeMock.mockResolvedValueOnce([
+        { result: { mime: "text/html", body: "YWJj" } },
+      ]);
+      await expect(session.read(font)).rejects.toThrow();
+      expect(executeMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          target: { tabId: 42, documentIds: ["font-fixture"] },
+          args: [url, 5 * 1024 * 1024, "https://example.test", true],
+        }),
+      );
+    } finally {
+      session.dispose();
+    }
+  });
+
+  it("classifies an extensionless recorded font without replaying its URL", async () => {
+    const url = "https://cdn.test/font?id=2";
+    const sendMessage = vi.fn(
+      async (message: { request: { action: string } }) =>
+        message.request.action === "list"
+          ? [{ url, mime: "font/woff2", observedSize: 8192 }]
+          : null,
+    );
+    Object.assign(chrome, { runtime: { sendMessage } });
+    executeMock.mockResolvedValueOnce([
+      {
+        documentId: "font-fixture",
+        result: {
+          origin: "https://example.test",
+          timeOrigin: 1700000000000,
+          urls: [],
+        },
+      },
+    ]);
+    let current: PopupInspectionState | undefined;
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    try {
+      await session.inspect(true);
+      expect(current?.assets[0]).toMatchObject({
+        name: "font.woff2",
+        category: "font",
+        format: "woff2",
+        observedSize: 8192,
+        sources: ["network"],
+      });
+      const font = current?.assets[0];
+      if (!font) throw new Error("missing font");
+      await expect(session.read(font)).rejects.toThrow();
+      expect(executeMock).toHaveBeenCalledOnce();
+      expect(sendMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          request: expect.objectContaining({ action: "read", url, font: true }),
+        }),
+      );
+    } finally {
+      session.dispose();
+    }
+  });
+
   it("reads a complete 24 MiB MP4 through the normal Quick Mode session", async () => {
     let current: PopupInspectionState | undefined;
     const sample = readFileSync(

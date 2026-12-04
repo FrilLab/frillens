@@ -348,5 +348,28 @@ describe("Phase 3: DOM/CSS discovery coverage (#39)", () => {
     expect(urls).not.toContain("https://example.test/closed.png");
     expect(result.coverage.scannedElements).toBeGreaterThan(0);
     expect(result.coverage.truncated).toBe(false);
+    const font = "https://cdn.test/roboto.woff2";
+    const timings = vi.spyOn(performance, "getEntriesByType").mockReturnValue([
+      {
+        name: font,
+        entryType: "resource",
+        initiatorType: "css",
+        responseStatus: 0,
+        decodedBodySize: 0,
+      } as PerformanceResourceTiming,
+    ]);
+    try {
+      for (const includeHistory of [false, true]) {
+        expect(
+          collectDocumentAssets(
+            SVG_VISUAL_PROPERTIES,
+            DOM_SCAN_LIMITS,
+            includeHistory,
+          ).urls.map((item) => item.url),
+        ).toContain(font);
+      }
+    } finally {
+      timings.mockRestore();
+    }
   });
 });

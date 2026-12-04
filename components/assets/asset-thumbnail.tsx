@@ -179,6 +179,7 @@ export function AssetThumbnail({
     hasPreviewEvidence(asset) &&
     assetTrust(asset) !== "unsafe";
   const id = asset.id;
+  const revision = asset.revision;
   const latest = useRef(asset);
   latest.current = asset;
 
@@ -193,10 +194,15 @@ export function AssetThumbnail({
       if (!entries.some((entry) => entry.isIntersecting)) return;
       observer.disconnect();
       cancelQueued = enqueue(async () => {
-        if (cancelled || latest.current.id !== id) return;
+        if (
+          cancelled ||
+          latest.current.id !== id ||
+          latest.current.revision !== revision
+        )
+          return;
         try {
           const blob = await read(latest.current);
-          if (cancelled) return;
+          if (cancelled || latest.current.revision !== revision) return;
           const sprite =
             blob.type === "image/svg+xml"
               ? inspectSvgSprite(await blob.text())
@@ -222,7 +228,7 @@ export function AssetThumbnail({
       cancelQueued?.();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [id, asset.revision, automatic, read, onDimensions]);
+  }, [id, revision, automatic, read, onDimensions]);
 
   const assetStatusKey =
     asset.status && asset.status !== "ready" && asset.status !== "loading"

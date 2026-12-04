@@ -89,6 +89,34 @@ describe("isolated document URL observer", () => {
     vi.restoreAllMocks();
   });
 
+  it("discovers external fonts from observed CSS loads with withheld status", () => {
+    const font = "https://cdn.test/roboto.woff2";
+    const preload = "https://cdn.test/preload.woff";
+    const failed = "https://cdn.test/failed.woff2";
+    const model = "https://cdn.test/model.glb";
+    const unrelated = "https://cdn.test/request.woff2";
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue(
+      [
+        { name: font, initiatorType: "css", responseStatus: 0 },
+        { name: preload, initiatorType: "link", responseStatus: 304 },
+        { name: failed, initiatorType: "css", responseStatus: 404 },
+        { name: model, initiatorType: "fetch", responseStatus: 200 },
+        { name: unrelated, initiatorType: "fetch", responseStatus: 200 },
+      ].map(
+        (entry) =>
+          ({ entryType: "resource", ...entry }) as PerformanceResourceTiming,
+      ),
+    );
+    expect(quickObserver("start", origin)).toBe(true);
+    const urls = quickMediaSnapshot(origin)?.urls.map((item) => item.url);
+    expect(urls).toContain(font);
+    expect(urls).toContain(preload);
+    expect(urls).not.toContain(failed);
+    expect(urls).not.toContain(model);
+    expect(urls).not.toContain(unrelated);
+    vi.restoreAllMocks();
+  });
+
   it("updates known CSS resource sizes without registering unrelated requests", () => {
     quickObserver("start", origin);
     const url = `${origin}/background.webp`;

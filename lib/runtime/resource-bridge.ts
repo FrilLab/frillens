@@ -17,6 +17,7 @@ export interface ResourceRequest {
   action: "list" | "read";
   url?: string;
   media?: true;
+  font?: true;
 }
 
 export interface ResourceBody {
@@ -62,6 +63,7 @@ export function parseResourceRequest(value: unknown): ResourceRequest | null {
   }
   const url = data.action === "read" ? httpUrl(data.url)?.href : undefined;
   if (data.action === "read" && !url) return null;
+  if (data.media === true && data.font === true) return null;
   return {
     tabId: data.tabId,
     origin,
@@ -69,6 +71,7 @@ export function parseResourceRequest(value: unknown): ResourceRequest | null {
     action: data.action,
     ...(url ? { url } : {}),
     ...(url && data.media === true ? { media: true as const } : {}),
+    ...(url && data.font === true ? { font: true as const } : {}),
   };
 }
 
@@ -132,6 +135,7 @@ export function parseResourceMetadataList(
 export function parseResourceBody(
   value: unknown,
   media = false,
+  font = false,
 ): ResourceBody | null {
   if (typeof value !== "object" || value === null) return null;
   const data = value as Record<string, unknown>;
@@ -146,6 +150,7 @@ export function parseResourceBody(
   }
   const category = classifyAssetMimeType(data.mime)?.category;
   if (media && category !== "video" && category !== "audio") return null;
+  if (font && (media || category !== "font")) return null;
   if (!media && (category === "video" || category === "audio")) return null;
   return { body: data.body, mime: data.mime };
 }

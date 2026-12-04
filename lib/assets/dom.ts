@@ -546,21 +546,27 @@ export function collectDocumentAssets(
   // that proves image usage without guessing from arbitrary fetch requests.
   const resourceEntries = performance.getEntriesByType("resource").slice(-1000);
   let advanced = 0;
-  if (includeObservedHistory) {
-    for (const entry of resourceEntries) {
-      if (advanced >= 30) break;
-      try {
-        const url = new URL(entry.name);
-        if (
-          url.origin !== location.origin ||
-          !/\.(glb|gltf|ktx2|hdr|ttf|otf|woff2?)$/i.test(url.pathname) ||
-          (entry as PerformanceResourceTiming).responseStatus !== 200
-        )
-          continue;
-        add(url.href, "dom", document.baseURI);
-        advanced += 1;
-      } catch {}
-    }
+  for (const entry of resourceEntries) {
+    if (advanced >= 30) break;
+    try {
+      const url = new URL(entry.name);
+      const resource = entry as PerformanceResourceTiming;
+      const font = /\.(ttf|otf|woff2?)$/i.test(url.pathname);
+      const observedFont =
+        font &&
+        ["css", "link", "font"].includes(resource.initiatorType) &&
+        (!resource.responseStatus ||
+          resource.responseStatus === 200 ||
+          resource.responseStatus === 304);
+      const sameOriginAdvanced =
+        includeObservedHistory &&
+        url.origin === location.origin &&
+        /\.(glb|gltf|ktx2|hdr|ttf|otf|woff2?)$/i.test(url.pathname) &&
+        resource.responseStatus === 200;
+      if (!observedFont && !sameOriginAdvanced) continue;
+      add(url.href, "dom", document.baseURI);
+      advanced += 1;
+    } catch {}
   }
   for (const entry of resourceEntries) {
     if ((entry as PerformanceResourceTiming).initiatorType === "img") {

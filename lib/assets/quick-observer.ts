@@ -232,11 +232,19 @@ export function quickObserver(
       ) {
         item.observedSize = resource.decodedBodySize;
       }
-      const isAdvanced =
-        resource.responseStatus === 200 &&
+      const observedFont =
         href !== undefined &&
-        new URL(href).origin === expectedOrigin &&
-        /\.(glb|gltf|ktx2|hdr|ttf|otf|woff2?)$/i.test(new URL(href).pathname);
+        /\.(ttf|otf|woff2?)$/i.test(new URL(href).pathname) &&
+        ["css", "link", "font"].includes(resource.initiatorType) &&
+        (!resource.responseStatus ||
+          resource.responseStatus === 200 ||
+          resource.responseStatus === 304);
+      const isAdvanced =
+        observedFont ||
+        (resource.responseStatus === 200 &&
+          href !== undefined &&
+          new URL(href).origin === expectedOrigin &&
+          /\.(glb|gltf|ktx2|hdr|ttf|otf|woff2?)$/i.test(new URL(href).pathname));
       if (isAdvanced) {
         if (advanced.size >= 30 && !advanced.has(href)) continue;
         advanced.add(href);
