@@ -66,10 +66,7 @@ import {
   quickDownloadKey,
   storedQuickDownload,
 } from "../../lib/assets/quick-download-state";
-import {
-  canReadAsset,
-  MAX_MODEL_BYTES,
-} from "../../lib/assets/resource";
+import { canReadAsset, MAX_MODEL_BYTES } from "../../lib/assets/resource";
 import { largeMediaRoute } from "../../lib/assets/stream-media";
 import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import { SVG_BUDGETS, SvgStageError } from "../../lib/assets/svg/types";
