@@ -1,4 +1,5 @@
 import type { AssetFormat, ImageFormat, ModelFormat } from "../../types/asset";
+import type { DracoPrimitive } from "../../types/local-decoder";
 import type {
   BufferReference,
   DependencyStatus,
@@ -9,6 +10,7 @@ import type {
   ModelValidationCoverage,
   TextureReference,
 } from "../../types/model";
+import { basisTextureLayout } from "./basis-texture";
 import { parseRasterDimensions } from "./dimensions";
 import { MAX_ASSET_BYTES, MAX_MODEL_BYTES } from "./resource";
 import { matchesRasterSignature } from "./signatures";
@@ -1174,7 +1176,7 @@ export function inspectModel(
 
   const notes: string[] = [];
   if (parsed.extensionsUsed.includes("KHR_draco_mesh_compression")) {
-    notes.push("Draco mesh compression declared (metadata only)");
+    notes.push("Draco mesh compression declared");
   }
   if (parsed.extensionsUsed.includes("EXT_meshopt_compression")) {
     notes.push("Meshopt compression declared (metadata only)");
@@ -1278,13 +1280,20 @@ export function createModelBlob(
 }
 
 export type RenderAdmission =
-  | { allowed: true; meshopt?: true }
+  | {
+      allowed: true;
+      meshopt?: true;
+      draco?: Record<number, DracoPrimitive>;
+      basis?: { maxPixels: number };
+    }
   | {
       allowed: false;
       reason: "budget" | "dependencies" | "extensions" | "structure";
     };
 
 const VIEWER_EXTENSIONS = new Set([
+  "KHR_draco_mesh_compression",
+  "KHR_texture_basisu",
   "KHR_materials_unlit",
   "KHR_texture_transform",
   "KHR_materials_clearcoat",
@@ -1292,6 +1301,115 @@ const VIEWER_EXTENSIONS = new Set([
   "KHR_materials_ior",
   "EXT_meshopt_compression",
 ]);
+
+export const DRACO_ATTRIBUTES: Readonly<Record<string, string>> = {
+  POSITION: "position",
+  NORMAL: "normal",
+  TANGENT: "tangent",
+  TEXCOORD_0: "uv",
+  TEXCOORD_1: "uv1",
+  TEXCOORD_2: "uv2",
+  TEXCOORD_3: "uv3",
+  COLOR_0: "color",
+  WEIGHTS_0: "skinWeight",
+  JOINTS_0: "skinIndex",
+};
+
+function modelDracoPlans(parsed: ParsedModel, counts: number[]) {
+  const plans: Record<number, DracoPrimitive> = {};
+  let jobs = 0;
+  let inputBytes = 0;
+  let outputBytes = 0;
+  const extension = "KHR_draco_mesh_compression";
+  const declared = [
+    ...parsed.extensionsUsed,
+    ...parsed.extensionsRequired,
+  ].includes(extension);
+  for (const mesh of collection(parsed.model.meshes)) {
+    for (const value of collection(object(mesh).primitives)) {
+      const primitive = object(value);
+      if (primitive.extensions === undefined) continue;
+      const compressed = object(primitive.extensions)[extension];
+      if (compressed === undefined) continue;
+      const definition = object(compressed);
+      const index = nonNegSafeInt(definition.bufferView);
+      const bufferView = parsed.views[index];
+      const storage =
+        bufferView && parsed.bufferBytesByIndex[bufferView.buffer];
+      const sourceView = collection(parsed.model.bufferViews)[index];
+      if (
+        !declared ||
+        !bufferView ||
+        !storage ||
+        !sourceView ||
+        plans[index] ||
+        object(sourceView).extensions !== undefined ||
+        (primitive.mode ?? 4) !== 4 ||
+        typeof primitive.indices !== "number" ||
+        ++jobs > 64 ||
+        bufferView.byteLength > MAX_ASSET_BYTES
+      )
+        throw new Error("unsupported Draco primitive");
+      const bytes = storage.subarray(
+        bufferView.byteOffset,
+        bufferView.byteOffset + bufferView.byteLength,
+      );
+      if (
+        bytes.length < 11 ||
+        [68, 82, 65, 67, 79].some((byte, i) => bytes[i] !== byte)
+      )
+        throw new Error("invalid Draco signature");
+      inputBytes += bytes.length;
+      const attributes = object(primitive.attributes);
+      const vertices = counts[nonNegSafeInt(attributes.POSITION)] ?? 0;
+      const indices = counts[primitive.indices] ?? 0;
+      if (
+        !vertices ||
+        !indices ||
+        indices % 3 ||
+        object(parsed.accessors[primitive.indices]).bufferView !== undefined
+      )
+        throw new Error("invalid Draco accessors");
+      outputBytes += indices * 4;
+      const bindings = Object.entries(object(definition.attributes));
+      if (
+        bindings.length !== Object.keys(attributes).length ||
+        bindings.length > 16
+      )
+        throw new Error("unsupported Draco attributes");
+      const mapped = bindings.map(([semantic, value]) => {
+        const attributeIndex = nonNegSafeInt(attributes[semantic]);
+        const accessor = object(parsed.accessors[attributeIndex]);
+        const id = nonNegSafeInt(value);
+        const components = TYPE_COMPONENT_COUNTS[String(accessor.type)] ?? 0;
+        const componentType = Number(accessor.componentType);
+        const width = COMPONENT_BYTE_SIZES[componentType] ?? 0;
+        if (
+          !Object.hasOwn(DRACO_ATTRIBUTES, semantic) ||
+          id > 65535 ||
+          !components ||
+          components > 4 ||
+          !width ||
+          counts[attributeIndex] !== vertices ||
+          accessor.sparse !== undefined ||
+          accessor.bufferView !== undefined
+        )
+          throw new Error("invalid Draco attribute");
+        outputBytes += vertices * components * Math.max(4, width);
+        return {
+          name: DRACO_ATTRIBUTES[semantic] ?? "",
+          id,
+          components,
+          componentType,
+        };
+      });
+      if (new Set(mapped.map(({ id }) => id)).size !== mapped.length)
+        throw new Error("ambiguous Draco attribute IDs");
+      plans[index] = { points: vertices, indices, attributes: mapped };
+    }
+  }
+  return { plans, jobs, inputBytes, outputBytes };
+}
 
 export function modelRenderAdmission(
   bytes: Uint8Array,
@@ -1374,6 +1492,17 @@ export function modelRenderAdmission(
     })
   )
     return { allowed: false, reason: "dependencies" };
+  const imageSourceBytes = parsed.images.reduce<number>((sum, image) => {
+    const { bufferView, uri } = object(image);
+    if (typeof bufferView === "number")
+      return sum + (parsed.views[bufferView]?.byteLength ?? 0);
+    return (
+      sum + (typeof uri === "string" ? Math.ceil((uri.length * 3) / 4) : 0)
+    );
+  }, 0);
+  if (imageSourceBytes > (thumbnail ? MAX_ASSET_BYTES : MAX_MODEL_BYTES))
+    return { allowed: false, reason: "budget" };
+
   let meshoptBytes = 0;
   const viewDefinitions = collection(model.bufferViews);
   for (let index = 0; index < viewDefinitions.length; index++) {
@@ -1422,6 +1551,8 @@ export function modelRenderAdmission(
   }
   const images = extractModelTextures(parsed);
   let pixels = 0;
+  let basis = false;
+  const maxTexturePixels = thumbnail ? 4_000_000 : 16_000_000;
   for (const image of images) {
     const definition = object(parsed.images[image.index]);
     const declaredType =
@@ -1429,6 +1560,34 @@ export function modelRenderAdmission(
       (typeof definition.uri === "string"
         ? definition.uri.slice(5).split(";", 1)[0]
         : null);
+    if (image.format === "ktx2") {
+      if (
+        declaredType !== "image/ktx2" ||
+        definition.uri !== undefined ||
+        !parsed.imageExtensions
+          .get(image.index)
+          ?.includes("KHR_texture_basisu") ||
+        ![...parsed.extensionsUsed, ...parsed.extensionsRequired].includes(
+          "KHR_texture_basisu",
+        )
+      )
+        return { allowed: false, reason: "structure" };
+      try {
+        const layout = basisTextureLayout(
+          image.bytes,
+          maxTexturePixels - pixels,
+        );
+        // Include the full mip pyramid if the sampler needs generated mips.
+        pixels += Math.max(
+          layout.pixels,
+          Math.ceil((layout.width * layout.height * 4) / 3),
+        );
+      } catch {
+        return { allowed: false, reason: "structure" };
+      }
+      basis = true;
+      continue;
+    }
     if (
       !["png", "jpeg", "webp"].includes(image.format) ||
       declaredType !== image.mimeType ||
@@ -1442,8 +1601,7 @@ export function modelRenderAdmission(
   }
   if (images.length !== parsed.images.length)
     return { allowed: false, reason: "dependencies" };
-  if (pixels > (thumbnail ? 4_000_000 : 16_000_000))
-    return { allowed: false, reason: "budget" };
+  if (pixels > maxTexturePixels) return { allowed: false, reason: "budget" };
 
   const nodes = collection(model.nodes);
   const meshes = collection(model.meshes);
@@ -1486,6 +1644,26 @@ export function modelRenderAdmission(
   if (
     counts.some((count) => count > 1_000_000) ||
     counts.reduce((sum, count) => sum + count, 0) > 4_000_000
+  )
+    return { allowed: false, reason: "budget" };
+
+  let draco: ReturnType<typeof modelDracoPlans>;
+  try {
+    draco = modelDracoPlans(parsed, counts);
+  } catch {
+    return { allowed: false, reason: "structure" };
+  }
+  if (
+    !draco.jobs &&
+    [...parsed.extensionsUsed, ...parsed.extensionsRequired].includes(
+      "KHR_draco_mesh_compression",
+    )
+  )
+    return { allowed: false, reason: "extensions" };
+  if (
+    draco.inputBytes > (thumbnail ? MAX_ASSET_BYTES : MAX_MODEL_BYTES) ||
+    draco.outputBytes >
+      (thumbnail ? 12 * 1024 * 1024 : MAX_RENDER_ACCESSOR_BYTES)
   )
     return { allowed: false, reason: "budget" };
 
@@ -1547,5 +1725,10 @@ export function modelRenderAdmission(
       parent = parents.get(parent);
     }
   }
-  return meshoptBytes ? { allowed: true, meshopt: true } : { allowed: true };
+  return {
+    allowed: true,
+    ...(meshoptBytes ? { meshopt: true } : {}),
+    ...(draco.jobs ? { draco: draco.plans } : {}),
+    ...(basis ? { basis: { maxPixels: maxTexturePixels } } : {}),
+  };
 }

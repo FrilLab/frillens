@@ -22,11 +22,7 @@ export async function renderModelThumbnail(
   );
   signal.throwIfAborted();
   if (!admission.allowed) throw new Error("model thumbnail admission");
-  const { model, dispose } = await loadLocalModel(
-    blob,
-    signal,
-    admission.meshopt ?? false,
-  );
+  const { model, dispose } = await loadLocalModel(blob, signal, admission);
   let renderer: WebGLRenderer | undefined;
   let lost = false;
   const contextLost = () => {

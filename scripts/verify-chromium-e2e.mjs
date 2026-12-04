@@ -82,21 +82,31 @@ async function verifyDirectBrowserFixtures(browser, primaryOrigin, manifest) {
     assert.ok(item.ok, `Positive fixture failed Chromium decode: ${JSON.stringify(item)}`);
   }
 
-  // Verify multi-frame animated fixtures (APNG, animated WebP, animated GIF) via Chromium ImageDecoder
+  // Verify native animated tracks and composited pixel output.
   const animatedChecks = await page.evaluate(async () => {
     const targets = [
       ["/animated.apng", "image/png"],
       ["/animated.webp", "image/webp"],
       ["/fixture.gif", "image/gif"],
+      ["/animated.avif", "image/avif"],
     ];
     const results = [];
     for (const [url, type] of targets) {
       const buf = await (await fetch(url)).arrayBuffer();
-      const dec = new ImageDecoder({ data: buf, type });
+      if (!await ImageDecoder.isTypeSupported(type)) {
+        results.push({ url, supported: false });
+        continue;
+      }
+      const dec = new ImageDecoder({ data: buf, type, preferAnimation: true });
       await dec.tracks.ready;
       const track = dec.tracks.selectedTrack;
+      if (!track?.animated) {
+        results.push({ url, supported: false });
+        dec.close();
+        continue;
+      }
       const f0 = await dec.decode({ frameIndex: 0 });
-      const f1 = track.frameCount > 1 ? await dec.decode({ frameIndex: 1 }) : null;
+      const f1 = track.frameCount > 1 ? await dec.decode({ frameIndex: track.frameCount - 1 }) : null;
       const sample = (vf) => {
         const c = document.createElement("canvas");
         c.width = 4;
@@ -108,6 +118,8 @@ async function verifyDirectBrowserFixtures(browser, primaryOrigin, manifest) {
       };
       results.push({
         url,
+        supported: true,
+        durationUs: f0.image.duration,
         animated: track.animated,
         frameCount: track.frameCount,
         p0: sample(f0),
@@ -118,8 +130,10 @@ async function verifyDirectBrowserFixtures(browser, primaryOrigin, manifest) {
     return results;
   });
   for (const item of animatedChecks) {
+    if (!item.supported && item.url === "/animated.avif") continue;
     assert.equal(item.animated, true, `${item.url} not detected as animated`);
-    assert.ok(item.frameCount >= 2, `${item.url} frameCount < 2`);
+    assert.equal(item.frameCount, item.url === "/animated.avif" ? 4 : 2);
+    assert.ok(item.durationUs > 0, `${item.url} frame timing unavailable`);
     assert.notDeepEqual(item.p0, item.p1, `${item.url} frames identical`);
   }
 
@@ -769,7 +783,7 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
   }
 }
 
-async function verifyQuickViews(primaryOrigin, manifest) {
+async function verifyQuickViews(primaryOrigin, manifest, directReport) {
   const scratch = mkdtempSync(resolve(tmpdir(), "frillens-quick-e2e-"));
   const extension = resolve(scratch, "extension");
   cpSync(EXTENSION_DIR, extension, { recursive: true });
@@ -986,7 +1000,7 @@ async function verifyQuickViews(primaryOrigin, manifest) {
       assert.doesNotMatch(await tooltip.innerText(), /open Chrome DevTools/i);
       await popup.keyboard.press("Escape");
       const close = popup.getByRole("button", { name: "Close details", exact: true });
-      for (const file of ["fixture.png", "fixture.gif", "fixture.svg"]) {
+      for (const file of ["fixture.png", "fixture.gif", "animated.webp", "animated.apng", "animated.avif", "fixture.svg"]) {
         await tile(popup, file).evaluate((node) => node.click());
         const image = popup.getByRole("img", { name: "Preview", exact: true });
         await image.waitFor();
@@ -998,22 +1012,35 @@ async function verifyQuickViews(primaryOrigin, manifest) {
           ]);
           assert.equal(sha256Bytes(readFileSync(await download.path())), manifest.hashes["fixture.png"]);
         }
-        if (file === "fixture.gif") {
+        const animation = directReport.animatedChecks.find(({ url }) => url === `/${file}`);
+        if (animation) {
+          const [original] = await Promise.all([
+            popup.waitForEvent("download"),
+            popup.getByRole("button", { name: "Download", exact: true }).last().evaluate((node) => node.click()),
+          ]);
+          assert.equal(sha256Bytes(readFileSync(await original.path())), manifest.hashes[file]);
           const toggle = popup.getByRole("button", { name: "Inspect", exact: true });
           await toggle.click();
           const inspector = popup.getByRole("region", { name: "Inspector", exact: true });
           const canvas = inspector.locator("canvas");
           await canvas.waitFor();
           assert.equal(await image.count(), 0, "Inspector replaces the original preview");
+          if (!animation.supported) {
+            await inspector.getByText("Frame controls unavailable; static snapshot only.").waitFor();
+            assert.equal(await inspector.getByRole("slider", { name: "Frame", exact: true }).count(), 0);
+            await close.evaluate((node) => node.click());
+            continue;
+          }
           const frames = inspector.getByRole("slider", { name: "Frame", exact: true });
           await frames.waitFor();
-          assert.equal(await frames.getAttribute("max"), "1");
+          assert.equal(await frames.getAttribute("max"), String(animation.frameCount - 1));
           assert.equal(await frames.inputValue(), "0");
           const first = await canvas.evaluate((node) => Array.from(node.getContext("2d").getImageData(0, 0, 1, 1).data));
           await inspector.getByRole("button", { name: "Play", exact: true }).click();
+          await popup.waitForFunction(() => document.querySelector('section[aria-label="Inspector"] input[type="range"]')?.value !== "0");
           await inspector.getByRole("button", { name: "Pause", exact: true }).click();
           await frames.press("End");
-          assert.equal(await frames.inputValue(), "1");
+          assert.equal(await frames.inputValue(), String(animation.frameCount - 1));
           await popup.waitForFunction((previous) => {
             const node = document.querySelector('section[aria-label="Inspector"] canvas');
             if (!node) return false;
@@ -1031,7 +1058,8 @@ async function verifyQuickViews(primaryOrigin, manifest) {
             popup.waitForEvent("download"),
             inspector.getByRole("button", { name: "Download inspected PNG", exact: true }).click(),
           ]);
-          await assertDownloadName(popup, snapshot, "fixture-red-frame002.png");
+          const stem = file.slice(0, file.lastIndexOf("."));
+          await assertDownloadName(popup, snapshot, `${stem}-red-frame${String(animation.frameCount).padStart(3, "0")}.png`);
           const actual = await popup.evaluate(async (bytes) => {
             const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
             try {
@@ -1053,6 +1081,31 @@ async function verifyQuickViews(primaryOrigin, manifest) {
         }
         await close.evaluate((node) => node.click());
       }
+      for (const file of ["fixture.avif", "fixture.webp"]) {
+        await tile(popup, file).evaluate((node) => node.click());
+        await popup.getByRole("button", { name: "Inspect", exact: true }).waitFor();
+        await close.evaluate((node) => node.click());
+      }
+      const animatedFilter = popup.getByRole("button", { name: "Animated", exact: true });
+      const allFilter = popup.getByRole("button", { name: "All", exact: true });
+      await animatedFilter.evaluate((node) => node.click());
+      for (const file of ["fixture.gif", "animated.webp", "animated.apng", "animated.avif"])
+        await tile(popup, file).waitFor();
+      for (const file of ["fixture.png", "fixture.webp", "fixture.avif"])
+        assert.equal(await tile(popup, file).count(), 0, file);
+      await allFilter.evaluate((node) => node.click());
+
+      await popup.evaluate(() => {
+        window.frillensTestTypeSupported = ImageDecoder.isTypeSupported;
+        ImageDecoder.isTypeSupported = async () => false;
+      });
+      await tile(popup, "animated.webp").evaluate((node) => node.click());
+      await popup.getByRole("button", { name: "Inspect", exact: true }).click();
+      await popup.getByText("Frame controls unavailable; static snapshot only.").waitFor();
+      assert.ok(await popup.getByRole("button", { name: "Download inspected PNG", exact: true }).isEnabled());
+      await close.evaluate((node) => node.click());
+      await popup.evaluate(() => { ImageDecoder.isTypeSupported = window.frillensTestTypeSupported; });
+
       const safe = popup.getByRole("button", { name: "Safe", exact: true });
       assert.equal(await safe.getAttribute("aria-pressed"), "true");
       await safe.evaluate((node) => node.click());
@@ -1208,6 +1261,205 @@ async function verifyQuickViews(primaryOrigin, manifest) {
       await tile(popup, staleName).evaluate((node) => node.click());
       await popup.getByText("Source unavailable", { exact: true }).last().waitFor();
       localAssets.staleReferenceRejected = true;
+    }
+    let rasterExports;
+    if (!full) {
+      await website.bringToFront();
+      await website.goto(`${primaryOrigin}/`);
+      rasterExports = {};
+      for (const [surface, view] of [["popup", popup], ["sidepanel", sidePanel]]) {
+        await view.bringToFront();
+        const close = view.getByRole("button", { name: "Close details", exact: true });
+        await tile(view, "fixture.png").evaluate((node) => node.click());
+        await view.getByRole("button", { name: "Export", exact: true }).click();
+        const form = view.getByRole("form", { name: "Export", exact: true });
+        const format = form.getByRole("combobox", { name: "Format", exact: true });
+        const quality = form.getByRole("slider", { name: "Quality" });
+        const width = form.getByRole("spinbutton", { name: "Width", exact: true });
+        const height = form.getByRole("spinbutton", { name: "Height", exact: true });
+        const exportButton = form.getByRole("button", { name: "Export", exact: true });
+        assert.equal(await width.inputValue(), "12");
+        assert.equal(await height.inputValue(), "8");
+        assert.equal(await quality.count(), 0);
+        await width.fill("13");
+        assert.ok(await exportButton.isDisabled());
+        await width.fill("6");
+        assert.equal(await height.inputValue(), "4");
+        const aspect = form.getByRole("checkbox", { name: "Lock aspect ratio" });
+        await aspect.uncheck();
+        await height.fill("3");
+        assert.equal(await width.inputValue(), "6");
+        await aspect.check();
+        assert.equal(await height.inputValue(), "4");
+
+        const results = {};
+        const save = async (type, extension) => {
+          const [download] = await Promise.all([view.waitForEvent("download"), exportButton.click()]);
+          const file = `fixture-6x4.${extension}`;
+          await assertDownloadName(view, download, file);
+          const bytes = readFileSync(await download.path());
+          if (type === "png") assert.equal(bytes.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+          else if (type === "jpeg") assert.equal(bytes.subarray(0, 3).toString("hex"), "ffd8ff");
+          else {
+            assert.equal(bytes.toString("ascii", 0, 4), "RIFF");
+            assert.equal(bytes.toString("ascii", 8, 12), "WEBP");
+          }
+          const image = await view.evaluate(async (bytes) => {
+            const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+            try {
+              const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+              const context = canvas.getContext("2d");
+              context.drawImage(bitmap, 0, 0);
+              return {
+                width: bitmap.width, height: bitmap.height,
+                first: Array.from(context.getImageData(0, 0, 1, 1).data),
+                last: Array.from(context.getImageData(bitmap.width - 1, bitmap.height - 1, 1, 1).data)
+              };
+            } finally {
+              bitmap.close();
+            }
+          }, Array.from(bytes));
+          assert.deepEqual([image.width, image.height], [6, 4]);
+          await form.getByText("Export complete.", { exact: true }).waitFor();
+          return { ...image, bytes: bytes.length, sha256: sha256Bytes(bytes) };
+        };
+        results.png = await save("png", "png");
+        assert.deepEqual(results.png.first, [17, 134, 206, 255]);
+        assert.equal(results.png.last[3], 128);
+
+        await format.selectOption("jpeg");
+        await form.getByText("JPEG fills transparent areas with white.").waitFor();
+        await quality.press("End");
+        results.jpeg = await save("jpeg", "jpg");
+        assert.equal(results.jpeg.last[3], 255);
+        assert.ok(results.jpeg.last[0] > 225 && results.jpeg.last[1] > 195 && results.jpeg.last[2] > 120,
+          "JPEG composites partial alpha against white");
+        await quality.press("Home");
+        const lowQuality = await save("jpeg", "jpg");
+        assert.notEqual(lowQuality.sha256, results.jpeg.sha256);
+        results.lossyQualityChangedBytes = true;
+
+        await format.selectOption("webp");
+        await quality.press("End");
+        results.webp = await save("webp", "webp");
+        assert.equal(results.webp.last[3], 128);
+
+        const [original] = await Promise.all([
+          view.waitForEvent("download"),
+          view.getByRole("button", { name: "Download", exact: true }).last().evaluate((node) => node.click()),
+        ]);
+        results.original = sha256Bytes(readFileSync(await original.path()));
+        assert.equal(results.original, manifest.hashes["fixture.png"]);
+
+        const issued = await view.evaluate(() => {
+          window.frillensTestConvert = OffscreenCanvas.prototype.convertToBlob;
+          OffscreenCanvas.prototype.convertToBlob = function () {
+            return window.frillensTestConvert.call(this, { type: "image/png" });
+          };
+          return window.__frillensDownloadNames.length;
+        });
+        await exportButton.click();
+        await form.getByText("Could not export with these settings.", { exact: true }).waitFor();
+        assert.equal(await view.evaluate(() => window.__frillensDownloadNames.length), issued);
+        results.mimeFallbackRejected = true;
+
+        await view.evaluate(() => {
+          OffscreenCanvas.prototype.convertToBlob = async function (options) {
+            const image = await window.frillensTestConvert.call(this, options);
+            await new Promise((resolve) => { window.frillensReleaseEncoder = resolve; });
+            delete window.frillensReleaseEncoder;
+            return image;
+          };
+        });
+        await exportButton.click();
+        await view.waitForFunction(() => Boolean(window.frillensReleaseEncoder));
+        await close.evaluate((node) => node.click());
+        await form.waitFor({ state: "detached" });
+        await view.evaluate(() => {
+          OffscreenCanvas.prototype.convertToBlob = window.frillensTestConvert;
+          window.frillensReleaseEncoder();
+        });
+        await view.waitForFunction(() => !window.frillensReleaseEncoder);
+        assert.equal(await view.evaluate(() => window.__frillensDownloadNames.length), issued);
+        results.closedExportCancelled = true;
+
+        await tile(view, "animated.webp").evaluate((node) => node.click());
+        await view.getByRole("button", { name: "Inspect", exact: true }).waitFor();
+        assert.equal(await view.getByRole("button", { name: "Export", exact: true }).count(), 0);
+        await close.evaluate((node) => node.click());
+        rasterExports[surface] = results;
+      }
+    }
+    let compressedAssets;
+    if (!full) {
+      await website.bringToFront();
+      await website.goto(`${primaryOrigin}/compressed.html`);
+      await website.locator('body[data-compressed-ready="true"]').waitFor({ state: "attached" });
+      compressedAssets = {};
+      for (const [surface, view] of [["popup", popup], ["sidepanel", sidePanel]]) {
+        const outcomes = {};
+        const close = view.getByRole("button", { name: "Close details", exact: true });
+        await view.bringToFront();
+        for (const file of ["draco.glb", "draco.gltf", "draco-basis.glb", "etc1s.ktx2", "uastc.ktx2"]) {
+          const card = tile(view, file);
+          await card.waitFor();
+          await card.scrollIntoViewIfNeeded();
+          const thumbnail = card.locator("[data-advanced-thumbnail]");
+          await thumbnail.waitFor({ timeout: 25_000 }).catch(async (error) => {
+            throw new Error(`${surface} ${file} thumbnail unavailable: ${await card.innerText()}`, { cause: error });
+          });
+          assert.deepEqual(await thumbnail.evaluate(async (img) => {
+            await img.decode();
+            return [img.naturalWidth, img.naturalHeight];
+          }), [192, 112]);
+        }
+        for (const file of ["draco.glb", "draco.gltf", "draco-basis.glb", "etc1s.ktx2", "uastc.ktx2"]) {
+          if (file.endsWith(".ktx2")) {
+            await tile(view, file).evaluate((node) => node.click());
+            await view.getByRole("button", { name: "Inspect", exact: true }).click();
+            const inspector = view.getByRole("region", { name: "Inspector", exact: true });
+            const canvas = inspector.locator("canvas");
+            await canvas.waitFor();
+            const size = await canvas.evaluate((node) => ({
+              w: node.width, h: node.height,
+              samples: Array.from(node.getContext("2d").getImageData(0, 0, node.width, node.height).data)
+            }));
+            assert.equal(size.w, 12);
+            assert.equal(size.h, 8);
+            assert.ok(size.samples.some((byte) => byte > 0));
+            await inspector.getByRole("combobox", { name: "Mip levels" }).selectOption("1");
+            await inspector.getByText("6 × 4", { exact: true }).waitFor();
+            outcomes[file] = { width: size.w, height: size.h };
+          } else {
+            outcomes[file] = await renderModel(view, file);
+          }
+          const [download] = await Promise.all([
+            view.waitForEvent("download"),
+            view.getByRole("button", { name: "Download", exact: true }).last().evaluate((node) => node.click()),
+          ]);
+          const sha = sha256Bytes(readFileSync(await download.path()));
+          assert.equal(sha, manifest.hashes[file], file);
+          outcomes[file].sha256 = sha;
+          await close.evaluate((node) => node.click());
+        }
+        for (const file of ["corrupt-draco.glb", "oversized-draco.glb", "oversized-basis.ktx2", "truncated-basis.ktx2"]) {
+          const card = tile(view, file);
+          await card.evaluate((node) => node.click());
+          if (file.endsWith(".glb")) {
+            await view.getByRole("button", { name: "3D view", exact: true }).click();
+            await view.getByText(/model exceeds the rendering budget|model could not be rendered|unsupported or invalid rendering data/i).waitFor();
+          } else if (file !== "truncated-basis.ktx2") {
+            await view.getByRole("button", { name: "Inspect", exact: true }).click();
+            await view.getByText("KTX2 format or dimensions are unavailable for preview.").waitFor();
+          } else {
+            await view.getByText("Source unavailable", { exact: true }).last().waitFor();
+          }
+          assert.equal(await view.locator("section canvas").count(), 0, file);
+          await close.evaluate((node) => node.click());
+          assert.equal(await card.locator("[data-advanced-thumbnail]").count(), 0, file);
+        }
+        compressedAssets[surface] = outcomes;
+      }
     }
     let advancedMilestone;
     if (!full) {
@@ -1419,7 +1671,7 @@ async function verifyQuickViews(primaryOrigin, manifest) {
       assert.equal(await sidePanel.locator("[data-advanced-thumbnail]").count(), 0);
     }
     assert.deepEqual(errors.flat(), [], "Packaged Quick surfaces must not throw");
-    return { startupMs, discoveryMs, viewers, details, handoff, sharedOriginalDownload, sampleExports, localAssets, advancedMilestone,
+    return { startupMs, discoveryMs, viewers, details, handoff, sharedOriginalDownload, sampleExports, localAssets, rasterExports, compressedAssets, advancedMilestone,
       bridgeMessages: bridgeMessages?.map(({ platformLookups, messages }) => ({ platformLookups, messages: [...new Set(messages)] })),
       loopbackGrant: true };
   } finally {
@@ -1452,7 +1704,7 @@ async function main() {
     const nativeQuick = full ? null : await verifyNativeQuickViews(
       EXTENSION_DIR, servers.primaryOrigin, servers.secondaryOrigin,
     );
-    const quickViews = await verifyQuickViews(servers.primaryOrigin, servers.manifest);
+    const quickViews = await verifyQuickViews(servers.primaryOrigin, servers.manifest, directReport);
 
     const evidence = {
       profile: profile.name,

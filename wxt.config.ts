@@ -2,6 +2,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type OutputChunk } from "wxt";
 
 import { buildProfile } from "./config/build-profile";
+import { localDecoders } from "./config/local-decoders";
 import { writePackageInventory } from "./config/package-inventory";
 
 export function createExtensionConfig(name?: string) {
@@ -36,6 +37,7 @@ export function createExtensionConfig(name?: string) {
       worker: {
         format: "es",
         plugins: () => [
+          localDecoders(),
           {
             name: "frillens-worker-inventory",
             generateBundle(_options, bundle) {

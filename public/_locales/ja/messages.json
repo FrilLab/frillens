@@ -47,8 +47,8 @@
   "filterImage": {
     "message": "画像"
   },
-  "filterGif": {
-    "message": "GIF"
+  "filterAnimated": {
+    "message": "アニメーション"
   },
   "filterSvg": {
     "message": "SVG"
@@ -1018,12 +1018,27 @@
   "modelViewerContextLost": {
     "message": "WebGLコンテキストが失われました。3Dビューを開き直してください。"
   },
+  "rasterExportTitle": { "message": "書き出し" },
+  "rasterExportFormat": { "message": "形式" },
+  "rasterExportWidth": { "message": "幅" },
+  "rasterExportHeight": { "message": "高さ" },
+  "rasterExportAspect": { "message": "アスペクト比を固定" },
+  "rasterExportQuality": { "message": "品質" },
+  "rasterExportJpegBackground": {
+    "message": "JPEGの透明部分は白で塗りつぶします。"
+  },
+  "rasterExportSizeError": {
+    "message": "元のサイズ以下の整数ピクセル数を指定してください。"
+  },
+  "rasterExportProcessing": { "message": "書き出しを準備中…" },
+  "rasterExportComplete": { "message": "書き出しが完了しました。" },
+  "rasterExportFailed": { "message": "この設定では書き出せません。" },
   "textureViewerTitle": { "message": "検査" },
   "textureInspectorRegion": { "message": "テクスチャ検査" },
-  "gifPlay": { "message": "再生" },
-  "gifPause": { "message": "一時停止" },
-  "gifFrame": { "message": "フレーム" },
-  "gifFrameUnavailable": {
+  "animationPlay": { "message": "再生" },
+  "animationPause": { "message": "一時停止" },
+  "animationFrame": { "message": "フレーム" },
+  "animationFrameUnavailable": {
     "message": "フレームを操作できないため、静止画像のみ表示します。"
   },
   "textureDownloadSnapshot": { "message": "検査結果のPNGをダウンロード" },
@@ -1035,7 +1050,7 @@
     "message": "対応する描画の上限内でこのテクスチャをプレビューできません。"
   },
   "textureViewerKtx2Unavailable": {
-    "message": "KTX2のプレビューには非圧縮の2D RGBA8テクスチャが必要です。"
+    "message": "このKTX2形式または寸法はプレビューに対応していません。"
   },
   "textureChannel_rgb": { "message": "RGB" },
   "textureChannel_red": { "message": "赤" },

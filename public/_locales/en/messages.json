@@ -47,8 +47,8 @@
   "filterImage": {
     "message": "Images"
   },
-  "filterGif": {
-    "message": "GIF"
+  "filterAnimated": {
+    "message": "Animated"
   },
   "filterSvg": {
     "message": "SVG"
@@ -1020,12 +1020,27 @@
   "modelViewerContextLost": {
     "message": "The WebGL context was lost. Reopen the 3D view to retry."
   },
+  "rasterExportTitle": { "message": "Export" },
+  "rasterExportFormat": { "message": "Format" },
+  "rasterExportWidth": { "message": "Width" },
+  "rasterExportHeight": { "message": "Height" },
+  "rasterExportAspect": { "message": "Lock aspect ratio" },
+  "rasterExportQuality": { "message": "Quality" },
+  "rasterExportJpegBackground": {
+    "message": "JPEG fills transparent areas with white."
+  },
+  "rasterExportSizeError": {
+    "message": "Use whole pixel dimensions within the original size."
+  },
+  "rasterExportProcessing": { "message": "Preparing export…" },
+  "rasterExportComplete": { "message": "Export complete." },
+  "rasterExportFailed": { "message": "Could not export with these settings." },
   "textureViewerTitle": { "message": "Inspect" },
   "textureInspectorRegion": { "message": "Inspector" },
-  "gifPlay": { "message": "Play" },
-  "gifPause": { "message": "Pause" },
-  "gifFrame": { "message": "Frame" },
-  "gifFrameUnavailable": {
+  "animationPlay": { "message": "Play" },
+  "animationPause": { "message": "Pause" },
+  "animationFrame": { "message": "Frame" },
+  "animationFrameUnavailable": {
     "message": "Frame controls unavailable; static snapshot only."
   },
   "textureDownloadSnapshot": { "message": "Download inspected PNG" },
@@ -1039,7 +1054,7 @@
     "message": "This texture cannot be previewed within the supported rendering limits."
   },
   "textureViewerKtx2Unavailable": {
-    "message": "KTX2 preview requires an uncompressed 2D RGBA8 texture."
+    "message": "KTX2 format or dimensions are unavailable for preview."
   },
   "textureChannel_rgb": { "message": "RGB" },
   "textureChannel_red": { "message": "Red" },

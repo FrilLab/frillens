@@ -8,6 +8,7 @@ import { exportName } from "../lib/assets/export";
 import { assetFilename, networkImage } from "../lib/assets/resource";
 import { SVG_VISUAL_PROPERTIES } from "../lib/assets/svg/styles";
 import { safeZipName } from "../lib/assets/zip";
+import { createFixtureAssets } from "../scripts/fixtures/assets.mjs";
 import type { Asset } from "../types/asset";
 
 const DOCUMENT_INFO_QUERY =
@@ -197,40 +198,45 @@ describe("Phase 3: Network candidate discovery & revision refresh (#37)", () => 
 });
 
 describe("Phase 3: Raster animation detection & filenames (#38, #40)", () => {
-  it("detects APNG, animated WebP, and multi-frame GIF while preserving .apng extension", () => {
-    // Minimal PNG with acTL chunk
-    const apng = new Uint8Array(40);
-    apng.set([137, 80, 78, 71, 13, 10, 26, 10], 0);
-    const dv = new DataView(apng.buffer);
-    dv.setUint32(8, 13, false); // IHDR len
-    apng.set([73, 72, 68, 82], 12); // IHDR
-    dv.setUint32(16, 12, false);
-    dv.setUint32(20, 8, false);
-    dv.setUint32(33, 8, false); // acTL len
-
-    // Actually put acTL at offset 8+12+13 = 33
-    const apng2 = new Uint8Array(45);
-    apng2.set(apng.subarray(0, 33), 0);
-    const dv2 = new DataView(apng2.buffer);
-    dv2.setUint32(33, 8, false);
-    apng2.set([97, 99, 84, 76], 37); // acTL
-    expect(parseRasterDimensions(apng2, "png")).toEqual({
-      width: 12,
-      height: 8,
-      animated: true,
-    });
-
-    // WebP VP8X with animation flag (bit 1)
-    const webp = new Uint8Array(30);
-    webp.set(new TextEncoder().encode("RIFF\x16\x00\x00\x00WEBPVP8X"), 0);
-    webp[20] = 0x02;
-    webp[24] = 11; // 12 - 1
-    webp[27] = 7; // 8 - 1
-    expect(parseRasterDimensions(webp, "webp")).toEqual({
-      width: 12,
-      height: 8,
-      animated: true,
-    });
+  it("identifies complete animation containers and preserves the APNG extension", () => {
+    const { images } = createFixtureAssets();
+    const fixture = (name: string) => {
+      const bytes = images[name]?.[1];
+      if (!bytes) throw new Error(`Missing fixture ${name}`);
+      return bytes;
+    };
+    const apng = fixture("animated.apng");
+    for (const [name, format] of [
+      ["animated.apng", "png"],
+      ["animated.webp", "webp"],
+      ["animated.avif", "avif"],
+      ["fixture.gif", "gif"],
+    ] as const) {
+      const bytes = fixture(name);
+      expect(parseRasterDimensions(bytes, format)).toMatchObject({
+        animated: true,
+        frames: name === "animated.avif" ? 4 : 2,
+      });
+      expect(
+        parseRasterDimensions(bytes.subarray(0, 32), format)?.animated,
+      ).toBeUndefined();
+    }
+    for (const [name, format] of [
+      ["fixture.png", "png"],
+      ["fixture.webp", "webp"],
+      ["fixture.avif", "avif"],
+    ] as const) {
+      expect(parseRasterDimensions(fixture(name), format)?.animated).toBe(
+        false,
+      );
+    }
+    const flaggedWebp = fixture("animated.webp").subarray(0, 30);
+    expect(
+      parseRasterDimensions(flaggedWebp, "webp")?.animated,
+    ).toBeUndefined();
+    const compatibleAvif = Uint8Array.from(fixture("animated.avif"));
+    compatibleAvif.set(new TextEncoder().encode("avif"), 8);
+    expect(parseRasterDimensions(compatibleAvif, "avif")?.animated).toBe(true);
 
     const asset: Asset = {
       id: 1,
@@ -240,9 +246,12 @@ describe("Phase 3: Raster animation detection & filenames (#38, #40)", () => {
       size: 100,
       sources: ["network"],
     };
-    expect(exportName(asset, new Blob([apng2], { type: "image/png" }))).toBe(
-      "sprite.apng",
-    );
+    expect(
+      exportName(
+        asset,
+        new Blob([Uint8Array.from(apng)], { type: "image/png" }),
+      ),
+    ).toBe("sprite.apng");
   });
 
   it("sanitizes Windows reserved device names and path traversal in filenames and ZIPs", () => {

@@ -1,7 +1,7 @@
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
-import { createFixtureAssets, createSequenceArchiveFixture, createSequenceFixture, makeLargeFixtureGlb, sha256 } from "./fixtures/assets.mjs";
+import { createCompressedFixtures, createFixtureAssets, createSequenceArchiveFixture, createSequenceFixture, makeLargeFixtureGlb, sha256 } from "./fixtures/assets.mjs";
 
 const svg =
   '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="#1186ce"/></svg>';
@@ -117,7 +117,7 @@ transition:transform 250ms cubic-bezier(0.2,0.8,0.2,1)}
 <div id="grid"><img src="/fixture.png"><img src="/fixture.png">
 <img src="/rgb.png"><img src="/indexed.png"><img src="/interlaced.png"><img src="/animated.apng">
 <img src="/fixture.jpg"><img src="/exif-rotated.jpg"><img src="/fixture.avif"><img src="/fixture.gif">
-<img src="/fixture.webp"><img src="/animated.webp"><img src="/fixture.bmp"><img src="/fixture.ico">
+<img src="/fixture.webp"><img src="/animated.webp"><img src="/animated.avif"><img src="/fixture.bmp"><img src="/fixture.ico">
 <img src="/fixture.svg"><img srcset="/fixture.png 1x, /fixture.webp 2x" src="/fixture.png">
 <img src="/fixture.png?sample=1"><video poster="/fixture.webp"></video>
 <div id="background"></div>
@@ -454,6 +454,8 @@ window.__runGraphicsChecks = async () => {
 <div class="box" id="layered-box">Sample</div>
 <div class="anim-box" id="multi-anim"></div></html>`;
 
+  const compressedFixtures = createCompressedFixtures();
+  Object.assign(assets.models, compressedFixtures);
   const manifest = {
     primaryOrigin: `http://127.0.0.1:${primaryPort}`,
     secondaryOrigin: `http://127.0.0.1:${secondaryPort}`,
@@ -487,6 +489,15 @@ ${Object.keys(archiveFrames).map((name) => `<img src="/${name}" alt="">`).join("
     if (path === "/advanced-empty.html") {
       response.writeHead(200, { "Content-Type": "text/html" });
       response.end("<!doctype html><title>Empty sequence fixture</title>");
+      return;
+    }
+    if (path === "/compressed.html") {
+      response.writeHead(200, { "Content-Type": "text/html" });
+      response.end(`<!doctype html><title>Compressed geometry and textures</title><body><script>
+Promise.all(${JSON.stringify(Object.keys(compressedFixtures))}.map(async (name) => {
+  await (await fetch("/" + name)).arrayBuffer();
+})).then(() => { document.body.dataset.compressedReady = "true"; });
+</script>`);
       return;
     }
     if (path === "/advanced.html") {

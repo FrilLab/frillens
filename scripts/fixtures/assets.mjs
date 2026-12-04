@@ -633,6 +633,7 @@ export function createFixtureAssets() {
       "fixture.webp": ["image/webp", webpLossy],
       "animated.webp": ["image/webp", webpAnimated],
       "fixture.avif": ["image/avif", avif],
+      "animated.avif": ["image/avif", readFileSync(new URL("./animated.avif", import.meta.url))],
       "fixture.gif": ["image/gif", gif],
     },
     negatives: {
@@ -661,6 +662,64 @@ export function createFixtureAssets() {
       "fixture.hdr": ["image/vnd.radiance", hdrValid],
       "truncated.hdr": ["image/vnd.radiance", hdrTruncated],
     },
+  };
+}
+
+export function createCompressedFixtures() {
+  const draco = readFileSync(new URL("./draco.glb", import.meta.url));
+  const etc1s = readFileSync(new URL("./etc1s.ktx2", import.meta.url));
+  const uastc = readFileSync(new URL("./uastc.ktx2", import.meta.url));
+  const jsonLength = draco.readUInt32LE(12);
+  const bin = draco.subarray(28 + jsonLength);
+  const model = () => JSON.parse(draco.subarray(20, 20 + jsonLength).toString());
+  const gltf = model();
+  gltf.buffers[0].uri = `data:application/octet-stream;base64,${bin.toString("base64")}`;
+  const writeGlb = (model, data) => {
+    const json = Buffer.from(JSON.stringify(model));
+    const jsonSize = Math.ceil(json.length / 4) * 4;
+    const binSize = Math.ceil(data.length / 4) * 4;
+    const output = Buffer.alloc(28 + jsonSize + binSize);
+    output.write("glTF");
+    output.writeUInt32LE(2, 4);
+    output.writeUInt32LE(output.length, 8);
+    output.writeUInt32LE(jsonSize, 12);
+    output.write("JSON", 16);
+    output.fill(32, 20, 20 + jsonSize);
+    json.copy(output, 20);
+    output.writeUInt32LE(binSize, 20 + jsonSize);
+    output.write("BIN\0", 24 + jsonSize);
+    data.copy(output, 28 + jsonSize);
+    return output;
+  };
+  const textured = model();
+  const basis = { buffer: 0, byteOffset: bin.length, byteLength: uastc.length };
+  textured.images[0] = { bufferView: textured.bufferViews.push(basis) - 1, mimeType: "image/ktx2" };
+  const texture = textured.textures[0];
+  texture.extensions = { KHR_texture_basisu: { source: texture.source } };
+  delete texture.source;
+  textured.extensionsUsed.push("KHR_texture_basisu");
+  textured.extensionsRequired.push("KHR_texture_basisu");
+  const textureBin = Buffer.concat([bin, uastc]);
+  textured.buffers[0].byteLength = textureBin.length;
+  const malformed = model();
+  const primitive = malformed.meshes[0].primitives[0];
+  const dracoView = malformed.bufferViews[primitive.extensions.KHR_draco_mesh_compression.bufferView];
+  const badBin = Buffer.from(bin);
+  badBin.fill(0, dracoView.byteOffset + 11, dracoView.byteOffset + dracoView.byteLength);
+  const oversized = model();
+  oversized.accessors[1].count = 1_000_001;
+  const hugeTexture = Buffer.from(uastc);
+  hugeTexture.writeUInt32LE(32768, 20);
+  return {
+    "draco.glb": ["model/gltf-binary", draco],
+    "draco.gltf": ["model/gltf+json", Buffer.from(JSON.stringify(gltf))],
+    "draco-basis.glb": ["model/gltf-binary", writeGlb(textured, textureBin)],
+    "etc1s.ktx2": ["image/ktx2", etc1s],
+    "uastc.ktx2": ["image/ktx2", uastc],
+    "truncated-basis.ktx2": ["image/ktx2", uastc.subarray(0, -3)],
+    "oversized-basis.ktx2": ["image/ktx2", hugeTexture],
+    "corrupt-draco.glb": ["model/gltf-binary", writeGlb(malformed, badBin)],
+    "oversized-draco.glb": ["model/gltf-binary", writeGlb(oversized, bin)],
   };
 }
 

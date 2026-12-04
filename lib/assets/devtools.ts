@@ -1012,10 +1012,19 @@ export function createInspectionSession(
     const current = assets.get(asset.id);
     const classification = classifyAssetMimeType(blob.type);
     if (current && classification) {
-      const { diagnostic: _oldDiagnostic, mediaStatus, ...base } = current;
-      const animated = rasterInfo?.animated ?? current.animated;
+      const {
+        animated: _oldAnimation,
+        diagnostic: _oldDiagnostic,
+        mediaStatus,
+        ...base
+      } = current;
+      const animated = rasterInfo?.animated;
       const category =
-        animated === true ? "animation" : classification.category;
+        animated === true
+          ? "animation"
+          : classification.category === "animation"
+            ? "image"
+            : classification.category;
       const dimensions =
         rasterInfo && rasterInfo.width > 0 && rasterInfo.height > 0
           ? { width: rasterInfo.width, height: rasterInfo.height }
@@ -1045,6 +1054,7 @@ export function createInspectionSession(
         current.category !== updated.category ||
         current.size !== updated.size ||
         current.status !== updated.status ||
+        current.animated !== updated.animated ||
         !current.dimensions !== !updated.dimensions
       ) {
         assets.set(asset.id, updated);

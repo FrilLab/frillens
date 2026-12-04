@@ -1,7 +1,11 @@
 import { Download, LoaderCircle, Pause, Play } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { waitForDownloadCompletion } from "../../lib/assets/native-download";
-import { type GifFrames, openGifFrames } from "../../lib/rendering/gif-frames";
+import {
+  type AnimationFrames,
+  isAnimationCandidate,
+  openAnimationFrames,
+} from "../../lib/rendering/animation-frames";
 import {
   projectTexture,
   type TextureChannel,
@@ -26,13 +30,15 @@ export default function TextureViewer({
   const [level, setLevel] = useState(0);
   const [frame, setFrame] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [gif, setGif] = useState<{
+  const [animation, setAnimation] = useState<{
     blob: Blob;
-    frames: GifFrames | null;
+    frames: AnimationFrames | null;
+    fallback: boolean;
   } | null>(null);
-  const gifReady = blob.type !== "image/gif" || gif?.blob === blob;
-  const gifFrames = gif?.blob === blob ? gif.frames : null;
-  const frameCount = gifFrames?.count ?? 1;
+  const animationReady =
+    !isAnimationCandidate(blob.type) || animation?.blob === blob;
+  const animationFrames = animation?.blob === blob ? animation.frames : null;
+  const frameCount = animationFrames?.count ?? 1;
   const [decoded, setDecoded] = useState<{
     blob: Blob;
     level: number;
@@ -42,7 +48,7 @@ export default function TextureViewer({
   } | null>(null);
   const texture =
     decoded?.blob === blob && decoded.level === level ? decoded.texture : null;
-  const frameReady = decoded?.blob === blob && decoded.frame === frame;
+  const frameReady = Boolean(texture && decoded?.frame === frame);
   const [channel, setChannel] = useState<TextureChannel>("rgb");
   const [exposure, setExposure] = useState(0);
   const [zoom, setZoom] = useState(0);
@@ -102,25 +108,26 @@ export default function TextureViewer({
   useEffect(() => {
     setPlaying(false);
     setFrame(0);
-    if (blob.type !== "image/gif") return;
+    if (!isAnimationCandidate(blob.type)) return;
     const controller = new AbortController();
-    void openGifFrames(blob, controller.signal)
-      .then((frames) => {
-        if (controller.signal.aborted) frames?.close();
-        else setGif({ blob, frames });
+    void openAnimationFrames(blob, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) result.frames?.close();
+        else setAnimation({ blob, ...result });
       })
       .catch(() => {
-        if (!controller.signal.aborted) setGif({ blob, frames: null });
+        if (!controller.signal.aborted)
+          setAnimation({ blob, frames: null, fallback: true });
       });
     return () => controller.abort();
   }, [blob]);
 
   useEffect(() => {
-    if (!gifReady) return;
+    if (!animationReady) return;
     const controller = new AbortController();
     setError("");
-    const request = gifFrames
-      ? gifFrames.read(frame, controller.signal)
+    const request = animationFrames
+      ? animationFrames.read(frame, controller.signal)
       : texturePixels(blob, level, controller.signal).then((texture) => ({
           ...texture,
           duration: 100,
@@ -139,6 +146,12 @@ export default function TextureViewer({
       .catch(() => {
         if (controller.signal.aborted) return;
         setPlaying(false);
+        if (animationFrames) {
+          animationFrames.close();
+          setFrame(0);
+          setAnimation({ blob, frames: null, fallback: true });
+          return;
+        }
         setDecoded(null);
         setError(
           blob.type === "image/ktx2"
@@ -147,7 +160,7 @@ export default function TextureViewer({
         );
       });
     return () => controller.abort();
-  }, [blob, level, frame, gifReady, gifFrames]);
+  }, [blob, level, frame, animationReady, animationFrames]);
 
   useEffect(() => {
     if (!playing || !frameReady || !decoded || frameCount < 2) return;
@@ -227,7 +240,7 @@ export default function TextureViewer({
                 size="icon"
                 variant="ghost"
                 className="size-6 shrink-0"
-                aria-label={msg(playing ? "gifPause" : "gifPlay")}
+                aria-label={msg(playing ? "animationPause" : "animationPlay")}
                 onClick={() => setPlaying((value) => !value)}
               >
                 {playing ? (
@@ -242,9 +255,10 @@ export default function TextureViewer({
                 max={frameCount - 1}
                 step={1}
                 value={frame}
-                aria-label={msg("gifFrame")}
+                aria-label={msg("animationFrame")}
                 aria-valuetext={`${frame + 1}/${frameCount}`}
                 className="min-w-0 flex-1 accent-[#1186ce]"
+                onPointerDown={() => setPlaying(false)}
                 onChange={(event) => {
                   setPlaying(false);
                   setFrame(Number(event.currentTarget.value));
@@ -255,9 +269,9 @@ export default function TextureViewer({
               </span>
             </div>
           )}
-          {blob.type === "image/gif" && gifReady && !gifFrames && (
+          {animation?.blob === blob && animation.fallback && (
             <p role="status" className="text-xs text-muted">
-              {msg("gifFrameUnavailable")}
+              {msg("animationFrameUnavailable")}
             </p>
           )}
           <div className="flex flex-wrap items-center gap-2 text-xs">

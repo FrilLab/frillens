@@ -92,6 +92,10 @@ import {
   createThumbnailQueue,
   createThumbnailStore,
 } from "../../lib/assets/thumbnail-queue";
+import {
+  canExportRaster,
+  type RasterSize,
+} from "../../lib/rendering/raster-export";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
 import {
   authorizeQuickTab,
@@ -134,6 +138,7 @@ import { AudioPreview } from "./audio-preview";
 import { BatchDownload } from "./batch-download";
 import { MediaThumbnail } from "./media-thumbnail";
 import { OperationHandoff } from "./operation-handoff";
+import { RasterExport } from "./raster-export";
 import { SequenceCard, SequencePanel } from "./sequence-panel";
 import { SvgSpritePreview } from "./svg-sprite-preview";
 import { VideoPreview } from "./video-preview";
@@ -143,7 +148,7 @@ const TextureViewer = lazy(() => import("./texture-viewer"));
 const filters: { key: AssetFilter; label: string }[] = [
   { key: "all", label: "filterAll" },
   { key: "image", label: "filterImage" },
-  { key: "animation", label: "filterGif" },
+  { key: "animation", label: "filterAnimated" },
   { key: "vector", label: "filterSvg" },
   { key: "video", label: "filterVideo" },
   { key: "audio", label: "filterAudio" },
@@ -312,6 +317,8 @@ export function QuickAssetExplorer({
   const [svgCopied, setSvgCopied] = useState(false);
   const [downloadName, setDownloadName] = useState("");
   const [dimensions, setDimensions] = useState("");
+  const [rasterSize, setRasterSize] = useState<RasterSize | null>(null);
+  const [rasterExportBusy, setRasterExportBusy] = useState(false);
   const [largeProgress, setLargeProgress] = useState<number | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
@@ -373,6 +380,7 @@ export function QuickAssetExplorer({
     setSvgCopied(false);
     setDownloadName("");
     setDimensions("");
+    setRasterSize(null);
     setLargeProgress(null);
     setPreviewLoading(false);
     setPreviewError("");
@@ -438,6 +446,7 @@ export function QuickAssetExplorer({
         setSvgCopied(false);
         setDownloadName("");
         setDimensions("");
+        setRasterSize(null);
         setLargeProgress(null);
         setPreviewLoading(false);
         setPreviewError("");
@@ -1017,6 +1026,7 @@ export function QuickAssetExplorer({
     setOriginalOpen(false);
     setSvgCopied(false);
     setDimensions("");
+    setRasterSize(null);
     setPreviewError("");
     setNativeFailed(false);
     setDownloadStatus("");
@@ -1440,6 +1450,8 @@ export function QuickAssetExplorer({
     (!preview || previewError || exportRestricted) &&
     session.current?.canDownloadOriginal(selected);
   const hasSvgEditor = Boolean(selected?.svgOriginal || svgCode);
+  const exportSession = session.current;
+  const exportDocument = exportSession?.documentScope();
   const inspectingTexture = Boolean(textureInspectorOpen && textureBlob);
   const largePreview = Boolean(
     !inspectingTexture &&
@@ -2149,6 +2161,11 @@ export function QuickAssetExplorer({
                             img.naturalWidth,
                             img.naturalHeight,
                           );
+                          if (preview && img.currentSrc === preview)
+                            setRasterSize({
+                              width: img.naturalWidth,
+                              height: img.naturalHeight,
+                            });
                           setDimensions(
                             `${img.naturalWidth} × ${img.naturalHeight}`,
                           );
@@ -2297,6 +2314,33 @@ export function QuickAssetExplorer({
               </div>
 
               <footer className="shrink-0 space-y-1.5 border-t border-border pt-2">
+                {exportSession &&
+                  exportDocument &&
+                  textureBlob &&
+                  rasterSize &&
+                  preview &&
+                  !previewError &&
+                  assetTrust(selected) === "verified" &&
+                  canExportRaster(
+                    selected.format,
+                    selected.animated,
+                    rasterSize,
+                  ) && (
+                    <RasterExport
+                      key={selected.id}
+                      source={textureBlob}
+                      original={rasterSize}
+                      name={selected.name}
+                      busy={rasterExportBusy}
+                      setBusy={setRasterExportBusy}
+                      confirmCurrent={(signal) =>
+                        exportSession.assertCurrentDocument(
+                          exportDocument,
+                          signal,
+                        )
+                      }
+                    />
+                  )}
                 <div className="flex items-center justify-between gap-2">
                   <span className="min-w-0 max-w-[35%] break-words text-[11px] text-muted">
                     {selected.sources

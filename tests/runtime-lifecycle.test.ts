@@ -560,7 +560,7 @@ describe("Phase 1: Session-wide resource budgets & pre-decode raster bounds (#33
     dv.setUint32(20, 20000, false);
 
     const dims = parseRasterDimensions(bombPng, "png");
-    expect(dims).toEqual({ width: 20000, height: 20000, animated: false });
+    expect(dims).toEqual({ width: 20000, height: 20000 });
     expect(dims ? isWithinRasterBounds(dims) : true).toBe(false);
     expect(() => validatedImageBlob(bombPng, "png")).toThrow();
 

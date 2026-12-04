@@ -126,6 +126,10 @@ export interface PopupInspectionState {
 
 export interface PopupSession {
   documentScope: () => QuickDocumentScope | null;
+  assertCurrentDocument: (
+    document: QuickDocumentScope,
+    signal: AbortSignal,
+  ) => Promise<void>;
   sourceIdentity: (id: number) => string | undefined;
   inspect: (external?: boolean, expectedTabId?: number) => Promise<void>;
   clear: () => void;
@@ -1528,9 +1532,13 @@ export function createPopupSession(
       }
       if (!op.isCurrent() || !assets.has(asset.id))
         throw new Error("unavailable");
-      const animated = rasterInfo?.animated ?? current.animated;
+      const animated = rasterInfo?.animated;
       const category =
-        animated === true ? "animation" : classification.category;
+        animated === true
+          ? "animation"
+          : classification.category === "animation"
+            ? "image"
+            : classification.category;
       const dimensions =
         rasterInfo && rasterInfo.width > 0 && rasterInfo.height > 0
           ? { width: rasterInfo.width, height: rasterInfo.height }
@@ -1547,6 +1555,7 @@ export function createPopupSession(
         throw new Error("unavailable");
       }
       const {
+        animated: _oldAnimation,
         diagnostic: _oldDiagnostic,
         mediaStatus,
         fontFace: _oldFontFace,
@@ -2543,6 +2552,7 @@ export function createPopupSession(
 
   return {
     documentScope: () => documentScope,
+    assertCurrentDocument,
     sourceIdentity: (id) => sourceIdentities.get(id),
     inspect,
     clear,

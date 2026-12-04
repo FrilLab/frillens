@@ -26,3 +26,5 @@ export function makeMeshoptFixtureGlb(
   original: Buffer,
   encode: MeshoptFixtureEncoder,
 ): Buffer;
+
+export function createCompressedFixtures(): Record<string, [string, Buffer]>;
