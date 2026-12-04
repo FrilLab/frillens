@@ -222,7 +222,7 @@ export function AssetThumbnail({
       cancelQueued?.();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [id, automatic, read, onDimensions]);
+  }, [id, asset.revision, automatic, read, onDimensions]);
 
   const assetStatusKey =
     asset.status && asset.status !== "ready" && asset.status !== "loading"

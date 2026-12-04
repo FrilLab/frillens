@@ -378,15 +378,18 @@ export function createInspectionSession(
 
   function onRequest(entry: unknown) {
     if (!active || timeOrigin === null) return;
-    // Ignore unrelated responses without scheduling expensive DOM scans.
-    if (
-      !networkImage(entry) &&
-      !networkNonAsset(entry) &&
-      !networkAmbiguousCandidate(entry) &&
-      !networkBinaryBufferCandidate(entry)
-    )
-      return;
-    if (queuedNetwork.length < 1000) queuedNetwork.push(entry);
+    // Existing asset revisions must invalidate their old bytes immediately.
+    // Only new candidates wait for the next bounded DOM eligibility scan.
+    const image = networkImage(entry) ?? networkAmbiguousCandidate(entry);
+    const nonAsset = networkNonAsset(entry);
+    const buffer = networkBinaryBufferCandidate(entry);
+    if (!image && !nonAsset && !buffer) return;
+    if (nonAsset || buffer || (image && urls.has(image.url))) {
+      accept(entry);
+      publish();
+    } else if (queuedNetwork.length < 1000) {
+      queuedNetwork.push(entry);
+    }
     if (!scanning && scanTimer === undefined) {
       scanTimer = scope.setTimeout(() => {
         scanTimer = undefined;
