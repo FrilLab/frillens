@@ -218,6 +218,12 @@ export function AssetExplorer() {
     [],
   );
 
+  const reportDimensions = useCallback(
+    (id: number, width: number, height: number) =>
+      session.current?.reportDimensions(id, width, height),
+    [],
+  );
+
   const inspectSvg = useCallback(
     (asset: Asset) =>
       session.current?.inspectSvg(asset) ?? Promise.resolve(null),
@@ -712,7 +718,11 @@ export function AssetExplorer() {
                         !isTextureFormat(asset.format) &&
                         !isMediaCategory(asset.category) &&
                         !isTextureFormat(asset.format) && (
-                          <AssetThumbnail asset={asset} read={readThumbnail} />
+                          <AssetThumbnail
+                            asset={asset}
+                            read={readThumbnail}
+                            onDimensions={reportDimensions}
+                          />
                         )}
                       <span className="flex items-center justify-between gap-1 text-xs text-muted">
                         <Image size={14} aria-hidden="true" />

@@ -127,8 +127,8 @@ export function collectDocumentAssets(
         return;
       }
       url.hash = "";
-      // Quick Mode only: use intrinsic dimensions, never CSS display size or URL keywords.
-      if (includeObservedHistory && url.origin !== location.origin && dims) {
+      // All asset inspectors use intrinsic dimensions, not CSS size or URL keywords.
+      if (url.origin !== location.origin && dims) {
         if (dims.width === 1 && dims.height === 1) {
           if (pixelUrls.size < 200) pixelUrls.add(url.href);
           return;

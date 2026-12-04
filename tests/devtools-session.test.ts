@@ -136,6 +136,83 @@ describe("DevTools asset inspection session", () => {
     session.dispose();
   });
 
+  it("hides external single pixels without modifying recorded network entries", async () => {
+    const timeOrigin = 1_700_000_000_000;
+    const pixel = "https://ads.test/sync.php";
+    const late = "https://ads.test/late.png";
+    const texture = "https://example.test/texture.png";
+    const getContent = vi.fn();
+    const entry = (url: string) => ({
+      request: { method: "GET", url },
+      response: {
+        status: 200,
+        content: { mimeType: "image/png", size: 68 },
+      },
+      startedDateTime: new Date(timeOrigin).toISOString(),
+      getContent,
+    });
+    const entries = [entry(pixel), entry(late), entry(texture)];
+    evalMock.mockImplementation(
+      (expr: string, cb: (r: unknown, e: unknown) => void) => {
+        if (expr === DOCUMENT_INFO_QUERY) {
+          cb({ timeOrigin, origin: "https://example.test" }, undefined);
+        } else {
+          cb(
+            {
+              suppressedImageUrls: [pixel],
+              urls: [
+                { url: late, source: "dom" },
+                {
+                  url: texture,
+                  source: "dom",
+                  dimensions: { width: 1, height: 1 },
+                },
+                {
+                  url: "https://cdn.test/icon",
+                  source: "dom",
+                  dimensions: { width: 16, height: 16 },
+                },
+              ],
+              svgs: [],
+            },
+            undefined,
+          );
+        }
+      },
+    );
+    harMock.mockImplementation((cb: (log: { entries: unknown[] }) => void) =>
+      cb({ entries }),
+    );
+    let assets: Asset[] = [];
+    const session = createInspectionSession(
+      (list) => {
+        assets = list;
+      },
+      () => {},
+    );
+    try {
+      session.start();
+      expect(assets.map((asset) => asset.name)).toEqual([
+        "late.png",
+        "texture.png",
+        "icon",
+      ]);
+      const delayed = assets[0];
+      if (!delayed) throw new Error("missing asset");
+      session.reportDimensions(delayed.id, 1, 1);
+      expect(assets).toHaveLength(2);
+      expect(session.previewSource(delayed)).toBeNull();
+      expect(session.canDownloadOriginal(delayed)).toBe(false);
+      await expect(session.read(delayed)).rejects.toThrow("unavailable");
+      for (const fn of reqListeners) fn(entry(pixel));
+      expect(assets).toHaveLength(2);
+      expect(entries).toHaveLength(3);
+      expect(getContent).not.toHaveBeenCalled();
+    } finally {
+      session.dispose();
+    }
+  });
+
   it("reads network SVGs with unknown HAR size, ambiguous MIME, BOM, and missing body diagnostics", async () => {
     const timeOrigin = 1_700_000_000_000;
     evalMock.mockImplementation(

@@ -1260,6 +1260,17 @@ export function createPopupSession(
         rasterInfo && rasterInfo.width > 0 && rasterInfo.height > 0
           ? { width: rasterInfo.width, height: rasterInfo.height }
           : current.dimensions;
+      const source = observedHttp.get(asset.id)?.url;
+      if (
+        source &&
+        activeOrigin &&
+        isRasterFormat(classification.format) &&
+        isExternalSinglePixel(source, activeOrigin, dimensions)
+      ) {
+        if (suppressImage(source, asset.id))
+          emit({ assets: [...assets.values()] });
+        throw new Error("unavailable");
+      }
       const { diagnostic: _oldDiagnostic, mediaStatus, ...base } = current;
       const updated: Asset = {
         ...base,

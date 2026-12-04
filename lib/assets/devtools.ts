@@ -24,7 +24,13 @@ import {
   sniffImageFormat,
 } from "./content";
 import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
-import { DOM_SCAN, MAX_INLINE_TOTAL, parseDomSnapshot } from "./dom";
+import {
+  DOM_SCAN,
+  isExternalSinglePixel,
+  MAX_INLINE_TOTAL,
+  parseDomSnapshot,
+  parseSuppressedImageUrls,
+} from "./dom";
 import { exportName } from "./export";
 import { extendedFormat } from "./extended-formats";
 import { inspectFontBlob, isFontFormat } from "./font";
@@ -98,6 +104,7 @@ export interface InspectionSession {
   reload: () => void;
   previewSource: (asset: Asset) => string | null;
   sourceDetails: (asset: Asset) => AssetSourceDetails | null;
+  reportDimensions: (id: number, width: number, height: number) => void;
   canDownloadOriginal: (asset: Asset) => boolean;
   downloadOriginal: (asset: Asset) => Promise<number>;
   read: (asset: Asset, allowAuthorized?: boolean) => Promise<Blob>;
@@ -146,6 +153,8 @@ export function createInspectionSession(
 
   const assets = new Map<number, Asset>();
   const urls = new Map<string, number>();
+  const suppressedImages = new Set<string>();
+  const hiddenImageIds = new Set<number>();
   const pending = new Map<string, AssetSource[]>();
   const observedUrls = new Map<number, string>();
   let srcObjectId: number | undefined;
@@ -163,8 +172,35 @@ export function createInspectionSession(
   const readCache = new Map<number, Promise<Blob>>();
   const svgPipelines = new Map<number, SvgPipelineResult>();
 
+  function isHiddenImage(asset: Asset): boolean {
+    return (
+      hiddenImageIds.has(asset.id) &&
+      (asset.category === "image" ||
+        asset.category === "vector" ||
+        asset.category === "animation")
+    );
+  }
+
+  function suppressImage(url: string) {
+    if (suppressedImages.size < MAX_ASSETS) suppressedImages.add(url);
+    const id = urls.get(url);
+    if (id !== undefined) hiddenImageIds.add(id);
+  }
+
   function publish() {
-    onAssets([...assets.values()]);
+    // Keep recorded response metadata/readers for exact model dependencies.
+    // Only the user-facing asset projection excludes known single pixels.
+    onAssets([...assets.values()].filter((asset) => !isHiddenImage(asset)));
+  }
+
+  function reportDimensions(id: number, width: number, height: number) {
+    const asset = assets.get(id);
+    if (!active || !asset || !documentOrigin) return;
+    const url = [...urls].find(([, assetId]) => assetId === id)?.[0];
+    if (url && isExternalSinglePixel(url, documentOrigin, { width, height })) {
+      suppressImage(url);
+      publish();
+    }
   }
 
   function mergeSources(asset: Asset, sources: AssetSource[]) {
@@ -241,6 +277,7 @@ export function createInspectionSession(
       budget.evict(`asset:${existing.id}`);
     }
     urls.set(image.url, asset.id);
+    if (suppressedImages.has(image.url)) hiddenImageIds.add(asset.id);
     networkMeta.set(asset.id, {
       startedAt: image.startedAt,
       status: image.status,
@@ -328,7 +365,28 @@ export function createInspectionSession(
         scanning = false;
         if (exceptionInfo) return;
         const snapshot = parseDomSnapshot(result);
+        if (documentOrigin && typeof result === "object" && result !== null) {
+          const raw = result as Record<string, unknown>;
+          for (const url of parseSuppressedImageUrls(
+            raw.suppressedImageUrls,
+            documentOrigin,
+          )) {
+            suppressImage(url);
+          }
+        }
         for (const item of snapshot.urls) {
+          if (documentOrigin && item.dimensions) {
+            if (
+              isExternalSinglePixel(item.url, documentOrigin, item.dimensions)
+            ) {
+              suppressImage(item.url);
+              continue;
+            }
+            suppressedImages.delete(item.url);
+            const existingId = urls.get(item.url);
+            if (existingId !== undefined) hiddenImageIds.delete(existingId);
+          }
+          if (suppressedImages.has(item.url)) continue;
           const itemSources: AssetSource[] = item.sources ?? [item.source];
           const id = urls.get(item.url);
           const existing = id === undefined ? undefined : assets.get(id);
@@ -641,6 +699,8 @@ export function createInspectionSession(
     budget.clear();
     assets.clear();
     urls.clear();
+    suppressedImages.clear();
+    hiddenImageIds.clear();
     pending.clear();
     observedUrls.clear();
     srcObjectId = undefined;
@@ -788,6 +848,9 @@ export function createInspectionSession(
         rasterInfo && rasterInfo.width > 0 && rasterInfo.height > 0
           ? { width: rasterInfo.width, height: rasterInfo.height }
           : current.dimensions;
+      if (dimensions) {
+        reportDimensions(asset.id, dimensions.width, dimensions.height);
+      }
       const updated: Asset = {
         ...base,
         ...classification,
@@ -1147,10 +1210,24 @@ export function createInspectionSession(
     return pendingRead;
   }
 
+  async function readVisible(
+    request: Asset,
+    allowAuthorized = false,
+  ): Promise<Blob> {
+    const current = assets.get(request.id);
+    if (!current || isHiddenImage(current)) throw new Error("unavailable");
+    const blob = await read(request, allowAuthorized);
+    const latest = assets.get(request.id);
+    if (!latest || isHiddenImage(latest)) throw new Error("unavailable");
+    return blob;
+  }
+
   async function inspectSvg(asset: Asset): Promise<SvgPipelineResult | null> {
+    const current = assets.get(asset.id);
+    if (!current || isHiddenImage(current)) throw new Error("unavailable");
     const existing = svgPipelines.get(asset.id);
     if (existing) return existing;
-    const blob = await read(asset);
+    const blob = await readVisible(asset);
     const cached = svgPipelines.get(asset.id);
     if (cached) return cached;
     if (blob.type === "image/svg+xml") {
@@ -1476,6 +1553,7 @@ export function createInspectionSession(
     return Boolean(
       active &&
         current &&
+        !isHiddenImage(current) &&
         observedUrls.has(asset.id) &&
         canDownloadUnverifiedOriginal(current, observedUrls.get(asset.id)),
     );
@@ -1497,6 +1575,7 @@ export function createInspectionSession(
       const asset = assets.get(id);
       return active &&
         asset &&
+        !isHiddenImage(asset) &&
         asset.category !== "model" &&
         !isTextureFormat(asset.format) &&
         !asset.mediaStatus &&
@@ -1506,7 +1585,7 @@ export function createInspectionSession(
     },
     sourceDetails: ({ id }) => {
       const current = assets.get(id);
-      if (!active || !current) return null;
+      if (!active || !current || isHiddenImage(current)) return null;
       const url = [...urls].find(([, assetId]) => assetId === id)?.[0];
       return assetSourceDetails(
         current,
@@ -1516,7 +1595,8 @@ export function createInspectionSession(
     },
     canDownloadOriginal,
     downloadOriginal,
-    read,
+    reportDimensions,
+    read: readVisible,
     inspectSvg,
     modelDetails,
     modelPackage,
