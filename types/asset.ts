@@ -1,4 +1,5 @@
 import type { SvgDiagnostic, SvgStatus } from "../lib/assets/svg/types";
+import type { FontDetails } from "./font";
 
 export type ImageFormat =
   | "png"
@@ -123,5 +124,12 @@ export interface Asset extends AssetClassification {
   acquisition?: AcquisitionAttempt[];
   formatConfidence?: "inferred" | "confirmed";
   revision?: number;
+  /** Metadata from a validated font body, never from its filename. */
+  fontFace?: Pick<
+    FontDetails,
+    "family" | "style" | "weight" | "sampleCoverage"
+  > & {
+    origin: string;
+  };
   sources: AssetSource[];
 }

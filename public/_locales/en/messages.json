@@ -1049,6 +1049,7 @@
   "fontSampleLabel": { "message": "Sample text" },
   "fontSize": { "message": "Font size" },
   "fontFamily": { "message": "Family" },
+  "fontFileCount": { "message": "$1 files" },
   "fontStyle": { "message": "Style" },
   "fontWeight": { "message": "Weight" },
   "fontGlyphs": { "message": "Glyphs" },

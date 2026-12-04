@@ -101,6 +101,12 @@ import {
 // transfer and conversion. The default complete-body path keeps its cap.
 export const MAX_WEBSITE_GLB_PREVIEW_BYTES = 28 * BINARY_CHUNK_BYTES;
 
+type AssetReadResult = {
+  blob: Blob;
+  svg?: SvgPipelineResult;
+  fontFace?: Asset["fontFace"];
+};
+
 export interface PopupInspectionState {
   assets: Asset[];
   host: string;
@@ -188,14 +194,8 @@ export function createPopupSession(
   const budget = createAssetSessionBudget();
 
   const assets = new Map<number, Asset>();
-  const readers = new Map<
-    number,
-    () => Promise<{ blob: Blob; svg?: SvgPipelineResult }>
-  >();
-  const readCache = new Map<
-    number,
-    Promise<{ blob: Blob; svg?: SvgPipelineResult }>
-  >();
+  const readers = new Map<number, () => Promise<AssetReadResult>>();
+  const readCache = new Map<number, Promise<AssetReadResult>>();
   const svgPipelines = new Map<number, SvgPipelineResult>();
   const permissionOrigins = new Map<number, string>();
   const glbSources = new Map<number, string>();
@@ -547,8 +547,19 @@ export function createPopupSession(
                     ? "image/vnd.radiance"
                     : `font/${format}`;
           const blob = new Blob([bytes], { type: canonical });
-          await inspectAdvancedAsset(blob, format, op.signal);
-          return { blob };
+          const inspected = await inspectAdvancedAsset(blob, format, op.signal);
+          if (inspected.kind !== "font") return { blob };
+          const { family, style, weight, sampleCoverage } = inspected.details;
+          return {
+            blob,
+            fontFace: {
+              family: family.length <= 256 ? family : "",
+              style: style.slice(0, 128),
+              weight,
+              sampleCoverage: sampleCoverage.slice(0, 256),
+              origin: new URL(url).origin,
+            },
+          };
         });
       }
 
@@ -1308,9 +1319,7 @@ export function createPopupSession(
     }
   }
 
-  async function acquireEntry(
-    asset: Asset,
-  ): Promise<{ blob: Blob; svg?: SvgPipelineResult }> {
+  async function acquireEntry(asset: Asset): Promise<AssetReadResult> {
     const reader = readers.get(asset.id);
     if (!reader || !activeOrigin) throw new Error("unavailable");
     const op = scope.begin();
@@ -1443,10 +1452,16 @@ export function createPopupSession(
           emit({ assets: [...assets.values()] });
         throw new Error("unavailable");
       }
-      const { diagnostic: _oldDiagnostic, mediaStatus, ...base } = current;
+      const {
+        diagnostic: _oldDiagnostic,
+        mediaStatus,
+        fontFace: _oldFontFace,
+        ...base
+      } = current;
       const updated: Asset = {
         ...base,
         ...classification,
+        ...(result.fontFace ? { fontFace: result.fontFace } : {}),
         ...(!isMediaCategory(classification.category) && mediaStatus
           ? { mediaStatus }
           : {}),
@@ -1465,6 +1480,7 @@ export function createPopupSession(
         current.category !== updated.category ||
         current.size !== updated.size ||
         current.status !== updated.status ||
+        JSON.stringify(current.fontFace) !== JSON.stringify(updated.fontFace) ||
         !current.dimensions !== !updated.dimensions
       ) {
         assets.set(asset.id, updated);
@@ -1475,9 +1491,7 @@ export function createPopupSession(
   }
 
   // All entry points (thumbnail, detail and batch) share status updates.
-  async function readEntry(
-    asset: Asset,
-  ): Promise<{ blob: Blob; svg?: SvgPipelineResult }> {
+  async function readEntry(asset: Asset): Promise<AssetReadResult> {
     const revision = scope.revision;
     try {
       return await acquireEntry(asset);
