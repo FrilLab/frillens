@@ -1731,11 +1731,13 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       }
       await website.goto(`${primaryOrigin}/sequence-file.html`);
       await tile(sidePanel, "ordered_8.png").waitFor();
-      await popup.getByRole("button", { name: "Images", exact: true }).and(popup.locator("button:enabled")).click();
-      for (let i = 1; i <= 8; i++) {
-        const frame = tile(popup, `ordered_${i}.png`);
-        await frame.scrollIntoViewIfNeeded();
-        await frame.locator('img[src^="blob:"]').waitFor();
+      for (const view of [popup, sidePanel]) {
+        await view.getByRole("button", { name: "Images", exact: true }).and(view.locator("button:enabled")).click();
+        for (let i = 1; i <= 8; i++) {
+          const frame = tile(view, `ordered_${i}.png`);
+          await frame.scrollIntoViewIfNeeded();
+          await frame.locator('img[src^="blob:"]').waitFor();
+        }
       }
       // A visible Popup with the API exposed can still get a Chrome context
       // rejection. Use the existing forced-context handoff branch.
