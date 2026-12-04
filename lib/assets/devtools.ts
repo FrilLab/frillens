@@ -26,7 +26,7 @@ import {
 } from "./content";
 import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
 import {
-  DOM_SCAN,
+  DEVTOOLS_DOM_SCAN,
   hasHttpAssetEvidence,
   htmlDocumentUrl,
   isExternalSinglePixel,
@@ -458,7 +458,7 @@ export function createInspectionSession(
       }
     }, 10000);
     chrome.devtools.inspectedWindow.eval(
-      DOM_SCAN,
+      DEVTOOLS_DOM_SCAN,
       (result: unknown, exceptionInfo: unknown) => {
         if (!active || !scanOp.isCurrent() || activeScanOp !== scanOp) {
           return;
@@ -985,8 +985,11 @@ export function createInspectionSession(
           documentOrigin = origin;
           timeOrigin = documentTime;
           lastTimeOrigin = documentTime;
+          // Do not let an unavailable HAR snapshot block live inspection.
+          const harTimer = op.setTimeout(scan, 3000);
           chrome.devtools.network.getHAR((log) => {
             if (!active || !op.isCurrent()) return;
+            op.clearTimeout(harTimer);
             const entries = Array.isArray(log?.entries) ? log.entries : [];
             queuedNetwork = [...entries.slice(-1000), ...queuedNetwork].slice(
               -1000,
