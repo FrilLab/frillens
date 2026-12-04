@@ -1,5 +1,8 @@
+import { isWithinRasterBounds } from "../assets/dimensions";
+import { isSequenceFormat } from "../assets/image-sequence";
 import { detectionKey, detectionOrigin } from "../assets/quick-detection";
 import { quickDocumentIdentity } from "../assets/quick-observer";
+import { sanitizeLeafFilename } from "../assets/resource";
 import { MAX_BATCH_FILES } from "../assets/zip";
 import {
   handoffKey,
@@ -28,6 +31,22 @@ function validScope(value: unknown): value is QuickDocumentScope {
   );
 }
 
+function validSequenceArchive(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const sequence = value as Partial<NonNullable<QuickHandoff["sequence"]>>;
+  const { name, format, width, height } = sequence;
+  return (
+    typeof name === "string" &&
+    name === sanitizeLeafFilename(name) &&
+    Boolean(format && isSequenceFormat(format)) &&
+    typeof width === "number" &&
+    typeof height === "number" &&
+    Number.isSafeInteger(width) &&
+    Number.isSafeInteger(height) &&
+    isWithinRasterBounds({ width, height })
+  );
+}
+
 function validIntent(value: unknown): value is QuickHandoff {
   if (!value || typeof value !== "object") return false;
   const intent = value as Partial<QuickHandoff>;
@@ -45,7 +64,11 @@ function validIntent(value: unknown): value is QuickHandoff {
     intent.sources.every(
       (id) => typeof id === "string" && /^[a-f0-9]{64}$/.test(id),
     ) &&
-    new Set(intent.sources).size === intent.sources.length
+    new Set(intent.sources).size === intent.sources.length &&
+    (intent.sequence === undefined ||
+      (intent.operation === "archive" &&
+        intent.sources.length >= 4 &&
+        validSequenceArchive(intent.sequence)))
   );
 }
 

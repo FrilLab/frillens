@@ -71,9 +71,9 @@ export async function buildZipPart(
   return new Blob(chunks, { type: "application/zip" });
 }
 
-export function chooseArchiveDestination() {
+export function chooseArchiveDestination(name = "frillens-assets.zip") {
   return supportsFileDestination()
-    ? chooseFileDestination("frillens-assets.zip", {
+    ? chooseFileDestination(name, {
         "application/zip": [".zip"],
       })
     : null;

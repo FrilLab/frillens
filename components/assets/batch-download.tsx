@@ -55,6 +55,7 @@ interface Props {
   requestRef?: Ref<() => void>;
   onActivityChange?: (active: boolean) => void;
   selected: Asset[];
+  sequenceArchive?: string;
   visible: Asset[];
   safeMode: boolean;
   onSafeModeChange: (safe: boolean) => void;
@@ -89,6 +90,7 @@ export function BatchDownload({
   requestRef,
   onActivityChange,
   selected,
+  sequenceArchive,
   visible,
   safeMode,
   onSafeModeChange,
@@ -106,6 +108,7 @@ export function BatchDownload({
   previewBackground,
   onPreviewBackgroundChange,
 }: Props) {
+  const zipName = sequenceArchive ?? "frillens-assets.zip";
   const [busy, setBusy] = useState(false);
   const [review, setReview] = useState<ReviewedAsset[] | null>(null);
   const [status, setStatus] = useState("");
@@ -254,9 +257,7 @@ export function BatchDownload({
             const id = await chrome.downloads.download({
               url,
               filename:
-                part === 1
-                  ? "frillens-assets.zip"
-                  : `frillens-assets-${part}.zip`,
+                part === 1 ? zipName : `${zipName.slice(0, -4)}-${part}.zip`,
               conflictAction: "uniquify",
             });
             await waitForDownloadCompletion(id, signal);
@@ -346,7 +347,7 @@ export function BatchDownload({
     try {
       const signal = operation.current.signal;
       const destination = request.needsFile
-        ? await chooseArchiveDestination()
+        ? await chooseArchiveDestination(zipName)
         : null;
       if (current !== revision.current || signal.aborted) return;
       if (request.needsFile && !destination)
@@ -468,31 +469,31 @@ export function BatchDownload({
       )}
       <div className="flex w-full flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <label
-            className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted"
-            title={msg("batchLimit")}
-          >
-            <input
-              ref={checkbox}
-              type="checkbox"
-              className="accent-[#1186ce]"
-              aria-label={msg("selectVisible")}
-              checked={all}
-              disabled={
-                blocked || busy || (ids.length === 0 && selected.length === 0)
-              }
-              onChange={(event) => {
-                cancel();
-                onSelect(event.target.checked ? ids : []);
-              }}
-            />
-            {selectionLabel}
-            {selected.length > 0 && ` · ${selectedAssetBytes(selected)}`}
-            {hiddenCount > 0
-              ? ` (${msg("batchHidden", [String(hiddenCount)])})`
-              : ""}
-          </label>
-          {!compact && (
+          {!sequenceArchive && (
+            <label
+              className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted"
+              title={msg("batchLimit")}
+            >
+              <input
+                ref={checkbox}
+                type="checkbox"
+                className="accent-[#1186ce]"
+                aria-label={msg("selectVisible")}
+                checked={all}
+                disabled={blocked || busy || (ids.length === 0 && selected.length === 0)}
+                onChange={(event) => {
+                  cancel();
+                  onSelect(event.target.checked ? ids : []);
+                }}
+              />
+              {selectionLabel}
+              {selected.length > 0 && ` · ${selectedAssetBytes(selected)}`}
+              {hiddenCount > 0
+                ? ` (${msg("batchHidden", [String(hiddenCount)])})`
+                : ""}
+            </label>
+          )}
+          {!compact && !sequenceArchive && (
             <Button
               type="button"
               size="sm"
@@ -516,7 +517,7 @@ export function BatchDownload({
           )}
         </div>
         <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
-          {!compact && (
+          {!compact && !sequenceArchive && (
             <fieldset
               aria-label={msg("previewBackground")}
               className="flex min-w-0 shrink-0 items-center gap-1"
@@ -553,7 +554,7 @@ export function BatchDownload({
             ) : (
               <Download size={13} aria-hidden="true" />
             )}
-            {msg("downloadZip")}
+            {msg(sequenceArchive ? "sequenceDownloadZip" : "downloadZip")}
           </Button>
         </div>
       </div>

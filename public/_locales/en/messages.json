@@ -1165,5 +1165,16 @@
   },
   "batchArchiveEntryFailed": {
     "message": "ZIP could not be finalized while processing $1."
-  }
+  },
+  "filterSequences": { "message": "Sequences" },
+  "sequenceCount": { "message": "$1 frames" },
+  "sequenceRotation": { "message": "360° rotation" },
+  "sequencePartial": { "message": "Partial rotation candidate" },
+  "sequenceRotationCandidate": { "message": "Rotation candidate" },
+  "sequencePreview": { "message": "Sequence frame" },
+  "sequenceMissingFrame": { "message": "Frame unavailable" },
+  "sequenceFrame": { "message": "Frame $1 / $2" },
+  "sequencePrevious": { "message": "Previous frame" },
+  "sequenceNext": { "message": "Next frame" },
+  "sequenceDownloadZip": { "message": "Download sequence ZIP" }
 }

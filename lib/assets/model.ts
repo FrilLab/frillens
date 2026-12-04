@@ -1296,8 +1296,13 @@ const VIEWER_EXTENSIONS = new Set([
 export function modelRenderAdmission(
   bytes: Uint8Array,
   format: ModelFormat,
+  thumbnail = false,
 ): RenderAdmission {
-  const limit = format === "glb" ? MAX_RENDER_GLB_BYTES : MAX_MODEL_BYTES;
+  const limit = thumbnail
+    ? MAX_ASSET_BYTES
+    : format === "glb"
+      ? MAX_RENDER_GLB_BYTES
+      : MAX_MODEL_BYTES;
   if (bytes.length > limit) return { allowed: false, reason: "budget" };
   const container = parseContainer(bytes, format, limit);
   if (container.jsonBytes.length > 2 * 1024 * 1024)
@@ -1437,7 +1442,8 @@ export function modelRenderAdmission(
   }
   if (images.length !== parsed.images.length)
     return { allowed: false, reason: "dependencies" };
-  if (pixels > 16_000_000) return { allowed: false, reason: "budget" };
+  if (pixels > (thumbnail ? 4_000_000 : 16_000_000))
+    return { allowed: false, reason: "budget" };
 
   const nodes = collection(model.nodes);
   const meshes = collection(model.meshes);
@@ -1445,7 +1451,7 @@ export function modelRenderAdmission(
   const animations = collection(model.animations);
   const skins = collection(model.skins);
   if (
-    nodes.length > 2048 ||
+    nodes.length > (thumbnail ? 512 : 2048) ||
     meshes.length > 512 ||
     scenes.length === 0 ||
     scenes.length > 12 ||
@@ -1473,7 +1479,9 @@ export function modelRenderAdmission(
     },
     0,
   );
-  if (accessorBytes > MAX_RENDER_ACCESSOR_BYTES)
+  if (
+    accessorBytes > (thumbnail ? 12 * 1024 * 1024 : MAX_RENDER_ACCESSOR_BYTES)
+  )
     return { allowed: false, reason: "budget" };
   if (
     counts.some((count) => count > 1_000_000) ||
@@ -1510,7 +1518,10 @@ export function modelRenderAdmission(
       const index =
         typeof primitive.indices === "number" ? primitive.indices : position;
       distinctVertices += counts[index] ?? 0;
-      if (drawCalls > 1024 || distinctVertices > 3_000_000)
+      if (
+        drawCalls > (thumbnail ? 256 : 1024) ||
+        distinctVertices > (thumbnail ? 500_000 : 3_000_000)
+      )
         return { allowed: false, reason: "budget" };
     }
   }

@@ -1159,5 +1159,16 @@
   },
   "batchArchiveEntryFailed": {
     "message": "$1 처리 중 ZIP 저장을 완료할 수 없습니다."
-  }
+  },
+  "filterSequences": { "message": "시퀀스" },
+  "sequenceCount": { "message": "프레임 $1개" },
+  "sequenceRotation": { "message": "360° 회전" },
+  "sequencePartial": { "message": "부분 회전 후보" },
+  "sequenceRotationCandidate": { "message": "회전 후보" },
+  "sequencePreview": { "message": "시퀀스 프레임" },
+  "sequenceMissingFrame": { "message": "프레임을 사용할 수 없음" },
+  "sequenceFrame": { "message": "프레임 $1 / $2" },
+  "sequencePrevious": { "message": "이전 프레임" },
+  "sequenceNext": { "message": "다음 프레임" },
+  "sequenceDownloadZip": { "message": "시퀀스 ZIP 다운로드" }
 }

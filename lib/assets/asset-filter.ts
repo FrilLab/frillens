@@ -1,7 +1,7 @@
 import type { Asset, AssetCategory } from "../../types/asset";
 import { assetAllowedInMode } from "./batch";
 
-export type AssetFilter = "all" | "texture" | AssetCategory;
+export type AssetFilter = "all" | "texture" | "sequences" | AssetCategory;
 
 export function matchesAssetFilter(asset: Asset, filter: AssetFilter): boolean {
   return (
@@ -16,8 +16,10 @@ export function matchesAssetFilter(asset: Asset, filter: AssetFilter): boolean {
 export function availableAssetFilters(
   assets: readonly Asset[],
   safeMode: boolean,
+  hasSequences = false,
 ): ReadonlySet<AssetFilter> {
   const available = new Set<AssetFilter>(["all"]);
+  if (hasSequences) available.add("sequences");
   for (const asset of assets) {
     if (!assetAllowedInMode(asset, safeMode)) continue;
     available.add(asset.category);

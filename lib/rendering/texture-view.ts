@@ -28,7 +28,7 @@ function checkPixels(width: number, height: number) {
 
 export async function texturePixels(
   blob: Blob,
-  level: number,
+  level: number | { width: number; height: number },
   signal: AbortSignal,
 ): Promise<TexturePixels> {
   if (blob.size > MAX_ASSET_BYTES) throw new RangeError("texture bytes");
@@ -65,6 +65,14 @@ export async function texturePixels(
         levels: 1,
         encoding: "hdr",
       };
+    }
+    if (typeof level !== "number") {
+      const scale = Math.min(
+        1,
+        level.width / texture.width,
+        level.height / texture.height,
+      );
+      level = Math.min(texture.levels - 1, Math.floor(Math.log2(1 / scale)));
     }
     const view = new DataView(bytes.buffer);
     const vk = view.getUint32(12, true);

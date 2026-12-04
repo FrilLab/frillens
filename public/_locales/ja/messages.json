@@ -1161,5 +1161,16 @@
   },
   "batchArchiveEntryFailed": {
     "message": "$1 の処理中に ZIP の保存を完了できませんでした。"
-  }
+  },
+  "filterSequences": { "message": "シーケンス" },
+  "sequenceCount": { "message": "$1 フレーム" },
+  "sequenceRotation": { "message": "360° 回転" },
+  "sequencePartial": { "message": "部分的な回転候補" },
+  "sequenceRotationCandidate": { "message": "回転候補" },
+  "sequencePreview": { "message": "シーケンスのフレーム" },
+  "sequenceMissingFrame": { "message": "フレームを表示できません" },
+  "sequenceFrame": { "message": "フレーム $1 / $2" },
+  "sequencePrevious": { "message": "前のフレーム" },
+  "sequenceNext": { "message": "次のフレーム" },
+  "sequenceDownloadZip": { "message": "シーケンスの ZIP をダウンロード" }
 }

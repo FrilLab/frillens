@@ -1,4 +1,5 @@
 import type { AcquisitionAttempt, Asset, AssetSource } from "../../types/asset";
+import type { SequenceSource } from "../../types/image-sequence";
 import type {
   RecordedResourceMetadata,
   RecordedResourceProvider,
@@ -24,7 +25,7 @@ import {
   type AdvancedPreview,
   inspectAdvancedAsset,
 } from "./advanced-inspection";
-import { needsPreviewVerification } from "./asset-trust";
+import { assetTrust, needsPreviewVerification } from "./asset-trust";
 import { base64Bytes } from "./base64";
 import { BINARY_CHUNK_BYTES, streamChunks } from "./binary-source";
 import { classifyAssetMimeType } from "./classify";
@@ -52,6 +53,11 @@ import {
   parseGlbPrefix,
   sampleGlbRanges,
 } from "./glb-range";
+import {
+  eligibleSequenceAsset,
+  isSequenceFormat,
+  sequenceDimensions,
+} from "./image-sequence";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
 import { isMediaCategory, isMediaFile, MEDIA_MIME } from "./media";
 import { type AssetSourceDetails, assetSourceDetails } from "./metadata";
@@ -61,8 +67,9 @@ import {
   requestImageDownload,
 } from "./native-download";
 import { observedResourceChunk } from "./observed-stream";
+import { detectionKey } from "./quick-detection";
 import { quickDownloadKey } from "./quick-download-state";
-import { quickMediaSnapshot } from "./quick-observer";
+import { quickDocumentIdentity, quickMediaSnapshot } from "./quick-observer";
 import {
   assetFilename,
   canReadAsset,
@@ -96,6 +103,7 @@ import {
   type SvgPipelineResult,
   SvgStageError,
 } from "./svg/types";
+import { canAutoThumbnail } from "./thumbnail-policy";
 
 // Leave four chunks of the existing 32 MiB pending budget for browser
 // transfer and conversion. The default complete-body path keeps its cap.
@@ -123,6 +131,29 @@ export interface PopupSession {
   dispose: () => void;
   read: (asset: Asset) => Promise<Blob>;
   readThumbnail: (asset: Asset) => Promise<Blob>;
+  renderThumbnail: (
+    asset: Asset,
+    signal: AbortSignal,
+    render: (blob: Blob, signal: AbortSignal) => Promise<Blob>,
+  ) => Promise<Blob>;
+  sequenceSource: (asset: Asset) => SequenceSource | null;
+  reportDecodedFrame: (
+    asset: Asset,
+    blob: Blob,
+    width: number,
+    height: number,
+  ) => Promise<void>;
+  readSequenceFrame: (
+    document: QuickDocumentScope,
+    frame: SequenceSource,
+    signal?: AbortSignal,
+  ) => Promise<Blob>;
+  retainSequencePreview: (
+    document: QuickDocumentScope,
+    id: number,
+    bytes: number,
+    evict: () => void,
+  ) => (() => void) | null;
   verifyPreview: (asset: Asset) => Promise<void>;
   probeMediaMetadata: (asset: Asset) => Promise<void>;
   hasCachedSvg: (asset: Asset) => boolean;
@@ -195,6 +226,12 @@ export function createPopupSession(
 
   const assets = new Map<number, Asset>();
   const readers = new Map<number, () => Promise<AssetReadResult>>();
+  const sequenceEvidence = new Map<number, Omit<SequenceSource, "asset">>();
+  const decodedFrames = new WeakMap<Blob, { width: number; height: number }>();
+  const automaticReaders = new Map<
+    number,
+    (signal: AbortSignal) => Promise<Blob>
+  >();
   const readCache = new Map<number, Promise<AssetReadResult>>();
   const svgPipelines = new Map<number, SvgPipelineResult>();
   const permissionOrigins = new Map<number, string>();
@@ -256,6 +293,8 @@ export function createPopupSession(
     budget.clear();
     assets.clear();
     readers.clear();
+    automaticReaders.clear();
+    sequenceEvidence.clear();
     readCache.clear();
     svgPipelines.clear();
     permissionOrigins.clear();
@@ -275,6 +314,8 @@ export function createPopupSession(
     assets.delete(id);
     sourceIdentities.delete(id);
     readers.delete(id);
+    automaticReaders.delete(id);
+    sequenceEvidence.delete(id);
     readCache.delete(id);
     svgPipelines.delete(id);
     permissionOrigins.delete(id);
@@ -472,8 +513,11 @@ export function createPopupSession(
       function registerAdvancedReader(asset: Asset, url: string) {
         const id = asset.id;
         if (asset.format === "glb") glbSources.set(id, url);
-        readers.set(id, async () => {
-          const limit = maxBytesForFormat(asset.format);
+        const readAdvanced = async (
+          limit: number,
+          signal: AbortSignal,
+          automatic = false,
+        ) => {
           if (
             !op.isCurrent() ||
             activeTabId !== tabId ||
@@ -483,6 +527,7 @@ export function createPopupSession(
           let body: { body?: string; mime?: string; reason?: string } | null =
             null;
           if (
+            !automatic &&
             asset.category === "font" &&
             recordedProvider &&
             recordedScope &&
@@ -499,22 +544,17 @@ export function createPopupSession(
             // Network-only font candidates may use recorded bytes but must not
             // replay their URL. Page-observed fonts use the existing CORS reader.
             if (!observed.has(url)) throw new Error("unavailable");
-            const response = await withOperationTimeout(
-              chrome.scripting.executeScript({
-                target,
-                func: readObservedResource,
-                args: [
-                  url,
-                  limit,
-                  origin,
-                  asset.category === "font" && external,
-                ],
-              }),
-              10000,
-              op.signal,
-            );
+            signal.throwIfAborted();
+            // The injected reader has its own network deadline. Wait for it
+            // to settle even if this card is cancelled while it is running.
+            const response = await chrome.scripting.executeScript({
+              target,
+              func: readObservedResource,
+              args: [url, limit, origin, asset.category === "font" && external],
+            });
             body = response[0]?.result ?? null;
           }
+          signal.throwIfAborted();
           if (!op.isCurrent()) throw new Error("unavailable");
           if (!body?.body) return processFetchedResult(body ?? {});
           const mime = body.mime?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
@@ -547,7 +587,7 @@ export function createPopupSession(
                     ? "image/vnd.radiance"
                     : `font/${format}`;
           const blob = new Blob([bytes], { type: canonical });
-          const inspected = await inspectAdvancedAsset(blob, format, op.signal);
+          const inspected = await inspectAdvancedAsset(blob, format, signal);
           if (inspected.kind !== "font") return { blob };
           const { family, style, weight, sampleCoverage } = inspected.details;
           return {
@@ -560,7 +600,17 @@ export function createPopupSession(
               origin: new URL(url).origin,
             },
           };
-        });
+        };
+        readers.set(id, () =>
+          readAdvanced(maxBytesForFormat(asset.format), op.signal),
+        );
+        if (observed.has(url)) {
+          automaticReaders.set(
+            id,
+            async (signal) =>
+              (await readAdvanced(MAX_ASSET_BYTES, signal, true)).blob,
+          );
+        }
       }
 
       function registerImage(item: DomImage): boolean {
@@ -643,7 +693,12 @@ export function createPopupSession(
           }
           if (JSON.stringify(next) === JSON.stringify(existing)) return false;
           assets.set(existing.id, next);
-          if (font && next.category === "font" && existing.category !== "font")
+          if (
+            font &&
+            next.category === "font" &&
+            (existing.category !== "font" ||
+              (observed.has(item.url) && !automaticReaders.has(next.id)))
+          )
             registerAdvancedReader(next, item.url);
           return true;
         }
@@ -1481,7 +1536,9 @@ export function createPopupSession(
         current.size !== updated.size ||
         current.status !== updated.status ||
         JSON.stringify(current.fontFace) !== JSON.stringify(updated.fontFace) ||
-        !current.dimensions !== !updated.dimensions
+        current.animated !== updated.animated ||
+        current.dimensions?.width !== updated.dimensions?.width ||
+        current.dimensions?.height !== updated.dimensions?.height
       ) {
         assets.set(asset.id, updated);
         emit({ assets: [...assets.values()] });
@@ -1534,6 +1591,237 @@ export function createPopupSession(
       throw new Error("unavailable");
     }
     return read(current);
+  }
+
+  async function assertCurrentDocument(
+    document: QuickDocumentScope,
+    signal: AbortSignal,
+  ) {
+    signal.throwIfAborted();
+    if (!state.scanned || document !== documentScope)
+      throw new Error("unavailable");
+    const key = detectionKey(document.tabId);
+    const [[tab], opts] = await Promise.all([
+      chrome.tabs.query({ active: true, currentWindow: true }),
+      chrome.storage.session.get(key),
+    ]);
+    signal.throwIfAborted();
+    if (
+      document !== documentScope ||
+      tab?.id !== document.tabId ||
+      tab.windowId !== document.windowId ||
+      tab.url !== document.href ||
+      opts[key] !== document.origin
+    )
+      throw new Error("unavailable");
+    const [reply] = await chrome.scripting.executeScript({
+      target: { tabId: document.tabId, documentIds: [document.documentId] },
+      world: "ISOLATED",
+      func: quickDocumentIdentity,
+      args: [document.origin],
+    });
+    signal.throwIfAborted();
+    if (
+      document !== documentScope ||
+      reply?.frameId !== 0 ||
+      reply.documentId !== document.documentId ||
+      reply.result?.generation !== document.generation ||
+      reply.result.href !== document.href
+    )
+      throw new Error("unavailable");
+  }
+
+  async function renderThumbnail(
+    asset: Asset,
+    userSignal: AbortSignal,
+    render: (blob: Blob, signal: AbortSignal) => Promise<Blob>,
+  ) {
+    const document = documentScope;
+    const identity = sourceIdentities.get(asset.id);
+    const automatic = automaticReaders.get(asset.id);
+    const op = scope.begin();
+    const signal = AbortSignal.any([op.signal, userSignal]);
+    function current() {
+      const item = assets.get(asset.id);
+      if (
+        document !== documentScope ||
+        !identity ||
+        identity !== sourceIdentities.get(asset.id) ||
+        !item ||
+        item.format !== asset.format ||
+        item.revision !== asset.revision ||
+        !canAutoThumbnail(item)
+      )
+        throw new Error("unavailable");
+      return item;
+    }
+    try {
+      if (!document) throw new Error("unavailable");
+      current();
+      await assertCurrentDocument(document, signal);
+      const item = current();
+      const cached =
+        item.status === "ready" ? readCache.get(asset.id) : undefined;
+      const reservation = budget.reserveRead(
+        `thumbnail:${asset.id}`,
+        MAX_ASSET_BYTES,
+      );
+      if (!reservation) throw new Error("limit");
+      try {
+        // Already validated sources keep their exact Blob identity. Automatic
+        // reads use a separate cap and never promote the list's trust status.
+        const blob = cached
+          ? (await cached).blob
+          : item.category === "font" && automatic && !recordedProvider
+            ? await read(item)
+            : await automatic?.(signal);
+        if (!blob?.size || blob.size > MAX_ASSET_BYTES)
+          throw new Error("limit");
+        await assertCurrentDocument(document, signal);
+        current();
+        const png = await render(blob, signal);
+        current();
+        signal.throwIfAborted();
+        return png;
+      } finally {
+        reservation.release();
+      }
+    } finally {
+      op.cancel();
+    }
+  }
+
+  function sequenceSource(asset: Asset): SequenceSource | null {
+    const evidence = sequenceEvidence.get(asset.id);
+    if (
+      !documentScope ||
+      !evidence ||
+      assets.get(asset.id) !== asset ||
+      !eligibleSequenceAsset(asset) ||
+      evidence.format !== asset.format
+    )
+      return null;
+    return { asset, ...evidence };
+  }
+
+  async function reportDecodedFrame(
+    asset: Asset,
+    blob: Blob,
+    width: number,
+    height: number,
+  ) {
+    const document = documentScope;
+    const entry = readCache.get(asset.id);
+    const url = observedHttp.get(asset.id)?.dom
+      ? observedHttp.get(asset.id)?.url
+      : undefined;
+    const current = assets.get(asset.id);
+    if (
+      !document ||
+      !url ||
+      !entry ||
+      !current ||
+      !eligibleSequenceAsset(current) ||
+      !isSequenceFormat(current.format) ||
+      (await entry).blob !== blob
+    )
+      return;
+    const dimensions =
+      decodedFrames.get(blob) ??
+      (await sequenceDimensions(blob, current.format));
+    if (
+      document !== documentScope ||
+      readCache.get(asset.id) !== entry ||
+      !dimensions ||
+      dimensions.width !== width ||
+      dimensions.height !== height
+    )
+      return;
+    const existing = sequenceEvidence.get(asset.id);
+    decodedFrames.set(blob, { width, height });
+    if (
+      existing?.width === width &&
+      existing.height === height &&
+      existing.format === current.format
+    )
+      return;
+    sequenceEvidence.set(asset.id, {
+      url,
+      format: current.format,
+      width,
+      height,
+    });
+    emit({ assets: [...assets.values()] });
+  }
+
+  async function readSequenceFrame(
+    document: QuickDocumentScope,
+    frame: SequenceSource,
+    userSignal?: AbortSignal,
+  ) {
+    const op = scope.begin();
+    const signal = userSignal
+      ? AbortSignal.any([op.signal, userSignal])
+      : op.signal;
+    function current(verified: boolean) {
+      const asset = assets.get(frame.asset.id);
+      if (
+        !asset ||
+        asset.revision !== frame.asset.revision ||
+        assetTrust(asset) === "unsafe" ||
+        (verified && !eligibleSequenceAsset(asset)) ||
+        !canReadAsset(asset) ||
+        !observedHttp.get(asset.id)?.dom ||
+        observedHttp.get(asset.id)?.url !== frame.url ||
+        documentScope !== document ||
+        asset.format !== frame.format
+      )
+        throw new Error("unavailable");
+      return asset;
+    }
+    try {
+      await assertCurrentDocument(document, signal);
+      const blob = await read(current(false));
+      signal.throwIfAborted();
+      const existing = decodedFrames.get(blob);
+      const dimensions =
+        existing ?? (await sequenceDimensions(blob, frame.format));
+      if (
+        !dimensions ||
+        dimensions.width !== frame.width ||
+        dimensions.height !== frame.height
+      )
+        throw new Error("invalid sequence frame");
+      if (!existing) {
+        const image = await createImageBitmap(blob);
+        try {
+          if (image.width !== frame.width || image.height !== frame.height)
+            throw new Error("invalid sequence frame");
+        } finally {
+          image.close();
+        }
+      }
+      await assertCurrentDocument(document, signal);
+      current(true);
+      decodedFrames.set(blob, dimensions);
+      return blob;
+    } finally {
+      op.cancel();
+    }
+  }
+
+  function retainSequencePreview(
+    document: QuickDocumentScope,
+    id: number,
+    bytes: number,
+    evict: () => void,
+  ) {
+    const asset = assets.get(id);
+    if (document !== documentScope || !asset || !eligibleSequenceAsset(asset))
+      return null;
+    const key = `sequence-preview:${id}:${crypto.randomUUID()}`;
+    if (!budget.commit(key, bytes, "derived", { onEvict: evict })) return null;
+    return () => budget.evict(key);
   }
 
   async function verifyPreview(asset: Asset): Promise<void> {
@@ -2201,6 +2489,11 @@ export function createPopupSession(
     dispose,
     read,
     readThumbnail,
+    renderThumbnail,
+    sequenceSource,
+    reportDecodedFrame,
+    readSequenceFrame,
+    retainSequencePreview,
     verifyPreview,
     probeMediaMetadata,
     inspectLargeMedia,
