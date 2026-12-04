@@ -1,7 +1,7 @@
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
-import { createFixtureAssets, makeLargeFixtureGlb, sha256 } from "./fixtures/assets.mjs";
+import { createFixtureAssets, createSequenceFixture, makeLargeFixtureGlb, sha256 } from "./fixtures/assets.mjs";
 
 const svg =
   '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="#1186ce"/></svg>';
@@ -438,10 +438,47 @@ window.__runGraphicsChecks = async () => {
     },
   };
 
+  const sequences = createSequenceFixture();
+  const advancedRequests = {};
   let largeQuickGlb;
   const mainServer = createServer((request, response) => {
     const reqUrl = new URL(request.url || "/", `http://127.0.0.1:${primaryPort}`);
     const path = reqUrl.pathname;
+    if (path === "/advanced.html") {
+      const frames = Object.keys(sequences);
+      const first = frames.filter((name) => !name.includes("_340_0"));
+      const late = frames.find((name) => name.includes("_340_0"));
+      response.writeHead(200, { "Content-Type": "text/html" });
+      response.end(`<!doctype html><title>Advanced thumbnails and sequences</title>
+<button id="add-frame">Observe last frame</button>
+<div id="frames">${first.map((name) => `<img src="/${name}" alt="">`).join("")}</div>
+<script>
+document.querySelector("#add-frame").onclick = () => {
+  const image = new Image();
+  image.src = "/${late}";
+  document.querySelector("#frames").append(image);
+};
+Promise.all(["fixture.glb", "embedded-fixture.gltf", "fixture.gltf", "fixture.ktx2",
+  "compressed.ktx2", "fixture.hdr", "fixture.woff2", "large-quick.glb"].map(async (name) => {
+    const response = await fetch("/" + name + "?advanced");
+    await response.arrayBuffer();
+})).then(() => { document.body.dataset.advancedReady = "true"; });
+</script>`);
+      return;
+    }
+    if (path === "/advanced-requests.json") {
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.end(JSON.stringify(advancedRequests));
+      return;
+    }
+    if (reqUrl.search === "?advanced") advancedRequests[path] = (advancedRequests[path] ?? 0) + 1;
+    const sequence = sequences[path.slice(1)];
+    if (sequence) {
+      const [mime, bytes] = sequence;
+      response.writeHead(200, { "Content-Type": mime, "Content-Length": bytes.length });
+      response.end(bytes);
+      return;
+    }
     if (path === "/large-quick.glb") {
       largeQuickGlb ??= makeLargeFixtureGlb(assets.models["fixture.glb"][1], 24 * 1024 * 1024);
       response.writeHead(200, { "Content-Type": "model/gltf-binary", "Content-Length": largeQuickGlb.length });

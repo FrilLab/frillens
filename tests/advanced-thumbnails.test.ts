@@ -1,0 +1,207 @@
+import { createRequire } from "node:module";
+import { describe, expect, it } from "vitest";
+import { modelRenderAdmission } from "../lib/assets/model";
+import { MAX_ASSET_BYTES } from "../lib/assets/resource";
+import { canAutoThumbnail } from "../lib/assets/thumbnail-policy";
+import { projectTexture, texturePixels } from "../lib/rendering/texture-view";
+import {
+  createFixtureAssets,
+  type MeshoptFixtureEncoder,
+  makeLargeFixtureGlb,
+  makeMeshoptFixtureGlb,
+} from "../scripts/fixtures/assets.mjs";
+import type { Asset } from "../types/asset";
+
+const { models } = createFixtureAssets();
+const modelFile = (name: string) => {
+  const entry = models[name];
+  if (!entry) throw new Error(`missing fixture ${name}`);
+  return entry[1];
+};
+const fixture = (name: string) => new Uint8Array(modelFile(name));
+const asBlob = (bytes: Uint8Array<ArrayBuffer>, type: string) =>
+  new Blob([bytes], { type });
+const signal = new AbortController().signal;
+const target = { width: 192, height: 112 };
+
+describe("automatic model render admission", () => {
+  it("admits complete GLB, self-contained glTF and local Meshopt", async () => {
+    expect(
+      modelRenderAdmission(fixture("fixture.glb"), "glb", true).allowed,
+    ).toBe(true);
+    const gltf = JSON.parse(new TextDecoder().decode(fixture("fixture.gltf")));
+    gltf.buffers[0].uri = `data:application/octet-stream;base64,${Buffer.from(fixture("fixture.bin")).toString("base64")}`;
+    gltf.images[0].uri = `data:image/png;base64,${Buffer.from(fixture("textures/albedo.png")).toString("base64")}`;
+    expect(
+      modelRenderAdmission(
+        new TextEncoder().encode(JSON.stringify(gltf)),
+        "gltf",
+        true,
+      ).allowed,
+    ).toBe(true);
+    const require = createRequire(import.meta.url);
+    const encoder = createRequire(require.resolve("@types/three/package.json"))(
+      "meshoptimizer/encoder",
+    ) as {
+      MeshoptEncoder: {
+        ready: Promise<void>;
+        encodeGltfBuffer: MeshoptFixtureEncoder;
+      };
+    };
+    const { MeshoptEncoder } = encoder;
+    await MeshoptEncoder.ready;
+    const meshopt = makeMeshoptFixtureGlb(
+      modelFile("fixture.glb"),
+      MeshoptEncoder.encodeGltfBuffer.bind(MeshoptEncoder),
+    );
+    expect(modelRenderAdmission(meshopt, "glb", true)).toEqual({
+      allowed: true,
+      meshopt: true,
+    });
+    gltf.extensionsUsed = ["KHR_draco_mesh_compression"];
+    expect(
+      modelRenderAdmission(
+        new TextEncoder().encode(JSON.stringify(gltf)),
+        "gltf",
+        true,
+      ),
+    ).toEqual({ allowed: false, reason: "extensions" });
+  });
+
+  it("rejects external dependencies and malformed or oversized input", () => {
+    expect(
+      modelRenderAdmission(fixture("fixture.gltf"), "gltf", true),
+    ).toMatchObject({ allowed: false });
+    expect(() =>
+      modelRenderAdmission(fixture("fixture.glb").slice(0, 42), "glb", true),
+    ).toThrow();
+    const large = makeLargeFixtureGlb(
+      modelFile("fixture.glb"),
+      MAX_ASSET_BYTES + 1024,
+    );
+    expect(modelRenderAdmission(large, "glb", true)).toEqual({
+      allowed: false,
+      reason: "budget",
+    });
+    expect(modelRenderAdmission(large, "glb").allowed).toBe(true);
+  });
+
+  it("keeps the font-only unknown-size exception", () => {
+    const asset: Asset = {
+      id: 1,
+      name: "test.glb",
+      category: "model",
+      format: "glb",
+      size: null,
+      sources: ["dom"],
+      readable: true,
+    };
+    expect(canAutoThumbnail(asset)).toBe(false);
+    expect(canAutoThumbnail({ ...asset, observedSize: MAX_ASSET_BYTES })).toBe(
+      true,
+    );
+    expect(
+      canAutoThumbnail({ ...asset, observedSize: MAX_ASSET_BYTES + 1 }),
+    ).toBe(false);
+    expect(
+      canAutoThumbnail({ ...asset, category: "font", format: "woff2" }),
+    ).toBe(true);
+    expect(
+      canAutoThumbnail({
+        ...asset,
+        category: "font",
+        format: "woff2",
+        sources: ["network"],
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("static texture inputs", () => {
+  it("decodes complete HDR with the same local tone mapping", async () => {
+    const bytes = fixture("fixture.hdr");
+    const type = "image/vnd.radiance";
+    const hdr = await texturePixels(asBlob(bytes, type), target, signal);
+    expect(hdr).toMatchObject({ width: 16, height: 16, encoding: "hdr" });
+    const rgba = projectTexture(hdr, "rgb", 0);
+    expect(rgba[3]).toBe(255);
+    expect(rgba[2]).toBeGreaterThan(rgba[0] ?? 255);
+    await expect(
+      texturePixels(asBlob(bytes.slice(0, -1), type), target, signal),
+    ).rejects.toThrow();
+    const extra = new Uint8Array(bytes.length + 1);
+    extra.set(bytes);
+    await expect(
+      texturePixels(asBlob(extra, type), target, signal),
+    ).rejects.toThrow("trailing");
+    const header = new TextEncoder().encode(
+      "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 4097\n",
+    );
+    const oversized = new Uint8Array(header.length + 4097 * 4);
+    oversized.set(header);
+    await expect(
+      texturePixels(asBlob(oversized, type), target, signal),
+    ).rejects.toThrow("budget");
+  });
+
+  it("checks KTX2 ranges and compression, preserves alpha, and distinguishes linear RGBA", async () => {
+    const type = "image/ktx2";
+    const bytes = fixture("fixture.ktx2");
+    bytes[151] = 128;
+    const linear = await texturePixels(asBlob(bytes, type), target, signal);
+    expect(linear).toMatchObject({ width: 4, height: 4, encoding: "linear8" });
+    const view = new DataView(bytes.buffer);
+    view.setUint32(12, 43, true);
+    const srgb = await texturePixels(asBlob(bytes, type), target, signal);
+    expect([...projectTexture(srgb, "rgb", 0).slice(0, 4)]).toEqual([
+      17, 134, 206, 128,
+    ]);
+    expect(projectTexture(linear, "rgb", 0)[0]).toBeGreaterThan(17);
+    await expect(
+      texturePixels(asBlob(fixture("compressed.ktx2"), type), target, signal),
+    ).rejects.toThrow();
+    view.setBigUint64(80, 104n, true);
+    await expect(
+      texturePixels(asBlob(bytes, type), target, signal),
+    ).rejects.toThrow("overlapping");
+    view.setBigUint64(80, 0n, true);
+    await expect(
+      texturePixels(asBlob(bytes, type), target, signal),
+    ).rejects.toThrow("range");
+    await expect(
+      texturePixels(asBlob(bytes, type), target, AbortSignal.abort()),
+    ).rejects.toThrow();
+  });
+
+  it("selects the smallest existing mip covering the thumbnail fit", async () => {
+    const base = 384 * 224 * 4;
+    const mip = 192 * 112 * 4;
+    const bytes = new Uint8Array(172 + base + mip);
+    bytes.set(fixture("fixture.ktx2").slice(0, 80));
+    const view = new DataView(bytes.buffer);
+    for (const [offset, value] of [
+      [20, 384],
+      [24, 224],
+      [40, 2],
+      [48, 128],
+      [128, 44],
+    ] as const)
+      view.setUint32(offset, value, true);
+    for (const [entry, offset, size] of [
+      [80, 172 + mip, base],
+      [104, 172, mip],
+    ] as const) {
+      view.setBigUint64(entry, BigInt(offset), true);
+      view.setBigUint64(entry + 8, BigInt(size), true);
+      view.setBigUint64(entry + 16, BigInt(size), true);
+    }
+    bytes[172] = 42;
+    const selected = await texturePixels(
+      asBlob(bytes, "image/ktx2"),
+      target,
+      signal,
+    );
+    expect(selected).toMatchObject({ width: 192, height: 112, levels: 2 });
+    expect(selected.pixels[0]).toBe(42);
+  });
+});
