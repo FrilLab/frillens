@@ -51,6 +51,7 @@ import { DownloadWarning } from "./download-warning";
 
 interface Props {
   compact?: boolean;
+  blocked?: boolean;
   requestRef?: Ref<() => void>;
   onActivityChange?: (active: boolean) => void;
   selected: Asset[];
@@ -84,6 +85,7 @@ const msg = (key: string, values?: string[]) =>
 
 export function BatchDownload({
   compact = false,
+  blocked = false,
   requestRef,
   onActivityChange,
   selected,
@@ -302,7 +304,7 @@ export function BatchDownload({
   }
 
   function requestDownload() {
-    if (busy || review || !selected.length) return;
+    if (blocked || busy || review || !selected.length) return;
     const knownBytes = selected.reduce(
       (sum, asset) => sum + (displayAssetSize(asset) ?? 0),
       0,
@@ -479,7 +481,7 @@ export function BatchDownload({
               className="accent-[#1186ce]"
               aria-label={msg("selectVisible")}
               checked={all}
-              disabled={busy || (ids.length === 0 && selected.length === 0)}
+              disabled={blocked || busy || (ids.length === 0 && selected.length === 0)}
               onChange={(event) => {
                 cancel();
                 onSelect(event.target.checked ? ids : []);
@@ -538,7 +540,7 @@ export function BatchDownload({
           <Button
             type="button"
             size="sm"
-            disabled={busy || Boolean(review) || selected.length === 0}
+            disabled={blocked || busy || Boolean(review) || selected.length === 0}
             onClick={requestDownload}
           >
             {busy ? (
