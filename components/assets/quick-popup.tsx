@@ -1277,6 +1277,10 @@ export function QuickAssetExplorer({
     ) ||
     msg("downloadAsset") ||
     "Download";
+  const currentFileDownload = selected?.category === "font";
+  const detailDownloadLabel = currentFileDownload
+    ? msg("downloadCurrentFile")
+    : downloadLabel;
   const pngLabel = msg("downloadSvgPng") || "Save PNG snapshot";
   const canDownloadOriginal =
     selected &&
@@ -2083,7 +2087,11 @@ export function QuickAssetExplorer({
                       type="button"
                       size="sm"
                       variant="outline"
-                      className="h-auto min-h-7 min-w-0 whitespace-normal"
+                      className={
+                        currentFileDownload
+                          ? "h-6 min-w-0 px-1.5 text-[11px]"
+                          : "h-auto min-h-7 min-w-0 whitespace-normal"
+                      }
                       disabled={
                         !canReadAsset(selected) ||
                         largeMediaRoute(selected) !== "body" ||
@@ -2094,15 +2102,17 @@ export function QuickAssetExplorer({
                         exportRestricted
                       }
                       onClick={() => void downloadSelected()}
-                      aria-label={downloadLabel}
-                      title={downloadLabel}
+                      aria-label={detailDownloadLabel}
+                      tooltip={detailDownloadLabel}
                     >
                       <Download
                         size={13}
                         className="shrink-0"
                         aria-hidden="true"
                       />
-                      {downloadLabel}
+                      {currentFileDownload
+                        ? msg("downloadCurrentShort")
+                        : downloadLabel}
                     </Button>
                     {preview &&
                       !exportRestricted &&
