@@ -12,11 +12,13 @@ export function AdvancedAssetPreview({
   name,
   loadModel,
   loadingModel,
+  showTextureInspector = true,
 }: {
   value: AdvancedPreview;
   name: string;
   loadModel?: (() => void) | undefined;
   loadingModel: boolean;
+  showTextureInspector?: boolean;
 }) {
   const [show, setShow] = useState(false);
   const msg = chrome.i18n.getMessage;
@@ -50,12 +52,12 @@ export function AdvancedAssetPreview({
       {value.kind === "texture" && (
         <>
           <TextureDetails texture={value.details} />
-          {!show && (
+          {showTextureInspector && !show && (
             <Button size="sm" variant="outline" onClick={() => setShow(true)}>
               {msg("textureViewerTitle")}
             </Button>
           )}
-          {show && (
+          {showTextureInspector && show && (
             <InteractiveTexture
               blob={value.blob}
               name={name}
