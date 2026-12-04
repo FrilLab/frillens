@@ -40,21 +40,19 @@ describe("font thumbnail admission", () => {
     };
     expect(canAutoVerifyFont(larger)).toBe(true);
     expect(canAutoPreviewFont(larger)).toBe(false);
-    expect(
-      canAutoVerifyFont({ ...larger, size: 6 * 1024 * 1024 }),
-    ).toBe(false);
+    expect(canAutoVerifyFont({ ...larger, size: 6 * 1024 * 1024 })).toBe(false);
   });
 
   it("permits unknown size only for bounded observed page reads", () => {
     const { observedSize: _size, ...unknown } = asset;
     expect(canAutoVerifyFont(unknown)).toBe(false);
     expect(canAutoVerifyFont(unknown, true)).toBe(true);
-    expect(
-      canAutoVerifyFont({ ...unknown, sources: ["network"] }, true),
-    ).toBe(false);
-    expect(
-      canAutoVerifyFont({ ...unknown, readable: false }, true),
-    ).toBe(false);
+    expect(canAutoVerifyFont({ ...unknown, sources: ["network"] }, true)).toBe(
+      false,
+    );
+    expect(canAutoVerifyFont({ ...unknown, readable: false }, true)).toBe(
+      false,
+    );
     expect(canAutoPreviewFont(unknown)).toBe(false);
   });
 
