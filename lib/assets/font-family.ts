@@ -22,19 +22,21 @@ function familyKey(asset: Asset): string | null {
 }
 
 function representative(members: Asset[], fallback: Asset): Asset {
-  return [...members].sort((a, b) => {
-    const score = (asset: Asset) => {
-      const face = asset.fontFace;
-      if (!face) return Infinity;
-      const sample = face.sampleCoverage;
-      return (
-        (sample.includes("A") && sample.includes("a") ? 0 : 10000) +
-        (sample.length ? 0 : 20000) +
-        Math.abs(face.weight - 400)
-      );
-    };
-    return score(a) - score(b) || a.id - b.id;
-  })[0] ?? fallback;
+  return (
+    [...members].sort((a, b) => {
+      const score = (asset: Asset) => {
+        const face = asset.fontFace;
+        if (!face) return Infinity;
+        const sample = face.sampleCoverage;
+        return (
+          (sample.includes("A") && sample.includes("a") ? 0 : 10000) +
+          (sample.length ? 0 : 20000) +
+          Math.abs(face.weight - 400)
+        );
+      };
+      return score(a) - score(b) || a.id - b.id;
+    })[0] ?? fallback
+  );
 }
 
 /** Only verified, same-source-origin family metadata establishes a group. */
