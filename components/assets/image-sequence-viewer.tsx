@@ -198,14 +198,20 @@ export function ImageSequenceViewer({
   load,
   archive,
   queue,
+  position: controlledPosition,
+  onPositionChange,
 }: {
   sequence: ImageSequence;
   close: () => void;
   load: FramePreview;
   archive: ReactNode;
   queue: FrameQueue;
+  position?: number;
+  onPositionChange?: (position: number) => void;
 }) {
-  const [position, setPosition] = useState(0);
+  const [internalPosition, setInternalPosition] = useState(0);
+  const position = controlledPosition ?? internalPosition;
+  const setPosition = onPositionChange ?? setInternalPosition;
   const [dragging, setDragging] = useState(false);
   const drag = useRef<{ id: number; x: number; start: number } | null>(null);
   const count = sequence.frames.length;

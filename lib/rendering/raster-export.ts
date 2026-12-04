@@ -134,10 +134,11 @@ export async function encodeRasterExport(
       ...(format === "png" ? {} : { quality }),
     });
     signal.throwIfAborted();
+    if (encoded.size > MAX_OUTPUT_BYTES)
+      throw new RangeError("Raster export output size limit");
     if (
       encoded.type !== mime ||
       !encoded.size ||
-      encoded.size > MAX_OUTPUT_BYTES ||
       !matchesRasterSignature(
         new Uint8Array(await encoded.slice(0, 12).arrayBuffer()),
         format,

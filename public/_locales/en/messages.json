@@ -1191,5 +1191,18 @@
   "sequenceFrame": { "message": "Frame $1 / $2" },
   "sequencePrevious": { "message": "Previous frame" },
   "sequenceNext": { "message": "Next frame" },
-  "sequenceDownloadZip": { "message": "Download sequence ZIP" }
+  "sequenceDownloadZip": { "message": "Download sequence ZIP" },
+  "rasterExportOutput": { "message": "Output" },
+  "rasterExportOutputLimit": {
+    "message": "Export exceeds the supported output size."
+  },
+  "sequenceFramesTitle": { "message": "Frames" },
+  "sequenceSelectedCount": { "message": "$1 selected" },
+  "sequenceSelectAll": { "message": "Select all" },
+  "sequenceClearSelection": { "message": "Clear" },
+  "sequenceCurrentDownloading": { "message": "Downloading current frame…" },
+  "sequenceCurrentDownloaded": { "message": "Current frame downloaded." },
+  "sequenceCurrentFailed": {
+    "message": "Could not download the current frame."
+  }
 }

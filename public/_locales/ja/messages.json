@@ -1187,5 +1187,22 @@
   "sequenceFrame": { "message": "フレーム $1 / $2" },
   "sequencePrevious": { "message": "前のフレーム" },
   "sequenceNext": { "message": "次のフレーム" },
-  "sequenceDownloadZip": { "message": "シーケンスの ZIP をダウンロード" }
+  "sequenceDownloadZip": { "message": "シーケンスの ZIP をダウンロード" },
+  "rasterExportOutput": { "message": "出力" },
+  "rasterExportOutputLimit": {
+    "message": "書き出しサイズが上限を超えています。"
+  },
+  "sequenceFramesTitle": { "message": "フレーム" },
+  "sequenceSelectedCount": { "message": "$1件選択" },
+  "sequenceSelectAll": { "message": "すべて選択" },
+  "sequenceClearSelection": { "message": "クリア" },
+  "sequenceCurrentDownloading": {
+    "message": "現在のフレームをダウンロード中…"
+  },
+  "sequenceCurrentDownloaded": {
+    "message": "現在のフレームをダウンロードしました。"
+  },
+  "sequenceCurrentFailed": {
+    "message": "現在のフレームをダウンロードできませんでした。"
+  }
 }
