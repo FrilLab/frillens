@@ -1,18 +1,27 @@
 import {
   Box3,
-  type BufferGeometry,
+  BufferAttribute,
+  BufferGeometry,
+  DataTexture,
   Line,
+  LinearSRGBColorSpace,
   LoadingManager,
   Material,
   Mesh,
   Object3D,
   Points,
   SkinnedMesh,
+  SRGBColorSpace,
   Texture,
   Vector3,
 } from "three";
+import type { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import type { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
+import type { DracoPrimitive } from "../../types/local-decoder";
 import { base64Bytes } from "../assets/base64";
+import type { RenderAdmission } from "../assets/model";
+import { localDecoder } from "./local-decoder";
 
 function disposeModel(resources: Iterable<unknown>) {
   const geometries = new Set<BufferGeometry>();
@@ -28,6 +37,7 @@ function disposeModel(resources: Iterable<unknown>) {
   for (const resource of resources) {
     if (resource instanceof Material) collectMaterial(resource);
     if (resource instanceof Texture) textures.add(resource);
+    if (resource instanceof BufferGeometry) geometries.add(resource);
     if (!(resource instanceof Object3D)) continue;
     resource.traverse((node) => {
       if (
@@ -118,9 +128,13 @@ export function modelBounds(scene: Object3D) {
 export async function loadLocalModel(
   blob: Blob,
   signal: AbortSignal,
-  meshopt: boolean,
+  admission: Extract<RenderAdmission, { allowed: true }>,
 ) {
   const urls = new Set<string>();
+  const compressed =
+    admission.draco || admission.basis ? localDecoder(signal) : null;
+  const dracoPlans = new WeakMap<ArrayBuffer, DracoPrimitive>();
+  let textureFailed = false;
   const pending = new Set<Promise<unknown>>();
   const resources = new Set<unknown>();
   const dispose = () => {
@@ -129,6 +143,93 @@ export async function loadLocalModel(
   };
   try {
     const loader = assetLoader(urls);
+    if (compressed && admission.draco) {
+      // GLTFLoader calls only preload and decodeDracoFile on its Draco adapter.
+      const adapter = {
+        preload() {},
+        decodeDracoFile(
+          bytes: ArrayBuffer,
+          onLoad: (geometry: BufferGeometry) => void,
+          _attributeIds: object,
+          _attributeTypes: object,
+          _colorSpace: string,
+          onError: (reason: unknown) => void,
+        ) {
+          const primitive = dracoPlans.get(bytes);
+          if (!primitive) return onError(new Error("Invalid Draco bufferView"));
+          void compressed
+            .run({ kind: "draco", bytes, primitive })
+            .then((result) => {
+              signal.throwIfAborted();
+              const geometry = new BufferGeometry();
+              geometry.setIndex(new BufferAttribute(result.index, 1));
+              for (const { name, components, values } of result.attributes)
+                geometry.setAttribute(
+                  name,
+                  new BufferAttribute(values, components),
+                );
+              resources.add(geometry);
+              onLoad(geometry);
+            })
+            .catch(onError);
+        },
+      };
+      loader.setDRACOLoader(adapter as unknown as DRACOLoader);
+    }
+    if (compressed && admission.basis) {
+      const { maxPixels } = admission.basis;
+      const fail = (onError: (reason: unknown) => void, error: unknown) => {
+        textureFailed = true;
+        onError(error);
+      };
+      // The parser supplies only preflighted embedded bufferViews to parse.
+      // load is a fail-closed guard against any URL request by the loader.
+      const adapter = {
+        isKTX2Loader: true,
+        load(
+          _url: string,
+          _onLoad: unknown,
+          _progress: unknown,
+          onError: (reason: unknown) => void,
+        ) {
+          fail(onError, new Error("External Basis dependency"));
+        },
+        parse(
+          bytes: ArrayBuffer,
+          onLoad: (texture: DataTexture) => void,
+          onError: (reason: unknown) => void,
+        ) {
+          void compressed
+            .run({ kind: "basis", bytes, maxPixels })
+            .then((result) => {
+              signal.throwIfAborted();
+              const base = result.mips[0];
+              if (!base) throw new Error("Empty Basis output");
+              const texture = new DataTexture(
+                base.pixels,
+                base.width,
+                base.height,
+              );
+              texture.colorSpace = result.srgb
+                ? SRGBColorSpace
+                : LinearSRGBColorSpace;
+              if (result.mips.length > 1)
+                texture.mipmaps = result.mips.map(
+                  ({ width, height, pixels }) => ({
+                    width,
+                    height,
+                    data: pixels,
+                  }),
+                );
+              texture.needsUpdate = true;
+              resources.add(texture);
+              onLoad(texture);
+            })
+            .catch((error) => fail(onError, error));
+        },
+      };
+      loader.setKTX2Loader(adapter as unknown as KTX2Loader);
+    }
     // Both GLB and glTF can embed data URIs.
     // GLTFLoader can reject a root Promise.all before sibling decoders settle.
     // Track parser dependencies through settlement before freeing local URLs
@@ -139,6 +240,17 @@ export async function loadLocalModel(
       const tracked = new WeakSet<Promise<unknown>>();
       parser.getDependency = (type, index) => {
         const work = original(type, index);
+        const plan =
+          type === "bufferView" ? admission.draco?.[index] : undefined;
+        if (plan) {
+          // Register the plan before GLTFLoader can request the decoded mesh.
+          void work.then(
+            (value: unknown) => {
+              if (value instanceof ArrayBuffer) dracoPlans.set(value, plan);
+            },
+            () => {},
+          );
+        }
         if (!tracked.has(work)) {
           tracked.add(work);
           pending.add(work);
@@ -159,7 +271,7 @@ export async function loadLocalModel(
       };
       return { name: "FrilLensLocalResources" };
     });
-    if (meshopt) {
+    if (admission.meshopt) {
       const { MeshoptDecoder } = await import(
         "three/addons/libs/meshopt_decoder.module.js"
       );
@@ -172,6 +284,7 @@ export async function loadLocalModel(
     signal.throwIfAborted();
     const model = await loader.parseAsync(bytes, "");
     for (const scene of model.scenes) resources.add(scene);
+    if (textureFailed) throw new Error("Basis texture decode failed");
     signal.throwIfAborted();
     return { model, dispose };
   } catch (error) {
@@ -179,6 +292,7 @@ export async function loadLocalModel(
     dispose();
     throw error;
   } finally {
+    compressed?.close();
     for (const url of urls) URL.revokeObjectURL(url);
   }
 }

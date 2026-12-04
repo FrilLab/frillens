@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { buildProfile } from "../config/build-profile.ts";
+import { packagedDecoderWasm } from "../config/local-decoders.ts";
 import { verifyProfileEntrypoints, verifyQuickExecutable } from "../config/package-policy.ts";
 
 const profile = buildProfile(process.argv[2]);
@@ -39,6 +40,10 @@ for (const file of files) {
   assert.ok(file === "wasm/frillens.js" || executableBundles.has(file), `Missing executable bundle provenance: ${file}`);
   const source = bytes.toString("utf8");
   if (profile.name === "quick") verifyQuickExecutable(file, source);
+  if (/^assets\/_frillens_(?:basis|draco)-/.test(file)) {
+    assert.doesNotMatch(source, /\b(?:eval|Function)\s*\(|\bnew\s+Function\b|\bimportScripts\s*\(/,
+      `Dynamic executable decoder binding: ${file}`);
+  }
   assert.doesNotMatch(source, /(?:\b(?:import|importScripts|Worker|SharedWorker)\s*\(\s*|\bfrom\s*)["'](?:https?:)?\/\//, `Remote executable reference: ${file}`);
 }
 for (const { file } of inventory.chunks) verifyFile(file);
@@ -107,6 +112,16 @@ for (const pattern of [
   assert.ok(files.some((file) => pattern.test(file)), `Missing local executable asset: ${pattern}`);
 }
 for (const file of ["wasm/frillens.js", "wasm/frillens_bg.wasm"]) verifyFile(file);
+verifyFile("decoder-licenses.txt");
+assert.ok(inventory.chunks.some(({ file }) => /^assets\/local-decoder\.worker-.*\.js$/.test(file)),
+  "Missing static decoder module Worker");
+for (const { wasm, wasmHash } of packagedDecoderWasm) {
+  const stem = wasm.slice(0, -5);
+  const decoderFiles = files.filter((file) => file.startsWith(`assets/${stem}-`) && file.endsWith(".wasm"));
+  assert.equal(decoderFiles.length, 1, `Expected one version-matched ${wasm}`);
+  assert.equal(inventory.hashes[decoderFiles[0]], wasmHash, `Unexpected ${wasm} bytes`);
+}
+
 for (const wasm of files.filter((file) => file.endsWith(".wasm"))) {
   assert.ok(WebAssembly.validate(readFileSync(join(dir, wasm))), `Invalid local WASM: ${wasm}`);
 }

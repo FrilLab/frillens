@@ -1039,7 +1039,7 @@
     "message": "This texture cannot be previewed within the supported rendering limits."
   },
   "textureViewerKtx2Unavailable": {
-    "message": "KTX2 preview requires an uncompressed 2D RGBA8 texture."
+    "message": "KTX2 format or dimensions are unavailable for preview."
   },
   "textureChannel_rgb": { "message": "RGB" },
   "textureChannel_red": { "message": "Red" },

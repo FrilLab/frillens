@@ -8,12 +8,14 @@ import {
   Vector3,
 } from "three";
 import { describe, expect, it } from "vitest";
+import { basisTextureLayout } from "../lib/assets/basis-texture";
 import { modelRenderAdmission } from "../lib/assets/model";
 import { MAX_ASSET_BYTES } from "../lib/assets/resource";
 import { canAutoThumbnail } from "../lib/assets/thumbnail-policy";
 import { modelBounds } from "../lib/rendering/model-source";
 import { projectTexture, texturePixels } from "../lib/rendering/texture-view";
 import {
+  createCompressedFixtures,
   createFixtureAssets,
   type MeshoptFixtureEncoder,
   makeLargeFixtureGlb,
@@ -22,6 +24,7 @@ import {
 import type { Asset } from "../types/asset";
 
 const { models } = createFixtureAssets();
+Object.assign(models, createCompressedFixtures());
 const modelFile = (name: string) => {
   const entry = models[name];
   if (!entry) throw new Error(`missing fixture ${name}`);
@@ -75,6 +78,57 @@ describe("automatic model render admission", () => {
         true,
       ),
     ).toEqual({ allowed: false, reason: "extensions" });
+  });
+
+  it("admits declared Draco geometry and locally embedded Basis textures", () => {
+    for (const [name, format] of [
+      ["draco.glb", "glb"],
+      ["draco.gltf", "gltf"],
+      ["draco-basis.glb", "glb"],
+    ] as const) {
+      const result = modelRenderAdmission(fixture(name), format, true);
+      expect(result).toMatchObject({
+        allowed: true,
+        draco: { 2: { points: 3, indices: 3 } },
+        ...(name === "draco-basis.glb"
+          ? { basis: { maxPixels: 4_000_000 } }
+          : {}),
+      });
+    }
+    expect(
+      modelRenderAdmission(fixture("oversized-draco.glb"), "glb", true),
+    ).toMatchObject({ allowed: false });
+  });
+
+  it("checks complete Basis mip, metadata and decoded allocation ranges before decoding", () => {
+    for (const [name, etc1s] of [
+      ["etc1s.ktx2", true],
+      ["uastc.ktx2", false],
+    ] as const) {
+      expect(basisTextureLayout(fixture(name), 2_000_000)).toMatchObject({
+        width: 12,
+        height: 8,
+        pixels: 127,
+        etc1s,
+        mips: [
+          { width: 12, height: 8 },
+          { width: 6, height: 4 },
+          { width: 3, height: 2 },
+          { width: 1, height: 1 },
+        ],
+      });
+      expect(() => basisTextureLayout(fixture(name), 126)).toThrow();
+    }
+    for (const bad of [
+      "truncated-basis.ktx2",
+      "oversized-basis.ktx2",
+      "compressed.ktx2",
+    ])
+      expect(() => basisTextureLayout(fixture(bad), 2_000_000)).toThrow();
+    const overlap = fixture("uastc.ktx2");
+    const view = new DataView(overlap.buffer);
+    view.setBigUint64(104, view.getBigUint64(80, true), true);
+    expect(() => basisTextureLayout(overlap, 2_000_000)).toThrow();
   });
 
   it("rejects external dependencies and malformed or oversized input", () => {

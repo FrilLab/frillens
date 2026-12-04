@@ -15,6 +15,7 @@ import {
   WebGLRenderer,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import type { RenderAdmission } from "../assets/model";
 import { loadLocalModel, modelBounds } from "./model-source";
 
 export interface ViewerMesh {
@@ -31,12 +32,12 @@ export async function createModelViewer(
   signal: AbortSignal,
   updateTime: (time: number, playing: boolean) => void,
   contextLost: () => void,
-  meshopt = false,
+  admission: Extract<RenderAdmission, { allowed: true }>,
 ) {
   const { model, dispose: disposeSource } = await loadLocalModel(
     blob,
     signal,
-    meshopt,
+    admission,
   );
   let renderer: WebGLRenderer;
   let framing: ReturnType<typeof modelBounds>;
