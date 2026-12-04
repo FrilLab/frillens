@@ -1023,7 +1023,9 @@
   "gifPlay": { "message": "재생" },
   "gifPause": { "message": "일시 정지" },
   "gifFrame": { "message": "프레임" },
-  "gifFrameUnavailable": { "message": "프레임을 제어할 수 없어 정지 이미지만 표시합니다." },
+  "gifFrameUnavailable": {
+    "message": "프레임을 제어할 수 없어 정지 이미지만 표시합니다."
+  },
   "textureDownloadSnapshot": { "message": "검사 결과 PNG 다운로드" },
   "textureViewerRepresentation": { "message": "텍스처 표시 결과" },
   "textureViewerChannel": { "message": "채널" },
