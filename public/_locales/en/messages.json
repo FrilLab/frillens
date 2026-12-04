@@ -1025,7 +1025,9 @@
   "gifPlay": { "message": "Play" },
   "gifPause": { "message": "Pause" },
   "gifFrame": { "message": "Frame" },
-  "gifFrameUnavailable": { "message": "Frame controls unavailable; static snapshot only." },
+  "gifFrameUnavailable": {
+    "message": "Frame controls unavailable; static snapshot only."
+  },
   "textureDownloadSnapshot": { "message": "Download inspected PNG" },
   "textureViewerRepresentation": {
     "message": "Texture display representation"
