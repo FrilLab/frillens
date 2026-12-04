@@ -10,6 +10,8 @@ import {
 
 const PNG_1X1 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+const PNG_16X16 =
+  "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAGUlEQVR4nGMUbDvHQApgIkn1qIZRDUNKAwB2FQGFDvV1tAAAAABJRU5ErkJggg==";
 const SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#1186ce"/></svg>';
 
@@ -837,7 +839,7 @@ describe("Quick Mode popup session", () => {
         if (message.request.action === "list") {
           return [
             { url, observedSize: 19149 },
-            { url: network, observedSize: 68 },
+            { url: network, observedSize: 82 },
           ];
         }
         if (message.request.url === url) {
@@ -846,7 +848,7 @@ describe("Quick Mode popup session", () => {
             body: Buffer.from(SVG).toString("base64"),
           };
         }
-        return { mime: "image/png", body: PNG_1X1 };
+        return { mime: "image/png", body: PNG_16X16 };
       },
     );
     Object.assign(chrome, { runtime: { sendMessage } });
@@ -872,7 +874,7 @@ describe("Quick Mode popup session", () => {
     expect(session.sourceDetails(wood)?.url).toBe(url);
     expect(session.sourceDetails(png)?.url).toBe(network);
     expect(wood.observedSize).toBe(19149);
-    expect(png.observedSize).toBe(68);
+    expect(png.observedSize).toBe(82);
     expect(wood.size).toBeNull();
     expect(png.size).toBeNull();
     expect(sendMessage).toHaveBeenCalledTimes(1);
@@ -892,7 +894,7 @@ describe("Quick Mode popup session", () => {
     vi.stubGlobal("location", { origin: "chrome-extension://test" });
     const fetch = vi.fn(
       async () =>
-        new Response(Buffer.from(PNG_1X1, "base64"), {
+        new Response(Buffer.from(PNG_16X16, "base64"), {
           headers: { "Content-Type": "image/png" },
         }),
     );
@@ -924,6 +926,32 @@ describe("Quick Mode popup session", () => {
     expect(request).not.toHaveBeenCalled();
     expect(session.permissionOrigin(asset)).toBeNull();
     session.dispose();
+  });
+
+  it("excludes an external pixel confirmed by acquired PNG bytes", async () => {
+    let current: PopupInspectionState | undefined;
+    const url = "https://cdn.other.test/pixel.png";
+    executeMock.mockResolvedValueOnce([
+      { result: { urls: [{ url, source: "dom" }] } },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    try {
+      await session.inspect(true);
+      const asset = current?.assets[0];
+      if (!asset) throw new Error("missing candidate");
+      executeMock.mockResolvedValueOnce([
+        { result: { mime: "image/png", body: PNG_1X1 } },
+      ]);
+      await expect(session.read(asset)).rejects.toThrow("unavailable");
+      expect(current?.assets).toHaveLength(0);
+      expect(session.previewSource(asset)).toBeNull();
+      expect(session.canDownloadOriginal(asset)).toBe(false);
+      expect(session.budgetSnapshot?.().retainedBytes).toBe(0);
+    } finally {
+      session.dispose();
+    }
   });
 
   it("keeps native URL previews and raw downloads independent of CORS reads", async () => {
