@@ -1050,6 +1050,7 @@
   "fontSize": { "message": "Font size" },
   "fontFamily": { "message": "Family" },
   "fontFileCount": { "message": "$1 files" },
+  "fontSingleFile": { "message": "1 file" },
   "fontStyle": { "message": "Style" },
   "fontWeight": { "message": "Weight" },
   "fontGlyphs": { "message": "Glyphs" },
