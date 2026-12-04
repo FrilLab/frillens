@@ -32,6 +32,8 @@ describe("font family cards", () => {
   });
 
   it("does not group inferred or unsafe font candidates", () => {
+    const unresolved = font(4);
+    delete unresolved.fontFace;
     const assets: Asset[] = [
       font(1),
       { ...font(2), status: "loading" },
@@ -43,7 +45,7 @@ describe("font family cards", () => {
           reason: "signature_mismatch",
         },
       },
-      { ...font(4), fontFace: undefined },
+      unresolved,
     ];
     expect(fontFamilyCards(assets)).toHaveLength(4);
   });
