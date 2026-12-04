@@ -1,7 +1,38 @@
+import type { Asset } from "../../types/asset";
 import { MAX_STREAM_MEDIA_BYTES, type StreamMediaFormat } from "../wasm/iso";
 import { assetWorker } from "../workers/client";
 import { BINARY_CHUNK_BYTES, streamChunks } from "./binary-source";
 import { withFileDestination } from "./file-destination";
+import { MAX_MEDIA_BYTES } from "./resource";
+
+export function streamMediaFormat(
+  format: Asset["format"],
+): StreamMediaFormat | null {
+  return format === "mp4" ||
+    format === "mov" ||
+    format === "m4a" ||
+    format === "wav" ||
+    format === "mp3"
+    ? format
+    : null;
+}
+
+/** Advisory size only selects the acquisition path; actual bytes are checked at EOF. */
+export function largeMediaRoute(asset: Asset): "body" | "stream" | "original" {
+  const size = asset.size ?? asset.observedSize ?? null;
+  if (asset.category !== "video" && asset.category !== "audio") return "body";
+  if (size !== null && size > MAX_STREAM_MEDIA_BYTES) return "original";
+  if (
+    (size !== null && size > MAX_MEDIA_BYTES) ||
+    asset.status === "size_limit_exceeded"
+  ) {
+    return streamMediaFormat(asset.format) ||
+      (asset.format === "unknown" && asset.sources.includes("blob"))
+      ? "stream"
+      : "original";
+  }
+  return "body";
+}
 
 export function inspectMediaStream(
   stream: ReadableStream<Uint8Array>,

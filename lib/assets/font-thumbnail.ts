@@ -3,7 +3,7 @@ import { assetTrust } from "./asset-trust";
 import { inspectFontBlob, isFontFormat } from "./font";
 import { canReadAsset, MAX_ASSET_BYTES, MAX_ASSETS } from "./resource";
 
-export const MAX_AUTO_FONT_THUMBNAIL_BYTES = 1024 * 1024;
+export const MAX_AUTO_FONT_THUMBNAIL_BYTES = MAX_ASSET_BYTES;
 const WIDTH = 192;
 const HEIGHT = 112;
 const MAX_THUMBNAIL_CHARS = 128 * 1024;
@@ -45,10 +45,10 @@ export function canAutoPreviewFont(asset: Asset): boolean {
 export function fontThumbnailSample(coverage: string): string {
   const known = new Set(coverage);
   if (known.has("A") && known.has("a")) return "Aa";
-  return [..."AZaz09éΩЖあア漢한글"]
-    .filter((character) => known.has(character))
-    .slice(0, 4)
-    .join("");
+  const preferred = [..."AZaz09éΩЖあア漢한글"].filter((character) =>
+    known.has(character),
+  );
+  return (preferred.length ? preferred : [...known]).slice(0, 4).join("");
 }
 
 type Job = (signal: AbortSignal) => Promise<void>;

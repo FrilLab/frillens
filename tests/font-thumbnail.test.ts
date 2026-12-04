@@ -33,13 +33,13 @@ describe("font thumbnail admission", () => {
     expect(canAutoPreviewFont({ ...asset, category: "image" })).toBe(false);
   });
 
-  it("verifies larger fonts without expanding the rasterization budget", () => {
+  it("renders larger verified fonts within the existing 5 MiB cap", () => {
     const larger = {
       ...asset,
-      observedSize: 2 * MAX_AUTO_FONT_THUMBNAIL_BYTES,
+      observedSize: 2 * 1024 * 1024,
     };
     expect(canAutoVerifyFont(larger)).toBe(true);
-    expect(canAutoPreviewFont(larger)).toBe(false);
+    expect(canAutoPreviewFont(larger)).toBe(true);
     expect(canAutoVerifyFont({ ...larger, size: 6 * 1024 * 1024 })).toBe(false);
   });
 
@@ -60,6 +60,10 @@ describe("font thumbnail admission", () => {
     expect(fontThumbnailSample("AZaz09")).toBe("Aa");
     expect(fontThumbnailSample("A0")).toBe("A0");
     expect(fontThumbnailSample("あア漢한글")).toBe("あア漢한");
+    expect(fontThumbnailSample("\uE000\uE002\uE003\uE004\uE005")).toBe(
+      "\uE000\uE002\uE003\uE004",
+    );
+    expect(fontThumbnailSample("中文字体")).toBe("中文字体");
     expect(fontThumbnailSample("")).toBe("");
   });
 });

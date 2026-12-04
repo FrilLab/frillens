@@ -78,7 +78,7 @@ export function FontThumbnail({
         const blob = await read(current);
         signal.throwIfAborted();
         acquired = true;
-        // A verified larger font may remain a format-only card.
+        // The verified source must remain within the existing font byte cap.
         if (!canAutoPreviewFont({ ...current, size: blob.size })) return;
         const src = await makeFontThumbnail(blob, current.format, signal);
         if (!signal.aborted) {
