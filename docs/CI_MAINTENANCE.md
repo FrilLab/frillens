@@ -22,7 +22,7 @@ The Cargo cache and Chromium cache are repository-scoped optimizations; exact lo
 
 ## Profile compatibility cost
 
-A warm local Node 22 run on macOS arm64 took 2.52 s for Quick packaging and 1.66 s for Full packaging, including the unchanged WASM prerequisite. CI times Full explicitly so runner costs can be compared without including toolchain setup. See the PR description for the observed GitHub runner time.
+A warm local Node 22 run on macOS arm64 took 1.32 s for Quick packaging and 1.22 s for Full packaging, including the WASM prerequisite. On GitHub’s Ubuntu runner, the Full compatibility step took 3 s (2.304 s for packaging) within the 61 s required job. CI times the step after the shared toolchain setup. [Profile separation CI run](https://github.com/FrilLab/frillens/actions/runs/47285190571)
 
 ## Remaining verification
 
