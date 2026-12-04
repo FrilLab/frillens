@@ -16,7 +16,7 @@ export interface ImageSequence {
   width: number;
   height: number;
   format: SequenceFormat;
-  frames: { asset: Asset; index: number }[];
+  frames: { assetId: number; revision?: number; index: number }[];
   kind: "sequence" | "rotation-candidate" | "rotation";
   completeness: "complete" | "partial" | "unknown";
 }

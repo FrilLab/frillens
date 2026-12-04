@@ -25,9 +25,10 @@ export async function renderTextureThumbnail(
       0,
       0,
     );
-    const scale = Math.min(width / texture.width, height / texture.height);
-    const w = Math.max(1, Math.round(texture.width * scale));
-    const h = Math.max(1, Math.round(texture.height * scale));
+    const original = texture.sourceSize ?? texture;
+    const scale = Math.min(width / original.width, height / original.height);
+    const w = Math.max(1, Math.round(original.width * scale));
+    const h = Math.max(1, Math.round(original.height * scale));
     output.drawImage(source, (width - w) / 2, (height - h) / 2, w, h);
     const png = await target.convertToBlob({ type: "image/png" });
     signal.throwIfAborted();

@@ -13,6 +13,7 @@ interface TexturePixels {
   levels: number;
   pixels: Uint8ClampedArray<ArrayBuffer> | Float32Array;
   encoding: "srgb" | "linear8" | "hdr";
+  sourceSize?: { width: number; height: number };
 }
 
 function checkPixels(width: number, height: number) {
@@ -37,7 +38,8 @@ export async function texturePixels(
   signal.throwIfAborted();
   const special = textureFormat(blob.type);
   if (special) {
-    const texture = inspectTexture(bytes, special);
+    const thumbnail = typeof level !== "number";
+    const texture = inspectTexture(bytes, special, thumbnail);
     if (texture.validationStatus !== "validated_payload")
       throw new Error("texture preview unavailable");
     if (special === "hdr") {
@@ -87,6 +89,51 @@ export async function texturePixels(
       level >= texture.levels
     )
       throw new Error("KTX2 preview requires a 2D uncompressed RGBA8 texture");
+    if (thumbnail) {
+      if (
+        view.getUint32(32, true) !== 0 ||
+        view.getUint32(36, true) !== 1 ||
+        view.getUint32(16, true) !== 1 ||
+        view.getBigUint64(72, true) !== 0n ||
+        texture.width > 4096 ||
+        texture.height > 4096 ||
+        texture.levels >
+          1 + Math.floor(Math.log2(Math.max(texture.width, texture.height)))
+      )
+        throw new Error("invalid KTX2 thumbnail layout");
+      const spans: { start: bigint; end: bigint }[] = [];
+      for (const index of [48, 56]) {
+        const length = view.getUint32(index + 4, true);
+        if (length) {
+          const start = BigInt(view.getUint32(index, true));
+          spans.push({ start, end: start + BigInt(length) });
+        }
+      }
+      for (let mip = 0; mip < texture.levels; mip++) {
+        const entry = 80 + mip * 24;
+        const start = view.getBigUint64(entry, true);
+        const length = view.getBigUint64(entry + 8, true);
+        const expected = BigInt(
+          Math.max(1, Math.floor(texture.width / 2 ** mip)) *
+            Math.max(1, Math.floor(texture.height / 2 ** mip)) *
+            4,
+        );
+        if (
+          length !== expected ||
+          start % 4n !== 0n ||
+          length !== view.getBigUint64(entry + 16, true)
+        )
+          throw new Error("invalid KTX2 mip");
+        spans.push({ start, end: start + length });
+      }
+      spans.sort((a, b) =>
+        a.start < b.start ? -1 : a.start > b.start ? 1 : 0,
+      );
+      if (
+        spans.some((span, i) => i > 0 && span.start < (spans[i - 1]?.end ?? 0n))
+      )
+        throw new Error("overlapping KTX2 ranges");
+    }
     const width = Math.max(1, Math.floor(texture.width / 2 ** level));
     const height = Math.max(1, Math.floor(texture.height / 2 ** level));
     checkPixels(width, height);
@@ -105,6 +152,9 @@ export async function texturePixels(
         bytes.slice(Number(start), Number(start + size)),
       ),
       encoding: vk === 43 ? "srgb" : "linear8",
+      ...(thumbnail
+        ? { sourceSize: { width: texture.width, height: texture.height } }
+        : {}),
     };
   }
   const format = imageFormat(blob.type);

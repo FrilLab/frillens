@@ -208,7 +208,8 @@ export function QuickAssetExplorer({
   const [sequenceId, setSequenceId] = useState<string | null>(null);
   const [restoredSequence, setRestoredSequence] =
     useState<ImageSequence | null>(null);
-  const document = session.current?.documentScope();
+  const instance = session.current;
+  const document = instance?.documentScope();
   const sequences = useMemo(() => {
     const instance = session.current;
     if (!instance || !document || !enabled) return [];
@@ -220,14 +221,22 @@ export function QuickAssetExplorer({
       }),
     );
   }, [state.assets, document, enabled, safeMode]);
-  const sequence = restoredSequence?.frames.every(({ asset }) => {
-    const item = state.assets.find((current) => current.id === asset.id);
-    return item && assetAllowedInMode(item, safeMode);
-  })
+  const sequence = restoredSequence?.frames.every(
+    ({ assetId, revision: frameRevision }) => {
+      const item = state.assets.find(
+        (current) =>
+          current.id === assetId && current.revision === frameRevision,
+      );
+      return item && assetAllowedInMode(item, safeMode);
+    },
+  )
     ? restoredSequence
     : sequences.find(({ id }) => id === sequenceId);
   const sequenceKey = sequence?.frames
-    .map(({ asset }) => `${asset.id}:${asset.revision ?? 0}`)
+    .map(
+      ({ assetId, revision: frameRevision }) =>
+        `${assetId}:${frameRevision ?? 0}`,
+    )
     .join(",");
   useEffect(() => {
     if (sequenceId && !sequence) setSequenceId(null);
@@ -371,6 +380,14 @@ export function QuickAssetExplorer({
     setPermissionDenied(false);
     setExportRestricted(false);
   }
+
+  const closeStaleSequence = useEffectEvent(() => {
+    if (handoff?.intent?.sequence) closeHandoff();
+  });
+  useEffect(() => {
+    void sequenceKey;
+    closeStaleSequence();
+  }, [sequenceKey]);
 
   const closeHiddenDetail = useEffectEvent(() => resetPreview());
   const closeStaleArchive = useEffectEvent(() => {
@@ -821,7 +838,15 @@ export function QuickAssetExplorer({
           const asset = sequenceOrder.get(hash);
           return asset?.format === descriptor.format &&
             instance.sourceDetails(asset)?.url
-            ? [{ asset, index }]
+            ? [
+                {
+                  assetId: asset.id,
+                  ...(asset.revision === undefined
+                    ? {}
+                    : { revision: asset.revision }),
+                  index,
+                },
+              ]
             : [];
         });
         if (frames.length !== intent.sources.length) {
@@ -974,6 +999,7 @@ export function QuickAssetExplorer({
   }
 
   async function selectAsset(asset: Asset, deferLargeMedia = false) {
+    thumbnails.cancelJobs();
     detailExport.current?.abort();
     setRestoredOperation(null);
     closeHandoff();
@@ -1607,6 +1633,7 @@ export function QuickAssetExplorer({
               <BatchDownload
                 onRoute={routeOperation}
                 onActivityChange={setBatchActive}
+                preferencesOnly={activeFilter === "sequences"}
                 filePreferred={restoredOperation === "archive"}
                 canStreamArchive={(asset) =>
                   session.current?.canStreamArchive(asset) ?? false
@@ -1652,7 +1679,7 @@ export function QuickAssetExplorer({
 
             {activeFilter === "sequences" &&
             document &&
-            session.current &&
+            instance &&
             visibleSequences.length > 0 ? (
               <ul
                 className={`grid auto-rows-max grid-cols-2 items-start gap-2 ${expanded ? "sm:grid-cols-3" : "max-h-72 overflow-y-auto pr-0.5"}`}
@@ -1660,12 +1687,15 @@ export function QuickAssetExplorer({
                 {!sequence &&
                   visibleSequences.map((item) => (
                     <SequenceCard
-                      key={`${item.id}:${item.frames[0]?.asset.id}`}
+                      key={`${item.id}:${item.frames[0]?.assetId}`}
                       sequence={item}
                       document={document}
-                      session={session.current as PopupSession}
+                      session={instance}
                       queue={sequenceQueue}
-                      open={() => setSequenceId(item.id)}
+                      open={() => {
+                        thumbnails.cancelJobs();
+                        setSequenceId(item.id);
+                      }}
                     />
                   ))}
               </ul>
@@ -1974,6 +2004,7 @@ export function QuickAssetExplorer({
                 >
                   {advancedPreview && (
                     <AdvancedAssetPreview
+                      beforeModelRender={thumbnails.whenIdle}
                       key={selected.id}
                       value={advancedPreview}
                       name={selected.name}

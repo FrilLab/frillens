@@ -15,7 +15,6 @@ import {
   WebGLRenderer,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import type { ModelFormat } from "../../types/asset";
 import { loadLocalModel, modelBounds } from "./model-source";
 
 export interface ViewerMesh {
@@ -29,7 +28,6 @@ export interface ViewerMesh {
 export async function createModelViewer(
   host: HTMLElement,
   blob: Blob,
-  format: ModelFormat,
   signal: AbortSignal,
   updateTime: (time: number, playing: boolean) => void,
   contextLost: () => void,
@@ -37,7 +35,6 @@ export async function createModelViewer(
 ) {
   const { model, dispose: disposeSource } = await loadLocalModel(
     blob,
-    format,
     signal,
     meshopt,
   );

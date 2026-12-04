@@ -52,6 +52,7 @@ function validateHdrScanlines(
   startOffset: number,
   width: number,
   height: number,
+  complete: boolean,
 ): TextureValidationStatus {
   if (
     startOffset >= bytes.length ||
@@ -63,6 +64,7 @@ function validateHdrScanlines(
     throw new Error("invalid HDR dimensions");
   }
   let pos = startOffset;
+  let adaptive: boolean | undefined;
   for (let y = 0; y < height; y++) {
     if (pos + 4 > bytes.length) {
       return "truncated";
@@ -72,13 +74,12 @@ function validateHdrScanlines(
     const b2 = bytes[pos + 2] ?? 0;
     const b3 = bytes[pos + 3] ?? 0;
     // Adaptive RLE marker for scanlines 8 <= width <= 32767
-    if (
-      b0 === 2 &&
-      b1 === 2 &&
-      width >= 8 &&
-      width <= 32767 &&
-      (b2 & 0x80) === 0
-    ) {
+    const rle =
+      b0 === 2 && b1 === 2 && width >= 8 && width <= 32767 && (b2 & 0x80) === 0;
+    adaptive ??= rle;
+    if (complete && adaptive !== rle)
+      throw new Error("mixed HDR scanline encoding");
+    if (rle) {
       const scanlineWidth = (b2 << 8) | b3;
       if (scanlineWidth !== width) {
         throw new Error("invalid HDR scanline width");
@@ -116,9 +117,20 @@ function validateHdrScanlines(
       if (pos + needed > bytes.length) {
         return "truncated";
       }
+      if (complete) {
+        for (let offset = pos; offset < pos + needed; offset += 4)
+          if (
+            bytes[offset] === 1 &&
+            bytes[offset + 1] === 1 &&
+            bytes[offset + 2] === 1
+          )
+            throw new Error("unsupported old HDR run encoding");
+      }
       pos += needed;
     }
   }
+  if (complete && pos !== bytes.length)
+    throw new Error("unexpected HDR trailing bytes");
   return "validated_payload";
 }
 
@@ -156,6 +168,7 @@ function gpuTextureBytes(
 export function inspectTexture(
   bytes: Uint8Array,
   format: TextureFormat,
+  complete = false,
 ): TextureMetadata {
   if (bytes.length === 0 || bytes.length > MAX_ASSET_BYTES) {
     throw new Error("invalid texture size");
@@ -353,6 +366,7 @@ export function inspectTexture(
     payloadOffset,
     width,
     height,
+    complete,
   );
   const warnings: string[] = [];
   if (validationStatus === "header_only") {

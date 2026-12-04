@@ -137,6 +137,7 @@ export interface PopupSession {
     render: (blob: Blob, signal: AbortSignal) => Promise<Blob>,
   ) => Promise<Blob>;
   sequenceSource: (asset: Asset) => SequenceSource | null;
+  sequenceAsset: (id: number) => Asset | undefined;
   reportDecodedFrame: (
     asset: Asset,
     blob: Blob,
@@ -147,6 +148,7 @@ export interface PopupSession {
     document: QuickDocumentScope,
     frame: SequenceSource,
     signal?: AbortSignal,
+    cachedOnly?: boolean,
   ) => Promise<Blob>;
   retainSequencePreview: (
     document: QuickDocumentScope,
@@ -226,6 +228,7 @@ export function createPopupSession(
 
   const assets = new Map<number, Asset>();
   const readers = new Map<number, () => Promise<AssetReadResult>>();
+  const thumbnailSources = new Map<number, WeakRef<Blob>>();
   const sequenceEvidence = new Map<number, Omit<SequenceSource, "asset">>();
   const decodedFrames = new WeakMap<Blob, { width: number; height: number }>();
   const automaticReaders = new Map<
@@ -295,6 +298,7 @@ export function createPopupSession(
     readers.clear();
     automaticReaders.clear();
     sequenceEvidence.clear();
+    thumbnailSources.clear();
     readCache.clear();
     svgPipelines.clear();
     permissionOrigins.clear();
@@ -316,6 +320,7 @@ export function createPopupSession(
     readers.delete(id);
     automaticReaders.delete(id);
     sequenceEvidence.delete(id);
+    thumbnailSources.delete(id);
     readCache.delete(id);
     svgPipelines.delete(id);
     permissionOrigins.delete(id);
@@ -1513,8 +1518,13 @@ export function createPopupSession(
         fontFace: _oldFontFace,
         ...base
       } = current;
+      const previousThumbnail = thumbnailSources.get(asset.id);
+      const changedThumbnail =
+        previousThumbnail && previousThumbnail.deref() !== blob;
+      if (changedThumbnail) thumbnailSources.set(asset.id, new WeakRef(blob));
       const updated: Asset = {
         ...base,
+        ...(changedThumbnail ? { revision: (current.revision ?? 0) + 1 } : {}),
         ...classification,
         ...(result.fontFace ? { fontFace: result.fontFace } : {}),
         ...(!isMediaCategory(classification.category) && mediaStatus
@@ -1530,6 +1540,7 @@ export function createPopupSession(
         ...(svg?.diagnostic ? { diagnostic: svg.diagnostic } : {}),
       };
       if (
+        changedThumbnail ||
         current.formatConfidence !== "confirmed" ||
         current.format !== updated.format ||
         current.category !== updated.category ||
@@ -1672,7 +1683,8 @@ export function createPopupSession(
         // reads use a separate cap and never promote the list's trust status.
         const blob = cached
           ? (await cached).blob
-          : item.category === "font" && automatic && !recordedProvider
+          : item.category === "font" &&
+              (automatic || (recordedProvider && Boolean(item.observedSize)))
             ? await read(item)
             : await automatic?.(signal);
         if (!blob?.size || blob.size > MAX_ASSET_BYTES)
@@ -1682,6 +1694,7 @@ export function createPopupSession(
         const png = await render(blob, signal);
         current();
         signal.throwIfAborted();
+        thumbnailSources.set(asset.id, new WeakRef(blob));
         return png;
       } finally {
         reservation.release();
@@ -1698,7 +1711,9 @@ export function createPopupSession(
       !evidence ||
       assets.get(asset.id) !== asset ||
       !eligibleSequenceAsset(asset) ||
-      evidence.format !== asset.format
+      evidence.format !== asset.format ||
+      evidence.width !== asset.dimensions?.width ||
+      evidence.height !== asset.dimensions?.height
     )
       return null;
     return { asset, ...evidence };
@@ -1758,6 +1773,7 @@ export function createPopupSession(
     document: QuickDocumentScope,
     frame: SequenceSource,
     userSignal?: AbortSignal,
+    cachedOnly = false,
   ) {
     const op = scope.begin();
     const signal = userSignal
@@ -1781,7 +1797,10 @@ export function createPopupSession(
     }
     try {
       await assertCurrentDocument(document, signal);
-      const blob = await read(current(false));
+      const asset = current(cachedOnly);
+      const cached = cachedOnly ? readCache.get(asset.id) : undefined;
+      if (cachedOnly && !cached) throw new Error("unavailable");
+      const blob = cached ? (await cached).blob : await read(asset);
       signal.throwIfAborted();
       const existing = decodedFrames.get(blob);
       const dimensions =
@@ -2491,6 +2510,7 @@ export function createPopupSession(
     readThumbnail,
     renderThumbnail,
     sequenceSource,
+    sequenceAsset: (id) => assets.get(id),
     reportDecodedFrame,
     readSequenceFrame,
     retainSequencePreview,

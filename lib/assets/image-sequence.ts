@@ -132,7 +132,13 @@ export function groupImageSequences(
       continue;
     }
     const extension = /\.(?:png|jpe?g|webp)$/i.exec(leaf)?.[0];
-    if (!extension || leaf.length > 180 || /[/\\]/.test(leaf)) continue;
+    if (
+      !extension ||
+      !/\p{L}/u.test(leaf.slice(0, -extension.length)) ||
+      leaf.length > 180 ||
+      /[/\\]/.test(leaf)
+    )
+      continue;
     const numbers = [...leaf.matchAll(/\d+/g)];
     if (!numbers.length || numbers.length > 8) continue;
     for (const [position, number] of numbers.entries()) {
@@ -159,21 +165,27 @@ export function groupImageSequences(
         end,
         frames: [],
       };
-      group.frames.push({ asset: source.asset, index });
+      group.frames.push({
+        assetId: source.asset.id,
+        ...(source.asset.revision === undefined
+          ? {}
+          : { revision: source.asset.revision }),
+        index,
+      });
       groups.set(id, group);
     }
   }
   const candidates = [...groups].filter(([, { frames }]) => frames.length >= 4);
   const appearances = new Map<number, number>();
   for (const [, { frames }] of candidates)
-    for (const { asset } of frames)
-      appearances.set(asset.id, (appearances.get(asset.id) ?? 0) + 1);
+    for (const { assetId } of frames)
+      appearances.set(assetId, (appearances.get(assetId) ?? 0) + 1);
 
   return candidates.flatMap(
     ([id, { source, leaf, position, start, end, frames }]) => {
       if (
         new Set(frames.map(({ index }) => index)).size !== frames.length ||
-        frames.some(({ asset }) => appearances.get(asset.id) !== 1)
+        frames.some(({ assetId }) => appearances.get(assetId) !== 1)
       )
         return [];
       frames.sort((a, b) => a.index - b.index);

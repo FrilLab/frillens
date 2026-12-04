@@ -25,33 +25,39 @@ interface FrameOwner {
   queue: ReturnType<typeof createThumbnailQueue>;
 }
 
-function useSequenceReader({ sequence, document, session }: FrameOwner) {
+function useSequenceReader(
+  { sequence, document, session }: FrameOwner,
+  cachedOnly = false,
+) {
   const latest = useRef(sequence);
   latest.current = sequence;
   const read = useCallback(
     async (id: number, signal?: AbortSignal) => {
       const { frames, width, height, format } = latest.current;
-      const frame = frames.find(({ asset }) => asset.id === id);
-      const url = frame && session.sourceDetails(frame.asset)?.url;
-      if (!frame || !url) throw new Error("unavailable");
+      const frame = frames.find(({ assetId }) => assetId === id);
+      const asset = frame && session.sequenceAsset(frame.assetId);
+      const url = asset && session.sourceDetails(asset)?.url;
+      if (!frame || !asset || frame.revision !== asset.revision || !url)
+        throw new Error("unavailable");
       return session.readSequenceFrame(
         document,
-        { asset: frame.asset, url, width, height, format },
+        { asset, url, width, height, format },
         signal,
+        cachedOnly,
       );
     },
-    [document, session],
+    [cachedOnly, document, session],
   );
   const load = useCallback<FramePreview>(
     async (index, signal, onEvicted) => {
       const { frames, width, height } = latest.current;
       const frame = frames[index];
       if (!frame) throw new Error("unavailable");
-      const blob = await read(frame.asset.id, signal);
+      const blob = await read(frame.assetId, signal);
       const png = await drawSequenceFrame(blob, signal, width, height);
       const release = session.retainSequencePreview(
         document,
-        frame.asset.id,
+        frame.assetId,
         png.size,
         onEvicted,
       );
@@ -65,7 +71,7 @@ function useSequenceReader({ sequence, document, session }: FrameOwner) {
 
 export function SequenceCard(props: FrameOwner & { open: () => void }) {
   const { sequence, open, queue } = props;
-  const { load } = useSequenceReader(props);
+  const { load } = useSequenceReader(props, true);
   const status = sequenceStatus(sequence);
   return (
     <li className="flex min-w-0 flex-col rounded-md border border-border p-1.5 hover:bg-accent">
@@ -121,8 +127,11 @@ export function SequencePanel(
     return () => controller.abort();
   }, []);
   const frames = [
-    ...new Map(sequence.frames.map(({ asset }) => [asset.id, asset])).values(),
-  ];
+    ...new Set(sequence.frames.map(({ assetId }) => assetId)),
+  ].flatMap((id) => {
+    const asset = props.session.sequenceAsset(id);
+    return asset ? [asset] : [];
+  });
   return (
     <ImageSequenceViewer
       sequence={sequence}
@@ -148,7 +157,14 @@ export function SequencePanel(
             );
           }}
           filePreferred={filePreferred}
-          read={(asset) => read(asset.id, archive.current?.signal)}
+          read={(asset, signal) =>
+            read(
+              asset.id,
+              signal && archive.current
+                ? AbortSignal.any([signal, archive.current.signal])
+                : signal,
+            )
+          }
           previewBackground={background}
           onPreviewBackgroundChange={noop}
         />

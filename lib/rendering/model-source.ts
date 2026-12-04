@@ -12,7 +12,6 @@ import {
   Vector3,
 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import type { ModelFormat } from "../../types/asset";
 import { base64Bytes } from "../assets/base64";
 
 function disposeModel(resources: Iterable<unknown>) {
@@ -78,18 +77,15 @@ function assetLoader(urls: Set<string>) {
   return new GLTFLoader(manager);
 }
 
-function localizeModel(
-  data: ArrayBuffer,
-  format: ModelFormat,
-  urls: Set<string>,
-) {
-  if (format === "glb") return data;
-  // Admission established the dependency MIME allowlist and byte budget.
-  // Pass local handles to the loader to keep original data URLs out of logs.
-  const model = JSON.parse(new TextDecoder().decode(data)) as {
+function localizeModelResources(
+  model: {
     buffers?: Array<{ uri?: string }>;
     images?: Array<{ uri?: string }>;
-  };
+  },
+  urls: Set<string>,
+) {
+  // Admission established the dependency MIME allowlist and byte budget.
+  // Pass local handles to the loader to keep original data URLs out of logs.
   for (const resource of [...(model.buffers ?? []), ...(model.images ?? [])]) {
     if (!resource.uri) continue;
     const comma = resource.uri.indexOf(",");
@@ -100,7 +96,6 @@ function localizeModel(
     resource.uri = URL.createObjectURL(blob);
     urls.add(resource.uri);
   }
-  return JSON.stringify(model);
 }
 
 export function modelBounds(scene: Object3D) {
@@ -122,7 +117,6 @@ export function modelBounds(scene: Object3D) {
 
 export async function loadLocalModel(
   blob: Blob,
-  format: ModelFormat,
   signal: AbortSignal,
   meshopt: boolean,
 ) {
@@ -135,10 +129,12 @@ export async function loadLocalModel(
   };
   try {
     const loader = assetLoader(urls);
+    // Both GLB and glTF can embed data URIs.
     // GLTFLoader can reject a root Promise.all before sibling decoders settle.
     // Track parser dependencies through settlement before freeing local URLs
     // or letting the thumbnail lane start another decode.
     loader.register((parser) => {
+      localizeModelResources(parser.json, urls);
       const original = parser.getDependency.bind(parser);
       const tracked = new WeakSet<Promise<unknown>>();
       parser.getDependency = (type, index) => {
@@ -174,10 +170,7 @@ export async function loadLocalModel(
     }
     const bytes = await blob.arrayBuffer();
     signal.throwIfAborted();
-    const model = await loader.parseAsync(
-      localizeModel(bytes, format, urls),
-      "",
-    );
+    const model = await loader.parseAsync(bytes, "");
     for (const scene of model.scenes) resources.add(scene);
     signal.throwIfAborted();
     return { model, dispose };

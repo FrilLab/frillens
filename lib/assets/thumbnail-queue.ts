@@ -10,12 +10,17 @@ type Job = (signal: AbortSignal) => Promise<void>;
 
 export function createThumbnailQueue() {
   const pending = new Map<string, { job: Job; controller: AbortController }>();
+  const idle = new Set<() => void>();
   let active: { key: string; controller: AbortController } | undefined;
 
   function pump() {
     if (active) return;
     const next = pending.entries().next().value;
-    if (!next) return;
+    if (!next) {
+      for (const resolve of idle) resolve();
+      idle.clear();
+      return;
+    }
     const [key, { job, controller }] = next;
     pending.delete(key);
     active = { key, controller };
@@ -31,6 +36,10 @@ export function createThumbnailQueue() {
   }
 
   return {
+    whenIdle: () =>
+      active
+        ? new Promise<void>((resolve) => idle.add(resolve))
+        : Promise.resolve(),
     enqueue(key: string, job: Job) {
       if (
         pending.has(key) ||
@@ -76,6 +85,8 @@ export function createThumbnailStore() {
   }
 
   return {
+    whenIdle: queue.whenIdle,
+    cancelJobs: queue.clear,
     get: (key: string) => cache.get(key)?.url ?? "",
     subscribe(key: string, listener: () => void) {
       const set = listeners.get(key) ?? new Set();

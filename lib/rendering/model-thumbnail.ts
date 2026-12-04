@@ -24,7 +24,6 @@ export async function renderModelThumbnail(
   if (!admission.allowed) throw new Error("model thumbnail admission");
   const { model, dispose } = await loadLocalModel(
     blob,
-    format,
     signal,
     admission.meshopt ?? false,
   );
