@@ -1043,7 +1043,7 @@
   "fontSampleLabel": { "message": "サンプルテキスト" },
   "fontSize": { "message": "フォントサイズ" },
   "fontFamily": { "message": "ファミリー" },
-  "fontFileCount": { "message": "  "fontFamily": { "message": "ファミリー" }, ファイル" },
+  "fontFileCount": { "message": "$1 ファイル" },
   "fontStyle": { "message": "スタイル" },
   "fontWeight": { "message": "ウェイト" },
   "fontGlyphs": { "message": "グリフ" },
