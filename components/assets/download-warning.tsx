@@ -8,8 +8,10 @@ export function DownloadWarning({
   items,
   onCancel,
   onConfirm,
+  fileDestination,
 }: {
   items: ReviewedAsset[];
+  fileDestination?: boolean;
   onCancel: () => void;
   onConfirm: (verifiedOnly: boolean) => void;
 }) {
@@ -66,12 +68,15 @@ export function DownloadWarning({
           type="button"
           size="sm"
           variant="outline"
+          disabled={verified === 0}
           onClick={() => onConfirm(true)}
         >
           {msg("trustVerifiedOnly")}
         </Button>
         <Button type="button" size="sm" onClick={() => onConfirm(false)}>
-          {msg("trustDownloadAll")}
+          {msg(
+            fileDestination ? "archivePartsWithOriginals" : "trustDownloadAll",
+          )}
         </Button>
       </div>
     </dialog>

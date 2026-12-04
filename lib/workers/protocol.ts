@@ -31,7 +31,7 @@ export type ArchivePart =
   | {
       kind: "media";
       name: string;
-      size: number;
+      size: number | null;
       format: StreamMediaFormat;
     }
   | { kind: "chunk"; bytes: Uint8Array }

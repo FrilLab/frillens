@@ -1062,7 +1062,7 @@
   },
   "filterTexture": { "message": "テクスチャ" },
   "modelRangeUnavailable": {
-    "message": "モデル情報の表示には、サイトでファイル全体または安定したバイト範囲にアクセスできる必要があります。"
+    "message": "このソースの GLB メタデータを読み取れませんでした。"
   },
   "fontFullName": { "message": "フルネーム" },
   "fontPostscript": { "message": "PostScript 名" },
@@ -1080,5 +1080,62 @@
   "shaderResource_texture": { "message": "サンプリングテクスチャ" },
   "shaderResource_storageTexture": { "message": "ストレージテクスチャ" },
   "shaderResource_storageBuffer": { "message": "ストレージバッファー" },
-  "shaderResource_uniformBuffer": { "message": "ユニフォームバッファー" }
+  "shaderResource_uniformBuffer": { "message": "ユニフォームバッファー" },
+  "operationHandoffTitle": {
+    "message": "サイドパネルで続行しますか？"
+  },
+  "operationHandoffRequired": {
+    "message": "この画面では Chrome の保存先を開けません。サイドパネルで保存先を選んでください。"
+  },
+  "operationHandoffRecommended": {
+    "message": "時間がかかることがあります。ポップアップを閉じても作業を続けるには、サイドパネルを使ってください。"
+  },
+  "operationContinueHere": {
+    "message": "ここで続行"
+  },
+  "operationHandoffStale": {
+    "message": "選択したアセットを復元できませんでした。現在のタブを確認して選択し直してください。"
+  },
+  "operationHandoffReady": {
+    "message": "選択を復元しました。下の操作から続行してください。"
+  },
+  "operationInspectMedia": {
+    "message": "メディア構造を調査"
+  },
+  "archivePartsAlternative": {
+    "message": "分割 ZIP で書き出す"
+  },
+  "fileDestinationCancelled": {
+    "message": "保存先の選択をキャンセルしました。"
+  },
+  "fileDestinationDenied": {
+    "message": "選択した保存先への書き込みが Chrome に拒否されました。"
+  },
+  "fileDestinationCreateFailed": {
+    "message": "選択したファイルを書き込み用に開けませんでした。"
+  },
+  "fileDestinationCommitFailed": {
+    "message": "選択したファイルの保存を完了できませんでした。"
+  },
+  "modelValidation_prefix_only": {
+    "message": "JSON の先頭部分を調査しました。後続のチャンクとバイナリデータは読み取っていません。"
+  },
+  "refreshAssets": {
+    "message": "アセットを更新"
+  },
+  "downloadZip": {
+    "message": "ダウンロード (ZIP)"
+  },
+  "exportDownloading": {
+    "message": "Chrome でファイルをダウンロードしています。"
+  },
+  "exportDownloaded": {
+    "message": "ファイルのダウンロードが完了しました。"
+  },
+  "archivePartsWithOriginals": {
+    "message": "分割 ZIP と許可された元ファイルをダウンロード"
+  },
+  "batchArchiveEntryFailed": {
+    "message": "$1 の処理中に ZIP の保存を完了できませんでした。"
+  }
 }

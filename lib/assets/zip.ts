@@ -3,7 +3,7 @@ import { sanitizeLeafFilename } from "./resource";
 // Internal ZIP entry bound, not a user selection limit.
 export const MAX_BATCH_FILES = 200;
 export const MAX_BATCH_BYTES = 25 * 1024 * 1024;
-export const MAX_FILE_ARCHIVE_BYTES = 512 * 1024 * 1024;
+export const MAX_FILE_ARCHIVE_BYTES = 1024 * 1024 * 1024;
 export const MAX_PACKAGE_FILES = 64;
 export const MAX_PACKAGE_BYTES = 32 * 1024 * 1024;
 const MAX_ZIP_PATH_DEPTH = 8;
@@ -14,13 +14,17 @@ export interface ZipEntry {
   bytes: Uint8Array<ArrayBuffer>;
 }
 
+const CRC32_TABLE = Uint32Array.from({ length: 256 }, (_, byte) => {
+  let crc = byte;
+  for (let bit = 0; bit < 8; bit++)
+    crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+  return crc >>> 0;
+});
+
 export function crc32(bytes: Uint8Array): number {
   let crc = 0xffffffff;
-  for (const byte of bytes) {
-    crc ^= byte;
-    for (let i = 0; i < 8; i++) {
-      crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
-    }
+  for (let index = 0; index < bytes.length; index++) {
+    crc = (crc >>> 8) ^ (CRC32_TABLE[(crc ^ (bytes[index] ?? 0)) & 0xff] ?? 0);
   }
   return (crc ^ 0xffffffff) >>> 0;
 }

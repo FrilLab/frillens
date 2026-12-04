@@ -248,3 +248,48 @@ The public-site smoke harness inspected the existing W3Schools SVG examples in d
 ## Automated test scheduling
 
 The full packaged Chromium processing and desktop E2E suites run in the separate Browser QA workflow on a nightly schedule and manual dispatch. Run both suites for the exact release candidate; run targeted or full browser checks for risky browser, security, processing and rendering changes. The required fast PR check retains native/TypeScript tests, package and manifest validation without installing Chromium or FFmpeg.
+
+## Phase 4 release acceptance
+
+Run the existing fast gates with the current Node 22 LTS line and the lockfile, then run `pnpm test:processing --phase4 --benchmark` and `pnpm test:e2e` against that same build. Browser QA remains a separate scheduled and manually dispatched workflow. The Phase 4 processing suite includes a real 1 GiB ZIP32 input written to Chrome private test storage. It reads the resulting file with `unzip -t`. The streamed-media archive includes a chunked HTTP response without a declared length and verifies both extracted SHA-256 hashes against the two source files. Truncation and incorrect declared size must preserve the existing destination.
+
+The desktop suite exercises the unpacked production DevTools panel. The additional Quick Mode tests use the packaged scripts in detached Chrome windows with a fixture-only loopback grant and a test window lookup. This allows the website tab to stay active and each view to draw pixels while it is visible. The handoff uses the actual Side Panel API and shared extension storage. Native toolbar Popup lifetime and native OS destination dialogs still require interactive acceptance.
+
+| Operation | Popup | Side Panel | Verification scope |
+| --- | --- | --- | --- |
+| ON/OFF, discovery, refresh, search, filter, selection | Direct | Direct | Same application and retained observer. Desktop tests cover ON in either view, late images and model timing entries, and selection isolation. Full discovery matrix remains open. |
+| Image/SVG, copy, audio/video, binary details and verified export | Direct for supported assets | Direct for supported assets | Browser fixtures cover raster and SVG pixels, ordinary media export and original completion. Small detail reports share only exact captured-byte identities. Full cross-view copy and playback coverage remains open. |
+| 3D rendering, animation, texture and font inspection | Direct for admitted sources | Direct for admitted sources | Both surfaces share the same lazy components. Desktop tests exercise real WebGL2 pixels and the animation timeline, KTX2 pixels and isolated WOFF2 sampling. |
+| Original HTTP(S) download | Chrome after consent | Chrome after consent | Accepted browser downloads can continue after view closure. Completion is read from Chrome by ID. View-owned local Blob exports retain their URL until completion or cancellation. |
+| Ordinary ZIP selection and bounded parts | Direct | Direct | Independently read ZIP fixtures remain part of Browser QA. |
+| Large media inspection | Direct when supported. Side Panel is recommended above 256 MiB of known work | Direct | Container inspection is bounded through EOF and differs from complete-body verification. |
+| Transactional media export and large ZIP | Direct if the picker works. Required handoff if Chrome rejects Popup file selection | Direct with a working picker | Native picker acceptance is open. Browser QA uses private test storage to check exact bytes, commit and rollback. Handoff restores selection without starting an export. |
+
+### Native acceptance checklist
+
+1. Install the exact candidate archive as an unpacked extension in regular desktop Chrome. From the toolbar Popup, turn on detection using activeTab. Repeat in the real docked Side Panel with a fresh site and exercise both decline and acceptance of the disclosed optional host prompt. Verify navigation, SPA route changes, permissions removal and OFF clear stale selection.
+2. In both native surfaces, exercise model controls, image copy, video and audio playback, focus, narrow scrolling, reduced motion, both themes and en/ko/ja. Use the synthetic fixtures to capture the listing screenshots.
+3. From the toolbar Popup and the real docked Side Panel, request **Save structure-checked file** and a large **Download (ZIP)**. Verify the resulting bytes. On a Popup picker error, confirm the handoff and check that its destination control requires a new click. Close each view during writing and check rollback. Also try cancelling the chooser, rejecting a write and finalizing into an existing disposable file.
+4. Confirm Chrome continues an eligible original HTTP(S) download after closing the initiating view. Check interrupted and blocked downloads in Chrome Downloads. Repeat the public-site smoke test with an eligible original to confirm completion.
+
+The public-site smoke test against the W3Schools homepage discovered and decoded three SVG image resources. After a reload, DevTools exported all three from recorded bodies. The site did not expose a normal cross-origin read to this setup and the smoke test could not confirm the original native downloads. Synthetic fixtures independently exercise completion. [W3Schools homepage](https://www.w3schools.com/)
+
+### Phase 4 local measurements
+
+The comparison uses Apple Silicon and the packaged Chromium 159 Worker. The merged Phase 3 baseline is `c2f7fff`. Local Phase 4 runs used Chrome private test storage and loopback HTTP. Times include scheduling, browser transfer and filesystem effects where applicable.
+
+| Workload | Phase 3 sample | Phase 4 measured range |
+| --- | ---: | ---: |
+| 24 MiB TypeScript ZIP path | 1,462 ms | 93–122 ms |
+| Warm 24 MiB MP4 Worker validation | 21 ms | 17–18 ms |
+| 500 MiB MP4 sequential inspection | 1,566 ms | 1,187–1,578 ms |
+| 512 MiB input to file-backed ZIP | 1,250 ms | 2,147–2,963 ms |
+| 1 GiB input to file-backed ZIP | Out of bounds | 1,805–6,143 ms |
+| 150 MiB of two streamed MP4 entries | 1,280 ms | 1,205–6,540 ms |
+| 100 MiB website GLB | 1,772 B over stable ranges | 1,772 B over stable ranges or 65,536 B sent by the sequential server |
+
+The compact and expanded test windows reached their enabled controls in median times of 63 ms and 29 ms respectively over three opens. Late discovery took about 2.36 seconds including the fixture requests and polling. The two small-model views drew 5,742 and 5,252 nontransparent pixels respectively. Explicit rendering of the website model above 24 MiB drew 5,742 pixels. Both isolated WOFF2 samples and both 16-pixel uncompressed KTX2 fixtures rendered. Chrome completed a Popup original download and the Side Panel recovered its status.
+
+During the 1 GiB writes, CDP sampled about 5.0–5.3 MB of main-page JavaScript heap. The summed live descendant-process RSS reached approximately 406–560 MB in these two runs, including shared pages counted by each process. The separate initialized WASM sample was 1.25 MB. These samples leave Worker heap, peak browser allocation and physical GPU memory unmeasured. File-backed timing varied enough to retain Side Panel guidance for large jobs.
+
+The broader workload matrix, disk pressure, native dialog behavior and longer-lived renderer memory remain outside these local measurements. There is no duration-based estimate in the application.

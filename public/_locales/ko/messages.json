@@ -1060,7 +1060,7 @@
   },
   "filterTexture": { "message": "텍스처" },
   "modelRangeUnavailable": {
-    "message": "이 사이트에서 전체 파일 또는 안정적인 바이트 범위에 접근할 수 있어야 모델 정보를 볼 수 있습니다."
+    "message": "이 소스에서 GLB 메타데이터를 읽을 수 없습니다."
   },
   "fontFullName": { "message": "전체 이름" },
   "fontPostscript": { "message": "PostScript 이름" },
@@ -1078,5 +1078,62 @@
   "shaderResource_texture": { "message": "샘플링 텍스처" },
   "shaderResource_storageTexture": { "message": "스토리지 텍스처" },
   "shaderResource_storageBuffer": { "message": "스토리지 버퍼" },
-  "shaderResource_uniformBuffer": { "message": "유니폼 버퍼" }
+  "shaderResource_uniformBuffer": { "message": "유니폼 버퍼" },
+  "operationHandoffTitle": {
+    "message": "사이드 패널에서 계속할까요?"
+  },
+  "operationHandoffRequired": {
+    "message": "Chrome이 이 화면에서 저장 위치를 열 수 없습니다. 사이드 패널에서 저장 위치를 선택하세요."
+  },
+  "operationHandoffRecommended": {
+    "message": "시간이 걸릴 수 있습니다. 팝업이 닫힐 때 중단되지 않도록 사이드 패널을 사용하세요."
+  },
+  "operationContinueHere": {
+    "message": "여기서 계속"
+  },
+  "operationHandoffStale": {
+    "message": "선택한 에셋을 복원할 수 없습니다. 현재 탭을 확인하고 다시 선택하세요."
+  },
+  "operationHandoffReady": {
+    "message": "선택을 복원했습니다. 아래의 동작을 눌러 계속하세요."
+  },
+  "operationInspectMedia": {
+    "message": "미디어 구조 검사"
+  },
+  "archivePartsAlternative": {
+    "message": "분할 ZIP으로 내보내기"
+  },
+  "fileDestinationCancelled": {
+    "message": "저장 위치 선택을 취소했습니다."
+  },
+  "fileDestinationDenied": {
+    "message": "Chrome이 선택한 위치의 쓰기 권한을 거부했습니다."
+  },
+  "fileDestinationCreateFailed": {
+    "message": "선택한 파일을 쓰기용으로 열 수 없습니다."
+  },
+  "fileDestinationCommitFailed": {
+    "message": "선택한 파일의 저장을 완료할 수 없습니다."
+  },
+  "modelValidation_prefix_only": {
+    "message": "JSON 접두부를 검사했습니다. 이후 청크와 바이너리 데이터는 읽지 않았습니다."
+  },
+  "refreshAssets": {
+    "message": "에셋 새로 고침"
+  },
+  "downloadZip": {
+    "message": "다운로드 (ZIP)"
+  },
+  "exportDownloading": {
+    "message": "Chrome에서 파일을 다운로드하고 있습니다."
+  },
+  "exportDownloaded": {
+    "message": "파일 다운로드를 완료했습니다."
+  },
+  "archivePartsWithOriginals": {
+    "message": "분할 ZIP과 허용된 원본 다운로드"
+  },
+  "batchArchiveEntryFailed": {
+    "message": "$1 처리 중 ZIP 저장을 완료할 수 없습니다."
+  }
 }

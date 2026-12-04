@@ -38,7 +38,9 @@ it("applies backpressure and releases a cancelled reader", async () => {
 });
 
 it("streams a selected same-origin response in bounded chunks and rejects partial content", async () => {
-  const { observedMediaChunk } = await import("../lib/assets/observed-stream");
+  const { observedResourceChunk } = await import(
+    "../lib/assets/observed-stream"
+  );
   vi.stubGlobal("location", { origin: "https://example.test" });
   vi.stubGlobal("addEventListener", () => {});
   vi.stubGlobal("removeEventListener", () => {});
@@ -63,7 +65,7 @@ it("streams a selected same-origin response in bounded chunks and rejects partia
     .mockResolvedValueOnce(new Response("part", { status: 206 }));
   vi.stubGlobal("fetch", fetch);
   const request = (action: "open" | "read" | "close") =>
-    observedMediaChunk(
+    observedResourceChunk(
       "test",
       action,
       "https://example.test/a.mp4",
@@ -91,7 +93,9 @@ it("streams a selected same-origin response in bounded chunks and rejects partia
 });
 
 it("sniffs only eligible local Blob response types without a DOM format hint", async () => {
-  const { observedMediaChunk } = await import("../lib/assets/observed-stream");
+  const { observedResourceChunk } = await import(
+    "../lib/assets/observed-stream"
+  );
   const origin = "https://example.test";
   const url = "blob:https://example.test/binary";
   const fetch = vi
@@ -108,14 +112,14 @@ it("sniffs only eligible local Blob response types without a DOM format hint", a
   vi.stubGlobal("fetch", fetch);
   try {
     await expect(
-      observedMediaChunk("blob", "open", url, origin, null, 5),
+      observedResourceChunk("blob", "open", url, origin, null, 5),
     ).resolves.toEqual({ size: null, mime: "video/mp4" });
-    await observedMediaChunk("blob", "close", url, origin, null, 5);
+    await observedResourceChunk("blob", "close", url, origin, null, 5);
     await expect(
-      observedMediaChunk("blob", "open", url, origin, null, 5),
+      observedResourceChunk("blob", "open", url, origin, null, 5),
     ).resolves.toEqual({ reason: "unavailable" });
   } finally {
-    await observedMediaChunk("blob", "close", url, origin, null, 5);
+    await observedResourceChunk("blob", "close", url, origin, null, 5);
     vi.unstubAllGlobals();
   }
 });

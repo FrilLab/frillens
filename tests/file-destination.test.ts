@@ -19,7 +19,7 @@ it.each(["create", "write", "commit"] as const)(
   "reports %s failures as output errors and rolls back a pending file",
   async (stage) => {
     const { file, handle, createWritable } = destination();
-    const reason = new DOMException("denied", "NotAllowedError");
+    const reason = new DOMException("destination fault", "InvalidStateError");
     if (stage === "create") createWritable.mockRejectedValueOnce(reason);
     if (stage === "write") file.write.mockRejectedValueOnce(reason);
     if (stage === "commit") file.close.mockRejectedValueOnce(reason);

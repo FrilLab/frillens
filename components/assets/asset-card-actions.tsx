@@ -112,7 +112,7 @@ export function AssetCardActions({
           id,
           signal,
           media ? 30 * 60_000 : undefined,
-          !media,
+          false,
         );
         if (!signal.aborted) onDownloaded(asset.id);
         return;

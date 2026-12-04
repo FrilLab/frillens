@@ -1,7 +1,7 @@
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
-import { createFixtureAssets, sha256 } from "./fixtures/assets.mjs";
+import { createFixtureAssets, makeLargeFixtureGlb, sha256 } from "./fixtures/assets.mjs";
 
 const svg =
   '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="#1186ce"/></svg>';
@@ -418,9 +418,16 @@ window.__runGraphicsChecks = async () => {
     },
   };
 
+  let largeQuickGlb;
   const mainServer = createServer((request, response) => {
     const reqUrl = new URL(request.url || "/", `http://127.0.0.1:${primaryPort}`);
     const path = reqUrl.pathname;
+    if (path === "/large-quick.glb") {
+      largeQuickGlb ??= makeLargeFixtureGlb(assets.models["fixture.glb"][1], 24 * 1024 * 1024);
+      response.writeHead(200, { "Content-Type": "model/gltf-binary", "Content-Length": largeQuickGlb.length });
+      response.end(largeQuickGlb);
+      return;
+    }
     if (path === "/large-media.html") {
       response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       response.end(`<!doctype html><title>FrilLens large media fixture</title>

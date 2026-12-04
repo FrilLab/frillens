@@ -5,7 +5,13 @@ import { assetWorker } from "../workers/client";
 import { inspectFontBlob, isFontFormat } from "./font";
 
 export type AdvancedPreview =
-  | { kind: "model"; details: ModelDetails; blob?: Blob; format: ModelFormat }
+  | {
+      kind: "model";
+      details: ModelDetails;
+      blob?: Blob;
+      format: ModelFormat;
+      sourceBytes?: number;
+    }
   | { kind: "font"; details: FontDetails; blob: Blob }
   | { kind: "texture"; details: TextureMetadata; blob: Blob };
 

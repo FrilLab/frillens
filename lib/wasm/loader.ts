@@ -35,6 +35,7 @@ interface CoreBindings {
     fileBacked: boolean,
   ) => {
     begin: (name: string, size: number, deflate: boolean) => Uint8Array;
+    begin_unknown: (name: string) => Uint8Array;
     append: (chunk: Uint8Array) => Uint8Array;
     end: () => Uint8Array;
     finish: () => Uint8Array;
@@ -64,7 +65,7 @@ export function loadCore() {
       /* @vite-ignore */ location.href
     );
     await bindings.default();
-    if (bindings.abi_version() !== 1) throw new Error("incompatible core");
+    if (bindings.abi_version() !== 2) throw new Error("incompatible core");
     return bindings;
   })().catch((error: unknown) => {
     core = undefined;

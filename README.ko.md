@@ -6,7 +6,7 @@ FrilLab의 프론트엔드 렌더링 리소스 검사 및 디버깅 도구입니
 
 현재 DevTools 탭에 네트워크로 로드된 PNG, JPEG, WebP, AVIF, GIF, SVG와 DOM 이미지, CSS 배경 이미지 및 인라인 SVG(스프라이트·참조 재구성 및 `DOMPurify`·`css-tree` 기반 내보내기 보안 분리)를 검사합니다. 별도 호스트 접근 권한이나 외부 전송은 없습니다.
 
-Node.js 22 (22.12 이상), pnpm 12.21.0을 사용합니다. `pnpm install --frozen-lockfile` 후 `pnpm dev`로 실행하세요. 검사 명령 및 빌드 방법은 [영문 README](README.md)를 참조하세요.
+Node.js 22 (22.22.2 이상), pnpm 12.21.0을 사용합니다. `pnpm install --frozen-lockfile` 후 `pnpm dev`로 실행하세요. 검사 명령 및 빌드 방법은 [영문 README](README.md)를 참조하세요.
 
 [개인정보](PRIVACY.md) · [보안](SECURITY.md) · [기여](CONTRIBUTING.md) · [MIT 라이선스](LICENSE)
 
@@ -21,7 +21,7 @@ Node.js 22 (22.12 이상), pnpm 12.21.0을 사용합니다. `pnpm install --froz
 
 에셋 탐색(Data/Blob, 최대 200개·25 MiB 단위 ZIP 및 검증 완료된 glTF 오프라인 패키지 ZIP, 16 MiB GLB/glTF 구조 검증·내장 텍스처 추출 및 KTX2/HDR 페이로드 검증, 오픈 Shadow DOM·동일 출처 iframe 탐색), 요소 분석(확장된 CSS, CSS 변수, 상속 스타일, HTML/CSS 재구성 및 복사/저장), 모션 인스펙터(CSS/WAAPI 타임라인 및 이징 곡선; GSAP/rAF 미지원 명시), 셰이더 인스펙터(GLSL ES/WGSL 및 트랜잭션 기반 런타임 훅), GPU 인스펙터(Canvas 2D/WebGL/WebGL2/WebGPU 읽기 전용 스캔, rAF 주기 및 실시간 드로우/컴퓨트 카운터 캡처)를 제공합니다. 필수 호스트 권한 없이 작동합니다. `pnpm fixture` 또는 `pnpm test:e2e`로 [브라우저 검증](docs/ASSET_TESTING.md)을 실행할 수 있습니다.
 
-빠른 모드에서 같은 출처의 3D 모델, 텍스처, 글꼴을 선택해 검사할 수 있습니다. 안정적인 바이트 범위를 지원하는 사이트의 GLB는 최대 256 MiB까지 메타데이터를 읽습니다. 사이드 패널은 지원되는 작은 모델을 렌더링하며, 최대 512 MiB ZIP에 구조 검사를 마친 미디어 스트림을 저장할 수 있습니다. DevTools는 리소스 예산 내에서 최대 32 MiB GLB, 기록된 외부 glTF 리소스, 지원되는 Meshopt 모델을 렌더링합니다. TTF, OTF, WOFF 및 지원되는 WOFF2 글꼴은 격리된 미리보기와 사용 가능한 가변 축을 제공합니다.
+빠른 모드의 팝업과 사이드 패널은 동일한 기능을 제공합니다. 두 화면 모두 지원되는 모델을 렌더링하고 텍스처와 격리된 글꼴 샘플을 표시합니다. 지원되는 동일 출처 GLB는 최대 256 MiB까지 범위 요청으로 구조와 JSON을 검사하거나, 범위 요청을 사용할 수 없을 때 JSON 접두부를 검사합니다. 웹에서 관찰한 GLB는 별도의 리소스 검사를 거쳐 최대 28 MiB까지 명시적으로 불러와 렌더링할 수 있습니다. Chrome이 저장 위치 선택을 지원하면 총 1 GiB까지 입력을 받아 길이를 알 수 없는 미디어 스트림도 검증하며 ZIP에 저장할 수 있습니다. 오래 걸리거나 팝업에서 저장 위치를 열 수 없는 작업은 선택한 에셋과 함께 사이드 패널로 옮길 수 있습니다. DevTools는 최대 32 MiB의 로컬 GLB, 기록된 외부 glTF 리소스 및 지원되는 Meshopt 모델을 렌더링합니다. TTF, OTF, WOFF 및 지원되는 WOFF2에는 사용할 수 있는 가변 축이 표시됩니다.
 
 ### 빠른 이미지 탐색
 

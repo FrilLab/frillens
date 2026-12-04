@@ -59,12 +59,17 @@ export async function writeArchive(
               !fileBacked ||
               entry.kind !== "media" ||
               !["mp4", "mov", "m4a", "wav", "mp3"].includes(entry.format) ||
-              !Number.isSafeInteger(entry.size) ||
-              entry.size < 1 ||
-              entry.size > total - processed
+              (entry.size !== null &&
+                (!Number.isSafeInteger(entry.size) ||
+                  entry.size < 1 ||
+                  entry.size > total - processed))
             )
               throw new RangeError("archive media");
-            await write(archive.begin(entry.name, entry.size, false));
+            await write(
+              entry.size === null
+                ? archive.begin_unknown(entry.name)
+                : archive.begin(entry.name, entry.size, false),
+            );
             async function* validateAndWrite() {
               while (true) {
                 signal.throwIfAborted();
@@ -91,7 +96,10 @@ export async function writeArchive(
               entry.format,
               signal,
             );
-            if (result.status !== "valid" || result.bytes !== entry.size)
+            if (
+              result.status !== "valid" ||
+              (entry.size !== null && result.bytes !== entry.size)
+            )
               throw new Error("streamed media validation failed");
           } else {
             if (

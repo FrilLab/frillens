@@ -1,6 +1,6 @@
 // Executed in the inspected document's isolated world. Keep this function
 // self-contained and call it only for session-owned, observed same-origin URLs.
-export async function observedMediaChunk(
+export async function observedResourceChunk(
   token: string,
   action: "open" | "read" | "close",
   url: string,
@@ -93,7 +93,14 @@ export async function observedMediaChunk(
           ].includes(canonical)
         )
           return reject("unavailable");
-      } else if (canonical !== expectedMime) return reject("mime");
+      } else if (
+        canonical !== expectedMime &&
+        !(
+          expectedMime === "model/gltf-binary" &&
+          canonical === "application/octet-stream"
+        )
+      )
+        return reject("mime");
       const declared = response.headers.get("content-length");
       const encoding = response.headers.get("content-encoding");
       const size =

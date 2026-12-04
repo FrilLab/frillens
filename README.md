@@ -10,7 +10,7 @@ FrilLens has a single purpose: inspect and debug frontend rendering resources. A
 
 ## Development
 
-Use Node.js 22 (22.12+), pnpm 12.21.0, and rustup. The pinned toolchain and WASM target are in `rust-toolchain.toml`.
+Use Node.js 22 (22.22.2+), pnpm 12.21.0, and rustup. The pinned toolchain and WASM target are in `rust-toolchain.toml`.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -19,7 +19,7 @@ pnpm dev
 ```
 
 FrilLens provides two modes:
-- **Quick Mode (Toolbar Popup):** click the toolbar icon and press **ON** to inspect DOM images, CSS backgrounds, inline SVG, Data URLs, and same-origin Blob URLs on the active HTTP/HTTPS tab using `activeTab` and `scripting`. Observed images can preview with browser-native rendering. Source inspection and validated exports require a separate bounded read.
+- **Quick Mode (Toolbar Popup and Side Panel):** open either layout and press **ON** to inspect DOM images, CSS backgrounds, inline SVG, Data URLs, and same-origin Blob URLs on the active HTTP/HTTPS tab using `activeTab` and `scripting`. Observed images can preview with browser-native rendering. Source inspection and validated exports require a separate bounded read.
 - **Advanced Mode (Chrome DevTools):** open Chrome DevTools (`Cmd+Option+I` on macOS, `Ctrl+Shift+I` on Windows/Linux) and select **FrilLens** (checking the overflow menu if hidden) for full network response Asset Explorer, 3D/Texture metadata, Element Inspector, Motion Inspector, Shader Inspector, and GPU Inspector.
 
 If necessary, load the unpacked build from `.output/chrome-mv3` in `chrome://extensions` (Developer mode).
@@ -62,13 +62,13 @@ Discovery scans up to 3,000 elements across the document, open Shadow DOM and ac
 
 Supported raster exports preserve original animated bytes. SVG is rendered in browser image mode. Safe SVGs preserve their original bytes where available. Recoverable SVGs remove unsafe content and are independently audited before preview or validated export. Modified files use explicit sanitized or reconstructed SVG labels. The PNG snapshot action is explicit and produces a static image. Cross-document sprite dependencies are never fetched to reconstruct a file.
 
-Selected ordinary media can use a native preview. Validated export accepts supported complete bodies up to 32 MiB after structure and browser metadata checks. For selected ordinary MP4, MOV, M4A, PCM/float WAV, and MPEG Layer III MP3 in Quick Mode, FrilLens can inspect same-origin responses and observed same-origin Blobs through end of stream with bounded chunks. The detail reports supported container structure. In the expanded Side Panel, **Save structure-checked file** writes the same validated stream to a user-selected file. The consented original download remains available for eligible URLs. Streaming manifests, MediaSource, live streams and protected media have metadata-only coverage.
+Selected ordinary media can use a native preview. Validated export accepts supported complete bodies up to 32 MiB after structure and browser metadata checks. For selected ordinary MP4, MOV, M4A, PCM/float WAV, and MPEG Layer III MP3 in Quick Mode, FrilLens can inspect same-origin responses and observed same-origin Blobs through end of stream with bounded chunks. The detail reports supported container structure. **Save structure-checked file** writes the exact inspected stream to a user-selected file where Chrome supports the picker. Quick Mode can carry the selection to the Side Panel if the Popup needs a supported picker or the job is expected to outlast it. The consented original download remains available for eligible URLs. Streaming manifests, MediaSource, live streams and protected media have metadata-only coverage.
 
 Design follows [FrilLab Design Principles](https://github.com/FrilLab/.github/blob/main/DESIGN.md): neutral light/dark surfaces, functional minimalism, shadcn/ui primitives and contextual controls.
 
-In the Side Panel, **Download (ZIP)** supports a user-selected file with up to 512 MiB of input. Eligible large media with a declared size streams through container validation into the pending archive. A failed streamed entry aborts the archive. The bounded fallback uses 25 MiB ZIP parts.
+**Download (ZIP)** supports a user-selected file with up to 1 GiB of input where Chrome provides a working file picker. Eligible large media streams through container validation into the pending archive, including streams whose length is absent from the response. A failed streamed entry aborts the archive. The bounded fallback uses 25 MiB ZIP parts.
 
-Quick Mode can inspect selected same-origin models, native texture formats, and fonts observed in the active document. For websites providing stable byte ranges, GLB files up to 256 MiB can show layout and JSON metadata without reading BIN. The Side Panel renders supported small models, while DevTools also accepts local GLB up to 32 MiB under decoded resource budgets and resolves bounded external glTF dependencies from its existing records. Supported preview extensions include Meshopt with bounded buffer views and selected glTF materials. Texture previews include raster channels, Radiance HDR exposure, and uncompressed RGBA8 KTX2 mip levels. TTF, OTF, WOFF, and supported WOFF2 fonts provide an isolated sample with available variable axes.
+Quick Mode can inspect selected same-origin models, native texture formats, and fonts observed in the active document. Observed same-origin GLB files up to 256 MiB can show layout and JSON metadata using stable ranges or JSON-prefix metadata using a sequential read. Both Quick Mode layouts render admitted models, including explicitly loaded website GLB up to 28 MiB. DevTools also accepts local GLB up to 32 MiB under decoded resource budgets and resolves bounded external glTF dependencies from its existing records. Supported preview extensions include Meshopt with bounded buffer views and selected glTF materials. Texture previews include raster channels, Radiance HDR exposure, and uncompressed RGBA8 KTX2 mip levels. TTF, OTF, WOFF, and supported WOFF2 fonts provide an isolated sample with available variable axes.
 
 See [release checklist and store listing drafts](docs/RELEASE.md).
 
@@ -86,7 +86,7 @@ Run `pnpm fixture` for manual exploration or `pnpm test:e2e` for the automated [
 
 Open the toolbar popup and switch **ON**. Visible observed images can use lazy native previews. Select one for the detail preview, source read, or download. When recorded bytes and an existing host grant are unavailable, selected external image URLs are read with normal credentialless CORS. Extensionless URLs remain candidates until content confirms a format.
 
-The selection checkbox selects visible eligible assets or clears the selection. Changing the asset filter or search clears selection and detail preview. **Download** validates the selected entries and exports bounded ZIP parts. In the expanded Side Panel, an eligible single-part selection can write directly to a user-selected file when Chrome offers the save picker.
+The selection checkbox selects visible eligible assets or clears the selection. Changing the asset filter or search clears selection and detail preview. **Download** validates the selected entries and exports bounded ZIP parts. Use a file destination for eligible larger selections or choose bounded ZIP parts where applicable.
 
 Inline SVG sprites are split into standalone icons where needed, and document-dependent references, computed styles, `currentColor`, CSS variables, and bounded linear WAAPI animations are reconstructed while keeping original captured markup separately inspectable. Ordinary standalone SVGs render natively without unnecessary reconstruction. External sprite URLs are never fetched automatically.
 

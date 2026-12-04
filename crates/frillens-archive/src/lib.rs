@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 const MAX_ENTRIES: usize = 200;
 const MAX_INPUT: u32 = 25 * 1024 * 1024;
-pub const FILE_INPUT: u32 = 512 * 1024 * 1024;
+pub const FILE_INPUT: u32 = 1024 * 1024 * 1024;
 const FILE_OVERHEAD: u32 = 2 * 1024 * 1024;
 const MAX_CHUNK: usize = 1024 * 1024;
 pub const MAX_DEFLATE_BYTES: u32 = 32 * 1024 * 1024;
@@ -24,8 +24,8 @@ pub enum ArchiveError {
 struct Entry {
     name: String,
     offset: u32,
+    declared: Option<u32>,
     size: u32,
-    remaining: u32,
     encoded: u32,
     method: u16,
     crc: crc32fast::Hasher,
@@ -108,6 +108,23 @@ impl Archive {
     }
 
     pub fn begin(&mut self, name: &str, size: u32, deflate: bool) -> Result<Vec<u8>, ArchiveError> {
+        self.begin_entry(name, Some(size), deflate)
+    }
+
+    pub fn begin_unknown(&mut self, name: &str) -> Result<Vec<u8>, ArchiveError> {
+        if self.input_limit != FILE_INPUT {
+            return Err(ArchiveError::Limit);
+        }
+        self.begin_entry(name, None, false)
+    }
+
+    fn begin_entry(
+        &mut self,
+        name: &str,
+        declared: Option<u32>,
+        deflate: bool,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        let size = declared.unwrap_or(0);
         if self.current.is_some() || self.failed {
             return Err(ArchiveError::State);
         }
@@ -142,8 +159,8 @@ impl Archive {
         self.current = Some(Entry {
             name: name.into(),
             offset,
-            size,
-            remaining: size,
+            declared,
+            size: 0,
             encoded: 0,
             method,
             crc: crc32fast::Hasher::new(),
@@ -167,13 +184,29 @@ impl Archive {
             return Err(ArchiveError::Limit);
         }
         let length = input.len() as u32;
-        if length == 0 || length > entry.remaining {
+        if length == 0
+            || entry
+                .declared
+                .is_some_and(|size| length > size - entry.size)
+        {
+            self.failed = true;
             return Err(ArchiveError::Length);
+        }
+        if entry.declared.is_none() {
+            let Some(next) = self
+                .input
+                .checked_add(length)
+                .filter(|size| *size <= self.input_limit)
+            else {
+                self.failed = true;
+                return Err(ArchiveError::Limit);
+            };
+            self.input = next;
         }
         let mut compressed = Vec::new();
         let mut output = length;
         if let Some(compressor) = entry.compressor.as_mut() {
-            let last = entry.remaining == length;
+            let last = entry.declared == Some(entry.size + length);
             let flush = if last {
                 TDEFLFlush::Finish
             } else {
@@ -202,7 +235,7 @@ impl Archive {
             return Err(error);
         }
         let entry = self.current.as_mut().ok_or(ArchiveError::State)?;
-        entry.remaining -= length;
+        entry.size += length;
         entry.encoded += output;
         entry.crc.update(input);
         Ok(compressed)
@@ -213,7 +246,10 @@ impl Archive {
             return Err(ArchiveError::State);
         }
         let entry = self.current.as_ref().ok_or(ArchiveError::State)?;
-        if entry.remaining != 0 {
+        if entry
+            .declared
+            .map_or(entry.size == 0, |expected| entry.size != expected)
+        {
             return Err(ArchiveError::Length);
         }
         self.reserve_output(16)?;
@@ -265,6 +301,33 @@ impl Archive {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn measures_unknown_length_and_rejects_overflow() {
+        assert_eq!(
+            Archive::default().begin_unknown("music.mp3"),
+            Err(ArchiveError::Limit)
+        );
+        let mut archive = Archive::new(true);
+        archive.begin_unknown("music.mp3").unwrap();
+        archive.append(b"hello").unwrap();
+        archive.append(b" world").unwrap();
+        let descriptor = archive.end().unwrap();
+        let crc = crc32fast::hash(b"hello world");
+        assert_eq!(descriptor[4..8], crc.to_le_bytes());
+        assert_eq!(descriptor[8..12], 11u32.to_le_bytes());
+        assert_eq!(descriptor[12..16], 11u32.to_le_bytes());
+        let directory = archive.finish().unwrap();
+        assert_eq!(directory[16..20], crc.to_le_bytes());
+        assert_eq!(directory[24..28], 11u32.to_le_bytes());
+
+        let mut archive = Archive::new(true);
+        archive.begin_unknown("music.mp3").unwrap();
+        archive.input = FILE_INPUT;
+        assert_eq!(archive.append(b"1"), Err(ArchiveError::Limit));
+        assert_eq!(archive.end(), Err(ArchiveError::State));
+        assert_eq!(archive.finish(), Err(ArchiveError::State));
+    }
 
     #[test]
     fn refuses_traversal_device_names_and_collisions() {

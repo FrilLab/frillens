@@ -1066,7 +1066,7 @@
   },
   "filterTexture": { "message": "Textures" },
   "modelRangeUnavailable": {
-    "message": "Model details require an accessible complete file or stable byte ranges from this site."
+    "message": "Could not read the GLB metadata from this source."
   },
   "fontFullName": { "message": "Full name" },
   "fontPostscript": { "message": "PostScript name" },
@@ -1084,5 +1084,62 @@
   "shaderResource_texture": { "message": "sampled texture" },
   "shaderResource_storageTexture": { "message": "storage texture" },
   "shaderResource_storageBuffer": { "message": "storage buffer" },
-  "shaderResource_uniformBuffer": { "message": "uniform buffer" }
+  "shaderResource_uniformBuffer": { "message": "uniform buffer" },
+  "operationHandoffTitle": {
+    "message": "Continue in Side Panel?"
+  },
+  "operationHandoffRequired": {
+    "message": "Chrome could not open a file destination here. Open the Side Panel to choose where to save."
+  },
+  "operationHandoffRecommended": {
+    "message": "This operation may take a while. Use the Side Panel to avoid interruption when the popup closes."
+  },
+  "operationContinueHere": {
+    "message": "Continue Here"
+  },
+  "operationHandoffStale": {
+    "message": "The selection could not be restored. Check the current tab and select the assets again."
+  },
+  "operationHandoffReady": {
+    "message": "Selection restored. Use the action below to continue."
+  },
+  "operationInspectMedia": {
+    "message": "Inspect media structure"
+  },
+  "archivePartsAlternative": {
+    "message": "Export bounded ZIP parts"
+  },
+  "fileDestinationCancelled": {
+    "message": "File selection cancelled."
+  },
+  "fileDestinationDenied": {
+    "message": "Chrome denied write access to the selected destination."
+  },
+  "fileDestinationCreateFailed": {
+    "message": "Could not open the selected file for writing."
+  },
+  "fileDestinationCommitFailed": {
+    "message": "Could not finalize the selected file."
+  },
+  "modelValidation_prefix_only": {
+    "message": "JSON prefix inspected. Later chunks and binary data were not read."
+  },
+  "refreshAssets": {
+    "message": "Refresh assets"
+  },
+  "downloadZip": {
+    "message": "Download (ZIP)"
+  },
+  "exportDownloading": {
+    "message": "Chrome is downloading the file."
+  },
+  "exportDownloaded": {
+    "message": "File download completed."
+  },
+  "archivePartsWithOriginals": {
+    "message": "Download ZIP parts and permitted originals"
+  },
+  "batchArchiveEntryFailed": {
+    "message": "ZIP could not be finalized while processing $1."
+  }
 }

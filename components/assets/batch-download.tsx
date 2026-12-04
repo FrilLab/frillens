@@ -4,7 +4,6 @@ import {
   chooseArchiveDestination,
   saveArchiveToFile,
 } from "../../lib/assets/archive-export";
-import { assetTrust } from "../../lib/assets/asset-trust";
 import {
   type BatchFailure,
   batchSelection,
@@ -13,9 +12,16 @@ import {
   reviewBatch,
 } from "../../lib/assets/batch";
 import { prepareAssetExport } from "../../lib/assets/export";
-import { FileDestinationError } from "../../lib/assets/file-destination";
+import {
+  FileDestinationError,
+  fileDestinationMessage,
+  supportsFileDestination,
+} from "../../lib/assets/file-destination";
 import { isMediaCategory } from "../../lib/assets/media";
-import { selectedAssetBytes } from "../../lib/assets/metadata";
+import {
+  displayAssetSize,
+  selectedAssetBytes,
+} from "../../lib/assets/metadata";
 import { waitForDownloadCompletion } from "../../lib/assets/native-download";
 import {
   PREVIEW_BACKGROUNDS,
@@ -28,6 +34,7 @@ import {
   MAX_FILE_ARCHIVE_BYTES,
 } from "../../lib/assets/zip";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
+import type { QuickOperationRequest } from "../../lib/runtime/quick-operation";
 import type { ArchivePart } from "../../lib/workers/protocol";
 import type { Asset } from "../../types/asset";
 import { Button } from "../ui/button";
@@ -44,7 +51,12 @@ interface Props {
   inspectSvg?: (asset: Asset) => Promise<SvgPipelineResult | null>;
   canDownloadOriginal?: (asset: Asset) => boolean;
   downloadOriginal?: (asset: Asset) => Promise<number>;
-  fileDestination?: boolean;
+  onRoute?: (
+    request: QuickOperationRequest,
+    proceed: () => void,
+    contextFailure?: boolean,
+  ) => boolean;
+  filePreferred?: boolean;
   canStreamArchive?: (asset: Asset) => boolean;
   archiveMediaParts?: (
     asset: Asset,
@@ -67,7 +79,8 @@ export function BatchDownload({
   inspectSvg,
   canDownloadOriginal,
   downloadOriginal,
-  fileDestination,
+  onRoute,
+  filePreferred,
   canStreamArchive,
   archiveMediaParts,
   previewBackground,
@@ -76,6 +89,9 @@ export function BatchDownload({
   const [busy, setBusy] = useState(false);
   const [review, setReview] = useState<ReviewedAsset[] | null>(null);
   const [status, setStatus] = useState("");
+  const [partsAlternative, setPartsAlternative] = useState(false);
+  const [reviewDestination, setReviewDestination] =
+    useState<FileSystemFileHandle | null>(null);
   const [failures, setFailures] = useState<BatchFailure[]>([]);
   const revision = useRef(0);
   const operation = useRef<AbortController | null>(null);
@@ -124,6 +140,8 @@ export function BatchDownload({
     operation.current = null;
     runAccepted.current.clear();
     setReview(null);
+    setReviewDestination(null);
+    setPartsAlternative(false);
     setBusy(false);
     setStatus("");
     setFailures([]);
@@ -151,6 +169,8 @@ export function BatchDownload({
     }
     runAccepted.current.clear();
     setReview(null);
+    setReviewDestination(null);
+    setPartsAlternative(false);
     setBusy(false);
     setStatus("");
     setFailures([]);
@@ -173,6 +193,7 @@ export function BatchDownload({
     if (!signal || signal.aborted) return;
     setReview(null);
     setBusy(true);
+    setReviewDestination(null);
     const chosen = items.filter(
       (item) => !verifiedOnly || item.trust === "verified",
     );
@@ -193,6 +214,7 @@ export function BatchDownload({
                 id,
                 signal,
                 isMediaCategory(asset.category) ? 30 * 60_000 : undefined,
+                false,
               );
               return id;
             }
@@ -244,7 +266,7 @@ export function BatchDownload({
         setStatus(
           msg(
             error instanceof FileDestinationError
-              ? "mediaFileDestinationWriteFailed"
+              ? fileDestinationMessage(error)
               : "batchDownloadFailed",
           ),
         );
@@ -257,31 +279,58 @@ export function BatchDownload({
     }
   }
 
-  async function download() {
+  function requestDownload() {
+    const knownBytes = selected.reduce(
+      (sum, asset) => sum + (displayAssetSize(asset) ?? 0),
+      0,
+    );
+    const streamed = Boolean(
+      archiveMediaParts && selected.some((asset) => canStreamArchive?.(asset)),
+    );
+    const useFile = Boolean(
+      selected.length <= MAX_BATCH_FILES &&
+        (streamed ||
+          ((filePreferred || knownBytes > MAX_BATCH_BYTES) &&
+            supportsFileDestination() &&
+            selected.every((asset) => displayAssetSize(asset) !== null) &&
+            knownBytes <= MAX_FILE_ARCHIVE_BYTES)),
+    );
+    const request: QuickOperationRequest = {
+      operation: "archive",
+      assetIds: selected.map((asset) => asset.id),
+      knownBytes,
+      needsFile: useFile,
+    };
+    const proceed = () => void download(request, streamed);
+    if (onRoute?.(request, proceed)) {
+      if (request.needsFile) setPartsAlternative(true);
+    } else proceed();
+  }
+
+  async function download(request: QuickOperationRequest, streamed: boolean) {
     if (busy || review || !selected.length) return;
     const current = ++revision.current;
     operation.current?.abort();
     operation.current = new AbortController();
     runAccepted.current.clear();
     setBusy(true);
+    setPartsAlternative(false);
     setStatus(msg("batchVerifyProgress", ["0", String(selected.length)]));
     setFailures([]);
+    let processingName = "";
     try {
       const signal = operation.current.signal;
-      if (
-        fileDestination &&
-        archiveMediaParts &&
-        selected.some((asset) => canStreamArchive?.(asset))
-      ) {
-        const destination = await chooseArchiveDestination();
-        if (current !== revision.current || signal.aborted) return;
-        if (!destination) {
-          setStatus(msg("mediaFileDestinationUnavailable"));
-          return;
-        }
+      const destination = request.needsFile
+        ? await chooseArchiveDestination()
+        : null;
+      if (current !== revision.current || signal.aborted) return;
+      if (request.needsFile && !destination)
+        throw new FileDestinationError("context", null);
+      if (streamed && destination) {
         async function* entries(): AsyncIterable<ArchivePart> {
           for (const [index, asset] of selected.entries()) {
             signal.throwIfAborted();
+            processingName = asset.name;
             setStatus(
               msg("batchExportProgress", [
                 String(index + 1),
@@ -309,18 +358,6 @@ export function BatchDownload({
         );
         return;
       }
-      // Keep the native picker inside the initiating gesture.
-
-      const usePicker =
-        fileDestination &&
-        selected.length <= MAX_BATCH_FILES &&
-        selected.every(
-          (asset) => assetTrust(asset) === "verified" && asset.size !== null,
-        ) &&
-        selected.reduce((sum, asset) => sum + (asset.size ?? 0), 0) <=
-          MAX_FILE_ARCHIVE_BYTES;
-      const destination = usePicker ? await chooseArchiveDestination() : null;
-      if (current !== revision.current) return;
       const items = await reviewBatch(
         selected,
         read,
@@ -334,20 +371,30 @@ export function BatchDownload({
       );
       if (!items || current !== revision.current) return;
       if (items.some((item) => item.trust !== "verified")) {
+        setReviewDestination(destination);
         setReview(items);
       } else {
         await saveReview(items, false, current, destination);
       }
     } catch (error) {
       if (current === revision.current) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          setStatus(msg("fileDestinationCancelled"));
+          return;
+        }
+        if (request.needsFile) setPartsAlternative(true);
+        if (
+          error instanceof FileDestinationError &&
+          error.stage === "context"
+        ) {
+          onRoute?.(request, () => {}, true);
+        }
         setStatus(
-          error instanceof DOMException && error.name === "AbortError"
-            ? ""
-            : msg(
-                error instanceof FileDestinationError
-                  ? "mediaFileDestinationWriteFailed"
-                  : "batchDownloadFailed",
-              ),
+          error instanceof FileDestinationError
+            ? msg(fileDestinationMessage(error))
+            : processingName
+              ? msg("batchArchiveEntryFailed", [processingName])
+              : msg("batchDownloadFailed"),
         );
       }
     } finally {
@@ -360,8 +407,16 @@ export function BatchDownload({
       {review && (
         <DownloadWarning
           items={review}
+          fileDestination={Boolean(reviewDestination)}
           onCancel={cancel}
-          onConfirm={(only) => void saveReview(review, only, revision.current)}
+          onConfirm={(only) =>
+            void saveReview(
+              review,
+              only,
+              revision.current,
+              only ? reviewDestination : null,
+            )
+          }
         />
       )}
       <div className="flex flex-wrap items-center gap-2">
@@ -414,7 +469,7 @@ export function BatchDownload({
           type="button"
           size="sm"
           disabled={busy || Boolean(review) || selected.length === 0}
-          onClick={() => void download()}
+          onClick={requestDownload}
         >
           {busy ? (
             <LoaderCircle
@@ -425,9 +480,28 @@ export function BatchDownload({
           ) : (
             <Download size={13} aria-hidden="true" />
           )}
-          {msg("downloadAsset")}
+          {msg("downloadZip")}
         </Button>
       </div>
+      {partsAlternative && !busy && !review && (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() =>
+            void download(
+              {
+                operation: "archive",
+                assetIds: [],
+                knownBytes: 0,
+                needsFile: false,
+              },
+              false,
+            )
+          }
+        >
+          {msg("archivePartsAlternative")}
+        </Button>
+      )}
       {failures.length > 0 && (
         <details className="text-xs text-muted">
           <summary>{msg("batchSkippedFiles")}</summary>

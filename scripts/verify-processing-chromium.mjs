@@ -12,7 +12,8 @@ import { createFixtureAssets, makeLargeFixtureGlb } from "./fixtures/assets.mjs"
 
 const packaged = resolve(".output/chrome-mv3");
 const baseline = process.argv.includes("--benchmark");
-const phase3 = process.argv.includes("--phase3");
+const phase4 = process.argv.includes("--phase4");
+const phase3 = phase4 || process.argv.includes("--phase3");
 const phase2 = phase3 || process.argv.includes("--phase2");
 const temporary = baseline || phase2 ? mkdtempSync(resolve(tmpdir(), "frillens-processing-")) : null;
 const extension = temporary ?? packaged;
@@ -30,6 +31,8 @@ if (temporary) {
     ["inspectMediaStream", "stream-media"],
     ["saveArchiveToFile", "archive-export"],
     ["fetchObservedGlbRange", "glb-range"],
+    ["fetchObservedGlbPrefix", "glb-range"],
+    ["parseGlbPrefix", "glb-range"],
     ["sampleGlbRanges", "glb-range"],
   ];
   writeFileSync(entry, exports.map(([name, module]) =>
@@ -68,6 +71,7 @@ for (const format of ["mp4", "webm"]) {
 }
 const largeGlb = phase3 ? makeLargeFixtureGlb(createFixtureAssets().models["fixture.glb"][1], 100 * 1024 * 1024) : null;
 let glbRangeBytes = 0;
+let glbPrefixResponseBytes = 0;
 const server = createServer((req, res) => {
   const url = new URL(req.url, "http://127.0.0.1");
   if (largeGlb && url.pathname === "/glb-demo.html") {
@@ -76,6 +80,28 @@ const server = createServer((req, res) => {
   }
   if (largeGlb && url.pathname === "/website.glb") {
     const etag = '"frillens-glb-fixture"';
+    if (url.searchParams.has("prefix")) {
+      if (req.headers.range) {
+        res.writeHead(200, { "Content-Type": "model/gltf-binary" }).end();
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "model/gltf-binary", "Content-Length": largeGlb.length });
+      const chunkSize = 64 * 1024;
+      let offset = 0;
+      const timer = setInterval(() => {
+        if (offset >= largeGlb.length) {
+          clearInterval(timer);
+          res.end();
+          return;
+        }
+        const bytes = largeGlb.subarray(offset, offset + chunkSize);
+        res.write(bytes);
+        offset += bytes.length;
+        glbPrefixResponseBytes += bytes.length;
+      }, 15);
+      res.on("close", () => clearInterval(timer));
+      return;
+    }
     const range = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? "");
     if (range) {
       if (req.headers["if-match"] && req.headers["if-match"] !== etag) {
@@ -105,7 +131,9 @@ const server = createServer((req, res) => {
     ...(url.searchParams.has("unknown") ? {} : { "Content-Length": length }),
     "Access-Control-Allow-Origin": "*",
   });
-  createReadStream(path, url.searchParams.has("truncated") ? { end: length - 2 } : undefined).pipe(res);
+  const source = createReadStream(path, url.searchParams.has("truncated") ? { end: length - 2 } : undefined);
+  res.on("close", () => source.destroy());
+  source.pipe(res);
 });
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
 const workerName = readdirSync(resolve(extension, "assets")).find((name) => /^asset\.worker-.*\.js$/.test(name));
@@ -127,6 +155,7 @@ try {
   await page.getByRole("heading", { name: "FrilLens" }).waitFor();
   assert.equal(await page.getByRole("switch").getAttribute("aria-checked"), "false");
   let websiteSample;
+  let prefixSample;
   if (phase3) {
     const host = `http://127.0.0.1:${server.address().port}`;
     const browserPage = await context.newPage();
@@ -148,13 +177,44 @@ try {
     assert.equal(await reply(0, 12, '"invalid-fixture-tag"'), null);
     websiteSample = { size: initial.total, prefix: initial.body, headers: [first.body, bin.body], json: json.body };
     assert.ok(first && bin && json && glbRangeBytes < 8192 && initial.total > 100 * 1024 * 1024);
+    const prefixSource = await page.evaluate(async () => (await import("/bench/baseline.js")).fetchObservedGlbPrefix.toString());
+    const prefixHandle = await browserPage.evaluateHandle(`(${prefixSource})`);
+    const prefixUrl = `${host}/website.glb?prefix`;
+    prefixSample = await browserPage.evaluate(
+      ({ fetchPrefix, url, origin }) => fetchPrefix(url, origin, 256 * 1024 * 1024, 2 * 1024 * 1024),
+      { fetchPrefix: prefixHandle, url: prefixUrl, origin: host },
+    );
+    assert.ok(prefixSample, "Server without ranges should return a bounded GLB prefix");
+    assert.ok(glbPrefixResponseBytes < 1024 * 1024, "The response was cancelled before downloading BIN");
     await browserPage.close();
   }
   const perf = await context.newCDPSession(page);
   await perf.send("Performance.enable");
   const heap = async () => (await perf.send("Performance.getMetrics")).metrics.find((metric) => metric.name === "JSHeapUsedSize")?.value;
   const heapBefore = await heap();
-  const results = await page.evaluate(async ({ url, workerName, baseline, phase2, phase3, websiteSample }) => {
+  const archiveHeapSamples = [];
+  const archiveRssSamples = [];
+  let measureArchive = false;
+  await page.exposeFunction("measureLargeArchive", (active) => { measureArchive = active; });
+  const timer = setInterval(async () => {
+    if (!measureArchive) return;
+    const sample = await heap().catch(() => undefined);
+    if (sample !== undefined) archiveHeapSamples.push(sample);
+    const ps = spawnSync("ps", ["-axo", "pid=,ppid=,rss="], { encoding: "utf8" });
+    if (ps.status === 0) {
+      const rows = ps.stdout.trim().split("\n").map((row) => row.trim().split(/\s+/).map(Number));
+      const descendants = new Set([process.pid]);
+      let previous = 0;
+      while (descendants.size !== previous) {
+        previous = descendants.size;
+        for (const [pid, parent] of rows) if (descendants.has(parent)) descendants.add(pid);
+      }
+      archiveRssSamples.push(1024 * rows.reduce((total, [pid, _parent, rss]) =>
+        pid !== process.pid && descendants.has(pid) ? total + rss : total, 0));
+    }
+  }, 100);
+  timer.unref();
+  const results = await page.evaluate(async ({ url, workerName, baseline, phase2, phase3, phase4, websiteSample, prefixSample }) => {
     const worker = new Worker(`/assets/${workerName}`, { type: "module" });
     const job = (id, payload, transfer = []) => new Promise((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error("Worker timed out")), 20_000);
@@ -322,12 +382,12 @@ try {
         const largerEntry = await (await fetch(new URL("/31.5.mp4", url))).blob();
         const archives = [];
         const archiveCss = new Blob([".sample { color: red; }\n".repeat(60_000)]);
-        for (const target of [50, 100, 250, ...(phase3 ? [512] : [])]) {
+        for (const target of [50, 100, 250, ...(phase3 ? [512] : []), ...(phase4 ? [1024] : [])]) {
           const name = `archive-${target}.zip`;
           const destination = await directory.getFileHandle(name, { create: true });
           async function* inputs() {
             yield { name: "large.mp4", blob: largerEntry };
-            let remaining = target * 1024 * 1024 - largerEntry.size - (target === 512 ? archiveCss.size : 0);
+            let remaining = target * 1024 * 1024 - largerEntry.size - (target >= 512 ? archiveCss.size : 0);
             let index = 0;
             while (remaining > 0) {
               const chunk = Math.min(remaining, blob.size);
@@ -337,14 +397,22 @@ try {
             yield { name: "text.css", blob: archiveCss };
           }
           const started = performance.now();
-          await toolkit.saveArchiveToFile(inputs(), destination, new AbortController().signal);
+          if (target === 1024) await window.measureLargeArchive(true);
+          try {
+            await toolkit.saveArchiveToFile(inputs(), destination, new AbortController().signal);
+          } finally {
+            if (target === 1024) await window.measureLargeArchive(false);
+          }
           archives.push({ name, bytes: (await destination.getFile()).size, ms: performance.now() - started });
         }
         if (phase3) {
-          async function* entries(rejectSecond = false) {
+          async function* entries(second = "unknown") {
             for (const amount of [50, 100]) {
-              const response = await fetch(new URL(rejectSecond && amount === 100 ? "/sample.mp4?unknown&truncated" : `/${amount}.mp4`, url));
-              const size = Number(response.headers.get("content-length")) || 100 * 1024 * 1024;
+              const suffix = amount === 100 && second !== "mismatch" ? "?unknown" : "";
+              const truncated = amount === 100 && second === "truncated" ? "&truncated" : "";
+              const response = await fetch(new URL(`/${amount}.mp4${suffix}${truncated}`, url));
+              const length = response.headers.get("content-length");
+              const size = length === null ? null : Number(length) + (amount === 100 && second === "mismatch" ? 1 : 0);
               yield { kind: "media", format: "mp4", size, name: `validated-${amount}.mp4` };
               for await (const bytes of bounded(response.body)) yield { kind: "chunk", bytes };
               yield { kind: "end" };
@@ -356,13 +424,15 @@ try {
           await toolkit.saveArchiveToFile(entries(), target, new AbortController().signal);
           const committedZip = await target.getFile();
           archives.push({ name, bytes: committedZip.size, ms: performance.now() - started });
-          let rejectedStream = false;
-          try {
-            await toolkit.saveArchiveToFile(entries(true), target, new AbortController().signal);
-          } catch {
-            rejectedStream = (await target.getFile()).size === committedZip.size;
+          for (const fault of ["truncated", "mismatch"]) {
+            let rejectedStream = false;
+            try {
+              await toolkit.saveArchiveToFile(entries(fault), target, new AbortController().signal);
+            } catch {
+              rejectedStream = (await target.getFile()).size === committedZip.size;
+            }
+            if (!rejectedStream) throw new Error(`ZIP did not roll back after a ${fault} streamed entry`);
           }
-          if (!rejectedStream) throw new Error("ZIP did not roll back after a truncated streamed entry");
         }
         destinations = { archives, mediaMs, hash, saved, rejected, preserved: unmodified.size === committed.size };
       }
@@ -414,12 +484,17 @@ try {
           json: fromBase64(websiteSample.json),
         },
       });
-      return { websiteModel, wasmInitialBytes, destinations, mediaCoverage, waveResult, mp3StreamResult, mismatch, overLimit, boundedModel, largeModelMs, unknownLength, incomplete, cancelled, cancellationMs, sourceCancelled, raster, texture, model, modelMs, shader, timings, streams, incorrectLength, archiveResult, archiveMs, archiveBytes, smallZip, sampleZip, abi: wasm.abi_version(), bytes: blob.size, playback, validated, repeated, details, wasmInitMs, coldWorkerMs, warmWorkerMs };
+      const websitePrefix = prefixSample && await job(241, {
+        operation: "model.metadata.ranges",
+        sample: (await import("/bench/baseline.js")).parseGlbPrefix(prefixSample),
+      });
+      return { websiteModel, websitePrefix, wasmInitialBytes, destinations, mediaCoverage, waveResult, mp3StreamResult, mismatch, overLimit, boundedModel, largeModelMs, unknownLength, incomplete, cancelled, cancellationMs, sourceCancelled, raster, texture, model, modelMs, shader, timings, streams, incorrectLength, archiveResult, archiveMs, archiveBytes, smallZip, sampleZip, abi: wasm.abi_version(), bytes: blob.size, playback, validated, repeated, details, wasmInitMs, coldWorkerMs, warmWorkerMs };
     } finally {
       worker.terminate();
     }
-  }, { url: `http://127.0.0.1:${server.address().port}/24.mp4`, workerName, baseline, phase2, phase3, websiteSample });
-  assert.equal(results.abi, 1);
+  }, { url: `http://127.0.0.1:${server.address().port}/24.mp4`, workerName, baseline, phase2, phase3, phase4, websiteSample, prefixSample });
+  clearInterval(timer);
+  assert.equal(results.abi, 2);
   assert.equal(results.playback.width, 640);
   assert.ok(results.playback.duration > 0);
   assert.equal(results.validated.result, true);
@@ -459,6 +534,9 @@ try {
     assert.equal(results.mp3StreamResult.result.status, "valid");
     assert.equal(results.websiteModel.result.details.validationCoverage, "metadata_only");
     assert.equal(results.websiteModel.result.details.declaredBufferBytes, 100 * 1024 * 1024);
+    assert.equal(results.websitePrefix.result.details.validationCoverage, "prefix_only");
+    assert.equal(results.websitePrefix.result.details.packageReady, false);
+    assert.equal(results.websitePrefix.result.details.declaredBufferBytes, 100 * 1024 * 1024);
   }
   if (phase2) {
     const expectedHash = createHash("sha256");
@@ -496,7 +574,17 @@ try {
   }
   const { sampleZip: _sampleZip, ...evidence } = results;
   evidence.memory = { mainPageHeapBefore: heapBefore, mainPageHeapAfter: await heap(), wasmMainInitialBytes: results.wasmInitialBytes };
-  if (phase3) evidence.websiteGlbRangeBytes = glbRangeBytes;
+  if (phase4) {
+    assert.ok(archiveHeapSamples.length > 0, "Sample JS heap while the 1 GiB file is written");
+    evidence.memory.archive1024MiB = {
+      mainPageHeapSamples: archiveHeapSamples,
+      browserChildRssSamples: archiveRssSamples,
+    };
+  }
+  if (phase3) {
+    evidence.websiteGlbRangeBytes = glbRangeBytes;
+    evidence.websiteGlbPrefixResponseBytes = glbPrefixResponseBytes;
+  }
   writeFileSync(".output/processing-chromium.json", JSON.stringify(evidence, null, 2));
   console.log(evidence);
 } finally {

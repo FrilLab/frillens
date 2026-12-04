@@ -3,6 +3,7 @@ import {
   type BudgetSnapshot,
   createAssetSessionBudget,
 } from "../runtime/budget";
+import type { QuickDocumentScope } from "../runtime/quick-operation";
 import {
   hostPermissionPattern,
   httpUrl,
@@ -15,11 +16,15 @@ import {
   SessionOperationError,
   sleepWithSignal,
 } from "../runtime/session";
+import { MAX_GLB_INSPECTION_BYTES, MAX_GLB_JSON_BYTES } from "../wasm/glb";
 import { MAX_STREAM_MEDIA_BYTES, type StreamMediaFormat } from "../wasm/iso";
 import { assetWorker } from "../workers/client";
 import type { ArchivePart, StreamInspection } from "../workers/protocol";
 import { isAdvancedAsset } from "./advanced-format";
-import { inspectAdvancedAsset } from "./advanced-inspection";
+import {
+  type AdvancedPreview,
+  inspectAdvancedAsset,
+} from "./advanced-inspection";
 import { needsPreviewVerification } from "./asset-trust";
 import { base64Bytes } from "./base64";
 import { BINARY_CHUNK_BYTES, streamChunks } from "./binary-source";
@@ -38,7 +43,12 @@ import {
 import { exportName } from "./export";
 import { extendedFormat } from "./extended-formats";
 import { FileDestinationError } from "./file-destination";
-import { fetchObservedGlbRange, sampleGlbRanges } from "./glb-range";
+import {
+  fetchObservedGlbPrefix,
+  fetchObservedGlbRange,
+  parseGlbPrefix,
+  sampleGlbRanges,
+} from "./glb-range";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
 import { isMediaCategory, isMediaFile, MEDIA_MIME } from "./media";
 import { type AssetSourceDetails, assetSourceDetails } from "./metadata";
@@ -47,7 +57,8 @@ import {
   canPreviewNative,
   requestImageDownload,
 } from "./native-download";
-import { observedMediaChunk } from "./observed-stream";
+import { observedResourceChunk } from "./observed-stream";
+import { quickDownloadKey } from "./quick-download-state";
 import { quickMediaSnapshot } from "./quick-observer";
 import {
   assetFilename,
@@ -78,6 +89,10 @@ import {
   SvgStageError,
 } from "./svg/types";
 
+// Leave four chunks of the existing 32 MiB pending budget for browser
+// transfer and conversion. The default complete-body path keeps its cap.
+export const MAX_WEBSITE_GLB_PREVIEW_BYTES = 28 * BINARY_CHUNK_BYTES;
+
 export interface PopupInspectionState {
   assets: Asset[];
   host: string;
@@ -87,6 +102,8 @@ export interface PopupInspectionState {
 }
 
 export interface PopupSession {
+  documentScope: () => QuickDocumentScope | null;
+  sourceIdentity: (id: number) => string | undefined;
   inspect: (external?: boolean, expectedTabId?: number) => Promise<void>;
   clear: () => void;
   dispose: () => void;
@@ -105,10 +122,17 @@ export interface PopupSession {
   reportDimensions: (id: number, width: number, height: number) => void;
   canDownloadOriginal: (asset: Asset) => boolean;
   downloadOriginal: (asset: Asset) => Promise<number>;
+  readObservedGlbPreview: (
+    asset: Asset,
+    signal: AbortSignal,
+    progress: (bytes: number) => void,
+  ) => Promise<AdvancedPreview>;
   inspectLargeGlb: (
     asset: Asset,
     signal: AbortSignal,
-  ) => Promise<import("../workers/protocol").ModelInspection>;
+  ) => Promise<
+    import("../workers/protocol").ModelInspection & { sourceBytes: number }
+  >;
   inspectLargeMedia: (
     asset: Asset,
     signal: AbortSignal,
@@ -177,6 +201,8 @@ export function createPopupSession(
   let activeOrigin: string | null = null;
   let activeDocumentId: string | null = null;
   let nextId = 0;
+  let documentScope: QuickDocumentScope | null = null;
+  const sourceIdentities = new Map<number, string>();
 
   const scope = createOperationScope();
   const budget = createAssetSessionBudget();
@@ -233,6 +259,8 @@ export function createPopupSession(
   function clear() {
     scope.invalidate();
     activeDocumentId = null;
+    documentScope = null;
+    sourceIdentities.clear();
     budget.clear();
     assets.clear();
     readers.clear();
@@ -333,6 +361,22 @@ export function createPopupSession(
       }
       const documentId = results[0]?.documentId ?? null;
       activeDocumentId = documentId;
+      if (
+        tab &&
+        documentId &&
+        typeof rawResult?.generation === "string" &&
+        typeof rawResult.href === "string" &&
+        rawResult.href === tab.url
+      ) {
+        documentScope = {
+          tabId,
+          windowId: tab.windowId,
+          documentId,
+          origin,
+          href: rawResult.href,
+          generation: rawResult.generation,
+        };
+      }
       const target = documentId
         ? { tabId, documentIds: [documentId] }
         : { tabId };
@@ -436,6 +480,7 @@ export function createPopupSession(
           sources: itemSources,
         };
         urls.set(item.url, id);
+        sourceIdentities.set(id, `resource:${item.url}`);
         assets.set(id, asset);
         if (
           external &&
@@ -655,6 +700,7 @@ export function createPopupSession(
             ));
         const id = ++nextId;
         mediaIds.set(item.url, id);
+        sourceIdentities.set(id, `media:${item.url}`);
         assets.set(id, {
           id,
           name: url
@@ -786,8 +832,18 @@ export function createPopupSession(
             5000,
             op.signal,
           );
-          if (!op.isCurrent() || !response[0]?.result) return;
-          const result = response[0].result;
+          if (!op.isCurrent()) return;
+          const result = response[0]?.result;
+          if (
+            documentScope &&
+            (!result ||
+              result.generation !== documentScope.generation ||
+              result.href !== documentScope.href)
+          ) {
+            clear();
+            return;
+          }
+          if (!result) return;
           if (result.origin !== origin) return;
           let changed = false;
           const live = parseDomSnapshot(result);
@@ -899,6 +955,7 @@ export function createPopupSession(
           }
         }
         urls.set(item.url, id);
+        sourceIdentities.set(id, `resource:${item.url}`);
         localBytes += item.url.length;
       }
 
@@ -925,6 +982,7 @@ export function createPopupSession(
           inlineSeen.add(code);
           inlineBytes += retained;
           const id = ++nextId;
+          sourceIdentities.set(id, `inline:${code}`);
           assets.set(id, {
             id,
             format: "svg",
@@ -970,6 +1028,7 @@ export function createPopupSession(
         inlineSeen.add(code);
         inlineBytes += retained;
         const id = ++nextId;
+        sourceIdentities.set(id, `inline:${code}`);
         if (!pipeline) {
           assets.set(id, {
             id,
@@ -1385,7 +1444,19 @@ export function createPopupSession(
     ) {
       throw new Error("unavailable");
     }
-    return requestImageDownload(url.href, current);
+    const document = documentScope;
+    const source = sourceIdentities.get(asset.id);
+    const id = await requestImageDownload(url.href, current);
+    if (document && source && document === documentScope) {
+      void quickDownloadKey(document, source)
+        .then(({ key, identity }) => {
+          if (document === documentScope) {
+            return chrome.storage.session.set({ [key]: { identity, id } });
+          }
+        })
+        .catch(() => {});
+    }
+    return id;
   }
 
   async function inspectLargeGlb(asset: Asset, userSignal: AbortSignal) {
@@ -1419,10 +1490,11 @@ export function createPopupSession(
       });
       if (tab?.id !== tabId || isInspectableTabUrl(tab.url).origin !== origin)
         throw new Error("unavailable");
+      const target = { tabId, documentIds: [documentId] };
       const sample = await sampleGlbRanges(async (start, length, tag) => {
         const [reply] = await executeScriptWithTimeout(
           chrome.scripting.executeScript({
-            target: { tabId, documentIds: [documentId] },
+            target,
             func: fetchObservedGlbRange,
             args: [url, origin, start, length, tag],
           }),
@@ -1430,14 +1502,142 @@ export function createPopupSession(
           signal,
         );
         return reply?.result ?? null;
-      }, signal);
-      return await assetWorker.run(
+      }, signal).catch(async () => {
+        signal.throwIfAborted();
+        const [reply] = await executeScriptWithTimeout(
+          chrome.scripting.executeScript({
+            target,
+            func: fetchObservedGlbPrefix,
+            args: [url, origin, MAX_GLB_INSPECTION_BYTES, MAX_GLB_JSON_BYTES],
+          }),
+          8000,
+          signal,
+        );
+        signal.throwIfAborted();
+        return parseGlbPrefix(reply?.result ?? null);
+      });
+      const result = await assetWorker.run(
         { operation: "model.metadata.ranges", sample },
         signal,
       );
+      return { ...result, sourceBytes: sample.size };
     } finally {
       reservation?.release();
       op.cancel();
+    }
+  }
+
+  async function readObservedGlbPreview(
+    asset: Asset,
+    userSignal: AbortSignal,
+    progress: (bytes: number) => void,
+  ): Promise<AdvancedPreview> {
+    const document = documentScope;
+    const url = glbSources.get(asset.id);
+    if (!document || !url || asset.format !== "glb")
+      throw new Error("unavailable");
+    const { tabId, documentId, origin, href } = document;
+    const op = scope.begin();
+    const lifetime = AbortSignal.any([op.signal, userSignal]);
+    const signal = AbortSignal.any([lifetime, AbortSignal.timeout(30_000)]);
+    const reservation = budget.reserveRead(
+      `glb-preview:${asset.id}`,
+      MAX_WEBSITE_GLB_PREVIEW_BYTES + 4 * BINARY_CHUNK_BYTES,
+    );
+    if (!reservation) {
+      op.cancel();
+      throw new Error("limit");
+    }
+    const token = crypto.randomUUID();
+    const target = { tabId, documentIds: [documentId] };
+    const execute = (action: "open" | "read" | "close") =>
+      chrome.scripting.executeScript({
+        target,
+        func: observedResourceChunk,
+        args: [
+          token,
+          action,
+          url,
+          origin,
+          "model/gltf-binary",
+          MAX_WEBSITE_GLB_PREVIEW_BYTES,
+        ],
+      });
+    let opened = false;
+    let retained = false;
+    const release = () => {
+      reservation.release();
+      op.cancel();
+    };
+    try {
+      const [tab] = await chrome.tabs.query({
+        active: true,
+        currentWindow: true,
+      });
+      signal.throwIfAborted();
+      if (tab?.id !== tabId || tab.url !== href || documentScope !== document)
+        throw new Error("unavailable");
+      opened = true;
+      const [start] = await executeScriptWithTimeout(
+        execute("open"),
+        8000,
+        signal,
+      );
+      const source = start?.result;
+      if (!source || source.reason) throw new Error("unavailable");
+      const parts: Blob[] = [];
+      let size = 0;
+      for (;;) {
+        signal.throwIfAborted();
+        const [reply] = await executeScriptWithTimeout(
+          execute("read"),
+          8000,
+          signal,
+        );
+        const part = reply?.result;
+        if (
+          typeof part?.body !== "string" ||
+          part.body.length > Math.ceil(BINARY_CHUNK_BYTES / 3) * 4
+        )
+          throw new Error("incomplete GLB");
+        const bytes = base64Bytes(part.body);
+        size += bytes.length;
+        if (
+          bytes.length > BINARY_CHUNK_BYTES ||
+          size > MAX_WEBSITE_GLB_PREVIEW_BYTES ||
+          (!part.done && bytes.length === 0)
+        )
+          throw new Error("GLB size limit");
+        if (bytes.length) parts.push(new Blob([bytes]));
+        progress(size);
+        if (part.done) break;
+      }
+      if (source.size != null && size !== source.size)
+        throw new Error("incomplete GLB");
+      const blob = new Blob(parts, { type: "model/gltf-binary" });
+      const { details } = await assetWorker.run(
+        { operation: "model.metadata", blob },
+        signal,
+      );
+      signal.throwIfAborted();
+      lifecycleRelease();
+      retained = true;
+      return { kind: "model", format: "glb", details, blob, sourceBytes: size };
+    } finally {
+      if (opened) {
+        await executeScriptWithTimeout(
+          execute("close"),
+          1000,
+          new AbortController().signal,
+        ).catch(() => {});
+      }
+      if (!retained) release();
+    }
+
+    function lifecycleRelease() {
+      // Keep the preview's source bytes accounted until the detail closes.
+      lifetime.addEventListener("abort", release, { once: true });
+      if (lifetime.aborted) release();
     }
   }
 
@@ -1503,7 +1703,7 @@ export function createPopupSession(
     const execute = (action: "open" | "read" | "close") =>
       chrome.scripting.executeScript({
         target,
-        func: observedMediaChunk,
+        func: observedResourceChunk,
         args: [
           token,
           action,
@@ -1699,7 +1899,8 @@ export function createPopupSession(
         current.status !== "export_restricted" &&
         current.status !== "invalid_svg" &&
         ["mp4", "mov", "m4a", "wav", "mp3"].includes(current.format) &&
-        (current.size ?? current.observedSize ?? 0) > MAX_MEDIA_BYTES,
+        ((current.size ?? current.observedSize ?? 0) > MAX_MEDIA_BYTES ||
+          current.status === "size_limit_exceeded"),
     );
   }
 
@@ -1712,7 +1913,6 @@ export function createPopupSession(
     if (!source || !("stream" in source))
       throw new Error("media source unavailable");
     try {
-      if (source.size === null) throw new Error("media size unavailable");
       yield {
         kind: "media",
         name: asset.name,
@@ -1736,6 +1936,8 @@ export function createPopupSession(
   }
 
   return {
+    documentScope: () => documentScope,
+    sourceIdentity: (id) => sourceIdentities.get(id),
     inspect,
     clear,
     dispose,
@@ -1745,6 +1947,7 @@ export function createPopupSession(
     probeMediaMetadata,
     inspectLargeMedia,
     inspectLargeGlb,
+    readObservedGlbPreview,
     canStreamArchive,
     archiveMediaParts,
     hasCachedSvg,

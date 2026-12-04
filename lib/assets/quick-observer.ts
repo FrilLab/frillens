@@ -6,6 +6,7 @@ export function quickObserver(
 ): boolean {
   if (location.origin !== expectedOrigin) return false;
   type Observation = {
+    generation: string;
     urls: Set<string>;
     sizes: Map<string, number>;
     media: Map<
@@ -38,6 +39,7 @@ export function quickObserver(
   const media: Observation["media"] = new Map();
   let mediaRetained = 0;
   let retained = 0;
+  const advanced = new Set<string>();
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let expiry: ReturnType<typeof setTimeout> | undefined;
@@ -199,7 +201,15 @@ export function quickObserver(
       ) {
         item.observedSize = resource.decodedBodySize;
       }
-      if (resource.initiatorType !== "img") continue;
+      const isAdvanced =
+        resource.responseStatus === 200 &&
+        href !== undefined &&
+        new URL(href).origin === expectedOrigin &&
+        /\.(glb|gltf|ktx2|hdr|ttf|otf|woff2?)$/i.test(new URL(href).pathname);
+      if (isAdvanced) {
+        if (advanced.size >= 30 && !advanced.has(href)) continue;
+        advanced.add(href);
+      } else if (resource.initiatorType !== "img") continue;
       add(resource.name);
       const size = resource.decodedBodySize;
       if (!Number.isSafeInteger(size) || size <= 0) continue;
@@ -225,13 +235,18 @@ export function quickObserver(
     window.removeEventListener("pagehide", stop);
     urls.clear();
     sizes.clear();
+    advanced.clear();
     media.clear();
     if (scope.__frillensQuickObservationV1 === observation) {
       delete scope.__frillensQuickObservationV1;
     }
   }
 
-  const observation = { urls, sizes, media, stop };
+  const generation = Array.from(
+    crypto.getRandomValues(new Uint8Array(16)),
+    (byte) => byte.toString(16).padStart(2, "0"),
+  ).join("");
+  const observation = { generation, urls, sizes, media, stop };
   scope.__frillensQuickObservationV1 = observation;
   try {
     // Observe current and subsequent image URL metadata only.
@@ -272,6 +287,7 @@ export function quickMediaSnapshot(expectedOrigin: string) {
   if (location.origin !== expectedOrigin) return null;
   const scope = globalThis as typeof globalThis & {
     __frillensQuickObservationV1?: {
+      generation?: string;
       urls?: Set<string>;
       sizes?: Map<string, number>;
       media?: Map<string, unknown>;
@@ -281,11 +297,25 @@ export function quickMediaSnapshot(expectedOrigin: string) {
   if (!observation || !(observation.urls instanceof Set)) return null;
   return {
     origin: location.origin,
+    href: location.href,
+    generation: observation.generation,
     urls: [...observation.urls].slice(0, 200).map((url) => ({
       url,
       source: "dom",
       observedSize: observation.sizes?.get(url),
     })),
     media: [...(observation.media?.values() ?? [])].slice(0, 50),
+  };
+}
+
+// Scope proof only, used by the service worker. No asset data crosses this call.
+export function quickDocumentIdentity(expectedOrigin: string) {
+  if (location.origin !== expectedOrigin) return null;
+  const scope = globalThis as typeof globalThis & {
+    __frillensQuickObservationV1?: { generation?: string };
+  };
+  return {
+    generation: scope.__frillensQuickObservationV1?.generation,
+    href: location.href,
   };
 }

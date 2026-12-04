@@ -73,7 +73,7 @@ jobs:
           sudo apt-get install -y ffmpeg
       - name: Verify large-file processing in packaged Chromium
         timeout-minutes: 10
-        run: pnpm test:processing --phase3
+        run: pnpm test:processing --phase4
       - name: Verify desktop Chromium under a virtual display
         timeout-minutes: 10
         run: xvfb-run -a pnpm test:e2e
