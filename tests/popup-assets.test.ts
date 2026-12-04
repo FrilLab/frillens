@@ -410,9 +410,7 @@ describe("Quick Mode popup session", () => {
     let current: PopupInspectionState | undefined;
     const url = "https://cdn.test/cookie";
     const unresolved = { url, source: "dom" };
-    executeMock.mockResolvedValueOnce([
-      { result: { urls: [unresolved] } },
-    ]);
+    executeMock.mockResolvedValueOnce([{ result: { urls: [unresolved] } }]);
     const session = createPopupSession((next) => {
       current = next;
     });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  MAX_INLINE_BYTES,
   hasHttpAssetEvidence,
+  MAX_INLINE_BYTES,
   parseDomImage,
   parseDomSnapshot,
 } from "../lib/assets/dom";
