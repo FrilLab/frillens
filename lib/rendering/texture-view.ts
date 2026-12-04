@@ -174,8 +174,11 @@ export function textureSnapshotFilename(
   name: string,
   channel: TextureChannel,
   level: number,
+  frame?: number,
 ): string {
   const stem = sanitizeLeafFilename(name).replace(/\.[^.]+$/, "");
   const mip = level > 0 ? `-mip${level}` : "";
-  return `${stem.slice(0, 70)}-${channel}${mip}.png`;
+  const index =
+    frame === undefined ? "" : `-frame${String(frame + 1).padStart(3, "0")}`;
+  return `${stem.slice(0, 70)}-${channel}${mip}${index}.png`;
 }
