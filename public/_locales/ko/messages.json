@@ -1019,6 +1019,7 @@
     "message": "WebGL 컨텍스트 연결이 끊어졌습니다. 3D 보기를 다시 열어 주세요."
   },
   "textureViewerTitle": { "message": "텍스처 검사" },
+  "textureDownloadSnapshot": { "message": "검사 결과 PNG 다운로드" },
   "textureViewerRepresentation": { "message": "텍스처 표시 결과" },
   "textureViewerChannel": { "message": "채널" },
   "textureViewerZoom": { "message": "확대" },
