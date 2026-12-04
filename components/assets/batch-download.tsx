@@ -442,84 +442,88 @@ export function BatchDownload({
           }
         />
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        <label
-          className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted"
-          title={msg("batchLimit")}
-        >
-          <input
-            ref={checkbox}
-            type="checkbox"
-            className="accent-[#1186ce]"
-            aria-label={msg("selectVisible")}
-            checked={all}
-            disabled={busy || (ids.length === 0 && selected.length === 0)}
-            onChange={(event) => {
+      <div className="flex w-full flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <label
+            className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted"
+            title={msg("batchLimit")}
+          >
+            <input
+              ref={checkbox}
+              type="checkbox"
+              className="accent-[#1186ce]"
+              aria-label={msg("selectVisible")}
+              checked={all}
+              disabled={busy || (ids.length === 0 && selected.length === 0)}
+              onChange={(event) => {
+                cancel();
+                onSelect(event.target.checked ? ids : []);
+              }}
+            />
+            {selectionLabel}
+            {selected.length > 0 && ` · ${selectedAssetBytes(selected)}`}
+            {hiddenCount > 0
+              ? ` (${msg("batchHidden", [String(hiddenCount)])})`
+              : ""}
+          </label>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-6 aria-pressed:border-[#1186ce] aria-pressed:text-[#1186ce]"
+            aria-pressed={safeMode}
+            tooltip={msg("safeModeHelp")}
+            disabled={busy || Boolean(review)}
+            onClick={() => {
               cancel();
-              onSelect(event.target.checked ? ids : []);
+              onSafeModeChange(!safeMode);
             }}
-          />
-          {selectionLabel}
-          {selected.length > 0 && ` · ${selectedAssetBytes(selected)}`}
-          {hiddenCount > 0
-            ? ` (${msg("batchHidden", [String(hiddenCount)])})`
-            : ""}
-        </label>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="mr-auto h-6 aria-pressed:border-[#1186ce] aria-pressed:text-[#1186ce]"
-          aria-pressed={safeMode}
-          tooltip={msg("safeModeHelp")}
-          disabled={busy || Boolean(review)}
-          onClick={() => {
-            cancel();
-            onSafeModeChange(!safeMode);
-          }}
-        >
-          {msg("safeMode")}
-        </Button>
-        {busy && (
-          <Button type="button" size="sm" variant="ghost" onClick={cancel}>
-            {msg("cancelBatch")}
+          >
+            {msg("safeMode")}
           </Button>
-        )}
-        <fieldset
-          aria-label={msg("previewBackground")}
-          className="flex min-w-0 shrink-0 items-center gap-1"
-        >
-          {PREVIEW_BACKGROUNDS.map(({ value, label }) => (
-            <Button
-              key={value}
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={msg(label)}
-              aria-pressed={previewBackground === value}
-              data-preview-background={value}
-              className="asset-preview-background size-5 shrink-0 rounded-sm border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:ring-2 aria-pressed:ring-ring"
-              onClick={() => onPreviewBackgroundChange(value)}
-            />
-          ))}
-        </fieldset>
-        <Button
-          type="button"
-          size="sm"
-          disabled={busy || Boolean(review) || selected.length === 0}
-          onClick={requestDownload}
-        >
-          {busy ? (
-            <LoaderCircle
-              size={13}
-              className="animate-spin"
-              aria-hidden="true"
-            />
-          ) : (
-            <Download size={13} aria-hidden="true" />
+          {busy && (
+            <Button type="button" size="sm" variant="ghost" onClick={cancel}>
+              {msg("cancelBatch")}
+            </Button>
           )}
-          {msg("downloadZip")}
-        </Button>
+        </div>
+        <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
+          <fieldset
+            aria-label={msg("previewBackground")}
+            className="flex min-w-0 shrink-0 items-center gap-1"
+          >
+            {PREVIEW_BACKGROUNDS.map(({ value, label }) => (
+              <Button
+                key={value}
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={msg(label)}
+                aria-pressed={previewBackground === value}
+                data-preview-background={value}
+                className="asset-preview-background size-5 shrink-0 rounded-sm border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:ring-2 aria-pressed:ring-ring"
+                onClick={() => onPreviewBackgroundChange(value)}
+              />
+            ))}
+          </fieldset>
+          <Button
+            type="button"
+            size="sm"
+            disabled={busy || Boolean(review) || selected.length === 0}
+            onClick={requestDownload}
+          >
+            {busy ? (
+              <LoaderCircle
+                size={13}
+                className="animate-spin"
+                aria-hidden="true"
+              />
+            ) : (
+              <Download size={13} aria-hidden="true" />
+            )}
+            {msg("downloadZip")}
+          </Button>
+        </div>
       </div>
       {partsAlternative && !busy && !review && (
         <Button
