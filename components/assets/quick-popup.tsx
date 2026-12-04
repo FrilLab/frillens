@@ -1508,7 +1508,9 @@ export function QuickAssetExplorer({
                 {visibleCards.map(({ asset, key, members, family }) => {
                   const grouped = members.length > 1;
                   const name = grouped && family ? family : asset.name;
-                  const formats = [...new Set(members.map((member) => member.format.toUpperCase()))].join(" / ");
+                  const formats = [
+                    ...new Set(members.map((member) => member.format.toUpperCase())),
+                  ].join(" / ");
                   const metadata = grouped
                     ? `${formats} · ${msg("fontFileCount", String(members.length))} · ${selectedAssetBytes(members)}`
                     : assetMetadata(asset);
