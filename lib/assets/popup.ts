@@ -434,7 +434,8 @@ export function createPopupSession(
           suppressedImages.has(url) ||
           observed.has(url) ||
           snapshot.urls.length >= MAX_ASSETS
-        ) continue;
+        )
+          continue;
         const item = parseDomImage({ url, source: "dom" });
         if (item) snapshot.urls.push(item);
       }
