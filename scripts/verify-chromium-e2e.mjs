@@ -1294,6 +1294,7 @@ async function verifyQuickViews(primaryOrigin, manifest) {
         assert.equal(await view.getByRole("region", { name: "Sequence frame" }).count(), 0);
       }
       await website.goto(`${primaryOrigin}/sequence-file.html`);
+      await tile(sidePanel, "ordered_6.png").waitFor();
       await popup.getByRole("button", { name: "Images", exact: true }).and(popup.locator("button:enabled")).click();
       for (let i = 1; i <= 6; i++) {
         const frame = tile(popup, `ordered_${i}.png`);
@@ -1319,8 +1320,12 @@ async function verifyQuickViews(primaryOrigin, manifest) {
       await sequenceHandoff.waitFor();
       const beforeHandoff = await sidePanel.evaluate(() => window.__frillensDownloadNames.length);
       await sequenceHandoff.getByRole("button", { name: /open side panel/i }).and(sequenceHandoff.locator("button:enabled")).evaluate((node) => node.click());
-      await sidePanel.getByText("Selection restored. Use the action below to continue.", { exact: true }).waitFor();
+      await sidePanel.getByText("Selection restored. Use the action below to continue.", { exact: true }).waitFor().catch(async (error) => {
+        console.error("Sequence handoff surfaces", { popup: await popup.locator("body").innerText(), sidePanel: await sidePanel.locator("body").innerText() });
+        throw error;
+      });
       await sidePanel.getByRole("button", { name: "Download sequence ZIP", exact: true }).waitFor();
+
       assert.equal(await sidePanel.evaluate(() => window.__frillensDownloadNames.length), beforeHandoff);
       await sidePanel.evaluate(() => Object.defineProperty(window, "showSaveFilePicker", {
         configurable: true,
