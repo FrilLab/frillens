@@ -12,6 +12,7 @@ import {
 import { hostPermissionPattern } from "../runtime/resource-bridge";
 import { createOperationScope } from "../runtime/session";
 import { assetWorker } from "../workers/client";
+import { isAdvancedAsset } from "./advanced-format";
 import { base64Bytes } from "./base64";
 import { inspectExtendedBytes } from "./binary-inspection";
 import { readLocalBlob } from "./blob-reader";
@@ -73,6 +74,7 @@ import {
   networkAmbiguousCandidate,
   networkBinaryBufferCandidate,
   networkImage,
+  networkNonAsset,
 } from "./resource";
 import {
   describeRead,
@@ -154,7 +156,10 @@ export function createInspectionSession(
   const assets = new Map<number, Asset>();
   const urls = new Map<string, number>();
   const suppressedImages = new Set<string>();
-  const hiddenImageIds = new Set<number>();
+  const recordedImages = new Map<string, NetworkImage>();
+  const nonAssetUrls = new Set<string>();
+  let queuedNetwork: unknown[] = [];
+  let scanTimer: ReturnType<typeof setTimeout> | undefined;
   const pending = new Map<string, AssetSource[]>();
   const observedUrls = new Map<number, string>();
   let srcObjectId: number | undefined;
@@ -172,30 +177,37 @@ export function createInspectionSession(
   const readCache = new Map<number, Promise<Blob>>();
   const svgPipelines = new Map<number, SvgPipelineResult>();
 
-  function isHiddenImage(asset: Asset): boolean {
-    return (
-      hiddenImageIds.has(asset.id) &&
-      (asset.category === "image" ||
-        asset.category === "vector" ||
-        asset.category === "animation")
-    );
+  function isStandaloneImage(asset: Pick<Asset, "format" | "category">) {
+    return !isAdvancedAsset(asset) && !isMediaCategory(asset.category);
   }
 
-  function suppressImage(url: string) {
-    if (suppressedImages.size < MAX_ASSETS) suppressedImages.add(url);
+  function suppressImage(url: string, remember = true) {
+    if (remember && suppressedImages.size < MAX_ASSETS)
+      suppressedImages.add(url);
     const id = urls.get(url);
-    if (id !== undefined) hiddenImageIds.add(id);
+    const asset = id === undefined ? undefined : assets.get(id);
+    if (id === undefined || !asset || !isStandaloneImage(asset)) return;
+    // Raw HAR readers have their own bounded registry for model dependencies.
+    assets.delete(id);
+    urls.delete(url);
+    pending.delete(url);
+    observedUrls.delete(id);
+    networkMeta.delete(id);
+    readers.delete(id);
+    localReaders.delete(id);
+    readCache.delete(id);
+    svgPipelines.delete(id);
+    budget.evict(`asset:${id}`);
   }
 
   function publish() {
-    // Keep recorded response metadata/readers for exact model dependencies.
-    // Only the user-facing asset projection excludes known single pixels.
-    onAssets([...assets.values()].filter((asset) => !isHiddenImage(asset)));
+    onAssets([...assets.values()]);
   }
 
   function reportDimensions(id: number, width: number, height: number) {
     const asset = assets.get(id);
-    if (!active || !asset || !documentOrigin) return;
+    if (!active || !asset || !documentOrigin || !isStandaloneImage(asset))
+      return;
     const url = [...urls].find(([, assetId]) => assetId === id)?.[0];
     if (url && isExternalSinglePixel(url, documentOrigin, { width, height })) {
       suppressImage(url);
@@ -211,6 +223,17 @@ export function createInspectionSession(
     image: NetworkImage,
     extraSources: AssetSource[] = [],
   ) {
+    const previous = recordedImages.get(image.url);
+    if (
+      previous &&
+      previous.startedAt !== image.startedAt &&
+      repeatedDependencyUrls.size < MAX_ASSETS
+    )
+      repeatedDependencyUrls.add(image.url);
+    if (recordedImages.size < MAX_ASSETS * 2 || previous)
+      recordedImages.set(image.url, image);
+    nonAssetUrls.delete(image.url);
+    if (suppressedImages.has(image.url) && isStandaloneImage(image)) return;
     const existingId = urls.get(image.url);
     const existing =
       existingId === undefined ? undefined : assets.get(existingId);
@@ -256,6 +279,7 @@ export function createInspectionSession(
         ? { formatConfidence: image.formatConfidence }
         : {}),
       ...(existing?.dimensions ? { dimensions: existing.dimensions } : {}),
+      ...(existing?.observedSize ? { observedSize: existing.observedSize } : {}),
       sources: existing ? mergeSources(existing, sources) : sources,
     };
     // Preserve an already readable response if a later duplicate has no body.
@@ -277,7 +301,6 @@ export function createInspectionSession(
       budget.evict(`asset:${existing.id}`);
     }
     urls.set(image.url, asset.id);
-    if (suppressedImages.has(image.url)) hiddenImageIds.add(asset.id);
     networkMeta.set(asset.id, {
       startedAt: image.startedAt,
       status: image.status,
@@ -304,6 +327,14 @@ export function createInspectionSession(
       )
         repeatedDependencyUrls.add(image.url);
       registerNetworkCandidate(image);
+      return;
+    }
+    const nonAsset = networkNonAsset(entry);
+    if (nonAsset && nonAsset.startedAt >= Math.floor(timeOrigin) - 50) {
+      if (nonAssetUrls.size < MAX_ASSETS) nonAssetUrls.add(nonAsset.url);
+      recordedImages.delete(nonAsset.url);
+      ambiguousNetwork.delete(nonAsset.url);
+      suppressImage(nonAsset.url, false);
       return;
     }
     const binCandidate = networkBinaryBufferCandidate(entry);
@@ -337,9 +368,29 @@ export function createInspectionSession(
     }
   }
 
+  function flushNetwork() {
+    const entries = queuedNetwork;
+    queuedNetwork = [];
+    for (const entry of entries) accept(entry);
+  }
+
   function onRequest(entry: unknown) {
-    accept(entry);
-    publish();
+    if (!active || timeOrigin === null) return;
+    // Ignore unrelated responses without scheduling expensive DOM scans.
+    if (
+      !networkImage(entry) &&
+      !networkNonAsset(entry) &&
+      !networkAmbiguousCandidate(entry) &&
+      !networkBinaryBufferCandidate(entry)
+    )
+      return;
+    if (queuedNetwork.length < 1000) queuedNetwork.push(entry);
+    if (!scanning && scanTimer === undefined) {
+      scanTimer = scope.setTimeout(() => {
+        scanTimer = undefined;
+        scan();
+      }, 350);
+    }
   }
 
   function scan() {
@@ -352,6 +403,8 @@ export function createInspectionSession(
         activeScanOp = null;
         scanning = false;
         scanOp.cancel();
+        flushNetwork();
+        publish();
       }
     }, 10000);
     chrome.devtools.inspectedWindow.eval(
@@ -363,7 +416,11 @@ export function createInspectionSession(
         scanOp.clearTimeout(ownedTimer);
         activeScanOp = null;
         scanning = false;
-        if (exceptionInfo) return;
+        if (exceptionInfo) {
+          flushNetwork();
+          publish();
+          return;
+        }
         const snapshot = parseDomSnapshot(result);
         if (documentOrigin && typeof result === "object" && result !== null) {
           const raw = result as Record<string, unknown>;
@@ -374,7 +431,17 @@ export function createInspectionSession(
             suppressImage(url);
           }
         }
+        // Collect negative evidence before admitting queued HAR candidates.
         for (const item of snapshot.urls) {
+          if (
+            documentOrigin &&
+            isExternalSinglePixel(item.url, documentOrigin, item.dimensions)
+          )
+            suppressImage(item.url);
+        }
+        flushNetwork();
+        for (const item of snapshot.urls) {
+          if (nonAssetUrls.has(item.url)) continue;
           if (documentOrigin && item.dimensions) {
             if (
               isExternalSinglePixel(item.url, documentOrigin, item.dimensions)
@@ -383,8 +450,9 @@ export function createInspectionSession(
               continue;
             }
             suppressedImages.delete(item.url);
-            const existingId = urls.get(item.url);
-            if (existingId !== undefined) hiddenImageIds.delete(existingId);
+            const recorded = recordedImages.get(item.url);
+            if (recorded && !urls.has(item.url))
+              registerNetworkCandidate(recorded, item.sources ?? [item.source]);
           }
           if (suppressedImages.has(item.url)) continue;
           const itemSources: AssetSource[] = item.sources ?? [item.source];
@@ -397,6 +465,7 @@ export function createInspectionSession(
               ...(item.dimensions && !existing.dimensions
                 ? { dimensions: item.dimensions }
                 : {}),
+              ...(item.observedSize ? { observedSize: item.observedSize } : {}),
               sources: mergeSources(existing, itemSources),
             });
             continue;
@@ -431,6 +500,7 @@ export function createInspectionSession(
               typeof chrome.devtools.inspectedWindow.getResources ===
               "function",
             ...(item.dimensions ? { dimensions: item.dimensions } : {}),
+            ...(item.observedSize ? { observedSize: item.observedSize } : {}),
             sources: itemSources,
           };
           urls.set(item.url, asset.id);
@@ -700,7 +770,10 @@ export function createInspectionSession(
     assets.clear();
     urls.clear();
     suppressedImages.clear();
-    hiddenImageIds.clear();
+    recordedImages.clear();
+    nonAssetUrls.clear();
+    queuedNetwork = [];
+    scanTimer = undefined;
     pending.clear();
     observedUrls.clear();
     srcObjectId = undefined;
@@ -820,8 +893,9 @@ export function createInspectionSession(
           chrome.devtools.network.getHAR((log) => {
             if (!active || !op.isCurrent()) return;
             const entries = Array.isArray(log?.entries) ? log.entries : [];
-            for (const entry of entries.slice(-1000)) accept(entry);
-            publish();
+            queuedNetwork = [...entries.slice(-1000), ...queuedNetwork].slice(
+              -1000,
+            );
             scan();
           });
         },
@@ -848,8 +922,9 @@ export function createInspectionSession(
         rasterInfo && rasterInfo.width > 0 && rasterInfo.height > 0
           ? { width: rasterInfo.width, height: rasterInfo.height }
           : current.dimensions;
-      if (dimensions) {
+      if (dimensions && isStandaloneImage(classification)) {
         reportDimensions(asset.id, dimensions.width, dimensions.height);
+        if (!assets.has(asset.id)) return;
       }
       const updated: Asset = {
         ...base,
@@ -944,6 +1019,7 @@ export function createInspectionSession(
     const isCurrent = () =>
       active &&
       op.isCurrent() &&
+      assets.has(asset.id) &&
       assets.get(asset.id)?.revision === asset.revision &&
       assets.get(asset.id)?.mediaStatus !== "protected";
     const reservation = budget.reserveRead(
@@ -1061,9 +1137,17 @@ export function createInspectionSession(
               if (isCurrent()) recordAttempt(asset.id, attempt);
             },
           );
+          const format = classifyAssetMimeType(blob.type)?.format;
+          const rasterInfo =
+            format && isRasterFormat(format)
+              ? parseRasterDimensions(
+                  new Uint8Array(await blob.arrayBuffer()),
+                  format,
+                )
+              : null;
           if (!isCurrent()) throw responseUnavailable("inspection_changed");
           commitBlobToBudget(asset.id, blob, svg);
-          updateAssetAfterRead(asset, blob, svg);
+          updateAssetAfterRead(asset, blob, svg, rasterInfo);
           return blob;
         }
       }
@@ -1215,16 +1299,16 @@ export function createInspectionSession(
     allowAuthorized = false,
   ): Promise<Blob> {
     const current = assets.get(request.id);
-    if (!current || isHiddenImage(current)) throw new Error("unavailable");
+    if (!current) throw new Error("unavailable");
     const blob = await read(request, allowAuthorized);
     const latest = assets.get(request.id);
-    if (!latest || isHiddenImage(latest)) throw new Error("unavailable");
+    if (!latest) throw new Error("unavailable");
     return blob;
   }
 
   async function inspectSvg(asset: Asset): Promise<SvgPipelineResult | null> {
     const current = assets.get(asset.id);
-    if (!current || isHiddenImage(current)) throw new Error("unavailable");
+    if (!current) throw new Error("unavailable");
     const existing = svgPipelines.get(asset.id);
     if (existing) return existing;
     const blob = await readVisible(asset);
@@ -1312,7 +1396,9 @@ export function createInspectionSession(
           byteLength: entry.size,
         };
       }
-      const ambig = ambiguousNetwork.get(href);
+      const ambig =
+        (suppressedImages.has(href) ? recordedImages.get(href) : undefined) ??
+        ambiguousNetwork.get(href);
       if (ambig) {
         const readable =
           ambig.size === null ||
@@ -1395,7 +1481,9 @@ export function createInspectionSession(
             ? recordedBuffers.get(href)?.read
             : id !== undefined && networkMeta.has(id)
               ? readers.get(id)
-              : undefined;
+              : suppressedImages.has(href)
+                ? recordedImages.get(href)?.read
+                : undefined;
         if (!reader) throw new Error("unrecorded model dependency");
         const limit = Math.min(
           Math.floor(documentBudget / 4) * 3,
@@ -1494,7 +1582,11 @@ export function createInspectionSession(
           const depBlob = await read(entry);
           return new Uint8Array(await depBlob.arrayBuffer());
         }
-        const ambig = ambiguousNetwork.get(href);
+        if (suppressedImages.has(href) && repeatedDependencyUrls.has(href))
+          return null;
+        const ambig =
+          (suppressedImages.has(href) ? recordedImages.get(href) : undefined) ??
+          ambiguousNetwork.get(href);
         if (ambig) {
           const op = scope.begin();
           const body = await readRecordedBody(
@@ -1553,7 +1645,6 @@ export function createInspectionSession(
     return Boolean(
       active &&
         current &&
-        !isHiddenImage(current) &&
         observedUrls.has(asset.id) &&
         canDownloadUnverifiedOriginal(current, observedUrls.get(asset.id)),
     );
@@ -1575,7 +1666,6 @@ export function createInspectionSession(
       const asset = assets.get(id);
       return active &&
         asset &&
-        !isHiddenImage(asset) &&
         asset.category !== "model" &&
         !isTextureFormat(asset.format) &&
         !asset.mediaStatus &&
@@ -1585,7 +1675,7 @@ export function createInspectionSession(
     },
     sourceDetails: ({ id }) => {
       const current = assets.get(id);
-      if (!active || !current || isHiddenImage(current)) return null;
+      if (!active || !current) return null;
       const url = [...urls].find(([, assetId]) => assetId === id)?.[0];
       return assetSourceDetails(
         current,

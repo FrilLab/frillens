@@ -89,16 +89,6 @@ const filters: { key: Filter; label: string }[] = [
 const message = (key: string, substitution?: string) =>
   chrome.i18n.getMessage(key, substitution);
 
-function sizeLabel(size: number | null) {
-  if (size === null) return message("sizeUnknown");
-  return new Intl.NumberFormat(chrome.i18n.getUILanguage(), {
-    style: "unit",
-    unit: "kilobyte",
-    unitDisplay: "short",
-    maximumFractionDigits: 1,
-  }).format(size / 1024);
-}
-
 export function AssetExplorer() {
   const [assets, setAssets] = useState<Asset[]>([]);
   const [active, setActive] = useState(false);
@@ -735,10 +725,7 @@ export function AssetExplorer() {
                         {asset.name}
                       </span>
                       <span className="text-xs text-muted">
-                        {sizeLabel(asset.size)}
-                        {asset.dimensions
-                          ? ` · ${asset.dimensions.width}×${asset.dimensions.height}`
-                          : ""}
+                        {assetMetadata(asset)}
                       </span>
                       <span className="text-xs text-muted">
                         {asset.sources
