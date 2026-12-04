@@ -22,7 +22,11 @@ import {
   inspectAdvancedAsset,
 } from "../../lib/assets/advanced-inspection";
 import { assetTrust } from "../../lib/assets/asset-trust";
-import { orderBatchAssets } from "../../lib/assets/batch";
+import {
+  assetAllowedInMode,
+  orderBatchAssets,
+  pruneAssetSelection,
+} from "../../lib/assets/batch";
 import type { BinaryDetails } from "../../lib/assets/binary-inspection";
 import { exportName, prepareAssetExport } from "../../lib/assets/export";
 import { extendedFormat } from "../../lib/assets/extended-formats";
@@ -169,9 +173,18 @@ export function QuickAssetExplorer({
   } | null>(null);
   const [filter, setFilter] = useState<QuickFilter>("all");
   const [query, setQuery] = useState("");
+  const [safeMode, setSafeMode] = useState(true);
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const selected = state.assets.find((asset) => asset.id === selectedId);
+  const selectedAsset = state.assets.find((asset) => asset.id === selectedId);
+  const hiddenDetail = Boolean(
+    selectedAsset && !assetAllowedInMode(selectedAsset, safeMode),
+  );
+  const selected = hiddenDetail ? undefined : selectedAsset;
   const [batchIds, setBatchIds] = useState<number[]>([]);
+  const allowedBatchIds = pruneAssetSelection(state.assets, batchIds, safeMode);
+  useEffect(() => {
+    if (allowedBatchIds !== batchIds) setBatchIds(allowedBatchIds);
+  }, [allowedBatchIds, batchIds]);
   const quickActionLock = useRef<AbortController | null>(null);
   const [handedOff, setHandedOff] = useState<ReadonlySet<number>>(
     () => new Set(),
@@ -270,6 +283,17 @@ export function QuickAssetExplorer({
     setPermissionDenied(false);
     setExportRestricted(false);
   }
+
+  const closeHiddenDetail = useEffectEvent(() => resetPreview());
+  const closeStaleArchive = useEffectEvent(() => {
+    if (handoff) closeHandoff();
+  });
+  useEffect(() => {
+    if (allowedBatchIds !== batchIds) closeStaleArchive();
+  }, [allowedBatchIds, batchIds]);
+  useEffect(() => {
+    if (hiddenDetail) closeHiddenDetail();
+  }, [hiddenDetail]);
 
   useEffect(() => {
     let disposed = false;
@@ -677,7 +701,8 @@ export function QuickAssetExplorer({
         wanted.size ||
         matches.some(
           (asset) =>
-            !canReadAsset(asset) && !instance.canDownloadOriginal(asset),
+            !assetAllowedInMode(asset, safeMode) ||
+            (!canReadAsset(asset) && !instance.canDownloadOriginal(asset)),
         )
       ) {
         setHandoffMessage("operationHandoffStale");
@@ -1169,6 +1194,7 @@ export function QuickAssetExplorer({
   const visible = orderBatchAssets(
     state.assets.filter(
       (asset) =>
+        assetAllowedInMode(asset, safeMode) &&
         (filter === "all" ||
           asset.category === filter ||
           (filter === "texture" && ["hdr", "ktx2"].includes(asset.format))) &&
@@ -1177,6 +1203,13 @@ export function QuickAssetExplorer({
           .includes(query.trim().toLowerCase()),
     ),
     handedOff,
+  );
+  const selectable = visible.filter(
+    (asset) =>
+      canReadAsset(asset) || session.current?.canDownloadOriginal(asset),
+  );
+  const batchSelected = selectable.filter((asset) =>
+    batchIds.includes(asset.id),
   );
 
   const nativeSource =
@@ -1407,14 +1440,16 @@ export function QuickAssetExplorer({
                   if (!current) throw new Error("unavailable");
                   return current.archiveMediaParts(asset, signal);
                 }}
-                selected={state.assets.filter((asset) =>
-                  batchIds.includes(asset.id),
-                )}
-                visible={visible.filter(
-                  (asset) =>
-                    canReadAsset(asset) ||
-                    session.current?.canDownloadOriginal(asset),
-                )}
+                selected={batchSelected}
+                visible={selectable}
+                safeMode={safeMode}
+                onSafeModeChange={(safe) => {
+                  closeHandoff();
+                  setSafeMode(safe);
+                  setBatchIds((ids) =>
+                    pruneAssetSelection(state.assets, ids, safe),
+                  );
+                }}
                 canDownloadOriginal={(asset) =>
                   session.current?.canDownloadOriginal(asset) ?? false
                 }
@@ -1460,7 +1495,9 @@ export function QuickAssetExplorer({
                         type="checkbox"
                         className="absolute top-2 left-2 z-10 accent-[#1186ce]"
                         aria-label={`${msg("selectAsset")} ${asset.name}`}
-                        checked={batchIds.includes(asset.id)}
+                        checked={batchSelected.some(
+                          (item) => item.id === asset.id,
+                        )}
                         disabled={!readable}
                         onChange={(event) => {
                           const checked = event.target.checked;

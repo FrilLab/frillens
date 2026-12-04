@@ -128,6 +128,12 @@
   "batchSelected": {
     "message": "선택: $1"
   },
+  "safeMode": {
+    "message": "Safe"
+  },
+  "safeModeHelp": {
+    "message": "Unsafe로 판정된 에셋을 숨깁니다. 미검증 에셋은 표시됩니다."
+  },
   "selectVisible": {
     "message": "표시 항목 선택"
   },

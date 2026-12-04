@@ -502,6 +502,9 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await dtPage.waitForTimeout(400);
       const extlessText = await panelFrame.locator("section").textContent();
       assert.ok(extlessText?.includes("12 × 8"), `Extensionless PNG should preview 12 × 8, got: ${extlessText}`);
+      const safeModeButton = panelFrame.getByRole("button", { name: "Safe", exact: true });
+      assert.equal(await safeModeButton.getAttribute("aria-pressed"), "true");
+      await safeModeButton.click();
       await panelFrame.locator('button:has-text("bomb.png")').first().evaluate((el) => el.click());
       await dtPage.waitForTimeout(400);
       const bombText = await panelFrame.locator("section").textContent();
@@ -534,6 +537,9 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await clickOriginal;
       await panelFrame.getByText("Original download completed.", { exact: true }).waitFor();
       await panelFrame.getByRole("searchbox").fill("");
+      // Unsafe SVG inspection is still available after explicitly disabling Safe.
+      const safeMode = panelFrame.getByRole("button", { name: "Safe", exact: true });
+      if (await safeMode.getAttribute("aria-pressed") === "true") await safeMode.click();
       await panelFrame.locator('button:has-text("recovered-effects.svg")').first().evaluate((el) => el.click());
       const safeSvgButton = panelFrame.getByRole("button", { name: "Download sanitized SVG", exact: true });
       const readySvgButton = safeSvgButton.and(panelFrame.locator("button:enabled"));
@@ -547,6 +553,15 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       assert.match(sanitized, /linearGradient/);
       assert.match(sanitized, /mask=/);
       assert.doesNotMatch(sanitized, /<script|onclick=/i);
+      await safeMode.click();
+      assert.equal(await safeMode.getAttribute("aria-pressed"), "true");
+      await panelFrame.getByRole("checkbox", { name: /recovered-effects.svg/i }).waitFor({ state: "hidden" });
+      const selectAll = panelFrame.getByRole("checkbox", { name: "Select visible", exact: true });
+      await selectAll.check();
+      const selectedCounts = await selectAll.evaluate((input) => input.parentElement.textContent.match(/Selected: (\d+)\/(\d+)/)?.slice(1).map(Number));
+      assert.ok(selectedCounts && selectedCounts[0] <= selectedCounts[1]);
+      assert.equal(await panelFrame.getByRole("checkbox", { name: /recovered-effects.svg/i }).count(), 0);
+      await selectAll.uncheck();
       const reloaded = page.waitForEvent("load");
       await panelFrame.getByRole("button", { name: "Reload without cache", exact: true }).evaluate((el) => el.click());
       await reloaded;
