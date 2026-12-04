@@ -137,7 +137,9 @@ const PREVIEW_BACKGROUND_KEY = "quick-preview-background";
 const NO_HANDED_OFF_FONTS: ReadonlySet<number> = new Set();
 
 function fontCount(count: number) {
-  return count === 1 ? msg("fontSingleFile") : msg("fontFileCount", String(count));
+  return count === 1
+    ? msg("fontSingleFile")
+    : msg("fontFileCount", String(count));
 }
 
 function previewPreference(value: unknown) {
@@ -1716,6 +1718,7 @@ export function QuickAssetExplorer({
                     </p>
                     <BatchDownload
                       compact
+                      blocked={batchActive}
                       requestRef={familyDownload}
                       onActivityChange={setFamilyBatchActive}
                       onRoute={routeOperation}
@@ -1747,6 +1750,7 @@ export function QuickAssetExplorer({
                               (item) => item.id === member.id,
                             )}
                             disabled={
+                              batchActive ||
                               familyBatchActive ||
                               !familySelectableIds.has(member.id)
                             }
@@ -2082,6 +2086,7 @@ export function QuickAssetExplorer({
                         Boolean(extendedFormat(selected.format)) ||
                         downloadBusy ||
                         familyBatchActive ||
+                        batchActive ||
                         exportRestricted
                       }
                       onClick={() => void downloadSelected()}
