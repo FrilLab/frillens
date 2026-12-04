@@ -33,10 +33,12 @@ export function AssetDetailInfo({
   binaryDetails,
   read,
   inspectSvg,
+  showTextureInspector = true,
 }: {
   asset: Asset;
   source: AssetSourceDetails | null;
   binaryDetails?: BinaryDetails | null;
+  showTextureInspector?: boolean;
   read: (asset: Asset) => Promise<Blob>;
   inspectSvg: (asset: Asset) => Promise<SvgPipelineResult | null>;
 }) {
@@ -239,28 +241,29 @@ export function AssetDetailInfo({
           </div>
         ))}
       </dl>
-      {texture ? (
-        <Suspense fallback={<p role="status">{msg("previewLoading")}</p>}>
-          <TextureViewer
-            blob={texture}
-            name={asset.name}
-            onClose={() => setTexture(null)}
-          />
-        </Suspense>
-      ) : (
-        (isRasterFormat(asset.format) || isTextureFormat(asset.format)) &&
-        canReadAsset(asset) && (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={textureLoading}
-            onClick={() => void openTexture()}
-          >
-            {msg("textureViewerTitle")}
-          </Button>
-        )
-      )}
+      {showTextureInspector &&
+        (texture ? (
+          <Suspense fallback={<p role="status">{msg("previewLoading")}</p>}>
+            <TextureViewer
+              blob={texture}
+              name={asset.name}
+              onClose={() => setTexture(null)}
+            />
+          </Suspense>
+        ) : (
+          (isRasterFormat(asset.format) || isTextureFormat(asset.format)) &&
+          canReadAsset(asset) && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={textureLoading}
+              onClick={() => void openTexture()}
+            >
+              {msg("textureViewerTitle")}
+            </Button>
+          )
+        ))}
       {error && (
         <p role="status" className="text-xs text-muted">
           {msg("detailActionFailed")}
