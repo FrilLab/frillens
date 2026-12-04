@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -713,6 +713,204 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
   }
 }
 
+async function verifyQuickViews(primaryOrigin) {
+  const scratch = mkdtempSync(resolve(tmpdir(), "frillens-quick-e2e-"));
+  const extension = resolve(scratch, "extension");
+  cpSync(EXTENSION_DIR, extension, { recursive: true });
+  const manifestPath = resolve(extension, "manifest.json");
+  const testManifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  // The production JS runs unchanged. A loopback-only grant lets ordinary
+  // extension tabs exercise the UI without accepting a native permission dialog.
+  testManifest.host_permissions = ["http://127.0.0.1/*"];
+  writeFileSync(manifestPath, JSON.stringify(testManifest));
+  let context;
+  try {
+    context = await chromium.launchPersistentContext(resolve(scratch, "profile"), {
+      headless: false,
+      channel: "chromium",
+      acceptDownloads: true,
+      args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+    });
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    const origin = new URL(worker.url()).origin === "null"
+      ? `chrome-extension://${new URL(worker.url()).host}`
+      : new URL(worker.url()).origin;
+    const website = context.pages()[0];
+    await website.goto(`${primaryOrigin}/`);
+    const bootstrap = await context.newPage();
+    await bootstrap.goto(`${origin}/sidepanel.html`);
+    const websiteWindow = await worker.evaluate(async (url) =>
+      (await chrome.tabs.query({ url }))[0].windowId,
+      `${primaryOrigin}/*`,
+    );
+    // Active tabs are per browser window. The fixture remains active in its
+    // own window while an ordinary, visible extension tab stands in for each
+    // attached surface. Redirect only the view's current-window lookup.
+    async function detachedView(name) {
+      const created = context.waitForEvent("page");
+      await bootstrap.evaluate((url) => chrome.windows.create({ url }), `${origin}/${name}.html`);
+      const view = await created;
+      await view.waitForLoadState();
+      await view.addInitScript((windowId) => {
+        const query = chrome.tabs.query.bind(chrome.tabs);
+        chrome.tabs.query = (filter) => {
+          if (!filter.currentWindow) return query(filter);
+          const { currentWindow: _currentWindow, ...rest } = filter;
+          return query({ ...rest, windowId });
+        };
+      }, websiteWindow);
+      return view;
+    }
+    const popup = await detachedView("popup");
+    const sidePanel = await detachedView("sidepanel");
+    await bootstrap.close();
+    await website.bringToFront();
+
+    async function openView(page, name) {
+      const start = performance.now();
+      await page.goto(`${origin}/${name}.html`);
+      await page.getByRole("switch").and(page.locator("button:enabled")).waitFor();
+      return performance.now() - start;
+    }
+
+    const startupMs = { popup: [], sidepanel: [] };
+    for (let attempt = 0; attempt < 3; attempt++) {
+      startupMs.popup.push(await openView(popup, "popup"));
+      startupMs.sidepanel.push(await openView(sidePanel, "sidepanel"));
+    }
+    const popupSwitch = popup.getByRole("switch");
+    const panelSwitch = sidePanel.getByRole("switch");
+    await popupSwitch.evaluate((node) => node.click());
+    await sidePanel.getByRole("searchbox").waitFor();
+    assert.equal(await panelSwitch.getAttribute("aria-checked"), "true");
+
+    const beginDiscovery = performance.now();
+    await website.evaluate(async () => {
+      const img = new Image();
+      img.src = "/rgb.png?phase4-late";
+      document.body.append(img);
+      await img.decode();
+      await fetch("/fixture.glb?phase4-late").then((response) => response.arrayBuffer());
+    });
+    const tile = (page, name) => page.locator(`button:has-text("${name}")`).first();
+    await Promise.all([popup, sidePanel].map((page) => tile(page, "fixture.glb").waitFor()));
+    const discoveryMs = performance.now() - beginDiscovery;
+    assert.equal(await popup.getByRole("checkbox", { name: /rgb.png/i }).count(),
+      await sidePanel.getByRole("checkbox", { name: /rgb.png/i }).count());
+
+    async function renderModel(view, file) {
+      await tile(view, file).evaluate((node) => node.click());
+      const start = performance.now();
+      await view.getByRole("button", { name: "3D view", exact: true }).evaluate((node) => node.click());
+      const fit = view.getByRole("button", { name: "Fit view", exact: true });
+      await fit.waitFor({ timeout: 20_000 });
+      await view.bringToFront();
+      const pixels = await fit.evaluate((node) => new Promise((resolve) => {
+        node.click();
+        requestAnimationFrame(() => {
+          const canvas = node.closest(".space-y-2").querySelector("canvas");
+          const gl = canvas.getContext("webgl2");
+          const output = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
+          gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, output);
+          resolve(output.filter((value, index) => index % 4 === 3 && value > 0).length);
+        });
+      }));
+      assert.ok(pixels > 100, `${file} should render: ${pixels}`);
+      const ms = performance.now() - start;
+      const viewName = new URL(view.url()).pathname.replace(".html", "").slice(1);
+      await view.locator("section canvas").screenshot({ path: resolve(ARTIFACT_DIR, `${viewName}-${file}.png`) });
+      await website.bringToFront();
+      return { pixels, ms };
+    }
+    const viewers = {};
+    for (const [name, view] of [["popup", popup], ["sidepanel", sidePanel]]) {
+      viewers[name] = await renderModel(view, "fixture.glb");
+      await view.getByRole("slider", { name: "Animation timeline" }).waitFor();
+    }
+    await popup.getByRole("button", { name: "Close details", exact: true }).evaluate((node) => node.click());
+    assert.equal(await sidePanel.locator("section canvas").count(), 1, "Closing the popup viewer preserves the side panel viewer");
+    await website.evaluate(async () => {
+      await fetch("/large-quick.glb").then((response) => response.arrayBuffer());
+    });
+    viewers.largeWebsitePopup = await renderModel(popup, "large-quick.glb");
+
+    await website.evaluate(async () => {
+      await Promise.all(["/fixture.woff2", "/fixture.ktx2"].map(async (name) => (await fetch(name)).arrayBuffer()));
+    });
+    const details = {};
+    for (const [name, view] of [["popup", popup], ["sidepanel", sidePanel]]) {
+      const close = view.getByRole("button", { name: "Close details", exact: true });
+      await close.evaluate((node) => node.click());
+      await tile(view, "fixture.woff2").evaluate((node) => node.click());
+      const font = view.locator('iframe[title="Font preview"]');
+      await font.waitFor();
+      await view.getByRole("textbox", { name: "Sample text" }).fill("FrilLens 04");
+      await view.frameLocator('iframe[title="Font preview"]').getByText("FrilLens 04", { exact: true }).waitFor();
+      await close.evaluate((node) => node.click());
+      await tile(view, "fixture.ktx2").evaluate((node) => node.click());
+      await view.getByRole("button", { name: "Inspect texture", exact: true }).evaluate((node) => node.click());
+      const texture = view.getByRole("region", { name: "Inspect texture" }).locator("canvas");
+      await texture.waitFor();
+      const pixels = await texture.evaluate((canvas) => {
+        const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+        return data.filter((value, index) => index % 4 === 3 && value > 0).length;
+      });
+      assert.ok(pixels > 0, `${name} should paint a KTX2 preview`);
+      await close.evaluate((node) => node.click());
+      await view.locator("section canvas").waitFor({ state: "detached" });
+      details[name] = { font: "isolated WOFF2", texturePixels: pixels };
+    }
+
+    const activation = await popupSwitch.getAttribute("aria-checked");
+    assert.equal(activation, "true");
+    await popupSwitch.evaluate((node) => node.click());
+    await sidePanel.getByText("OFF", { exact: true }).waitFor();
+    assert.equal(await sidePanel.locator("canvas").count(), 0);
+    await panelSwitch.evaluate((node) => node.click());
+    await popup.getByRole("searchbox").waitFor();
+    assert.equal(await popupSwitch.getAttribute("aria-checked"), "true");
+
+    let handoff = "large media fixtures unavailable";
+    let sharedOriginalDownload = "large media fixtures unavailable";
+    if (existsSync(resolve(".output/processing-fixtures/50-mib.mp4"))) {
+      await website.goto(`${primaryOrigin}/large-media.html`);
+      await tile(popup, "50-mib.mp4").waitFor();
+      await popup.evaluate(() => Object.defineProperty(window, "showSaveFilePicker", { value: undefined, configurable: true }));
+      await popup.getByRole("checkbox", { name: /50-mib.mp4/i }).evaluate((node) => node.click());
+      const zip = popup.getByRole("button", { name: "Download (ZIP)", exact: true });
+      await zip.evaluate((node) => node.click());
+      const dialog = popup.getByRole("dialog", { name: "Continue in Side Panel?" });
+      await dialog.waitFor();
+      assert.equal(await dialog.getByRole("button", { name: "Continue Here" }).count(), 0);
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).evaluate((node) => node.click());
+      assert.equal(await sidePanel.getByRole("checkbox", { name: /50-mib.mp4/i }).isChecked(), false);
+      await zip.evaluate((node) => node.click());
+      const open = dialog.getByRole("button", { name: /open side panel/i }).and(dialog.locator("button:enabled"));
+      await open.evaluate((node) => node.click());
+      await sidePanel.getByText("Selection restored. Use the action below to continue.", { exact: true }).waitFor();
+      assert.equal(await sidePanel.getByRole("checkbox", { name: /50-mib.mp4/i }).isChecked(), true);
+      handoff = "cancelled then restored ZIP selection without starting an export";
+      await tile(popup, "50-mib.mp4").evaluate((node) => node.click());
+      const original = popup.getByRole("button", { name: "Download original (unverified)", exact: true });
+      await original.waitFor();
+      const consent = popup.waitForEvent("dialog");
+      const click = original.evaluate((node) => node.click());
+      const confirmation = await consent;
+      assert.equal(confirmation.type(), "confirm");
+      await confirmation.accept();
+      await click;
+      await popup.getByText("Original download completed.", { exact: true }).waitFor();
+      await tile(sidePanel, "50-mib.mp4").evaluate((node) => node.click());
+      await sidePanel.getByText("Original download completed.", { exact: true }).waitFor();
+      sharedOriginalDownload = "Chrome completed the Popup original and Side Panel recovered its status";
+    }
+    return { startupMs, discoveryMs, viewers, details, handoff, sharedOriginalDownload, loopbackGrant: true };
+  } finally {
+    await context?.close();
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 async function main() {
   const servers = await startFixtureServers({ primaryPort: 4188, secondaryPort: 4189 });
   try {
@@ -733,11 +931,14 @@ async function main() {
       servers.manifest,
     );
 
+    const quickViews = await verifyQuickViews(servers.primaryOrigin);
+
     const evidence = {
       timestamp: new Date().toISOString(),
       os: `${process.platform} (${process.arch})`,
       directBrowser: directReport,
       extensionRuntime: extensionReport,
+      quickViews,
       note: "Automated popup activeTab ON click requires interactive toolbar gesture and is noted separately.",
     };
     writeFileSync(EVIDENCE_PATH, JSON.stringify(evidence, null, 2));

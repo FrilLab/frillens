@@ -55,7 +55,7 @@ export async function verifySampledGlb(
   sample: GlbRangeSample,
   signal: AbortSignal,
 ) {
-  const { size, prefix, headers, json } = sample;
+  const { size, prefix, headers, json, prefixOnly } = sample;
   if (
     !Number.isSafeInteger(size) ||
     size > MAX_GLB_INSPECTION_BYTES ||
@@ -63,6 +63,7 @@ export async function verifySampledGlb(
     prefix.length !== 12 ||
     !Array.isArray(headers) ||
     headers.length > 32 ||
+    (prefixOnly === true && headers.length !== 1) ||
     !(json instanceof Uint8Array) ||
     !json.length ||
     json.length > MAX_GLB_JSON_BYTES
@@ -94,6 +95,12 @@ export async function verifySampledGlb(
       )
         binLength = length;
       offset = next;
+    }
+    if (prefixOnly === true) {
+      return {
+        jsonBytes: json,
+        binLength: { maxUnobservedBinBytes: Math.max(0, size - offset - 8) },
+      };
     }
     if (!layout.finished()) throw new Error("GLB incomplete");
     return { jsonBytes: json, binLength };

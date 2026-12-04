@@ -107,7 +107,7 @@ export type DependencyResolver = (
 interface ParsedModelContainer {
   jsonBytes: Uint8Array;
   binChunk: Uint8Array | null;
-  binLength?: number | null;
+  binLength?: number | null | { maxUnobservedBinBytes: number };
 }
 
 export function isModelFormat(format: AssetFormat): format is ModelFormat {
@@ -375,11 +375,14 @@ function validateModelStructure(
       }
       bufferBytesByIndex.push(parsed.bytes);
     } else if (format === "glb" && i === 0 && buffer.uri === undefined) {
-      if (binLength === null || binLength < byteLength) {
-        throw new Error("truncated GLB binary chunk");
-      }
-      if (binChunk === null && binLength - byteLength > 3) {
-        throw new Error("GLB binary chunk exceeds declared buffer length");
+      if (binLength !== null && typeof binLength === "object") {
+        if (Math.ceil(byteLength / 4) * 4 > binLength.maxUnobservedBinBytes)
+          throw new Error("GLB declared buffer exceeds available space");
+      } else {
+        if (binLength === null || binLength < byteLength)
+          throw new Error("truncated GLB binary chunk");
+        if (binChunk === null && binLength - byteLength > 3)
+          throw new Error("GLB binary chunk exceeds declared buffer length");
       }
       bufferBytesByIndex.push(binChunk);
     } else {
@@ -944,7 +947,7 @@ export function inspectModel(
   matchOrOptions?:
     | ((uri: string) => string | null)
     | { resolveDependency?: DependencyResolver },
-  metadataBinLength?: number | null,
+  metadataBinLength?: number | null | { maxUnobservedBinBytes: number },
 ): ModelDetails {
   const resolveDep: DependencyResolver =
     typeof matchOrOptions === "function"
@@ -1185,10 +1188,14 @@ export function inspectModel(
     );
   }
 
+  const prefixOnly =
+    metadataBinLength !== null && typeof metadataBinLength === "object";
   const checksPerformed = [
-    format === "glb"
-      ? "GLB header & chunk order (JSON/BIN)"
-      : "glTF 2.0 JSON container",
+    prefixOnly
+      ? "GLB header and JSON prefix"
+      : format === "glb"
+        ? "GLB header & chunk order (JSON/BIN)"
+        : "glTF 2.0 JSON container",
     "bufferView / accessor byte ranges & sparse bounds",
     "mesh primitive & extension image references",
     ...(embeddedTextures.length > 0
@@ -1226,7 +1233,10 @@ export function inspectModel(
     notes,
     references,
     ...(metadataOnly
-      ? { validationCoverage: "metadata_only", packageReady: false }
+      ? {
+          validationCoverage: prefixOnly ? "prefix_only" : "metadata_only",
+          packageReady: false,
+        }
       : modelCoverage(dependencies, parsed.extensionsRequired)),
     checksPerformed,
     dependencies,

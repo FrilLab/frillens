@@ -117,7 +117,8 @@ export async function saveArchiveToFile(
         },
         signal,
       );
-      return { value, commit: value };
+      if (!value) throw new Error("archive not finalized");
+      return { value, commit: true };
     } finally {
       await source.return?.();
     }

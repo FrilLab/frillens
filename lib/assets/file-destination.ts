@@ -24,15 +24,19 @@ export async function chooseFileDestination(
       ...(accept ? { types: [{ accept }] } : {}),
     });
   } catch (error) {
-    if (error instanceof DOMException && error.name === "SecurityError")
-      return null;
+    if (error instanceof DOMException) {
+      if (error.name === "SecurityError")
+        throw new FileDestinationError("context", error);
+      if (error.name === "NotAllowedError")
+        throw new FileDestinationError("denied", error);
+    }
     throw error;
   }
 }
 
 export class FileDestinationError extends Error {
   constructor(
-    readonly stage: "create" | "write" | "commit",
+    readonly stage: "context" | "denied" | "create" | "write" | "commit",
     cause: unknown,
   ) {
     super(stage, { cause });
@@ -48,10 +52,21 @@ export async function withFileDestination<T>(
 ): Promise<T> {
   signal.throwIfAborted();
   const file = await destination.createWritable().catch((cause: unknown) => {
-    throw new FileDestinationError("create", cause);
+    throw new FileDestinationError(
+      cause instanceof DOMException && cause.name === "NotAllowedError"
+        ? "denied"
+        : "create",
+      cause,
+    );
   });
   let writeError: FileDestinationError | undefined;
   let committed = false;
+  let committing = false;
+  let rollback: Promise<void> | undefined;
+  function abortPending() {
+    if (!committing) rollback ??= file.abort().catch(() => {});
+  }
+  signal.addEventListener("abort", abortPending, { once: true });
   try {
     const result = await work(async (chunk) => {
       signal.throwIfAborted();
@@ -66,6 +81,7 @@ export async function withFileDestination<T>(
     if (writeError) throw writeError;
     signal.throwIfAborted();
     if (result.commit) {
+      committing = true;
       await file.close().catch((cause: unknown) => {
         throw new FileDestinationError("commit", cause);
       });
@@ -75,6 +91,22 @@ export async function withFileDestination<T>(
   } catch (error) {
     throw writeError ?? error;
   } finally {
-    if (!committed) await file.abort().catch(() => {});
+    signal.removeEventListener("abort", abortPending);
+    if (!committed) await (rollback ?? file.abort().catch(() => {}));
+  }
+}
+
+export function fileDestinationMessage(error: FileDestinationError): string {
+  switch (error.stage) {
+    case "context":
+      return "mediaFileDestinationUnavailable";
+    case "denied":
+      return "fileDestinationDenied";
+    case "create":
+      return "fileDestinationCreateFailed";
+    case "commit":
+      return "fileDestinationCommitFailed";
+    case "write":
+      return "mediaFileDestinationWriteFailed";
   }
 }

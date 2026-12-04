@@ -142,12 +142,10 @@ export function watchImageDownload(
 ): () => void {
   let listening = true;
   if (!chrome.downloads.onChanged || !chrome.downloads.search) return () => {};
-  const timer = setTimeout(stop, 60_000);
 
   function stop() {
     if (!listening) return;
     listening = false;
-    clearTimeout(timer);
     chrome.downloads.onChanged.removeListener(changed);
   }
 
@@ -181,7 +179,10 @@ export function waitForDownloadCompletion(
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     let settled = false;
-    const timer = setTimeout(abort, timeoutMs);
+    const timer = setTimeout(() => {
+      if (cancelOnAbort) abort();
+      else finish(new Error("download_status_timeout"));
+    }, timeoutMs);
 
     function finish(error?: Error) {
       if (settled) return;

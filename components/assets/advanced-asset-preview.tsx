@@ -10,11 +10,13 @@ const InteractiveTexture = lazy(() => import("./texture-viewer"));
 export function AdvancedAssetPreview({
   value,
   name,
-  expanded,
+  loadModel,
+  loadingModel,
 }: {
   value: AdvancedPreview;
   name: string;
-  expanded: boolean;
+  loadModel?: (() => void) | undefined;
+  loadingModel: boolean;
 }) {
   const [show, setShow] = useState(false);
   const msg = chrome.i18n.getMessage;
@@ -23,17 +25,23 @@ export function AdvancedAssetPreview({
       {value.kind === "font" && <LocalFont {...value} />}
       {value.kind === "model" && (
         <>
-          {value.blob && expanded && (
+          {(value.blob || loadModel) && (
             <Button
               size="sm"
               variant="outline"
-              aria-pressed={show}
-              onClick={() => setShow(!show)}
+              aria-pressed={show && Boolean(value.blob)}
+              disabled={loadingModel}
+              onClick={() => {
+                if (!value.blob) {
+                  setShow(true);
+                  loadModel?.();
+                } else setShow(!show);
+              }}
             >
               {msg("modelViewerTitle")}
             </Button>
           )}
-          {value.blob && expanded && show && (
+          {value.blob && show && (
             <InteractiveModel blob={value.blob} format={value.format} />
           )}
           <ModelDetails details={value.details} />

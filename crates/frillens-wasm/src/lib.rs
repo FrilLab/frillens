@@ -4,7 +4,7 @@ use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
 pub fn abi_version() -> u32 {
-    1
+    2
 }
 
 use frillens_binary::IsoValidator;
@@ -67,6 +67,14 @@ impl ZipArchive {
             .as_mut()
             .ok_or_else(|| archive_error(ArchiveError::State))?
             .begin(name, size, deflate)
+            .map_err(archive_error)
+    }
+
+    pub fn begin_unknown(&mut self, name: &str) -> Result<Vec<u8>, JsValue> {
+        self.0
+            .as_mut()
+            .ok_or_else(|| archive_error(ArchiveError::State))?
+            .begin_unknown(name)
             .map_err(archive_error)
     }
 

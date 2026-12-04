@@ -558,6 +558,7 @@ export function collectDocumentAssets(
     }
   }
 
+  let generation: string | undefined;
   if (includeObservedHistory) {
     let remainingFontRules = 800;
     let fontReferences = 0;
@@ -604,12 +605,14 @@ export function collectDocumentAssets(
     }
     const scope = globalThis as typeof globalThis & {
       __frillensQuickObservationV1?: {
+        generation?: string;
         urls: Set<string>;
         sizes?: Map<string, number>;
         media?: Map<string, (typeof media)[number]>;
       };
     };
     const observation = scope.__frillensQuickObservationV1;
+    generation = observation?.generation;
     if (observation?.media instanceof Map) {
       media.unshift(...[...observation.media.values()].slice(0, 50));
     }
@@ -666,6 +669,8 @@ export function collectDocumentAssets(
     svgHints,
     origin: location.origin,
     timeOrigin: performance.timeOrigin,
+    generation,
+    href: location.href,
     coverage: {
       scannedElements,
       truncated,

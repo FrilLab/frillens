@@ -7,6 +7,7 @@ export interface GlbRangeSample {
   prefix: Uint8Array;
   headers: Uint8Array[];
   json: Uint8Array;
+  prefixOnly?: true;
 }
 
 // This function is injected into the observed document's isolated world.
@@ -159,4 +160,121 @@ export async function sampleGlbRanges(
       offset,
     );
   return { size, prefix, headers, json };
+}
+
+// Serialized into the same isolated document as the range reader. The
+// remainder is cancelled as soon as the bounded JSON chunk is available.
+export async function fetchObservedGlbPrefix(
+  url: string,
+  origin: string,
+  maxBytes: number,
+  maxJson: number,
+) {
+  const parsed = new URL(url);
+  if (
+    location.origin !== origin ||
+    parsed.origin !== origin ||
+    !["http:", "https:"].includes(parsed.protocol) ||
+    parsed.username ||
+    parsed.password
+  )
+    return null;
+  const response = await fetch(url, {
+    credentials: "omit",
+    mode: "same-origin",
+    redirect: "error",
+    referrerPolicy: "no-referrer",
+    cache: "no-store",
+    signal: AbortSignal.timeout(7500),
+  });
+  const type = response.headers
+    .get("content-type")
+    ?.split(";", 1)[0]
+    ?.trim()
+    .toLowerCase();
+  const encoding = response.headers.get("content-encoding")?.toLowerCase();
+  const declared = response.headers.get("content-length");
+  if (
+    response.status !== 200 ||
+    (type !== "model/gltf-binary" && type !== "application/octet-stream") ||
+    (encoding && encoding !== "identity") ||
+    (declared !== null && !/^\d+$/.test(declared)) ||
+    !response.body
+  ) {
+    await response.body?.cancel().catch(() => {});
+    return null;
+  }
+
+  const reader = response.body.getReader({ mode: "byob" });
+  async function read(count: number) {
+    const bytes = new Uint8Array(count);
+    let used = 0;
+    while (used < count) {
+      const part = await reader.read(
+        new Uint8Array(Math.min(count - used, 1024 * 1024)),
+      );
+      if (part.done || !part.value?.length) return null;
+      bytes.set(part.value, used);
+      used += part.value.length;
+    }
+    return bytes;
+  }
+  function encode(bytes: Uint8Array) {
+    let binary = "";
+    for (let start = 0; start < bytes.length; start += 8192)
+      binary += String.fromCharCode(...bytes.subarray(start, start + 8192));
+    return btoa(binary);
+  }
+  try {
+    const lead = await read(20);
+    if (!lead) return null;
+    const view = new DataView(lead.buffer);
+    const size = view.getUint32(8, true);
+    const length = view.getUint32(12, true);
+    if (
+      view.getUint32(0, true) !== 0x46546c67 ||
+      view.getUint32(4, true) !== 2 ||
+      view.getUint32(16, true) !== 0x4e4f534a ||
+      size > maxBytes ||
+      (declared !== null && Number(declared) !== size) ||
+      length === 0 ||
+      length % 4 ||
+      length > maxJson ||
+      length > size - 20
+    )
+      return null;
+    const json = await read(length);
+    if (!json) return null;
+    return {
+      size,
+      prefix: encode(lead.subarray(0, 12)),
+      header: encode(lead.subarray(12)),
+      json: encode(json),
+    };
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
+export function parseGlbPrefix(
+  reply: Awaited<ReturnType<typeof fetchObservedGlbPrefix>>,
+): GlbRangeSample {
+  if (
+    !reply ||
+    typeof reply.prefix !== "string" ||
+    reply.prefix.length !== 16 ||
+    typeof reply.header !== "string" ||
+    reply.header.length !== 12 ||
+    typeof reply.json !== "string" ||
+    reply.json.length > Math.ceil(MAX_GLB_JSON_BYTES / 3) * 4
+  )
+    throw new Error("GLB prefix unavailable");
+  return {
+    size: reply.size,
+    prefix: base64Bytes(reply.prefix),
+    headers: [base64Bytes(reply.header)],
+    json: base64Bytes(reply.json),
+    prefixOnly: true,
+  };
 }

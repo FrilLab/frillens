@@ -1,0 +1,166 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { detectionKey } from "../lib/assets/quick-detection";
+import { createQuickHandoffController } from "../lib/runtime/quick-handoff";
+import {
+  type QuickDocumentScope,
+  type QuickHandoff,
+  routeQuickOperation,
+} from "../lib/runtime/quick-operation";
+
+const MiB = 1024 * 1024;
+const supported = { fileDestination: true, canOpenSidePanel: true };
+
+it("routes based on capability and known work across the two surfaces", () => {
+  for (const bytes of [0, 25, 32, 128, 192, 256]) {
+    const operation = { needsFile: true, knownBytes: bytes * MiB };
+    expect(routeQuickOperation("popup", operation, supported)).toBe("direct");
+    expect(routeQuickOperation("sidepanel", operation, supported)).toBe(
+      "direct",
+    );
+  }
+  expect(
+    routeQuickOperation(
+      "popup",
+      { needsFile: false, knownBytes: 400 * MiB },
+      supported,
+    ),
+  ).toBe("recommended");
+  expect(
+    routeQuickOperation(
+      "sidepanel",
+      { needsFile: true, knownBytes: 400 * MiB },
+      supported,
+    ),
+  ).toBe("direct");
+  const unavailable = { ...supported, fileDestination: false };
+  expect(
+    routeQuickOperation(
+      "popup",
+      { needsFile: true, knownBytes: 0 },
+      unavailable,
+    ),
+  ).toBe("required");
+  expect(
+    routeQuickOperation(
+      "sidepanel",
+      { needsFile: true, knownBytes: 0 },
+      unavailable,
+    ),
+  ).toBe("unavailable");
+  expect(
+    routeQuickOperation(
+      "popup",
+      { needsFile: false, knownBytes: 0 },
+      unavailable,
+    ),
+  ).toBe("direct");
+});
+
+describe("one-shot handoff", () => {
+  const scope: QuickDocumentScope = {
+    tabId: 7,
+    windowId: 1,
+    documentId: "abc-def",
+    origin: "https://example.test",
+    href: "https://example.test/fixture",
+    generation: "a".repeat(32),
+  };
+  const offer: QuickHandoff = {
+    scope,
+    operation: "archive",
+    sources: ["b".repeat(64), "c".repeat(64)],
+    nonce: "39526546-84bc-4aa2-99fd-589450acb401",
+  };
+
+  const storage = new Map<string, unknown>();
+  const getTab = vi.fn();
+  const proof = vi.fn();
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    storage.clear();
+    storage.set(detectionKey(scope.tabId), scope.origin);
+    getTab.mockReset().mockResolvedValue({
+      active: true,
+      url: scope.href,
+      windowId: scope.windowId,
+    });
+    proof
+      .mockReset()
+      .mockResolvedValue([
+        { frameId: 0, documentId: scope.documentId, result: scope },
+      ]);
+    vi.stubGlobal("chrome", {
+      tabs: { get: getTab },
+      scripting: { executeScript: proof },
+      storage: {
+        session: {
+          get: async (key: string) => ({ [key]: storage.get(key) }),
+          set: async (values: Record<string, unknown>) => {
+            for (const [key, value] of Object.entries(values))
+              storage.set(key, value);
+          },
+          remove: async (key: string) => {
+            storage.delete(key);
+          },
+        },
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("survives worker replacement and serializes competing consumers", async () => {
+    expect(await createQuickHandoffController().offer(offer)).toBe(true);
+    const worker = createQuickHandoffController();
+    expect(
+      await Promise.all([worker.consume(scope), worker.consume(scope)]),
+    ).toEqual([offer, null]);
+    expect(proof).toHaveBeenCalledWith(
+      expect.objectContaining({
+        target: { tabId: scope.tabId, documentIds: [scope.documentId] },
+      }),
+    );
+  });
+
+  it("rejects changed document, route, origin, window, grant, and observation generation", async () => {
+    const worker = createQuickHandoffController();
+    await worker.offer(offer);
+    for (const changed of [
+      { tabId: 8 },
+      { windowId: 2 },
+      { href: "https://example.test/new" },
+      { href: "https://different.test/", origin: "https://different.test" },
+      { documentId: "dead-beef" },
+      { generation: "c".repeat(32) },
+    ]) {
+      expect(await worker.consume({ ...scope, ...changed })).toBeNull();
+    }
+    proof.mockRejectedValueOnce(new Error("No site access"));
+    await expect(worker.consume(scope)).rejects.toThrow("No site access");
+    storage.delete(detectionKey(scope.tabId));
+    expect(await worker.consume(scope)).toBeNull();
+  });
+
+  it("expires, cancels, and rejects malformed or duplicate selections", async () => {
+    const worker = createQuickHandoffController();
+    expect(
+      await worker.offer({
+        ...offer,
+        sources: [offer.sources[0], offer.sources[0]],
+      }),
+    ).toBe(false);
+    await worker.offer(offer);
+    vi.advanceTimersByTime(60_001);
+    expect(await worker.consume(scope)).toBeNull();
+    await worker.offer(offer);
+    await worker.cancel(scope.tabId, offer.nonce);
+    expect(await worker.consume(scope)).toBeNull();
+    await worker.offer(offer);
+    await worker.clear(scope.tabId);
+    expect(await worker.consume(scope)).toBeNull();
+  });
+});

@@ -2,7 +2,8 @@ export type ModelValidationCoverage =
   | "structural"
   | "incomplete_dependencies"
   | "unsupported_extension"
-  | "metadata_only";
+  | "metadata_only"
+  | "prefix_only";
 
 export type DependencyStatus =
   | "validated"

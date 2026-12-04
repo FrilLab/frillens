@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { observedMediaChunk } from "../lib/assets/observed-stream";
+import { observedResourceChunk } from "../lib/assets/observed-stream";
 
 const origin = "https://example.test";
 const url = `${origin}/observed-audio`;
@@ -25,7 +25,7 @@ it.each([
     vi.stubGlobal("fetch", fetch);
     try {
       await expect(
-        observedMediaChunk("fixture", "open", url, origin, expected, 1024),
+        observedResourceChunk("fixture", "open", url, origin, expected, 1024),
       ).resolves.toMatchObject({ mime, size: 1 });
       expect(fetch).toHaveBeenCalledWith(
         url,
@@ -36,7 +36,14 @@ it.each([
         }),
       );
     } finally {
-      await observedMediaChunk("fixture", "close", url, origin, expected, 1024);
+      await observedResourceChunk(
+        "fixture",
+        "close",
+        url,
+        origin,
+        expected,
+        1024,
+      );
     }
   },
 );
