@@ -1426,7 +1426,10 @@ export function QuickAssetExplorer({
                   aria-pressed={activeFilter === item.key}
                   disabled={!availableFilters.has(item.key)}
                   onClick={() => {
-                    if (activeFilter === item.key || !availableFilters.has(item.key))
+                    if (
+                      activeFilter === item.key ||
+                      !availableFilters.has(item.key)
+                    )
                       return;
                     resetPreview();
                     setBatchIds([]);
