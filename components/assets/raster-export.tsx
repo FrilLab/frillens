@@ -19,6 +19,7 @@ export function RasterExport({
   name,
   busy,
   setBusy,
+  beforeEncode,
   confirmCurrent,
 }: {
   source: Blob;
@@ -26,6 +27,7 @@ export function RasterExport({
   name: string;
   busy: boolean;
   setBusy(busy: boolean): void;
+  beforeEncode?: (() => Promise<void>) | undefined;
   confirmCurrent(signal: AbortSignal): Promise<void>;
 }) {
   const region = useId();
@@ -37,7 +39,15 @@ export function RasterExport({
   const [quality, setQuality] = useState(90);
   const [status, setStatus] = useState("");
   const operation = useRef<AbortController | null>(null);
-  useLayoutEffect(() => () => operation.current?.abort(), []);
+  useLayoutEffect(
+    () => () => {
+      if (!operation.current) return;
+      operation.current.abort();
+      operation.current = null;
+      setBusy(false);
+    },
+    [setBusy],
+  );
 
   const output = { width: Number(width), height: Number(height) };
   const valid = rasterExportSize(original, output);
@@ -50,6 +60,8 @@ export function RasterExport({
     setBusy(true);
     setStatus("rasterExportProcessing");
     try {
+      await beforeEncode?.();
+      controller.signal.throwIfAborted();
       const blob = await encodeRasterExport(
         source,
         original,
@@ -75,8 +87,10 @@ export function RasterExport({
     } catch {
       if (!controller.signal.aborted) setStatus("rasterExportFailed");
     } finally {
-      setBusy(false);
-      operation.current = null;
+      if (operation.current === controller) {
+        operation.current = null;
+        setBusy(false);
+      }
     }
   }
 

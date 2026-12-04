@@ -56,7 +56,13 @@ export default function TextureViewer({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const downloadOperation = useRef<AbortController | null>(null);
-  useEffect(() => () => downloadOperation.current?.abort(), []);
+  useEffect(() => {
+    void blob;
+    return () => {
+      downloadOperation.current?.abort();
+      downloadOperation.current = null;
+    };
+  }, [blob]);
 
   async function downloadSnapshot() {
     const element = canvas.current;
@@ -100,8 +106,10 @@ export default function TextureViewer({
     } catch {
       if (!controller.signal.aborted) setSaveError(true);
     } finally {
-      downloadOperation.current = null;
-      if (!controller.signal.aborted) setSaving(false);
+      if (downloadOperation.current === controller) {
+        downloadOperation.current = null;
+        if (!controller.signal.aborted) setSaving(false);
+      }
     }
   }
 
@@ -110,16 +118,24 @@ export default function TextureViewer({
     setFrame(0);
     if (!isAnimationCandidate(blob.type)) return;
     const controller = new AbortController();
+    let opened: AnimationFrames | null = null;
     void openAnimationFrames(blob, controller.signal)
       .then((result) => {
         if (controller.signal.aborted) result.frames?.close();
-        else setAnimation({ blob, ...result });
+        else {
+          opened = result.frames;
+          setAnimation({ blob, ...result });
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted)
           setAnimation({ blob, frames: null, fallback: true });
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      opened?.close();
+      opened = null;
+    };
   }, [blob]);
 
   useEffect(() => {

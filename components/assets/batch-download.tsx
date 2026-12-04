@@ -154,8 +154,11 @@ export function BatchDownload({
     if (checkbox.current) checkbox.current.indeterminate = partial;
   }, [partial]);
 
+  const lastSafeMode = useRef(safeMode);
   useLayoutEffect(() => {
-    if (internalSelection.current === selectionKey) {
+    const safeModeChanged = lastSafeMode.current !== safeMode;
+    lastSafeMode.current = safeMode;
+    if (!safeModeChanged && internalSelection.current === selectionKey) {
       internalSelection.current = null;
       return;
     }
@@ -170,7 +173,7 @@ export function BatchDownload({
     setBusy(false);
     setStatus("");
     setFailures([]);
-  }, [selectionKey]);
+  }, [selectionKey, safeMode]);
 
   useEffect(() => {
     const urls = urlsRef.current;
