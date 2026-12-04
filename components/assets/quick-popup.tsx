@@ -16,6 +16,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { devtoolsHelp, recordedResourceProvider } from "#profile-view";
 import { isAdvancedAsset } from "../../lib/assets/advanced-format";
 import {
@@ -133,6 +134,11 @@ const filters: { key: AssetFilter; label: string }[] = [
 
 const msg = (key: string, sub?: string) => chrome.i18n.getMessage(key, sub);
 const PREVIEW_BACKGROUND_KEY = "quick-preview-background";
+const NO_HANDED_OFF_FONTS: ReadonlySet<number> = new Set();
+
+function fontCount(count: number) {
+  return count === 1 ? msg("fontSingleFile") : msg("fontFileCount", String(count));
+}
 
 function previewPreference(value: unknown) {
   return PREVIEW_BACKGROUNDS.find((item) => item.value === value)?.value;
@@ -190,6 +196,10 @@ export function QuickAssetExplorer({
   );
   const selected = hiddenDetail ? undefined : selectedAsset;
   const [batchIds, setBatchIds] = useState<number[]>([]);
+  const [familyBatchIds, setFamilyBatchIds] = useState<number[]>([]);
+  const [batchActive, setBatchActive] = useState(false);
+  const [familyBatchActive, setFamilyBatchActive] = useState(false);
+  const familyDownload = useRef<(() => void) | null>(null);
   const allowedBatchIds = pruneAssetSelection(state.assets, batchIds, safeMode);
   useEffect(() => {
     if (allowedBatchIds !== batchIds) setBatchIds(allowedBatchIds);
@@ -276,6 +286,7 @@ export function QuickAssetExplorer({
     urlsRef.current.revoke(previewUrl.current);
     previewUrl.current = null;
     setSelectedId(null);
+    setFamilyBatchIds([]);
     setPreview(null);
     setBinaryDetails(null);
     setAdvancedPreview(null);
@@ -325,6 +336,7 @@ export function QuickAssetExplorer({
         previewUrl.current = null;
         setSelectedId(null);
         setBatchIds([]);
+        setFamilyBatchIds([]);
         setHandedOff(new Set());
         setPreview(null);
         setBinaryDetails(null);
@@ -1223,6 +1235,13 @@ export function QuickAssetExplorer({
           state.assets.filter((asset) => assetAllowedInMode(asset, safeMode)),
         ).find((card) => card.members.some((asset) => asset.id === selected.id))
       : undefined;
+  const familySelectable =
+    selectedFamily?.members.filter((asset) => canReadAsset(asset)) ?? [];
+  const familySelected = familySelectable.filter((asset) =>
+    familyBatchIds.includes(asset.id),
+  );
+  const familySelectableIds = new Set(familySelectable.map((asset) => asset.id));
+
   const selectable = visible.filter(
     (asset) =>
       canReadAsset(asset) || session.current?.canDownloadOriginal(asset),
@@ -1454,6 +1473,7 @@ export function QuickAssetExplorer({
             {state.assets.length > 0 && (
               <BatchDownload
                 onRoute={routeOperation}
+                onActivityChange={setBatchActive}
                 filePreferred={restoredOperation === "archive"}
                 canStreamArchive={(asset) =>
                   session.current?.canStreamArchive(asset) ?? false
@@ -1513,9 +1533,10 @@ export function QuickAssetExplorer({
                       members.map((member) => member.format.toUpperCase()),
                     ),
                   ].join(" / ");
-                  const metadata = grouped
-                    ? `${formats} · ${msg("fontFileCount", String(members.length))} · ${selectedAssetBytes(members)}`
-                    : assetMetadata(asset);
+                  const metadata =
+                    asset.category === "font"
+                      ? `${formats} · ${fontCount(members.length)} · ${selectedAssetBytes(members)}`
+                      : assetMetadata(asset);
                   const memberIds = members
                     .filter((member) => selectableIds.has(member.id))
                     .map((member) => member.id);
@@ -1554,7 +1575,10 @@ export function QuickAssetExplorer({
                         aria-pressed={members.some(
                           (member) => member.id === selected?.id,
                         )}
-                        onClick={() => void selectAsset(asset)}
+                        onClick={() => {
+                          setFamilyBatchIds([]);
+                          void selectAsset(asset);
+                        }}
                         className="flex w-full min-w-0 shrink-0 flex-col gap-1 rounded-sm text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {isMediaCategory(asset.category) ? (
@@ -1606,6 +1630,38 @@ export function QuickAssetExplorer({
                           {metadata}
                         </span>
                       </button>
+                      {grouped && (
+                        <div className="absolute top-2 right-2 z-10 flex items-center gap-0.5 rounded-sm border border-border bg-background/95 p-0.5 shadow-sm">
+                          <span
+                            className="px-1 font-semibold text-xs tabular-nums"
+                            title={fontCount(members.length)}
+                            aria-label={fontCount(members.length)}
+                          >
+                            {members.length}
+                          </span>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="size-6"
+                            disabled={batchActive || memberIds.length === 0}
+                            aria-label={msg("downloadZip")}
+                            tooltip={msg("downloadZip")}
+                            onClick={() => {
+                              if (batchActive || quickActionLock.current) return;
+                              // Mount the existing archive controller during the
+                              // explicit gesture so a file picker can still open.
+                              flushSync(() => {
+                                setFamilyBatchIds(memberIds);
+                                void selectAsset(asset);
+                              });
+                              familyDownload.current?.();
+                            }}
+                          >
+                            <Download size={13} aria-hidden="true" />
+                          </Button>
+                        </div>
+                      )}
                       {!grouped && (
                         <AssetCardActions
                           asset={asset}
@@ -1644,39 +1700,82 @@ export function QuickAssetExplorer({
                 metadata={
                   sprite
                     ? `SVG · ${sprite.count} ${msg("spriteSymbols")} · ${displayAssetSize(selected) === null ? "—" : formatAssetBytes(displayAssetSize(selected) ?? 0)}`
-                    : assetMetadata(selected, dimensions)
+                    : selected.category === "font"
+                      ? `${selected.format.toUpperCase()} · ${fontCount(1)} · ${selectedAssetBytes([selected])}`
+                      : assetMetadata(selected, dimensions)
                 }
                 onClose={resetPreview}
               />
 
               <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-0.5">
                 {selectedFamily && selectedFamily.members.length > 1 && (
-                  <div className="space-y-1">
+                  <div className="space-y-1.5">
                     <p className="text-xs font-medium">
                       {selectedFamily.family} ·{" "}
-                      {msg(
-                        "fontFileCount",
-                        String(selectedFamily.members.length),
-                      )}
+                      {fontCount(selectedFamily.members.length)}
                     </p>
-                    <div className="flex flex-wrap gap-1">
+                    <BatchDownload
+                      compact
+                      requestRef={familyDownload}
+                      onActivityChange={setFamilyBatchActive}
+                      onRoute={routeOperation}
+                      selected={familySelected}
+                      visible={familySelectable}
+                      safeMode={safeMode}
+                      onSafeModeChange={setSafeMode}
+                      handedOff={NO_HANDED_OFF_FONTS}
+                      onHandedOff={(ids) =>
+                        setHandedOff((previous) => new Set([...previous, ...ids]))
+                      }
+                      onSelect={setFamilyBatchIds}
+                      read={readAsset}
+                      inspectSvg={inspectSvg}
+                      previewBackground={previewBackground}
+                      onPreviewBackgroundChange={setPreviewBackground}
+                    />
+                    <div className="space-y-1">
                       {selectedFamily.members.map((member) => (
-                        <Button
+                        <div
                           key={member.id}
-                          type="button"
-                          size="sm"
-                          variant="filter"
-                          className="h-auto min-h-6 max-w-full whitespace-normal break-all px-2 text-xs"
-                          title={member.name}
-                          aria-pressed={selected.id === member.id}
-                          onClick={() => {
-                            if (selected.id !== member.id)
-                              void selectAsset(member);
-                          }}
+                          className="flex min-w-0 items-center gap-1.5"
                         >
-                          {member.fontFace?.style} {member.fontFace?.weight} ·{" "}
-                          {member.name}
-                        </Button>
+                          <input
+                            type="checkbox"
+                            className="shrink-0 accent-[#1186ce]"
+                            aria-label={`${msg("selectAsset")} ${member.name}`}
+                            checked={familySelected.some(
+                              (item) => item.id === member.id,
+                            )}
+                            disabled={
+                              familyBatchActive ||
+                              !familySelectableIds.has(member.id)
+                            }
+                            onChange={(event) => {
+                              const checked = event.target.checked;
+                              setFamilyBatchIds((ids) =>
+                                checked
+                                  ? [...new Set([...ids, member.id])]
+                                  : ids.filter((id) => id !== member.id),
+                              );
+                            }}
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="filter"
+                            className="h-auto min-h-6 min-w-0 flex-1 justify-start whitespace-normal break-all px-2 text-xs"
+                            title={member.name}
+                            aria-pressed={selected.id === member.id}
+                            disabled={familyBatchActive}
+                            onClick={() => {
+                              if (selected.id !== member.id)
+                                void selectAsset(member);
+                            }}
+                          >
+                            {member.fontFace?.style} {member.fontFace?.weight} ·{" "}
+                            {member.name}
+                          </Button>
+                        </div>
                       ))}
                     </div>
                   </div>
@@ -1982,6 +2081,7 @@ export function QuickAssetExplorer({
                         largeMediaRoute(selected) !== "body" ||
                         Boolean(extendedFormat(selected.format)) ||
                         downloadBusy ||
+                        familyBatchActive ||
                         exportRestricted
                       }
                       onClick={() => void downloadSelected()}
