@@ -94,6 +94,8 @@ import {
 } from "../../lib/assets/thumbnail-queue";
 import {
   canExportRaster,
+  createRasterExportSlot,
+  type RasterExportPhase,
   type RasterSize,
 } from "../../lib/rendering/raster-export";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
@@ -318,7 +320,12 @@ export function QuickAssetExplorer({
   const [downloadName, setDownloadName] = useState("");
   const [dimensions, setDimensions] = useState("");
   const [rasterSize, setRasterSize] = useState<RasterSize | null>(null);
-  const [rasterExportBusy, setRasterExportBusy] = useState(false);
+  const [rasterExportPhase, setRasterExportPhase] =
+    useState<RasterExportPhase>("idle");
+  const [rasterExportSlot] = useState(() =>
+    createRasterExportSlot(setRasterExportPhase),
+  );
+  const rasterExportBusy = rasterExportPhase !== "idle";
   const [largeProgress, setLargeProgress] = useState<number | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
@@ -387,7 +394,7 @@ export function QuickAssetExplorer({
     setNativeFailed(false);
     setDownloadStatus("");
     setDownloadBusy(false);
-    setRasterExportBusy(false);
+    rasterExportSlot.cancelActive();
     setPermissionBusy(false);
     setPermissionDenied(false);
     setExportRestricted(false);
@@ -433,7 +440,7 @@ export function QuickAssetExplorer({
         detailInspection.current?.abort();
         revision.current += 1;
         setDownloadBusy(false);
-        setRasterExportBusy(false);
+        rasterExportSlot.cancelActive();
         setPermissionBusy(false);
         stopDownloadWatch.current?.();
         urls.clear();
@@ -579,6 +586,7 @@ export function QuickAssetExplorer({
     chrome.storage.onChanged.addListener(detectionChanged);
     function pageHidden() {
       detailExport.current?.abort();
+      rasterExportSlot.cancelActive();
       quickActionLock.current?.abort();
       detailInspection.current?.abort();
       instance.dispose();
@@ -604,10 +612,11 @@ export function QuickAssetExplorer({
       session.current = null;
       thumbnails.clear();
       sequenceQueue.clear();
+      rasterExportSlot.cancelActive();
       timers.dispose();
       urls.dispose();
     };
-  }, [sequenceQueue, thumbnails]);
+  }, [rasterExportSlot, sequenceQueue, thumbnails]);
 
   useEffect(() => {
     setSharedDownloadStatus("");
@@ -2372,7 +2381,8 @@ export function QuickAssetExplorer({
                             batchActive ||
                             familyBatchActive
                           }
-                          setBusy={setRasterExportBusy}
+                          slot={rasterExportSlot}
+                          phase={rasterExportPhase}
                           beforeEncode={thumbnails.whenIdle}
                           confirmCurrent={(signal) =>
                             exportSession.assertCurrentDocument(
@@ -2452,6 +2462,11 @@ export function QuickAssetExplorer({
                     )}
                   </div>
                 </div>
+                {rasterExportPhase === "settling" && (
+                  <p role="status" className="text-xs text-muted">
+                    {msg("rasterExportCancelling")}
+                  </p>
+                )}
                 {(downloadStatus || sharedDownloadStatus) && (
                   <p role="status" className="text-xs text-muted">
                     {msg(downloadStatus || sharedDownloadStatus)}

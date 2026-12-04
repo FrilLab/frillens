@@ -1031,6 +1031,7 @@
     "message": "元のサイズ以下の整数ピクセル数を指定してください。"
   },
   "rasterExportProcessing": { "message": "書き出しを準備中…" },
+  "rasterExportCancelling": { "message": "キャンセルした書き出しを終了中…" },
   "rasterExportComplete": { "message": "書き出しが完了しました。" },
   "rasterExportFailed": { "message": "この設定では書き出せません。" },
   "textureViewerTitle": { "message": "検査" },

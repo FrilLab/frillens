@@ -1033,6 +1033,7 @@
     "message": "Use whole pixel dimensions within the original size."
   },
   "rasterExportProcessing": { "message": "Preparing export…" },
+  "rasterExportCancelling": { "message": "Finishing cancelled export…" },
   "rasterExportComplete": { "message": "Export complete." },
   "rasterExportFailed": { "message": "Could not export with these settings." },
   "textureViewerTitle": { "message": "Inspect" },
