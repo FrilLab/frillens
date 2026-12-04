@@ -36,6 +36,7 @@ export async function drawSequenceFrame(
   width: number,
   height: number,
 ) {
+  signal.throwIfAborted();
   const scale = Math.min(1, 768 / width, 576 / height);
   const w = Math.max(1, Math.round(width * scale));
   const h = Math.max(1, Math.round(height * scale));
@@ -44,9 +45,10 @@ export async function drawSequenceFrame(
     resizeHeight: h,
     resizeQuality: "high",
   });
-  const canvas = new OffscreenCanvas(w, h);
+  let canvas: OffscreenCanvas | undefined;
   try {
     signal.throwIfAborted();
+    canvas = new OffscreenCanvas(w, h);
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("unavailable");
     ctx.drawImage(image, 0, 0, w, h);
@@ -69,7 +71,7 @@ export async function drawSequenceFrame(
     return output;
   } finally {
     image.close();
-    canvas.width = canvas.height = 0;
+    if (canvas) canvas.width = canvas.height = 0;
   }
 }
 
@@ -84,10 +86,14 @@ function useFramePreview(
   const cache = useRef(new Map<number, { url: string; release: () => void }>());
   const [, setRevision] = useState(0);
   const [missing, setMissing] = useState<number | null>(null);
+  const displayed = useRef(index);
+  displayed.current = index;
   useEffect(() => {
     const entries = cache.current;
     return () => {
-      for (const { release } of entries.values()) release();
+      const owned = [...entries.values()];
+      entries.clear();
+      for (const { release } of owned) release();
     };
   }, []);
   useEffect(() => {
@@ -104,8 +110,10 @@ function useFramePreview(
       try {
         const { blob, release } = await load(index, signal, () => {
           if (url) URL.revokeObjectURL(url);
-          if (entries.get(index)?.url === url) entries.delete(index);
-          setRevision((revision) => revision + 1);
+          if (url && entries.get(index)?.url === url) {
+            entries.delete(index);
+            if (displayed.current === index) setMissing(index);
+          }
         });
         if (signal.aborted) {
           release();
