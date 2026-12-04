@@ -469,8 +469,8 @@ export function BatchDownload({
           <Button
             type="button"
             size="sm"
-            variant="outline"
-            className="h-6 aria-pressed:border-[#1186ce] aria-pressed:text-[#1186ce]"
+            variant="filter"
+            className="h-6 aria-pressed:font-medium"
             aria-pressed={safeMode}
             tooltip={msg("safeModeHelp")}
             disabled={busy || Boolean(review)}
