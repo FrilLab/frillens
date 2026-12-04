@@ -1,6 +1,7 @@
-import { Download, LoaderCircle } from "lucide-react";
+import { Download, LoaderCircle, Pause, Play } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { waitForDownloadCompletion } from "../../lib/assets/native-download";
+import { type GifFrames, openGifFrames } from "../../lib/rendering/gif-frames";
 import {
   projectTexture,
   type TextureChannel,
@@ -23,13 +24,25 @@ export default function TextureViewer({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [level, setLevel] = useState(0);
+  const [frame, setFrame] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [gif, setGif] = useState<{
+    blob: Blob;
+    frames: GifFrames | null;
+  } | null>(null);
+  const gifReady = blob.type !== "image/gif" || gif?.blob === blob;
+  const gifFrames = gif?.blob === blob ? gif.frames : null;
+  const frameCount = gifFrames?.count ?? 1;
   const [decoded, setDecoded] = useState<{
     blob: Blob;
     level: number;
+    frame: number;
+    duration: number;
     texture: Awaited<ReturnType<typeof texturePixels>>;
   } | null>(null);
   const texture =
     decoded?.blob === blob && decoded.level === level ? decoded.texture : null;
+  const frameReady = decoded?.blob === blob && decoded.frame === frame;
   const [channel, setChannel] = useState<TextureChannel>("rgb");
   const [exposure, setExposure] = useState(0);
   const [zoom, setZoom] = useState(0);
@@ -41,9 +54,11 @@ export default function TextureViewer({
 
   async function downloadSnapshot() {
     const element = canvas.current;
-    if (!texture || !element || downloadOperation.current) return;
+    if (!texture || !element || !frameReady || downloadOperation.current)
+      return;
     if (element.width !== texture.width || element.height !== texture.height)
       return;
+    setPlaying(false);
     const controller = new AbortController();
     downloadOperation.current = controller;
     setSaving(true);
@@ -64,7 +79,12 @@ export default function TextureViewer({
       try {
         const id = await chrome.downloads.download({
           url,
-          filename: textureSnapshotFilename(name, channel, level),
+          filename: textureSnapshotFilename(
+            name,
+            channel,
+            level,
+            frameCount > 1 ? frame : undefined,
+          ),
           conflictAction: "uniquify",
         });
         await waitForDownloadCompletion(id, controller.signal);
@@ -80,15 +100,42 @@ export default function TextureViewer({
   }
 
   useEffect(() => {
+    setPlaying(false);
+    setFrame(0);
+    if (blob.type !== "image/gif") return;
+    const controller = new AbortController();
+    void openGifFrames(blob, controller.signal)
+      .then((frames) => {
+        if (controller.signal.aborted) frames?.close();
+        else setGif({ blob, frames });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setGif({ blob, frames: null });
+      });
+    return () => controller.abort();
+  }, [blob]);
+
+  useEffect(() => {
+    if (!gifReady) return;
     const controller = new AbortController();
     setError("");
-    void texturePixels(blob, level, controller.signal)
+    const request = gifFrames
+      ? gifFrames.read(frame, controller.signal)
+      : texturePixels(blob, level, controller.signal);
+    void request
       .then((result) => {
         if (!controller.signal.aborted)
-          setDecoded({ blob, level, texture: result });
+          setDecoded({
+            blob,
+            level,
+            frame,
+            duration: "duration" in result ? result.duration : 100,
+            texture: result,
+          });
       })
       .catch(() => {
         if (controller.signal.aborted) return;
+        setPlaying(false);
         setDecoded(null);
         setError(
           blob.type === "image/ktx2"
@@ -97,7 +144,16 @@ export default function TextureViewer({
         );
       });
     return () => controller.abort();
-  }, [blob, level]);
+  }, [blob, level, frame, gifReady, gifFrames]);
+
+  useEffect(() => {
+    if (!playing || !frameReady || !decoded || frameCount < 2) return;
+    const timer = setTimeout(
+      () => setFrame((index) => (index + 1) % frameCount),
+      decoded.duration,
+    );
+    return () => clearTimeout(timer);
+  }, [playing, frameReady, decoded, frameCount]);
 
   useLayoutEffect(() => {
     const element = canvas.current;
@@ -123,7 +179,7 @@ export default function TextureViewer({
 
   return (
     <section
-      aria-label={msg("textureViewerTitle")}
+      aria-label={msg("textureInspectorRegion")}
       className="space-y-2 rounded border border-border p-2"
     >
       {onClose && (
@@ -161,6 +217,46 @@ export default function TextureViewer({
               }
             />
           </div>
+          {frameCount > 1 && (
+            <div className="flex items-center gap-2 text-xs">
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="size-6 shrink-0"
+                aria-label={msg(playing ? "gifPause" : "gifPlay")}
+                onClick={() => setPlaying((value) => !value)}
+              >
+                {playing ? (
+                  <Pause size={14} aria-hidden="true" />
+                ) : (
+                  <Play size={14} aria-hidden="true" />
+                )}
+              </Button>
+              <input
+                type="range"
+                min={0}
+                max={frameCount - 1}
+                step={1}
+                value={frame}
+                aria-label={msg("gifFrame")}
+                aria-valuetext={`${frame + 1}/${frameCount}`}
+                className="min-w-0 flex-1 accent-[#1186ce]"
+                onChange={(event) => {
+                  setPlaying(false);
+                  setFrame(Number(event.currentTarget.value));
+                }}
+              />
+              <span className="shrink-0 tabular-nums">
+                {frame + 1}/{frameCount}
+              </span>
+            </div>
+          )}
+          {blob.type === "image/gif" && gifReady && !gifFrames && (
+            <p role="status" className="text-xs text-muted">
+              {msg("gifFrameUnavailable")}
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span>
               {texture.width} × {texture.height}
@@ -232,7 +328,7 @@ export default function TextureViewer({
               size="sm"
               variant="outline"
               className="ml-auto h-6 px-1.5 text-[11px]"
-              disabled={saving}
+              disabled={saving || !frameReady}
               aria-label={msg("textureDownloadSnapshot")}
               tooltip={msg("textureDownloadSnapshot")}
               onClick={() => void downloadSnapshot()}
