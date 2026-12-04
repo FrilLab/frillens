@@ -1018,6 +1018,21 @@
   "modelViewerContextLost": {
     "message": "WebGL 컨텍스트 연결이 끊어졌습니다. 3D 보기를 다시 열어 주세요."
   },
+  "rasterExportTitle": { "message": "내보내기" },
+  "rasterExportFormat": { "message": "형식" },
+  "rasterExportWidth": { "message": "너비" },
+  "rasterExportHeight": { "message": "높이" },
+  "rasterExportAspect": { "message": "가로세로 비율 고정" },
+  "rasterExportQuality": { "message": "품질" },
+  "rasterExportJpegBackground": {
+    "message": "JPEG의 투명 영역은 흰색으로 채워집니다."
+  },
+  "rasterExportSizeError": {
+    "message": "원본 크기 내에서 정수 픽셀 크기를 입력하세요."
+  },
+  "rasterExportProcessing": { "message": "내보내기 준비 중…" },
+  "rasterExportComplete": { "message": "내보내기가 완료되었습니다." },
+  "rasterExportFailed": { "message": "이 설정으로 내보낼 수 없습니다." },
   "textureViewerTitle": { "message": "검사" },
   "textureInspectorRegion": { "message": "텍스처 검사" },
   "animationPlay": { "message": "재생" },
