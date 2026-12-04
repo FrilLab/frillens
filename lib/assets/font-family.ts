@@ -8,7 +8,22 @@ export interface FontFamilyCard {
   family?: string;
 }
 
-function familyKey(asset: Asset): string | null {
+// Legacy OpenType family names can contain a weight-specific suffix.
+// Normalize only when both the validated weight and original filename
+// corroborate it. Never infer a family from a filename alone.
+const weightSuffixes: Record<number, RegExp> = {
+  100: /[ -]+(?:thin|hairline)$/i,
+  200: /[ -]+(?:extra[ -]?light|ultra[ -]?light)$/i,
+  300: /[ -]+light$/i,
+  400: /[ -]+(?:regular|normal)$/i,
+  500: /[ -]+medium$/i,
+  600: /[ -]+(?:semi[ -]?bold|demi[ -]?bold)$/i,
+  700: /[ -]+bold$/i,
+  800: /[ -]+(?:extra[ -]?bold|ultra[ -]?bold)$/i,
+  900: /[ -]+(?:black|heavy)$/i,
+};
+
+function normalizedFamily(asset: Asset): string | null {
   const face = asset.fontFace;
   if (
     asset.category !== "font" ||
@@ -18,7 +33,20 @@ function familyKey(asset: Asset): string | null {
     assetTrust(asset) !== "verified"
   )
     return null;
-  return JSON.stringify([face.origin, face.family.trim().normalize("NFC")]);
+  const family = face.family.trim().normalize("NFC");
+  const suffix = weightSuffixes[face.weight];
+  if (!suffix) return family;
+  const base = family.replace(suffix, "").trim();
+  if (!base || base === family) return family;
+
+  const slug = (value: string) =>
+    value.toLowerCase().replace(/[^a-z0-9]+/g, "");
+  const filename = asset.name.replace(/\.(?:woff2?|ttf|otf)$/i, "");
+  const ending = face.weight === 400 ? "400|regular|normal" : face.weight;
+  const stem = filename.replace(new RegExp(`[-_](?:${ending})$`, "i"), "");
+  const expected = slug(base);
+  const actual = slug(stem.replace(/[-_]v\d+(?:[-_][a-z]+)*$/i, ""));
+  return expected && stem !== filename && actual === expected ? base : family;
 }
 
 function representative(members: Asset[], fallback: Asset): Asset {
@@ -44,13 +72,14 @@ export function fontFamilyCards(assets: readonly Asset[]): FontFamilyCard[] {
   const cards: FontFamilyCard[] = [];
   const groups = new Map<string, FontFamilyCard>();
   for (const asset of assets) {
-    const family = familyKey(asset);
+    const family = normalizedFamily(asset);
     const face = asset.fontFace;
     if (!family || !face) {
       cards.push({ key: `asset:${asset.id}`, asset, members: [asset] });
       continue;
     }
-    const existing = groups.get(family);
+    const key = JSON.stringify([face.origin, family]);
+    const existing = groups.get(key);
     if (existing) {
       existing.members.push(asset);
       continue;
@@ -59,9 +88,9 @@ export function fontFamilyCards(assets: readonly Asset[]): FontFamilyCard[] {
       key: `asset:${asset.id}`,
       asset,
       members: [asset],
-      family: face.family.trim(),
+      family,
     };
-    groups.set(family, card);
+    groups.set(key, card);
     cards.push(card);
   }
   for (const card of groups.values()) {
