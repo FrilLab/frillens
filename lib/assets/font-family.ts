@@ -21,7 +21,7 @@ function familyKey(asset: Asset): string | null {
   return JSON.stringify([face.origin, face.family.trim().normalize("NFC")]);
 }
 
-function representative(members: Asset[]): Asset {
+function representative(members: Asset[], fallback: Asset): Asset {
   return [...members].sort((a, b) => {
     const score = (asset: Asset) => {
       const face = asset.fontFace;
@@ -34,7 +34,7 @@ function representative(members: Asset[]): Asset {
       );
     };
     return score(a) - score(b) || a.id - b.id;
-  })[0] ?? members[0]!;
+  })[0] ?? fallback;
 }
 
 /** Only verified, same-source-origin family metadata establishes a group. */
@@ -53,7 +53,7 @@ export function fontFamilyCards(assets: readonly Asset[]): FontFamilyCard[] {
       continue;
     }
     const card: FontFamilyCard = {
-      key: `font:${family}`,
+      key: `asset:${asset.id}`,
       asset,
       members: [asset],
       family: asset.fontFace?.family.trim(),
@@ -62,7 +62,10 @@ export function fontFamilyCards(assets: readonly Asset[]): FontFamilyCard[] {
     cards.push(card);
   }
   for (const card of groups.values()) {
-    if (card.members.length > 1) card.asset = representative(card.members);
+    if (card.members.length > 1) {
+      card.asset = representative(card.members, card.asset);
+      card.key = `asset:${card.asset.id}`;
+    }
   }
   return cards;
 }
