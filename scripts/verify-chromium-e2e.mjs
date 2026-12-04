@@ -1153,6 +1153,7 @@ async function verifyQuickViews(primaryOrigin, manifest) {
     if (!full) {
       // Navigate with detection still enabled, then verify the new document with
       // the production bundles in both detached surface layouts.
+      const requestBaseline = await website.evaluate(() => fetch("/advanced-requests.json").then((r) => r.json()));
       await website.goto(`${primaryOrigin}/advanced.html`);
       await website.locator('body[data-advanced-ready="true"]').waitFor();
       advancedMilestone = {};
@@ -1278,7 +1279,9 @@ async function verifyQuickViews(primaryOrigin, manifest) {
       await lastFrame.locator('img[src^="blob:"]').waitFor();
       await popup.getByRole("button", { name: "Sequences", exact: true }).evaluate((node) => node.click());
       await popup.getByText(/PNG · 72 × 72 · 18 frames/).waitFor();
-      const requests = await website.evaluate(() => fetch("/advanced-requests.json").then((r) => r.json()));
+      const requestTotals = await website.evaluate(() => fetch("/advanced-requests.json").then((r) => r.json()));
+      const requests = Object.fromEntries(Object.entries(requestTotals)
+        .map(([name, count]) => [name, count - (requestBaseline[name] ?? 0)]));
       assert.equal(requests["/large-quick.glb"], 1, "oversized model is only fetched by the fixture page");
       assert.equal(requests["/compressed.ktx2"], 3, "unsupported KTX2 is attempted once per view");
       advancedMilestone.fixtureRequests = requests;
