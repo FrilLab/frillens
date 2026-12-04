@@ -1528,7 +1528,11 @@ export function QuickAssetExplorer({
                             }
                           />
                         ) : asset.category === "font" ? (
-                          <FontThumbnail asset={asset} read={readAsset} />
+                          <FontThumbnail
+                            asset={asset}
+                            read={readAsset}
+                            allowUnknownSize={enabled}
+                          />
                         ) : isAdvancedAsset(asset) ? (
                           <span className="asset-preview-background flex aspect-[3/2] w-full items-center justify-center rounded-sm text-muted">
                             {asset.format.toUpperCase()}

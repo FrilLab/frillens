@@ -284,16 +284,24 @@ export function createInspectionSession(
       : (existing?.revision ?? 1);
 
     const observedDimensions = dimensions ?? existing?.dimensions;
+    const sameFontResponse =
+      existing?.category === "font" &&
+      image.category === "font" &&
+      existing.format === image.format &&
+      prevMeta?.startedAt === image.startedAt;
     const asset: Asset = {
+      ...(sameFontResponse ? existing : {}),
       id: existing?.id ?? ++nextId,
       format: image.format,
       category: image.category,
       name: image.name,
-      size: image.size,
+      size:
+        sameFontResponse && existing.size !== null ? existing.size : image.size,
       readable,
       revision,
       ...(mediaStatus ? { mediaStatus } : {}),
-      ...(image.formatConfidence
+      ...(image.formatConfidence &&
+      !(sameFontResponse && existing.formatConfidence === "confirmed")
         ? { formatConfidence: image.formatConfidence }
         : {}),
       ...(observedDimensions ? { dimensions: observedDimensions } : {}),
@@ -1030,6 +1038,9 @@ export function createInspectionSession(
         diagnostic: error.diagnostic,
       });
       publish();
+    } else if (current?.category === "font" && current.status === "loading") {
+      assets.set(asset.id, { ...current, status: "source_unavailable" });
+      publish();
     }
   }
 
@@ -1345,6 +1356,14 @@ export function createInspectionSession(
       })
       .finally(() => op.cancel());
     readCache.set(asset.id, pendingRead);
+    if (
+      asset.category === "font" &&
+      asset.status === undefined &&
+      !asset.diagnostic
+    ) {
+      assets.set(asset.id, { ...asset, status: "loading" });
+      publish();
+    }
     return pendingRead;
   }
 
