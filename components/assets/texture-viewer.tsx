@@ -121,7 +121,10 @@ export default function TextureViewer({
     setError("");
     const request = gifFrames
       ? gifFrames.read(frame, controller.signal)
-      : texturePixels(blob, level, controller.signal);
+      : texturePixels(blob, level, controller.signal).then((texture) => ({
+          ...texture,
+          duration: 100,
+        }));
     void request
       .then((result) => {
         if (!controller.signal.aborted)
@@ -129,7 +132,7 @@ export default function TextureViewer({
             blob,
             level,
             frame,
-            duration: "duration" in result ? result.duration : 100,
+            duration: result.duration,
             texture: result,
           });
       })
