@@ -52,7 +52,9 @@ export function AssetCardActions({
 
   const imageActions = supportsImageActions(asset);
   const media = isMediaCategory(asset.category);
-  if (!imageActions && !media && !extendedFormat(asset.format)) return null;
+  const font = asset.category === "font";
+  if (!imageActions && !media && !font && !extendedFormat(asset.format))
+    return null;
   const readable = canReadAsset(asset);
   const blockedReason = originalTabBlockReason(asset, source);
 
@@ -141,23 +143,25 @@ export function AssetCardActions({
   return (
     <>
       <div className="absolute top-2 right-2 z-10 flex items-center gap-0.5 rounded-sm border border-border bg-background/95 p-0.5 shadow-sm">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-6"
-          disabled={busy || Boolean(blockedReason)}
-          aria-label={
-            blockedReason ? msg("detailOpenBlocked") : msg("detailOpenSource")
-          }
-          tooltip={
-            blockedReason ? msg("detailBlocked") : msg("detailOpenSource")
-          }
-          dangerTooltip={Boolean(blockedReason)}
-          onClick={() => void run(() => openOriginalTab(asset, source))}
-        >
-          <ExternalLink size={13} aria-hidden="true" />
-        </Button>
+        {!font && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-6"
+            disabled={busy || Boolean(blockedReason)}
+            aria-label={
+              blockedReason ? msg("detailOpenBlocked") : msg("detailOpenSource")
+            }
+            tooltip={
+              blockedReason ? msg("detailBlocked") : msg("detailOpenSource")
+            }
+            dangerTooltip={Boolean(blockedReason)}
+            onClick={() => void run(() => openOriginalTab(asset, source))}
+          >
+            <ExternalLink size={13} aria-hidden="true" />
+          </Button>
+        )}
         {imageActions && (
           <>
             <Button

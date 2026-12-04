@@ -1,5 +1,12 @@
 import { Download, LoaderCircle } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import {
+  type Ref,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   chooseArchiveDestination,
   saveArchiveToFile,
@@ -43,6 +50,10 @@ import { statusMessageKey } from "./asset-thumbnail";
 import { DownloadWarning } from "./download-warning";
 
 interface Props {
+  compact?: boolean;
+  blocked?: boolean;
+  requestRef?: Ref<() => void>;
+  onActivityChange?: (active: boolean) => void;
   selected: Asset[];
   visible: Asset[];
   safeMode: boolean;
@@ -73,6 +84,10 @@ const msg = (key: string, values?: string[]) =>
   chrome.i18n.getMessage(key, values);
 
 export function BatchDownload({
+  compact = false,
+  blocked = false,
+  requestRef,
+  onActivityChange,
   selected,
   visible,
   safeMode,
@@ -134,7 +149,7 @@ export function BatchDownload({
     if (checkbox.current) checkbox.current.indeterminate = partial;
   }, [partial]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (internalSelection.current === selectionKey) {
       internalSelection.current = null;
       return;
@@ -289,6 +304,7 @@ export function BatchDownload({
   }
 
   function requestDownload() {
+    if (blocked || busy || review || !selected.length) return;
     const knownBytes = selected.reduce(
       (sum, asset) => sum + (displayAssetSize(asset) ?? 0),
       0,
@@ -425,6 +441,14 @@ export function BatchDownload({
     }
   }
 
+  useImperativeHandle(requestRef, () => requestDownload);
+
+  useEffect(() => {
+    onActivityChange?.(busy || Boolean(review));
+  }, [busy, review, onActivityChange]);
+
+  useEffect(() => () => onActivityChange?.(false), [onActivityChange]);
+
   return (
     <div className="space-y-1 border-b border-border pb-2">
       {review && (
@@ -454,7 +478,9 @@ export function BatchDownload({
               className="accent-[#1186ce]"
               aria-label={msg("selectVisible")}
               checked={all}
-              disabled={busy || (ids.length === 0 && selected.length === 0)}
+              disabled={
+                blocked || busy || (ids.length === 0 && selected.length === 0)
+              }
               onChange={(event) => {
                 cancel();
                 onSelect(event.target.checked ? ids : []);
@@ -466,21 +492,23 @@ export function BatchDownload({
               ? ` (${msg("batchHidden", [String(hiddenCount)])})`
               : ""}
           </label>
-          <Button
-            type="button"
-            size="sm"
-            variant="filter"
-            className="h-6"
-            aria-pressed={safeMode}
-            tooltip={msg("safeModeHelp")}
-            disabled={busy || Boolean(review)}
-            onClick={() => {
-              cancel();
-              onSafeModeChange(!safeMode);
-            }}
-          >
-            {msg("safeMode")}
-          </Button>
+          {!compact && (
+            <Button
+              type="button"
+              size="sm"
+              variant="filter"
+              className="h-6"
+              aria-pressed={safeMode}
+              tooltip={msg("safeModeHelp")}
+              disabled={busy || Boolean(review)}
+              onClick={() => {
+                cancel();
+                onSafeModeChange(!safeMode);
+              }}
+            >
+              {msg("safeMode")}
+            </Button>
+          )}
           {busy && (
             <Button type="button" size="sm" variant="ghost" onClick={cancel}>
               {msg("cancelBatch")}
@@ -488,28 +516,32 @@ export function BatchDownload({
           )}
         </div>
         <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
-          <fieldset
-            aria-label={msg("previewBackground")}
-            className="flex min-w-0 shrink-0 items-center gap-1"
-          >
-            {PREVIEW_BACKGROUNDS.map(({ value, label }) => (
-              <Button
-                key={value}
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={msg(label)}
-                aria-pressed={previewBackground === value}
-                data-preview-background={value}
-                className="asset-preview-background size-5 shrink-0 rounded-sm border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:ring-2 aria-pressed:ring-ring"
-                onClick={() => onPreviewBackgroundChange(value)}
-              />
-            ))}
-          </fieldset>
+          {!compact && (
+            <fieldset
+              aria-label={msg("previewBackground")}
+              className="flex min-w-0 shrink-0 items-center gap-1"
+            >
+              {PREVIEW_BACKGROUNDS.map(({ value, label }) => (
+                <Button
+                  key={value}
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={msg(label)}
+                  aria-pressed={previewBackground === value}
+                  data-preview-background={value}
+                  className="asset-preview-background size-5 shrink-0 rounded-sm border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:ring-2 aria-pressed:ring-ring"
+                  onClick={() => onPreviewBackgroundChange(value)}
+                />
+              ))}
+            </fieldset>
+          )}
           <Button
             type="button"
             size="sm"
-            disabled={busy || Boolean(review) || selected.length === 0}
+            disabled={
+              blocked || busy || Boolean(review) || selected.length === 0
+            }
             onClick={requestDownload}
           >
             {busy ? (
