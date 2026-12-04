@@ -624,6 +624,7 @@ export function collectDocumentAssets(
         generation?: string;
         urls: Set<string>;
         sizes?: Map<string, number>;
+        imageDimensions?: Map<string, { width: number; height: number }>;
         pixelUrls?: Set<string>;
         media?: Map<string, (typeof media)[number]>;
       };
@@ -646,7 +647,16 @@ export function collectDocumentAssets(
           truncated = true;
           break;
         }
-        if (typeof url === "string") add(url, "dom", document.baseURI);
+        if (typeof url === "string") {
+          const dimensions = observation?.imageDimensions?.get(url);
+          add(
+            url,
+            "dom",
+            document.baseURI,
+            dimensions?.width,
+            dimensions?.height,
+          );
+        }
       }
     }
     if (observation?.sizes instanceof Map) {
@@ -1063,4 +1073,25 @@ export function isExternalSinglePixel(
   } catch {
     return false;
   }
+}
+
+/** Unknown cross-origin HTTP references need some existing evidence before an
+ * asset ID is allocated. A size is advisory, not content verification.
+ * Same-origin dynamic endpoints remain available for explicit inspection.
+ */
+export function hasHttpAssetEvidence(
+  url: string,
+  origin: string | null,
+  format?: AssetFormat | null,
+  dimensions?: DomImage["dimensions"],
+  observedSize?: number | null,
+): boolean {
+  return Boolean(
+    (format && format !== "unknown") ||
+      dimensions ||
+      (typeof observedSize === "number" &&
+        Number.isSafeInteger(observedSize) &&
+        observedSize > 0) ||
+      (origin && new URL(url).origin === origin),
+  );
 }

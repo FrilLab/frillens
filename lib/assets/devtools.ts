@@ -27,6 +27,7 @@ import {
 import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
 import {
   DOM_SCAN,
+  hasHttpAssetEvidence,
   isExternalSinglePixel,
   MAX_INLINE_TOTAL,
   parseDomSnapshot,
@@ -222,6 +223,7 @@ export function createInspectionSession(
   function registerNetworkCandidate(
     image: NetworkImage,
     extraSources: AssetSource[] = [],
+    dimensions?: Asset["dimensions"],
   ) {
     const previous = recordedImages.get(image.url);
     if (
@@ -237,7 +239,18 @@ export function createInspectionSession(
     const existingId = urls.get(image.url);
     const existing =
       existingId === undefined ? undefined : assets.get(existingId);
-    if (!existing && assets.size >= MAX_ASSETS) return;
+    if (
+      !existing &&
+      (assets.size >= MAX_ASSETS ||
+        !hasHttpAssetEvidence(
+          image.url,
+          documentOrigin,
+          image.format,
+          dimensions,
+          image.size,
+        ))
+    )
+      return;
     const sources: AssetSource[] = [
       "network",
       ...extraSources,
@@ -266,6 +279,7 @@ export function createInspectionSession(
       ? (existing?.revision ?? 1) + 1
       : (existing?.revision ?? 1);
 
+    const observedDimensions = dimensions ?? existing?.dimensions;
     const asset: Asset = {
       id: existing?.id ?? ++nextId,
       format: image.format,
@@ -278,7 +292,7 @@ export function createInspectionSession(
       ...(image.formatConfidence
         ? { formatConfidence: image.formatConfidence }
         : {}),
-      ...(existing?.dimensions ? { dimensions: existing.dimensions } : {}),
+      ...(observedDimensions ? { dimensions: observedDimensions } : {}),
       ...(existing?.observedSize
         ? { observedSize: existing.observedSize }
         : {}),
@@ -361,7 +375,9 @@ export function createInspectionSession(
       const pendingSources = pending.get(ambiguous.url);
       if (pendingSources) {
         registerNetworkCandidate(ambiguous, pendingSources);
-      } else if (
+        if (urls.has(ambiguous.url)) return;
+      }
+      if (
         ambiguousNetwork.size < MAX_ASSETS ||
         ambiguousNetwork.has(ambiguous.url)
       ) {
@@ -478,12 +494,13 @@ export function createInspectionSession(
           if (!item.classification) {
             const amb = ambiguousNetwork.get(item.url);
             if (amb) {
-              ambiguousNetwork.delete(item.url);
-              registerNetworkCandidate(amb, itemSources);
+              registerNetworkCandidate(amb, itemSources, item.dimensions);
               const registeredId = urls.get(item.url);
-              if (registeredId !== undefined)
+              if (registeredId !== undefined) {
+                ambiguousNetwork.delete(item.url);
                 observedUrls.set(registeredId, item.url);
-              continue;
+                continue;
+              }
             }
             if (pending.size < MAX_ASSETS || pending.has(item.url)) {
               pending.set(item.url, [
@@ -491,7 +508,17 @@ export function createInspectionSession(
               ]);
             }
           }
-          if (assets.size >= MAX_ASSETS) continue;
+          if (
+            assets.size >= MAX_ASSETS ||
+            !hasHttpAssetEvidence(
+              item.url,
+              documentOrigin,
+              item.classification?.format,
+              item.dimensions,
+              item.observedSize,
+            )
+          )
+            continue;
           const asset: Asset = {
             ...(item.classification ?? {
               format: "unknown",

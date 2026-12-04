@@ -340,6 +340,7 @@ describe("Quick Mode popup session", () => {
               dimensions: { width: 16, height: 16 },
             },
             { url: "https://cdn.test/unknown", source: "dom" },
+            { url: "https://ads.test/pbs", source: "dom" },
           ],
         },
       },
@@ -352,13 +353,13 @@ describe("Quick Mode popup session", () => {
       expect(current?.assets.map((asset) => asset.name)).toEqual([
         "texture.png",
         "image",
-        "unknown",
       ]);
+      expect(current?.assets.map((asset) => asset.id)).toEqual([1, 2]);
       expect(executeMock).toHaveBeenCalledOnce();
-      const unknown = current?.assets[2];
+      const unknown = current?.assets[1];
       if (!unknown) throw new Error("missing unknown image");
       session.reportDimensions(unknown.id, 1, 1);
-      expect(current?.assets).toHaveLength(2);
+      expect(current?.assets).toHaveLength(1);
       expect(session.previewSource(unknown)).toBeNull();
       expect(session.canDownloadOriginal(unknown)).toBe(false);
       await session.verifyPreview(unknown);
@@ -372,7 +373,7 @@ describe("Quick Mode popup session", () => {
     vi.useFakeTimers();
     let current: PopupInspectionState | undefined;
     const url = "https://ads.test/pbs";
-    const item = { url, source: "dom" };
+    const item = { url, source: "dom", observedSize: 68 };
     executeMock.mockResolvedValueOnce([{ result: { urls: [item] } }]);
     const session = createPopupSession((next) => {
       current = next;
@@ -398,6 +399,47 @@ describe("Quick Mode popup session", () => {
       ]);
       await vi.advanceTimersByTimeAsync(2000);
       expect(current?.assets).toHaveLength(0);
+    } finally {
+      session.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it("admits an initially unsupported external reference only after passive evidence arrives", async () => {
+    vi.useFakeTimers();
+    let current: PopupInspectionState | undefined;
+    const url = "https://cdn.test/cookie";
+    const unresolved = { url, source: "dom" };
+    executeMock.mockResolvedValueOnce([
+      { result: { urls: [unresolved] } },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    try {
+      await session.inspect(true);
+      expect(current?.assets).toHaveLength(0);
+      executeMock.mockResolvedValueOnce([
+        {
+          result: {
+            origin: "https://example.test",
+            urls: [
+              {
+                ...unresolved,
+                dimensions: { width: 32, height: 32 },
+              },
+            ],
+          },
+        },
+      ]);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(current?.assets).toHaveLength(1);
+      expect(current?.assets[0]).toMatchObject({
+        id: 1,
+        name: "cookie",
+        dimensions: { width: 32, height: 32 },
+      });
+      expect(executeMock).toHaveBeenCalledTimes(2);
     } finally {
       session.dispose();
       vi.useRealTimers();
@@ -829,19 +871,12 @@ describe("Quick Mode popup session", () => {
       current = next;
     });
     await session.inspect(true);
-    const [dynamic, delayed] = current?.assets ?? [];
-    expect(current?.assets).toHaveLength(2);
-    if (!dynamic || !delayed) throw new Error("missing assets");
+    const [dynamic] = current?.assets ?? [];
+    expect(current?.assets).toHaveLength(1);
+    if (!dynamic) throw new Error("missing asset");
     expect(session.previewSource(dynamic)).not.toBe(pixel);
     expect(session.previewSource(dynamic)).toBe(image);
     expect(session.canDownloadOriginal(dynamic)).toBe(true);
-    await session.verifyPreview(delayed);
-    expect(executeMock).toHaveBeenCalledTimes(1);
-    session.reportDimensions(delayed.id, 1, 1);
-    expect(current?.assets).toHaveLength(1);
-    expect(session.previewSource(delayed)).toBeNull();
-    expect(session.canDownloadOriginal(delayed)).toBe(false);
-    await session.verifyPreview(delayed);
     expect(executeMock).toHaveBeenCalledTimes(1);
     executeMock.mockResolvedValueOnce([
       { result: { mime: "image/png", body: PNG_1X1 } },
@@ -859,7 +894,13 @@ describe("Quick Mode popup session", () => {
     executeMock.mockResolvedValueOnce([
       {
         result: {
-          urls: [{ url: "https://cdn.other.test/image", source: "dom" }],
+          urls: [
+            {
+              url: "https://cdn.other.test/image",
+              source: "dom",
+              dimensions: { width: 16, height: 16 },
+            },
+          ],
           svgs: [],
         },
       },

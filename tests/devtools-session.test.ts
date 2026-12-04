@@ -161,6 +161,8 @@ describe("DevTools asset inspection session", () => {
             {
               suppressedImageUrls: [pixel],
               urls: [
+                { url: "https://ads.test/cookie", source: "dom" },
+                { url: "https://ads.test/pbs", source: "dom" },
                 { url: late, source: "dom" },
                 {
                   url: texture,
@@ -200,6 +202,7 @@ describe("DevTools asset inspection session", () => {
       const delayed = assets[0];
       if (!delayed) throw new Error("missing asset");
       expect(delayed.id).toBe(1);
+      expect(assets.map((asset) => asset.id)).toEqual([1, 2, 3]);
       session.reportDimensions(delayed.id, 1, 1);
       expect(assets).toHaveLength(2);
       expect(session.previewSource(delayed)).toBeNull();
