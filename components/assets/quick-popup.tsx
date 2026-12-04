@@ -111,6 +111,7 @@ import {
 import { AssetTrustLabel } from "./asset-trust";
 import { AudioPreview } from "./audio-preview";
 import { BatchDownload } from "./batch-download";
+import { FontThumbnail } from "./font-thumbnail";
 import { MediaThumbnail } from "./media-thumbnail";
 import { OperationHandoff } from "./operation-handoff";
 import { SvgSpritePreview } from "./svg-sprite-preview";
@@ -1526,6 +1527,8 @@ export function QuickAssetExplorer({
                               Promise.resolve()
                             }
                           />
+                        ) : asset.category === "font" ? (
+                          <FontThumbnail asset={asset} read={readAsset} />
                         ) : isAdvancedAsset(asset) ? (
                           <span className="asset-preview-background flex aspect-[3/2] w-full items-center justify-center rounded-sm text-muted">
                             {asset.format.toUpperCase()}

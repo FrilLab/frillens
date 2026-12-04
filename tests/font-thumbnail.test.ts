@@ -1,0 +1,67 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  canAutoPreviewFont,
+  createFontThumbnailQueue,
+  fontThumbnailSample,
+  MAX_AUTO_FONT_THUMBNAIL_BYTES,
+} from "../lib/assets/font-thumbnail";
+import type { Asset } from "../types/asset";
+
+const asset: Asset = {
+  id: 1,
+  category: "font",
+  format: "woff2",
+  name: "sample.woff2",
+  size: null,
+  observedSize: 8192,
+  sources: ["dom"],
+  readable: true,
+};
+
+describe("font thumbnail admission", () => {
+  it("only automatically reads small, known-size eligible fonts", () => {
+    expect(canAutoPreviewFont(asset)).toBe(true);
+    expect(
+      canAutoPreviewFont({ ...asset, size: MAX_AUTO_FONT_THUMBNAIL_BYTES + 1 }),
+    ).toBe(false);
+    expect(canAutoPreviewFont({ ...asset, observedSize: 0 })).toBe(false);
+    expect(canAutoPreviewFont({ ...asset, readable: false })).toBe(false);
+    expect(canAutoPreviewFont({ ...asset, status: "source_unavailable" })).toBe(
+      false,
+    );
+    expect(canAutoPreviewFont({ ...asset, category: "image" })).toBe(false);
+  });
+
+  it("uses actual cmap coverage instead of system fallback glyphs", () => {
+    expect(fontThumbnailSample("AZaz09")).toBe("Aa");
+    expect(fontThumbnailSample("A0")).toBe("A0");
+    expect(fontThumbnailSample("あア漢한글")).toBe("あア漢한");
+    expect(fontThumbnailSample("")).toBe("");
+  });
+});
+
+describe("font thumbnail queue", () => {
+  it("serializes jobs and removes cancelled pending work", async () => {
+    const queue = createFontThumbnailQueue();
+    let finish: (() => void) | undefined;
+    const first = vi.fn(
+      (_signal: AbortSignal) =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const second = vi.fn(async () => {});
+    const third = vi.fn(async () => {});
+    const cancelFirst = queue.enqueue(first);
+    const cancelSecond = queue.enqueue(second);
+    queue.enqueue(third);
+    await vi.waitFor(() => expect(first).toHaveBeenCalledOnce());
+    cancelFirst();
+    cancelSecond();
+    expect(first.mock.calls[0]?.[0].aborted).toBe(true);
+    expect(third).not.toHaveBeenCalled();
+    finish?.();
+    await vi.waitFor(() => expect(third).toHaveBeenCalledOnce());
+    expect(second).not.toHaveBeenCalled();
+  });
+});

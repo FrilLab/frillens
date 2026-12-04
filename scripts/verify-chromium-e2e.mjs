@@ -455,7 +455,13 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       console.log({ additionalViewerPixels });
 
       await panelFrame.getByRole("button", { name: "Fonts", exact: true }).evaluate((el) => el.click());
-      await panelFrame.locator('button:has-text("fixture.woff2")').first().evaluate((el) => el.click());
+      const fontTile = panelFrame.locator('button:has-text("fixture.woff2")').first();
+      await fontTile.scrollIntoViewIfNeeded();
+      const fontThumb = fontTile.locator('img[data-font-thumbnail="true"]');
+      await fontThumb.waitFor();
+      assert.equal(await fontThumb.evaluate((img) => img.decode().then(() => img.naturalWidth)), 192);
+      assert.equal(await fontThumb.evaluate((img) => img.ownerDocument.fonts.size), 0);
+      await fontTile.evaluate((el) => el.click());
       await panelFrame.getByText("FrilLens Fixture", { exact: true }).waitFor();
       const fontIframe = panelFrame.locator('iframe[title="Font preview"]');
       await fontIframe.waitFor();
@@ -856,7 +862,13 @@ async function verifyQuickViews(primaryOrigin) {
     for (const [name, view] of [["popup", popup], ["sidepanel", sidePanel]]) {
       const close = view.getByRole("button", { name: "Close details", exact: true });
       await close.evaluate((node) => node.click());
-      await tile(view, "fixture.woff2").evaluate((node) => node.click());
+      const fontTile = tile(view, "fixture.woff2");
+      await fontTile.scrollIntoViewIfNeeded();
+      const fontThumb = fontTile.locator('img[data-font-thumbnail="true"]');
+      await fontThumb.waitFor();
+      assert.equal(await fontThumb.evaluate((img) => img.decode().then(() => img.naturalWidth)), 192);
+      assert.equal(await fontThumb.evaluate((img) => img.ownerDocument.fonts.size), 0);
+      await fontTile.evaluate((node) => node.click());
       const font = view.locator('iframe[title="Font preview"]');
       await font.waitFor();
       await view.getByRole("textbox", { name: "Sample text" }).fill("FrilLens 04");

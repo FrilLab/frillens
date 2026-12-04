@@ -46,6 +46,34 @@ describe("tab-scoped detection intent", () => {
     vi.unstubAllGlobals();
   });
 
+  it("reports committed detection state per tab without changing other tabs", async () => {
+    const icon = vi.fn(async (_id: number, _enabled: boolean) => {});
+    const controller = createQuickDetectionController(icon);
+    expect(await controller.request(1, "start")).toBe(true);
+    expect(await controller.request(2, "status")).toBe(false);
+    expect(await controller.request(1, "stop")).toBe(false);
+    expect(icon.mock.calls).toEqual([
+      [1, true],
+      [2, false],
+      [1, false],
+    ]);
+    await controller.request(1, "start");
+    tabs.set(1, { url: "https://other.test/", active: true });
+    await controller.updated(1, { url: "https://other.test/" });
+    expect(icon).toHaveBeenLastCalledWith(1, false);
+    expect(storage.has(detectionKey(1))).toBe(false);
+  });
+
+  it("keeps detection working when updating the icon fails", async () => {
+    const icon = vi.fn(async () => {
+      throw new Error("icon unavailable");
+    });
+    const controller = createQuickDetectionController(icon);
+    expect(await controller.request(1, "start")).toBe(true);
+    expect(await controller.request(1, "stop")).toBe(false);
+    expect(storage.has(detectionKey(1))).toBe(false);
+  });
+
   it("validates origins without retaining paths or query strings", () => {
     expect(detectionOrigin("https://example.test/a?private=1")).toBe(
       "https://example.test",

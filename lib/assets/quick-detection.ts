@@ -20,7 +20,9 @@ export function detectionKey(tabId: number): string {
 }
 
 // Only intent is stored in the trusted, browser-session storage area.
-export function createQuickDetectionController() {
+export function createQuickDetectionController(
+  onState: (tabId: number, enabled: boolean) => Promise<void> = async () => {},
+) {
   const pending = new Map<number, Promise<unknown>>();
 
   function queue<T>(tabId: number, job: () => Promise<T>): Promise<T> {
@@ -45,6 +47,7 @@ export function createQuickDetectionController() {
 
   async function remove(tabId: number) {
     await chrome.storage.session.remove(detectionKey(tabId));
+    await onState(tabId, false).catch(() => {});
   }
 
   async function inject(
@@ -90,6 +93,8 @@ export function createQuickDetectionController() {
       if (previous) {
         await remove(tabId);
         await inject(tabId, previous, "stop");
+      } else {
+        await onState(tabId, false).catch(() => {});
       }
       return false;
     }
@@ -111,6 +116,7 @@ export function createQuickDetectionController() {
       }
     }
     await chrome.storage.session.set({ [detectionKey(tabId)]: origin });
+    await onState(tabId, true).catch(() => {});
     return true;
   }
 
@@ -136,7 +142,10 @@ export function createQuickDetectionController() {
       });
     },
     removed(tabId: number) {
-      return queue(tabId, () => remove(tabId));
+      // Chrome discards per-tab action icons when the tab is removed.
+      return queue(tabId, () =>
+        chrome.storage.session.remove(detectionKey(tabId)),
+      );
     },
     async permissionsRemoved() {
       const values = await chrome.storage.session.get(null);
