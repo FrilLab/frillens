@@ -67,6 +67,19 @@ describe("network image metadata", () => {
     ).toMatchObject({ mime: "text/html" });
   });
 
+  it("recognizes HTML navigation metadata without treating unrelated fetches as image evidence", () => {
+    const response = {
+      status: 200,
+      content: { mimeType: "text/html; charset=utf-8", size: 4096 },
+    };
+    expect(
+      networkNonAsset({ ...entry, _resourceType: "document", response }),
+    ).toMatchObject({ mime: "text/html; charset=utf-8" });
+    expect(
+      networkNonAsset({ ...entry, _resourceType: "fetch", response }),
+    ).toBeNull();
+  });
+
   it("preserves original file names and corrects mismatched extensions", () => {
     expect(
       assetFilename(new URL("https://example.test/wood.svg?v=1"), "svg"),

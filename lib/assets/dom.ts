@@ -63,6 +63,7 @@ export function collectDocumentAssets(
     nodes?: unknown[];
   }[] = [];
   const urlIndex = new Map<string, number>();
+  const documentUrls = new Set<string>();
   const pixelUrls = new Set<string>();
   let bytes = 0;
   let localBytes = 0;
@@ -80,7 +81,8 @@ export function collectDocumentAssets(
     width?: number,
     height?: number,
   ) => {
-    if (!value || value.startsWith("#") || value.length > 131072) return;
+    if (!value.trim() || value.startsWith("#") || value.length > 131072)
+      return;
     const dims =
       typeof width === "number" &&
       typeof height === "number" &&
@@ -127,6 +129,7 @@ export function collectDocumentAssets(
         return;
       }
       url.hash = "";
+      if (documentUrls.has(url.href)) return;
       // All asset inspectors use intrinsic dimensions, not CSS size or URL keywords.
       if (url.origin !== location.origin && dims) {
         if (dims.width === 1 && dims.height === 1) {
@@ -208,6 +211,18 @@ export function collectDocumentAssets(
       return;
     }
     visitedRoots.add(rootNode);
+    // An HTML document is not an image, even when an empty or self-referential
+    // image attribute resolves to its own navigation URL.
+    if (
+      doc.contentType === "text/html" ||
+      doc.contentType === "application/xhtml+xml"
+    ) {
+      try {
+        const url = new URL(doc.URL);
+        url.hash = "";
+        documentUrls.add(url.href);
+      } catch {}
+    }
     const baseUri = doc.baseURI || location.href;
     const walker = doc.createTreeWalker(rootNode, NodeFilter.SHOW_ELEMENT);
     let element: Node | null =
@@ -223,7 +238,9 @@ export function collectDocumentAssets(
       const isHtml = node.namespaceURI === "http://www.w3.org/1999/xhtml";
       if (isHtml && tag === "img") {
         const image = node as HTMLImageElement;
-        let candidateUrl = image.currentSrc || image.src;
+        let candidateUrl =
+          image.currentSrc ||
+          (image.getAttribute("src")?.trim() ? image.src : "");
         if (!candidateUrl && /^\s*[^,\s]+/.test(image.srcset)) {
           candidateUrl = image.srcset.trim().split(/\s+/)[0] ?? "";
         }
@@ -234,7 +251,7 @@ export function collectDocumentAssets(
           image.complete ? image.naturalWidth : 0,
           image.complete ? image.naturalHeight : 0,
         );
-        if (image.src && image.src !== candidateUrl)
+        if (image.getAttribute("src")?.trim() && image.src !== candidateUrl)
           add(image.src, "dom", baseUri);
       }
       if (
@@ -703,7 +720,9 @@ export function collectDocumentAssets(
     } catch {}
   }
   return {
-    urls: urls.filter((item) => !pixelUrls.has(item.url)),
+    urls: urls.filter(
+      (item) => !pixelUrls.has(item.url) && !documentUrls.has(item.url),
+    ),
     ...(pixelUrls.size ? { suppressedImageUrls: [...pixelUrls] } : {}),
     media,
     svgs,
@@ -712,6 +731,7 @@ export function collectDocumentAssets(
     timeOrigin: performance.timeOrigin,
     generation,
     href: location.href,
+    documentMime: document.contentType,
     coverage: {
       scannedElements,
       truncated,
@@ -1094,4 +1114,17 @@ export function hasHttpAssetEvidence(
         observedSize > 0) ||
       (origin && new URL(url).origin === origin),
   );
+}
+
+/** Match only the actual HTML/XHTML navigation URL, not a hostname or path. */
+export function htmlDocumentUrl(
+  href: unknown,
+  mime: unknown,
+): string | null {
+  if (
+    typeof href !== "string" ||
+    (mime !== "text/html" && mime !== "application/xhtml+xml")
+  )
+    return null;
+  return parseDomImage({ url: href, source: "dom" })?.url ?? null;
 }

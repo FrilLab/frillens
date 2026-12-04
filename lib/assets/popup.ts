@@ -38,6 +38,7 @@ import {
   type DomImage,
   type DomMedia,
   hasHttpAssetEvidence,
+  htmlDocumentUrl,
   isExternalSinglePixel,
   MAX_INLINE_TOTAL,
   parseDomImage,
@@ -248,6 +249,17 @@ export function createPopupSession(
 
   function recordAttempt(id: number, attempt: AcquisitionAttempt) {
     const asset = assets.get(id);
+    const identity = sourceIdentities.get(id);
+    if (
+      asset?.format === "unknown" &&
+      identity?.startsWith("resource:") &&
+      attempt.httpStatus === 200 &&
+      isNonAssetMime(attempt.mime ?? "")
+    ) {
+      if (suppressImage(identity.slice("resource:".length), id))
+        emit({ assets: [...assets.values()] });
+      return;
+    }
     if (asset)
       assets.set(id, {
         ...asset,
@@ -403,6 +415,7 @@ export function createPopupSession(
         ? { tabId, documentIds: [documentId] }
         : { tabId };
       const snapshot = parseDomSnapshot(rawResult);
+      const documentUrl = htmlDocumentUrl(rawResult?.href, rawResult?.documentMime);
       for (const url of parseSuppressedImageUrls(
         rawResult?.suppressedImageUrls,
         origin,
@@ -562,6 +575,8 @@ export function createPopupSession(
       }
 
       function registerImage(item: DomImage): boolean {
+        if (item.url === documentUrl)
+          return suppressImage(item.url, urls.get(item.url));
         const recorded = recordedUrls.get(item.url);
         const recordedClassification = classifyAssetMimeType(
           recorded?.mime ?? "",

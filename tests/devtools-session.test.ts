@@ -159,8 +159,14 @@ describe("DevTools asset inspection session", () => {
         } else {
           cb(
             {
+              href: "https://example.test/results?search_query=fixture",
+              documentMime: "text/html",
               suppressedImageUrls: [pixel],
               urls: [
+                {
+                  url: "https://example.test/results?search_query=fixture",
+                  source: "dom",
+                },
                 { url: "https://ads.test/cookie", source: "dom" },
                 { url: "https://ads.test/pbs", source: "dom" },
                 { url: late, source: "dom" },

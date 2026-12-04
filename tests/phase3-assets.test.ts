@@ -298,6 +298,8 @@ describe("Phase 3: DOM/CSS discovery coverage (#39)", () => {
       `<!doctype html><html><body>
         <div id="bg" style="background-image: image-set('https://example.test/a.png' 1x, 'https://example.test/b.png' 2x)"></div>
         <img src="https://example.test/a.png">
+        <img src="">
+        <img src="https://example.test/index.html#self">
         <div id="open-host"></div>
         <div id="closed-host"></div>
       </body></html>`,
@@ -332,6 +334,9 @@ describe("Phase 3: DOM/CSS discovery coverage (#39)", () => {
     const result = collectDocumentAssets(
       SVG_VISUAL_PROPERTIES,
       DOM_SCAN_LIMITS,
+    );
+    expect(result.urls.map((item) => item.url)).not.toContain(
+      "https://example.test/index.html",
     );
     const urls = result.urls.map((u) => u.url);
     // Deduplicated "a.png" appears once with both background and dom sources

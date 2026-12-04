@@ -28,6 +28,7 @@ import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
 import {
   DOM_SCAN,
   hasHttpAssetEvidence,
+  htmlDocumentUrl,
   isExternalSinglePixel,
   MAX_INLINE_TOTAL,
   parseDomSnapshot,
@@ -64,6 +65,7 @@ import {
 import {
   assetFilename,
   canReadAsset,
+  isNonAssetMime,
   MAX_ASSET_BYTES,
   MAX_ASSETS,
   MAX_MEDIA_BYTES,
@@ -159,6 +161,7 @@ export function createInspectionSession(
   const suppressedImages = new Set<string>();
   const recordedImages = new Map<string, NetworkImage>();
   const nonAssetUrls = new Set<string>();
+  let documentUrl: string | null = null;
   let queuedNetwork: unknown[] = [];
   let scanTimer: ReturnType<typeof setTimeout> | undefined;
   const pending = new Map<string, AssetSource[]>();
@@ -235,6 +238,7 @@ export function createInspectionSession(
     if (recordedImages.size < MAX_ASSETS * 2 || previous)
       recordedImages.set(image.url, image);
     nonAssetUrls.delete(image.url);
+    if (image.url === documentUrl) return;
     if (suppressedImages.has(image.url) && isStandaloneImage(image)) return;
     const existingId = urls.get(image.url);
     const existing =
@@ -445,6 +449,8 @@ export function createInspectionSession(
         const snapshot = parseDomSnapshot(result);
         if (documentOrigin && typeof result === "object" && result !== null) {
           const raw = result as Record<string, unknown>;
+          documentUrl = htmlDocumentUrl(raw.href, raw.documentMime);
+          if (documentUrl) suppressImage(documentUrl);
           for (const url of parseSuppressedImageUrls(
             raw.suppressedImageUrls,
             documentOrigin,
@@ -462,7 +468,7 @@ export function createInspectionSession(
         }
         flushNetwork();
         for (const item of snapshot.urls) {
-          if (nonAssetUrls.has(item.url)) continue;
+          if (item.url === documentUrl || nonAssetUrls.has(item.url)) continue;
           if (documentOrigin && item.dimensions) {
             if (
               isExternalSinglePixel(item.url, documentOrigin, item.dimensions)
@@ -804,6 +810,7 @@ export function createInspectionSession(
     suppressedImages.clear();
     recordedImages.clear();
     nonAssetUrls.clear();
+    documentUrl = null;
     queuedNetwork = [];
     scanTimer = undefined;
     pending.clear();
@@ -989,6 +996,17 @@ export function createInspectionSession(
 
   function recordAttempt(id: number, attempt: AcquisitionAttempt) {
     const asset = assets.get(id);
+    const url = observedUrls.get(id);
+    if (
+      asset?.format === "unknown" &&
+      url &&
+      attempt.httpStatus === 200 &&
+      isNonAssetMime(attempt.mime ?? "")
+    ) {
+      suppressImage(url);
+      publish();
+      return;
+    }
     if (asset)
       assets.set(id, {
         ...asset,

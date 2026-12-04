@@ -51,7 +51,8 @@ export function quickObserver(
   let mutationObserver: MutationObserver | undefined;
 
   function add(value: string) {
-    if (stopped || urls.size >= 200 || !value || value.length > 8192) return;
+    if (stopped || urls.size >= 200 || !value.trim() || value.length > 8192)
+      return;
     try {
       const url = new URL(value, document.baseURI);
       if (
@@ -62,6 +63,14 @@ export function quickObserver(
         return;
       }
       url.hash = "";
+      if (
+        document.contentType === "text/html" ||
+        document.contentType === "application/xhtml+xml"
+      ) {
+        const page = new URL(location.href);
+        page.hash = "";
+        if (page.href === url.href) return;
+      }
       if (
         pixelUrls.has(url.href) ||
         urls.has(url.href) ||
@@ -92,7 +101,9 @@ export function quickObserver(
 
   function addMedia(node: HTMLMediaElement) {
     if (stopped || node.srcObject) return;
-    const current = http(node.currentSrc || node.src);
+    const current = http(
+      node.currentSrc || (node.getAttribute("src")?.trim() ? node.src : ""),
+    );
     const candidates = [
       { url: node.currentSrc || node.src, type: "" },
       ...Array.from(node.children)
@@ -169,7 +180,9 @@ export function quickObserver(
       add(current);
     }
     // A srcset fallback is a separate candidate; its dimensions are unknown.
-    const fallback = http(node.src);
+    const fallback = node.getAttribute("src")?.trim()
+      ? http(node.src)
+      : undefined;
     if (fallback && fallback !== current) add(fallback);
   }
 

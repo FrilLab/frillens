@@ -444,6 +444,65 @@ describe("Quick Mode popup session", () => {
     }
   });
 
+  it("never registers the HTML navigation URL as an asset", async () => {
+    let current: PopupInspectionState | undefined;
+    const href = "https://example.test/results?search_query=fixture";
+    executeMock.mockResolvedValueOnce([
+      {
+        result: {
+          href,
+          documentMime: "text/html",
+          urls: [
+            { url: `${href}#image`, source: "dom" },
+            { url: "https://example.test/image.png", source: "dom" },
+          ],
+        },
+      },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    try {
+      await session.inspect(true);
+      expect(current?.assets.map((asset) => asset.name)).toEqual(["image.png"]);
+      expect(current?.assets[0]?.id).toBe(1);
+      expect(executeMock).toHaveBeenCalledOnce();
+    } finally {
+      session.dispose();
+    }
+  });
+
+  it("removes an unknown same-origin reference when its response is HTML", async () => {
+    let current: PopupInspectionState | undefined;
+    const url = "https://example.test/results";
+    executeMock.mockResolvedValueOnce([
+      { result: { urls: [{ url, source: "dom" }] } },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    try {
+      await session.inspect(true);
+      const asset = current?.assets[0];
+      if (!asset) throw new Error("missing asset");
+      executeMock.mockResolvedValueOnce([
+        {
+          result: {
+            failed: true,
+            reason: "mime",
+            mime: "text/html",
+            status: 200,
+          },
+        },
+      ]);
+      await expect(session.read(asset)).rejects.toThrow();
+      expect(current?.assets).toHaveLength(0);
+      expect(session.canDownloadOriginal(asset)).toBe(false);
+    } finally {
+      session.dispose();
+    }
+  });
+
   it("recognizes HTTP/HTTPS pages and rejects restricted schemes", () => {
     expect(isInspectableTabUrl("https://example.test/a")).toEqual({
       supported: true,
