@@ -1021,7 +1021,7 @@
     "message": "The WebGL context was lost. Reopen the 3D view to retry."
   },
   "textureViewerTitle": { "message": "Inspect" },
-  "textureInspectorRegion": { "message": "Texture inspector" },
+  "textureInspectorRegion": { "message": "Inspector" },
   "gifPlay": { "message": "Play" },
   "gifPause": { "message": "Pause" },
   "gifFrame": { "message": "Frame" },
