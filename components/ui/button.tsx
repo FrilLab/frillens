@@ -12,7 +12,7 @@ const buttonVariants = cva(
         default: "bg-primary text-primary-foreground hover:bg-primary/90",
         ghost: "hover:bg-accent hover:text-accent-foreground",
         filter:
-          "text-foreground hover:bg-accent hover:text-accent-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground disabled:text-muted disabled:opacity-100",
+          "border border-transparent text-foreground hover:bg-accent hover:text-accent-foreground aria-pressed:border-[#1186ce] aria-pressed:text-foreground disabled:text-muted disabled:opacity-100",
         outline:
           "border border-border hover:bg-accent hover:text-accent-foreground",
       },
