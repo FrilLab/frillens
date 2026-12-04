@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { Download, LoaderCircle } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { waitForDownloadCompletion } from "../../lib/assets/native-download";
 import {
   projectTexture,
   type TextureChannel,
   texturePixels,
+  textureSnapshotFilename,
 } from "../../lib/rendering/texture-view";
 import { Button } from "../ui/button";
 
@@ -16,28 +19,77 @@ export default function TextureViewer({
 }: {
   blob: Blob;
   name: string;
-  onClose: () => void;
+  onClose?: () => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [level, setLevel] = useState(0);
-  const [texture, setTexture] = useState<Awaited<
-    ReturnType<typeof texturePixels>
-  > | null>(null);
+  const [decoded, setDecoded] = useState<{
+    blob: Blob;
+    level: number;
+    texture: Awaited<ReturnType<typeof texturePixels>>;
+  } | null>(null);
+  const texture =
+    decoded?.blob === blob && decoded.level === level ? decoded.texture : null;
   const [channel, setChannel] = useState<TextureChannel>("rgb");
   const [exposure, setExposure] = useState(0);
   const [zoom, setZoom] = useState(0);
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+  const downloadOperation = useRef<AbortController | null>(null);
+  useEffect(() => () => downloadOperation.current?.abort(), []);
+
+  async function downloadSnapshot() {
+    const element = canvas.current;
+    if (!texture || !element || downloadOperation.current) return;
+    if (element.width !== texture.width || element.height !== texture.height)
+      return;
+    const controller = new AbortController();
+    downloadOperation.current = controller;
+    setSaving(true);
+    setSaveError(false);
+    try {
+      // Encode the actual rendered projection, not the original file or CSS zoom.
+      const png = await new Promise<Blob>((resolve, reject) => {
+        element.toBlob((result) => {
+          if (result) resolve(result);
+          else reject(new Error("PNG encoding failed"));
+        }, "image/png");
+      });
+      controller.signal.throwIfAborted();
+      // Two million RGBA pixels plus PNG overhead stay within this output cap.
+      if (png.type !== "image/png" || png.size > 9 * 1024 * 1024)
+        throw new Error("PNG output unavailable");
+      const url = URL.createObjectURL(png);
+      try {
+        const id = await chrome.downloads.download({
+          url,
+          filename: textureSnapshotFilename(name, channel, level),
+          conflictAction: "uniquify",
+        });
+        await waitForDownloadCompletion(id, controller.signal);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    } catch {
+      if (!controller.signal.aborted) setSaveError(true);
+    } finally {
+      downloadOperation.current = null;
+      if (!controller.signal.aborted) setSaving(false);
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController();
     setError("");
     void texturePixels(blob, level, controller.signal)
       .then((result) => {
-        if (!controller.signal.aborted) setTexture(result);
+        if (!controller.signal.aborted)
+          setDecoded({ blob, level, texture: result });
       })
       .catch(() => {
         if (controller.signal.aborted) return;
-        setTexture(null);
+        setDecoded(null);
         setError(
           blob.type === "image/ktx2"
             ? "textureViewerKtx2Unavailable"
@@ -47,7 +99,7 @@ export default function TextureViewer({
     return () => controller.abort();
   }, [blob, level]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = canvas.current;
     if (!texture || !element) return;
     element.width = texture.width;
@@ -74,14 +126,16 @@ export default function TextureViewer({
       aria-label={msg("textureViewerTitle")}
       className="space-y-2 rounded border border-border p-2"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-xs" title={name}>
-          {name}
-        </span>
-        <Button size="sm" variant="ghost" onClick={onClose}>
-          {msg("cancelBatch")}
-        </Button>
-      </div>
+      {onClose && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="min-w-0 flex-1 truncate text-xs" title={name}>
+            {name}
+          </span>
+          <Button size="sm" variant="ghost" onClick={onClose}>
+            {msg("cancelBatch")}
+          </Button>
+        </div>
+      )}
       {!texture ? (
         <p role="status" className="text-xs text-muted">
           {msg(error || "previewLoading")}
@@ -173,7 +227,33 @@ export default function TextureViewer({
                 {exposure} EV
               </label>
             )}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="ml-auto h-6 px-1.5 text-[11px]"
+              disabled={saving}
+              aria-label={msg("textureDownloadSnapshot")}
+              tooltip={msg("textureDownloadSnapshot")}
+              onClick={() => void downloadSnapshot()}
+            >
+              {saving ? (
+                <LoaderCircle
+                  size={13}
+                  className="animate-spin"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Download size={13} aria-hidden="true" />
+              )}
+              PNG
+            </Button>
           </div>
+          {saveError && (
+            <p role="status" className="text-xs text-muted">
+              {msg("detailActionFailed")}
+            </p>
+          )}
         </>
       )}
     </section>
