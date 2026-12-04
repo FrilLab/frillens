@@ -68,9 +68,9 @@ import {
 } from "../../lib/assets/quick-download-state";
 import {
   canReadAsset,
-  MAX_MEDIA_BYTES,
   MAX_MODEL_BYTES,
 } from "../../lib/assets/resource";
+import { largeMediaRoute } from "../../lib/assets/stream-media";
 import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import { SVG_BUDGETS, SvgStageError } from "../../lib/assets/svg/types";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
@@ -896,10 +896,9 @@ export function QuickAssetExplorer({
         });
     }
 
-    if (
-      isMediaCategory(asset.category) &&
-      (displayAssetSize(asset) ?? 0) > MAX_MEDIA_BYTES
-    ) {
+    const mediaRoute = largeMediaRoute(asset);
+    if (mediaRoute === "original") return;
+    if (mediaRoute === "stream") {
       const request = mediaOperation(asset, "media-inspect");
       if (
         !deferLargeMedia &&
@@ -991,10 +990,16 @@ export function QuickAssetExplorer({
             "response_oversize",
             "decoded_oversize",
             "source_bytes_exceeded",
+            "media_bytes_exceeded",
           ].includes(error.diagnostic.reason ?? "")
         ) {
           setPreviewLoading(false);
-          await inspectLarge();
+          const request = mediaOperation(asset, "media-inspect");
+          if (
+            !deferLargeMedia &&
+            !routeOperation(request, () => void inspectLarge())
+          )
+            await inspectLarge();
         }
       }
     } finally {
@@ -1902,6 +1907,7 @@ export function QuickAssetExplorer({
                       className="h-auto min-h-7 min-w-0 whitespace-normal"
                       disabled={
                         !canReadAsset(selected) ||
+                        largeMediaRoute(selected) !== "body" ||
                         Boolean(extendedFormat(selected.format)) ||
                         downloadBusy ||
                         exportRestricted
