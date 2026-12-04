@@ -1,10 +1,11 @@
 import {
   Check,
+  CircleHelp,
   Copy,
   Download,
   Image,
   RefreshCw,
-  ScanLine,
+  RotateCcw,
   Search,
 } from "lucide-react";
 import {
@@ -59,6 +60,7 @@ import type {
 } from "../../types/model";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Switch } from "../ui/switch";
 import { AssetCardActions } from "./asset-card-actions";
 import { AssetDetailHeader } from "./asset-detail-header";
 import { AssetDetailInfo } from "./asset-detail-info";
@@ -574,30 +576,56 @@ export function AssetExplorer() {
     <section className="space-y-3" data-preview-background={previewBackground}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
         <h2 className="font-medium">{message("assetExplorerTitle")}</h2>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-2">
           <Button
             type="button"
             size="icon"
             variant="ghost"
+            className="size-7"
+            aria-label={message("refreshAssets")}
+            title={message("refreshAssets")}
+            disabled={!active || reloadBusy}
+            onClick={() => session.current?.scan()}
+          >
+            <RefreshCw size={15} aria-hidden="true" />
+          </Button>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="size-7"
             aria-label={message("reloadWithoutCache")}
             title={message("reloadWithoutCache")}
             disabled={reloadBusy}
             onClick={reload}
           >
-            <RefreshCw size={14} aria-hidden="true" />
+            <RotateCcw size={15} aria-hidden="true" />
           </Button>
           <Button
             type="button"
-            size="sm"
-            variant={active ? "outline" : "default"}
-            onClick={() => {
-              if (active) session.current?.stop();
-              else session.current?.start();
-            }}
+            size="icon"
+            variant="ghost"
+            className="size-7 text-muted"
+            aria-label={message("popupHelp")}
+            wideTooltip
+            tooltip={[
+              message("assetCoverageHint"),
+              message("exportNotice"),
+            ].join("\n\n")}
           >
-            <ScanLine size={14} aria-hidden="true" />
-            {message(active ? "stopInspection" : "startInspection")}
+            <CircleHelp size={15} aria-hidden="true" />
           </Button>
+          <span className="text-xs text-muted">
+            {message(active ? "popupOn" : "popupOff")}
+          </span>
+          <Switch
+            aria-label={message("popupDetection")}
+            checked={active}
+            onCheckedChange={(next) => {
+              if (next) session.current?.start();
+              else session.current?.stop();
+            }}
+          />
         </div>
       </div>
       {reloadError && <p role="status">{message("popupReloadFailed")}</p>}
@@ -748,8 +776,7 @@ export function AssetExplorer() {
                       {asset.category !== "model" &&
                         asset.category !== "font" &&
                         !isTextureFormat(asset.format) &&
-                        !isMediaCategory(asset.category) &&
-                        !isTextureFormat(asset.format) && (
+                        !isMediaCategory(asset.category) && (
                           <AssetThumbnail
                             asset={asset}
                             read={readThumbnail}
