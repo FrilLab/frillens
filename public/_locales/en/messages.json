@@ -582,7 +582,7 @@
     "message": "Inspection help"
   },
   "popupQuickCoverage": {
-    "message": "Quick Mode finds assets observed by the current page. Resources available only in browser network records are outside its coverage."
+    "message": "FrilLens detects assets observed on the current webpage. Resources found only in browser network records are not included."
   },
   "popupHelp": {
     "message": "Help / advanced inspection"

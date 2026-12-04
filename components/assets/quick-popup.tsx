@@ -22,6 +22,11 @@ import {
   type AdvancedPreview,
   inspectAdvancedAsset,
 } from "../../lib/assets/advanced-inspection";
+import {
+  type AssetFilter,
+  availableAssetFilters,
+  matchesAssetFilter,
+} from "../../lib/assets/asset-filter";
 import { assetTrust } from "../../lib/assets/asset-trust";
 import {
   assetAllowedInMode,
@@ -89,7 +94,7 @@ import {
 import { createTrackedTimers } from "../../lib/runtime/session";
 import { openQuickSidePanel } from "../../lib/runtime/tab-controls";
 import { assetWorker } from "../../lib/workers/client";
-import type { Asset, AssetCategory } from "../../types/asset";
+import type { Asset } from "../../types/asset";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
@@ -112,9 +117,7 @@ import { OperationHandoff } from "./operation-handoff";
 import { SvgSpritePreview } from "./svg-sprite-preview";
 import { VideoPreview } from "./video-preview";
 
-type QuickFilter = "all" | "texture" | AssetCategory;
-
-const filters: { key: QuickFilter; label: string }[] = [
+const filters: { key: AssetFilter; label: string }[] = [
   { key: "all", label: "filterAll" },
   { key: "image", label: "filterImage" },
   { key: "animation", label: "filterGif" },
@@ -167,9 +170,17 @@ export function QuickAssetExplorer({
     intent?: QuickHandoff;
     failed?: boolean;
   } | null>(null);
-  const [filter, setFilter] = useState<QuickFilter>("all");
+  const [filter, setFilter] = useState<AssetFilter>("all");
   const [query, setQuery] = useState("");
   const [safeMode, setSafeMode] = useState(true);
+  const availableFilters = useMemo(
+    () => availableAssetFilters(state.assets, safeMode),
+    [state.assets, safeMode],
+  );
+  const activeFilter = availableFilters.has(filter) ? filter : "all";
+  useEffect(() => {
+    if (filter !== activeFilter) setFilter(activeFilter);
+  }, [filter, activeFilter]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const selectedAsset = state.assets.find((asset) => asset.id === selectedId);
   const hiddenDetail = Boolean(
@@ -1196,9 +1207,7 @@ export function QuickAssetExplorer({
     state.assets.filter(
       (asset) =>
         assetAllowedInMode(asset, safeMode) &&
-        (filter === "all" ||
-          asset.category === filter ||
-          (filter === "texture" && ["hdr", "ktx2"].includes(asset.format))) &&
+        matchesAssetFilter(asset, activeFilter) &&
         `${asset.name} ${asset.format}`
           .toLowerCase()
           .includes(query.trim().toLowerCase()),
@@ -1272,8 +1281,12 @@ export function QuickAssetExplorer({
       )}
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border pb-2">
         <div className="min-w-0">
-          <h1 className="text-sm font-semibold leading-tight">
-            <span className="text-[#1186ce]">Fril</span>Lens
+          <h1 className="leading-tight">
+            <img
+              src="/frillens.svg"
+              alt="FrilLens"
+              className="block h-5 w-auto max-w-full"
+            />
           </h1>
           <p className="truncate text-[11px] text-muted">
             {state.host || msg("popupQuickSubtitle")}
@@ -1408,15 +1421,16 @@ export function QuickAssetExplorer({
                   key={item.key}
                   type="button"
                   size="sm"
-                  variant={filter === item.key ? "outline" : "ghost"}
-                  className={`h-6 px-2 text-xs ${
-                    filter === item.key
-                      ? "border-[#1186ce] text-foreground"
-                      : "text-muted"
-                  }`}
-                  aria-pressed={filter === item.key}
+                  variant="filter"
+                  className="h-6 px-2 text-xs"
+                  aria-pressed={activeFilter === item.key}
+                  disabled={!availableFilters.has(item.key)}
                   onClick={() => {
-                    if (filter === item.key) return;
+                    if (
+                      activeFilter === item.key ||
+                      !availableFilters.has(item.key)
+                    )
+                      return;
                     resetPreview();
                     setBatchIds([]);
                     setFilter(item.key);
