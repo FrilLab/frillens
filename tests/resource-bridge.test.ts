@@ -65,6 +65,11 @@ describe("recorded resource bridge boundary", () => {
         { url: "https://cdn.test/invalid.svg", observedSize: -1 },
         { url: "https://cdn.test/fraction.svg", observedSize: 1.5 },
         { url: "https://cdn.test/huge.svg", observedSize: 1e12 },
+        {
+          url: "https://cdn.test/large.png",
+          observedSize: 104857600,
+          mime: "Image/PNG; charset=utf-8",
+        },
         "https://cdn.test/legacy.svg",
         { url: "file:///tmp/private.svg", observedSize: 12 },
       ]),
@@ -74,6 +79,11 @@ describe("recorded resource bridge boundary", () => {
       { url: "https://cdn.test/invalid.svg" },
       { url: "https://cdn.test/fraction.svg" },
       { url: "https://cdn.test/huge.svg" },
+      {
+        url: "https://cdn.test/large.png",
+        observedSize: 104857600,
+        mime: "image/png",
+      },
       { url: "https://cdn.test/legacy.svg" },
     ]);
   });
@@ -104,6 +114,19 @@ describe("recorded resource bridge boundary", () => {
         { mime: "video/mp4", body: "a".repeat(MAX_MEDIA_BODY_CHARS + 1) },
         true,
       ),
+    ).toBeNull();
+  });
+
+  it("keeps recorded font reads separate from media and image responses", () => {
+    expect(parseResourceRequest({ ...request, font: true })?.font).toBe(true);
+    expect(
+      parseResourceRequest({ ...request, font: true, media: true }),
+    ).toBeNull();
+    expect(
+      parseResourceBody({ mime: "font/woff2", body: "YWJj" }, false, true),
+    ).toEqual({ mime: "font/woff2", body: "YWJj" });
+    expect(
+      parseResourceBody({ mime: "image/png", body: "YWJj" }, false, true),
     ).toBeNull();
   });
 

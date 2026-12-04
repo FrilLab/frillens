@@ -9,6 +9,7 @@ import {
   httpUrl,
   parseResourceBody,
   parseResourceMetadataList,
+  type RecordedResourceMetadata,
   requestRecordedResource,
 } from "../runtime/resource-bridge";
 import {
@@ -65,6 +66,7 @@ import { quickMediaSnapshot } from "./quick-observer";
 import {
   assetFilename,
   canReadAsset,
+  isNonAssetMime,
   MAX_ASSET_BYTES,
   MAX_ASSETS,
   MAX_MEDIA_BYTES,
@@ -281,8 +283,8 @@ export function createPopupSession(
     emit({ assets: [], scanned: false, error: null });
   }
 
-  function suppressImage(url: string, id?: number): boolean {
-    if (suppressedImages.size < 200) suppressedImages.add(url);
+  function suppressImage(url: string, id?: number, remember = true): boolean {
+    if (remember && suppressedImages.size < 200) suppressedImages.add(url);
     if (id === undefined || !assets.has(id)) return false;
     assets.delete(id);
     sourceIdentities.delete(id);
@@ -414,26 +416,53 @@ export function createPopupSession(
           : null;
       const bridge =
         external && timeOrigin !== null ? { tabId, origin, timeOrigin } : null;
-      const recordedUrls = new Map<string, number | undefined>();
-      if (bridge) {
+      const recordedUrls = new Map<string, RecordedResourceMetadata>();
+      let nextRecordedRefresh = 0;
+      async function refreshRecordedMetadata(): Promise<boolean> {
+        if (!bridge || !op.isCurrent() || Date.now() < nextRecordedRefresh)
+          return false;
+        nextRecordedRefresh = Date.now() + 10000;
         try {
           const list = await executeScriptWithTimeout(
             requestRecordedResource({ ...bridge, action: "list" }),
             10000,
             op.signal,
           );
+          if (!op.isCurrent() || !Array.isArray(list)) return false;
           for (const item of parseResourceMetadataList(list)) {
-            recordedUrls.set(item.url, item.observedSize);
+            if (recordedUrls.size < MAX_ASSETS || recordedUrls.has(item.url)) {
+              const previous = recordedUrls.get(item.url);
+              recordedUrls.set(
+                item.url,
+                item.mime && previous?.mime !== item.mime
+                  ? item
+                  : { ...previous, ...item },
+              );
+            }
           }
-        } catch {}
-        if (!op.isCurrent()) return;
+          return true;
+        } catch {
+          return false;
+        }
       }
+      await refreshRecordedMetadata();
+      if (!op.isCurrent()) return;
       const observed = new Set(snapshot.urls.map((item) => item.url));
       for (const url of recordedUrls.keys()) {
         if (
           suppressedImages.has(url) ||
           observed.has(url) ||
           snapshot.urls.length >= MAX_ASSETS
+        )
+          continue;
+        const metadata = recordedUrls.get(url);
+        const classification = classifyAssetMimeType(metadata?.mime ?? "");
+        if (
+          isNonAssetMime(metadata?.mime ?? "") ||
+          (classification &&
+            ((isAdvancedAsset(classification) &&
+              classification.category !== "font") ||
+              isMediaCategory(classification.category)))
         )
           continue;
         const item = parseDomImage({ url, source: "dom" });
@@ -447,24 +476,131 @@ export function createPopupSession(
         ...new Set([...asset.sources, ...sources]),
       ];
 
+      function registerAdvancedReader(asset: Asset, url: string) {
+        const id = asset.id;
+        if (asset.format === "glb") glbSources.set(id, url);
+        readers.set(id, async () => {
+          const limit = maxBytesForFormat(asset.format);
+          if (
+            !op.isCurrent() ||
+            activeTabId !== tabId ||
+            activeDocumentId !== documentId
+          )
+            throw new Error("unavailable");
+          let body: { body?: string; mime?: string; reason?: string } | null =
+            null;
+          if (asset.category === "font" && bridge && recordedUrls.has(url)) {
+            const recorded = await executeScriptWithTimeout(
+              requestRecordedResource({
+                ...bridge,
+                action: "read",
+                url,
+                font: true,
+              }),
+              29000,
+              op.signal,
+            ).catch(() => null);
+            if (!op.isCurrent()) throw new Error("unavailable");
+            body = parseResourceBody(recorded, false, true);
+          }
+          if (!body) {
+            // Network-only font candidates may use recorded bytes but must not
+            // replay their URL. Page-observed fonts use the existing CORS reader.
+            if (!observed.has(url)) throw new Error("unavailable");
+            const response = await executeScriptWithTimeout(
+              chrome.scripting.executeScript({
+                target,
+                func: readObservedResource,
+                args: [
+                  url,
+                  limit,
+                  origin,
+                  asset.category === "font" && external,
+                ],
+              }),
+              10000,
+              op.signal,
+            );
+            body = response[0]?.result ?? null;
+          }
+          if (!op.isCurrent()) throw new Error("unavailable");
+          if (!body?.body) return processFetchedResult(body ?? {});
+          const mime = body.mime?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+          const known = classifyAssetMimeType(mime);
+          const format = asset.format;
+          if (
+            known?.format !== format &&
+            !(!known && mime === "application/octet-stream")
+          ) {
+            throw new SvgStageError(
+              "unsupported",
+              "mime_classification",
+              "export_restricted",
+              "unsupported_mime",
+            );
+          }
+          if (body.body.length > Math.ceil(limit / 3) * 4)
+            throw new RangeError("body size");
+          const bytes = base64Bytes(body.body);
+          if (!bytes.length || bytes.length > limit)
+            throw new RangeError("body size");
+          const canonical =
+            format === "glb"
+              ? "model/gltf-binary"
+              : format === "gltf"
+                ? "model/gltf+json"
+                : format === "ktx2"
+                  ? "image/ktx2"
+                  : format === "hdr"
+                    ? "image/vnd.radiance"
+                    : `font/${format}`;
+          const blob = new Blob([bytes], { type: canonical });
+          await inspectAdvancedAsset(blob, format, op.signal);
+          return { blob };
+        });
+      }
+
       function registerImage(item: DomImage): boolean {
-        const advanced =
-          item.classification && isAdvancedAsset(item.classification);
+        const recorded = recordedUrls.get(item.url);
+        const recordedClassification = classifyAssetMimeType(
+          recorded?.mime ?? "",
+        );
+        const candidate =
+          recordedClassification?.category === "font" &&
+          (!item.classification || item.classification.category === "font")
+            ? recordedClassification
+            : item.classification;
+        const advanced = candidate && isAdvancedAsset(candidate);
+        const font = candidate?.category === "font";
+        const recordedFont = recordedClassification?.category === "font";
+        const sameOriginCandidate = new URL(item.url).origin === origin;
         if (
           advanced &&
           (!documentId ||
-            new URL(item.url).origin !== origin ||
-            !observed.has(item.url))
+            (font
+              ? (!sameOriginCandidate && !external) ||
+                (!observed.has(item.url) && !(external && recordedFont))
+              : !sameOriginCandidate || !observed.has(item.url)))
         )
           return false;
         if (!advanced) {
+          if (isNonAssetMime(recorded?.mime ?? ""))
+            return suppressImage(item.url, urls.get(item.url), false);
           if (isExternalSinglePixel(item.url, origin, item.dimensions)) {
             return suppressImage(item.url, urls.get(item.url));
           }
           if (item.dimensions) suppressedImages.delete(item.url);
           if (suppressedImages.has(item.url)) return false;
         }
-        const observedSize = recordedUrls.get(item.url) ?? item.observedSize;
+        const mimeClassification = classifyAssetMimeType(recorded?.mime ?? "");
+        const classification =
+          !advanced &&
+          mimeClassification &&
+          !isAdvancedAsset(mimeClassification) &&
+          !isMediaCategory(mimeClassification.category)
+            ? mimeClassification
+            : candidate;
+        const observedSize = item.observedSize ?? recorded?.observedSize;
         const itemSources: AssetSource[] = observed.has(item.url)
           ? [...(item.sources ?? [item.source])]
           : [];
@@ -478,7 +614,16 @@ export function createPopupSession(
             ...(item.dimensions && !existing.dimensions
               ? { dimensions: item.dimensions }
               : {}),
-            ...(observedSize && !existing.observedSize ? { observedSize } : {}),
+            ...(observedSize ? { observedSize } : {}),
+            ...(classification &&
+            existing.format === "unknown" &&
+            existing.status === undefined
+              ? {
+                  ...classification,
+                  name: assetFilename(new URL(item.url), classification.format),
+                  formatConfidence: "inferred" as const,
+                }
+              : {}),
             sources: mergeSources(existing, itemSources),
           };
           if (observed.has(item.url)) {
@@ -493,6 +638,8 @@ export function createPopupSession(
           }
           if (JSON.stringify(next) === JSON.stringify(existing)) return false;
           assets.set(existing.id, next);
+          if (font && next.category === "font" && existing.category !== "font")
+            registerAdvancedReader(next, item.url);
           return true;
         }
         if (assets.size >= MAX_ASSETS) return false;
@@ -504,12 +651,13 @@ export function createPopupSession(
         }
         const id = ++nextId;
         const asset: Asset = {
-          ...(item.classification ?? { format: "unknown", category: "image" }),
+          ...(classification ?? { format: "unknown", category: "image" }),
           id,
-          name: item.name || assetFilename(new URL(item.url), "unknown"),
-          ...(item.classification
-            ? { formatConfidence: "inferred" as const }
-            : {}),
+          name: assetFilename(
+            new URL(item.url),
+            classification?.format ?? "unknown",
+          ),
+          ...(classification ? { formatConfidence: "inferred" as const } : {}),
           size: null,
           ...(observedSize ? { observedSize } : {}),
           ...(item.dimensions ? { dimensions: item.dimensions } : {}),
@@ -529,55 +677,7 @@ export function createPopupSession(
           });
         }
         if (advanced) {
-          if (asset.format === "glb") glbSources.set(id, item.url);
-          readers.set(id, async () => {
-            const limit = maxBytesForFormat(asset.format);
-            const response = await executeScriptWithTimeout(
-              chrome.scripting.executeScript({
-                target,
-                func: readObservedResource,
-                args: [item.url, limit, origin, false],
-              }),
-              10000,
-              op.signal,
-            );
-            const body = response[0]?.result;
-            if (!op.isCurrent()) throw new Error("unavailable");
-            if (!body?.body) return processFetchedResult(body ?? {});
-            const mime =
-              body.mime?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
-            const known = classifyAssetMimeType(mime);
-            const format = asset.format;
-            if (
-              known?.format !== format &&
-              !(!known && mime === "application/octet-stream")
-            ) {
-              throw new SvgStageError(
-                "unsupported",
-                "mime_classification",
-                "export_restricted",
-                "unsupported_mime",
-              );
-            }
-            if (body.body.length > Math.ceil(limit / 3) * 4)
-              throw new RangeError("body size");
-            const bytes = base64Bytes(body.body);
-            if (!bytes.length || bytes.length > limit)
-              throw new RangeError("body size");
-            const canonical =
-              format === "glb"
-                ? "model/gltf-binary"
-                : format === "gltf"
-                  ? "model/gltf+json"
-                  : format === "ktx2"
-                    ? "image/ktx2"
-                    : format === "hdr"
-                      ? "image/vnd.radiance"
-                      : `font/${format}`;
-            const blob = new Blob([bytes], { type: canonical });
-            await inspectAdvancedAsset(blob, format, op.signal);
-            return { blob };
-          });
+          registerAdvancedReader(asset, item.url);
           return true;
         }
         const imageHost =
@@ -616,7 +716,11 @@ export function createPopupSession(
                   body ?? undefined,
                 ),
               );
-              if (body) return processObservedResult(body, asset.format);
+              if (body)
+                return processObservedResult(
+                  body,
+                  assets.get(id)?.format ?? asset.format,
+                );
             }
             // Network-only candidates must not trigger a new request.
             if (!observed.has(targetUrl)) {
@@ -626,7 +730,7 @@ export function createPopupSession(
             const permission = permissionOrigins.get(id);
             if (
               permission &&
-              !extendedFormat(asset.format) &&
+              !extendedFormat(assets.get(id)?.format ?? asset.format) &&
               (await hasHostPermission(permission))
             ) {
               const [currentTab] = await chrome.tabs.query({
@@ -666,7 +770,7 @@ export function createPopupSession(
             try {
               const result = await processObservedResult(
                 data ?? {},
-                asset.format,
+                assets.get(id)?.format ?? asset.format,
               );
               outcome = "available";
               return result;
@@ -692,6 +796,11 @@ export function createPopupSession(
 
       const mediaIds = new Map<string, number>();
       function registerMedia(item: DomMedia): boolean {
+        const recorded = recordedUrls.get(item.url);
+        const observedSize =
+          classifyAssetMimeType(recorded?.mime ?? "")?.format === item.format
+            ? (item.observedSize ?? recorded?.observedSize)
+            : item.observedSize;
         const knownId = mediaIds.get(item.url);
         const existing =
           knownId === undefined ? undefined : assets.get(knownId);
@@ -701,7 +810,7 @@ export function createPopupSession(
             ...(item.duration ? { duration: item.duration } : {}),
             ...(item.dimensions ? { dimensions: item.dimensions } : {}),
             ...(item.poster ? { poster: item.poster } : {}),
-            ...(item.observedSize ? { observedSize: item.observedSize } : {}),
+            ...(observedSize ? { observedSize } : {}),
             ...(item.status === "protected"
               ? {
                   mediaStatus: "protected" as const,
@@ -747,7 +856,7 @@ export function createPopupSession(
           ...(item.duration ? { duration: item.duration } : {}),
           format: item.format,
           size: null,
-          ...(item.observedSize ? { observedSize: item.observedSize } : {}),
+          ...(observedSize ? { observedSize } : {}),
           ...(item.poster ? { poster: item.poster } : {}),
           readable: canAttempt,
           ...(item.status ? { mediaStatus: item.status } : {}),
@@ -864,7 +973,10 @@ export function createPopupSession(
             chrome.scripting.executeScript({
               target,
               func: quickMediaSnapshot,
-              args: [origin],
+              args: [
+                origin,
+                [...urls.keys(), ...mediaIds.keys()].slice(0, 200),
+              ],
             }),
             5000,
             op.signal,
@@ -897,6 +1009,56 @@ export function createPopupSession(
           }
           for (const item of live.media ?? []) {
             if (registerMedia(item)) changed = true;
+          }
+          for (const item of parseResourceMetadataList(result.sizeUpdates)) {
+            const id = urls.get(item.url) ?? mediaIds.get(item.url);
+            const asset = id === undefined ? undefined : assets.get(id);
+            if (
+              asset &&
+              item.observedSize &&
+              asset.observedSize !== item.observedSize
+            ) {
+              assets.set(asset.id, {
+                ...asset,
+                observedSize: item.observedSize,
+              });
+              changed = true;
+            }
+          }
+          if (changed) emit({ assets: [...assets.values()] });
+          changed = false;
+          if (await refreshRecordedMetadata()) {
+            if (!op.isCurrent()) return;
+            for (const [url, metadata] of recordedUrls) {
+              const mediaId = mediaIds.get(url);
+              const media =
+                mediaId === undefined ? undefined : assets.get(mediaId);
+              const classification = classifyAssetMimeType(metadata.mime ?? "");
+              if (media) {
+                if (
+                  metadata.observedSize &&
+                  media.observedSize !== metadata.observedSize &&
+                  classification?.format === media.format
+                ) {
+                  assets.set(media.id, {
+                    ...media,
+                    observedSize: metadata.observedSize,
+                  });
+                  changed = true;
+                }
+                continue;
+              }
+              if (
+                !observed.has(url) &&
+                classification &&
+                ((isAdvancedAsset(classification) &&
+                  classification.category !== "font") ||
+                  isMediaCategory(classification.category))
+              )
+                continue;
+              const item = parseDomImage({ url, source: "dom" });
+              if (item && registerImage(item)) changed = true;
+            }
           }
           if (changed) emit({ assets: [...assets.values()] });
         } catch {
@@ -1335,14 +1497,15 @@ export function createPopupSession(
   async function readThumbnail(asset: Asset): Promise<Blob> {
     const current = assets.get(asset.id);
     if (!current || !activeOrigin) throw new Error("unavailable");
-    // DOM/CSS HTTP thumbnails must not trigger an additional body fetch.
-    // Reuse validated bytes already acquired by an explicit detail read.
+    // Prefer validated bytes from the thumbnail verification or detail read.
+    // A previously verified, evicted preview may be reacquired when needed.
     if (
       (current.sources.includes("dom") ||
         current.sources.includes("background")) &&
       !current.sources.includes("data") &&
       !current.sources.includes("blob") &&
-      !readCache.has(current.id)
+      !readCache.has(current.id) &&
+      current.status !== "ready"
     ) {
       throw new Error("unavailable");
     }
@@ -1351,8 +1514,8 @@ export function createPopupSession(
 
   async function verifyPreview(asset: Asset): Promise<void> {
     const current = assets.get(asset.id);
-    // Only after Quick Mode ON and a visible native image preview.
-    // The thumbnail queue bounds concurrency, not the total attempt count.
+    // Only after Quick Mode ON and a visible thumbnail becomes eligible.
+    // Verify before preview; the shared queue bounds concurrency.
     if (
       !state.scanned ||
       !activeOrigin ||

@@ -21,6 +21,7 @@ import {
   type AdvancedPreview,
   inspectAdvancedAsset,
 } from "../../lib/assets/advanced-inspection";
+import { assetTrust } from "../../lib/assets/asset-trust";
 import { orderBatchAssets } from "../../lib/assets/batch";
 import type { BinaryDetails } from "../../lib/assets/binary-inspection";
 import { exportName, prepareAssetExport } from "../../lib/assets/export";
@@ -1179,7 +1180,14 @@ export function QuickAssetExplorer({
   );
 
   const nativeSource =
-    selected && enabled && !nativeFailed
+    selected &&
+    enabled &&
+    !nativeFailed &&
+    (isMediaCategory(selected.category) ||
+      (!previewLoading &&
+        selected.status === "source_unavailable" &&
+        assetTrust(selected) !== "unsafe" &&
+        Boolean(previewError)))
       ? session.current?.previewSource(selected)
       : null;
   const displayPreview = preview || nativeSource;
@@ -1490,9 +1498,6 @@ export function QuickAssetExplorer({
                             asset={asset}
                             read={readThumbnail}
                             verifyPreview={verifyPreview}
-                            preferValidated={
-                              session.current?.hasCachedSvg(asset) ?? false
-                            }
                             onDimensions={reportDimensions}
                             source={
                               enabled

@@ -199,12 +199,14 @@ describe("DevTools asset inspection session", () => {
       ]);
       const delayed = assets[0];
       if (!delayed) throw new Error("missing asset");
+      expect(delayed.id).toBe(1);
       session.reportDimensions(delayed.id, 1, 1);
       expect(assets).toHaveLength(2);
       expect(session.previewSource(delayed)).toBeNull();
       expect(session.canDownloadOriginal(delayed)).toBe(false);
       await expect(session.read(delayed)).rejects.toThrow("unavailable");
       for (const fn of reqListeners) fn(entry(pixel));
+      vi.advanceTimersByTime(350);
       expect(assets).toHaveLength(2);
       expect(entries).toHaveLength(3);
       expect(getContent).not.toHaveBeenCalled();

@@ -8,7 +8,12 @@ import {
 import { imageFormat } from "./local";
 import { isMediaCategory, isMediaFile } from "./media";
 import { readRecordedBody, readRecordedImage } from "./recorded-resource";
-import { MAX_ASSET_BYTES, MAX_MEDIA_BYTES, networkImage } from "./resource";
+import {
+  MAX_ASSET_BYTES,
+  MAX_MEDIA_BYTES,
+  networkImage,
+  networkNonAsset,
+} from "./resource";
 import { looksLikeSvgText } from "./svg/parse";
 
 function bounded<T>(
@@ -51,6 +56,62 @@ export async function provideRecordedResource(request: ResourceRequest) {
     chrome.devtools.network.getHAR(resolve);
   });
   const entries = Array.isArray(har?.entries) ? har.entries.slice(-1000) : [];
+  // Metadata listing is independent of complete-body acquisition limits.
+  if (request.action === "list") {
+    if (!(await currentDocument(request))) return null;
+    const records = entries
+      .map((entry) => networkImage(entry) ?? networkNonAsset(entry))
+      .flatMap((entry) => (entry ? [entry] : []))
+      .filter((entry) => entry.startedAt >= Math.floor(request.timeOrigin) - 50)
+      .sort((a, b) => b.startedAt - a.startedAt);
+    return parseResourceMetadataList(
+      records.map((entry) => ({
+        url: entry.url,
+        observedSize: entry.size,
+        mime: entry.mime,
+      })),
+    );
+  }
+  if (request.font) {
+    const url = httpUrl(request.url)?.href;
+    if (!url || request.media) return null;
+    const match = entries
+      .map(networkImage)
+      .flatMap((entry) => (entry ? [entry] : []))
+      .filter(
+        (entry) =>
+          entry.url === url &&
+          entry.startedAt >= Math.floor(request.timeOrigin) - 50,
+      )
+      .sort((a, b) => b.startedAt - a.startedAt)[0];
+    if (
+      match?.category !== "font" ||
+      match.size === null ||
+      match.size > MAX_ASSET_BYTES
+    )
+      return null;
+    let valid = true;
+    const navigated = () => {
+      valid = false;
+    };
+    chrome.devtools.network.onNavigated.addListener(navigated);
+    try {
+      if (!(await currentDocument(request)) || !valid) return null;
+      const body = await readRecordedBody(match.read, () => valid);
+      if (
+        body.encoding !== "base64" ||
+        !valid ||
+        !(await currentDocument(request)) ||
+        !valid
+      )
+        return null;
+      return { body: body.content, mime: `font/${match.format}` };
+    } catch {
+      return null;
+    } finally {
+      chrome.devtools.network.onNavigated.removeListener(navigated);
+    }
+  }
   const images = entries
     .map(networkImage)
     .filter(
@@ -68,15 +129,6 @@ export async function provideRecordedResource(request: ResourceRequest) {
           : image.size === null || image.size <= MAX_ASSET_BYTES),
     )
     .flatMap((image) => (image ? [image] : []));
-  if (request.action === "list") {
-    if (!(await currentDocument(request))) return null;
-    return parseResourceMetadataList(
-      images
-        .filter((image) => !isMediaCategory(image.category))
-        .sort((a, b) => b.startedAt - a.startedAt)
-        .map((image) => ({ url: image.url, observedSize: image.size })),
-    );
-  }
   const url = httpUrl(request.url)?.href;
   if (!url) return null;
   const match = images

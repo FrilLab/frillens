@@ -17,6 +17,7 @@ export interface ResourceRequest {
   action: "list" | "read";
   url?: string;
   media?: true;
+  font?: true;
 }
 
 export interface ResourceBody {
@@ -62,6 +63,7 @@ export function parseResourceRequest(value: unknown): ResourceRequest | null {
   }
   const url = data.action === "read" ? httpUrl(data.url)?.href : undefined;
   if (data.action === "read" && !url) return null;
+  if (data.media === true && data.font === true) return null;
   return {
     tabId: data.tabId,
     origin,
@@ -69,6 +71,7 @@ export function parseResourceRequest(value: unknown): ResourceRequest | null {
     action: data.action,
     ...(url ? { url } : {}),
     ...(url && data.media === true ? { media: true as const } : {}),
+    ...(url && data.font === true ? { font: true as const } : {}),
   };
 }
 
@@ -88,6 +91,7 @@ export function parseResourceList(value: unknown): string[] {
 export interface RecordedResourceMetadata {
   url: string;
   observedSize?: number;
+  mime?: string;
 }
 
 /** Project only bounded, advisory response-body metadata, never headers. */
@@ -105,13 +109,22 @@ export function parseResourceMetadataList(
     const url = httpUrl(record ? record.url : item)?.href;
     if (!url || records.has(url) || chars + url.length > 524288) continue;
     const size = record?.observedSize;
+    const mime =
+      typeof record?.mime === "string"
+        ? record.mime.split(";", 1)[0]?.trim().toLowerCase()
+        : undefined;
     records.set(url, {
       url,
       ...(typeof size === "number" &&
       Number.isSafeInteger(size) &&
       size > 0 &&
-      size <= MAX_ASSET_BYTES
+      size <= 1024 * 1024 * 1024
         ? { observedSize: size }
+        : {}),
+      ...(mime &&
+      mime.length <= 128 &&
+      /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mime)
+        ? { mime }
         : {}),
     });
     chars += url.length;
@@ -122,6 +135,7 @@ export function parseResourceMetadataList(
 export function parseResourceBody(
   value: unknown,
   media = false,
+  font = false,
 ): ResourceBody | null {
   if (typeof value !== "object" || value === null) return null;
   const data = value as Record<string, unknown>;
@@ -136,6 +150,7 @@ export function parseResourceBody(
   }
   const category = classifyAssetMimeType(data.mime)?.category;
   if (media && category !== "video" && category !== "audio") return null;
+  if (font && (media || category !== "font")) return null;
   if (!media && (category === "video" || category === "audio")) return null;
   return { body: data.body, mime: data.mime };
 }
