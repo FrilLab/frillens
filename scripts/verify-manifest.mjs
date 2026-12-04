@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { buildProfile } from "../config/build-profile.ts";
-import { packagedDecoderWasm } from "../config/local-decoders.ts";
+import { packagedDecoderWasm } from "../config/local-decoder-manifest.ts";
 import { verifyProfileEntrypoints, verifyQuickExecutable } from "../config/package-policy.ts";
 
 const profile = buildProfile(process.argv[2]);
