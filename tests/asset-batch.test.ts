@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  assetAllowedInMode,
   batchSelection,
   buildBatchZip,
   exportReviewedBatch,
   orderBatchAssets,
+  pruneAssetSelection,
   reviewBatch,
 } from "../lib/assets/batch";
 import { MAX_BATCH_BYTES } from "../lib/assets/zip";
@@ -19,6 +21,39 @@ const asset = (id: number): Asset => ({
 });
 
 describe("batch selection", () => {
+  it("defaults to hiding unsafe assets without hiding unverified assets", () => {
+    const verified: Asset = {
+      ...asset(1),
+      status: "ready",
+      formatConfidence: "confirmed",
+    };
+    const unchecked = asset(2);
+    const unsafe: Asset = {
+      ...asset(3),
+      diagnostic: {
+        stage: "security_validation",
+        status: "export_restricted",
+        reason: "signature_mismatch",
+      },
+    };
+    const all = [verified, unchecked, unsafe];
+    const visible = all.filter((item) => assetAllowedInMode(item, true));
+    expect(visible.map((item) => item.id)).toEqual([1, 2]);
+    expect(
+      batchSelection(
+        visible.map((item) => item.id),
+        [],
+      ).ids,
+    ).toEqual([1, 2]);
+    const selected = pruneAssetSelection(all, [1, 2, 3, 4], true);
+    expect(selected).toEqual([1, 2]);
+    expect(pruneAssetSelection(all, selected, false)).toBe(selected);
+    expect(all.filter((item) => assetAllowedInMode(item, false))).toHaveLength(
+      3,
+    );
+    expect(pruneAssetSelection([unsafe], [3], true)).toEqual([]);
+  });
+
   it("tracks empty, partial and complete selection", () => {
     expect(batchSelection([1, 2], [])).toEqual({
       ids: [1, 2],

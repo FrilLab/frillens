@@ -128,6 +128,12 @@
   "batchSelected": {
     "message": "Selected: $1"
   },
+  "safeMode": {
+    "message": "Safe"
+  },
+  "safeModeHelp": {
+    "message": "Hide assets classified as Unsafe. Unverified assets remain visible."
+  },
   "selectVisible": {
     "message": "Select visible"
   },

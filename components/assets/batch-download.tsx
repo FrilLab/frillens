@@ -5,6 +5,7 @@ import {
   saveArchiveToFile,
 } from "../../lib/assets/archive-export";
 import {
+  assetAllowedInMode,
   type BatchFailure,
   batchSelection,
   exportReviewedBatch,
@@ -44,6 +45,8 @@ import { DownloadWarning } from "./download-warning";
 interface Props {
   selected: Asset[];
   visible: Asset[];
+  safeMode: boolean;
+  onSafeModeChange: (safe: boolean) => void;
   onSelect: (ids: number[]) => void;
   handedOff: ReadonlySet<number>;
   onHandedOff: (ids: number[]) => void;
@@ -72,6 +75,8 @@ const msg = (key: string, values?: string[]) =>
 export function BatchDownload({
   selected,
   visible,
+  safeMode,
+  onSafeModeChange,
   onSelect,
   handedOff,
   onHandedOff,
@@ -113,7 +118,7 @@ export function BatchDownload({
     (asset) => !visible.some((item) => item.id === asset.id),
   ).length;
 
-  const capacity = Math.max(visible.length, selected.length);
+  const capacity = visible.length;
   const selectionLabel = msg("batchSelected", [
     `${selected.length}/${capacity}`,
   ]);
@@ -195,14 +200,18 @@ export function BatchDownload({
     setBusy(true);
     setReviewDestination(null);
     const chosen = items.filter(
-      (item) => !verifiedOnly || item.trust === "verified",
+      (item) =>
+        (!verifiedOnly || item.trust === "verified") &&
+        (!safeMode || item.trust !== "unsafe"),
     );
-    if (verifiedOnly) applySelection(chosen.map((item) => item.asset.id));
+    if (verifiedOnly || safeMode)
+      applySelection(chosen.map((item) => item.asset.id));
     setStatus(msg("batchExportProgress", ["0", String(chosen.length)]));
     try {
       const result = await exportReviewedBatch({
         reviewed: items,
         verifiedOnly,
+        safeMode,
         read,
         active: () => current === revision.current,
         inspectSvg,
@@ -330,6 +339,8 @@ export function BatchDownload({
         async function* entries(): AsyncIterable<ArchivePart> {
           for (const [index, asset] of selected.entries()) {
             signal.throwIfAborted();
+            if (!assetAllowedInMode(asset, safeMode))
+              throw new Error("unsafe_asset");
             processingName = asset.name;
             setStatus(
               msg("batchExportProgress", [
@@ -345,6 +356,9 @@ export function BatchDownload({
                 read,
                 inspectSvg,
               );
+              signal.throwIfAborted();
+              if (safeMode && prepared.mode === "sanitized")
+                throw new Error("unsafe_asset");
               yield { name: prepared.filename, blob: prepared.blob };
             }
           }
@@ -370,11 +384,20 @@ export function BatchDownload({
         destination ? MAX_FILE_ARCHIVE_BYTES : MAX_BATCH_BYTES,
       );
       if (!items || current !== revision.current) return;
-      if (items.some((item) => item.trust !== "verified")) {
+      const allowed = safeMode
+        ? items.filter((item) => item.trust !== "unsafe")
+        : items;
+      if (allowed.length !== items.length)
+        applySelection(allowed.map((item) => item.asset.id));
+      if (!allowed.length) {
+        setStatus(msg("batchDownloadFailed"));
+        return;
+      }
+      if (allowed.some((item) => item.trust !== "verified")) {
         setReviewDestination(destination);
-        setReview(items);
+        setReview(allowed);
       } else {
-        await saveReview(items, false, current, destination);
+        await saveReview(allowed, false, current, destination);
       }
     } catch (error) {
       if (current === revision.current) {
@@ -421,7 +444,7 @@ export function BatchDownload({
       )}
       <div className="flex flex-wrap items-center gap-2">
         <label
-          className="mr-auto flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted"
+          className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted"
           title={msg("batchLimit")}
         >
           <input
@@ -442,6 +465,21 @@ export function BatchDownload({
             ? ` (${msg("batchHidden", [String(hiddenCount)])})`
             : ""}
         </label>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="mr-auto h-6 aria-pressed:border-[#1186ce] aria-pressed:text-[#1186ce]"
+          aria-pressed={safeMode}
+          tooltip={msg("safeModeHelp")}
+          disabled={busy || Boolean(review)}
+          onClick={() => {
+            cancel();
+            onSafeModeChange(!safeMode);
+          }}
+        >
+          {msg("safeMode")}
+        </Button>
         {busy && (
           <Button type="button" size="sm" variant="ghost" onClick={cancel}>
             {msg("cancelBatch")}

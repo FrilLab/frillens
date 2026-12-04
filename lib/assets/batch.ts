@@ -21,6 +21,26 @@ export interface BatchFailure {
   reason: string;
 }
 
+/** Safe is a visibility/selection policy, not a verification verdict. */
+export function assetAllowedInMode(asset: Asset, safeMode: boolean): boolean {
+  return !safeMode || assetTrust(asset) !== "unsafe";
+}
+
+/** Drop removed and newly unsafe IDs rather than restoring them on mode changes. */
+export function pruneAssetSelection(
+  assets: readonly Asset[],
+  ids: number[],
+  safeMode: boolean,
+): number[] {
+  const allowed = new Set(
+    assets
+      .filter((asset) => assetAllowedInMode(asset, safeMode))
+      .map((asset) => asset.id),
+  );
+  const next = ids.filter((id) => allowed.has(id));
+  return next.length === ids.length ? ids : next;
+}
+
 export function batchSelection(
   visible: readonly number[],
   selected: readonly number[],
@@ -234,6 +254,7 @@ export async function reviewBatch(
 export interface BatchExportOptions {
   reviewed: readonly ReviewedAsset[];
   verifiedOnly: boolean;
+  safeMode?: boolean;
   read: ReadAsset;
   active: () => boolean;
   inspectSvg?: InspectSvg | undefined;
@@ -254,6 +275,7 @@ export interface BatchExportOptions {
 export async function exportReviewedBatch({
   reviewed,
   verifiedOnly,
+  safeMode = false,
   read,
   active,
   inspectSvg,
@@ -267,7 +289,9 @@ export async function exportReviewedBatch({
   prepare = prepareAssetExport,
 }: BatchExportOptions) {
   const chosen = reviewed.filter(
-    (item) => !verifiedOnly || item.trust === "verified",
+    (item) =>
+      (!verifiedOnly || item.trust === "verified") &&
+      (!safeMode || item.trust !== "unsafe"),
   );
   const accepted: number[] = [];
   const failures: BatchFailure[] = [];
