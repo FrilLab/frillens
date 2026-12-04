@@ -1051,6 +1051,8 @@
   "fontFamily": { "message": "Family" },
   "fontFileCount": { "message": "$1 files" },
   "fontSingleFile": { "message": "1 file" },
+  "downloadCurrentShort": { "message": "Current" },
+  "downloadCurrentFile": { "message": "Download current file" },
   "fontStyle": { "message": "Style" },
   "fontWeight": { "message": "Weight" },
   "fontGlyphs": { "message": "Glyphs" },
