@@ -66,6 +66,7 @@ import {
 import { AssetTrustLabel } from "./asset-trust";
 import { AudioPreview } from "./audio-preview";
 import { BatchDownload } from "./batch-download";
+import { FontThumbnail } from "./font-thumbnail";
 import { MediaThumbnail } from "./media-thumbnail";
 import { ModelDetails, TextureDetails } from "./model-details";
 import { SvgSpritePreview } from "./svg-sprite-preview";
@@ -710,6 +711,9 @@ export function AssetExplorer() {
                           asset={asset}
                           source={session.current?.previewSource(asset) ?? null}
                         />
+                      )}
+                      {asset.category === "font" && (
+                        <FontThumbnail asset={asset} read={readThumbnail} />
                       )}
                       {asset.category !== "model" &&
                         asset.category !== "font" &&
