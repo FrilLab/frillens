@@ -447,10 +447,7 @@ export function BatchDownload({
     onActivityChange?.(busy || Boolean(review));
   }, [busy, review, onActivityChange]);
 
-  useEffect(
-    () => () => onActivityChange?.(false),
-    [onActivityChange],
-  );
+  useEffect(() => () => onActivityChange?.(false), [onActivityChange]);
 
   return (
     <div className="space-y-1 border-b border-border pb-2">
@@ -481,7 +478,9 @@ export function BatchDownload({
               className="accent-[#1186ce]"
               aria-label={msg("selectVisible")}
               checked={all}
-              disabled={blocked || busy || (ids.length === 0 && selected.length === 0)}
+              disabled={
+                blocked || busy || (ids.length === 0 && selected.length === 0)
+              }
               onChange={(event) => {
                 cancel();
                 onSelect(event.target.checked ? ids : []);
@@ -540,7 +539,9 @@ export function BatchDownload({
           <Button
             type="button"
             size="sm"
-            disabled={blocked || busy || Boolean(review) || selected.length === 0}
+            disabled={
+              blocked || busy || Boolean(review) || selected.length === 0
+            }
             onClick={requestDownload}
           >
             {busy ? (
