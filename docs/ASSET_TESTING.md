@@ -325,3 +325,21 @@ In the detached grid test, each surface created two thumbnail WebGL contexts, pe
 The Popup and Side Panel each exported four rotation PNGs in numeric order with bytes matching the originals. The six-frame archive restored through the document-scoped handoff and waited for a fresh Side Panel click. The simulated picker committed a 27,001,474-byte ZIP using a Chrome-managed writable handle. The native operating system picker was outside this run. The Full Profile Chromium regression and the Quick Phase 4 processing suite also passed locally.
 
 Early runs exposed an outdated help-copy locator, Chromium's Blob-name reporting under Playwright, and a fixture request counter that combined native and detached sessions. The corrected tests check the current tooltip, capture the actual download API filename, and measure each browser scenario independently.
+
+
+## Local compressed previews
+
+Open `/compressed.html` on the fixture server. It supplies synthetic Draco GLB and self-contained glTF, a Draco GLB with embedded UASTC through `KHR_texture_basisu`, standalone ETC1S and UASTC KTX2, corrupted Draco, truncated KTX2 and oversized declarations. The files reuse the repository's generated triangle and raster. The Draco fixture was encoded with glTF Transform 4.2.1 (`draco --method sequential`). The KTX2 files were encoded with Khronos KTX Software 4.4.2 (`toktx --t2 --genmipmap --encode etc1s` and `toktx --t2 --genmipmap --encode uastc --zcmp 3`). They are distributed under the repository license.
+
+The decoder distribution is pinned to Three.js 0.187.0. Draco and Basis Universal are licensed under Apache 2.0. The package includes their license and attribution in `decoder-licenses.txt`. The build verifies the original wrappers and WASM files against these SHA-256 values.
+
+| File in Three.js | SHA-256 |
+| --- | --- |
+| `draco/gltf/draco_wasm_wrapper.js` | `8bb2952d2ba7d67e1414f8df819410cb0434a666be53f671fff75f68843d76f6` |
+| `draco/gltf/draco_decoder.wasm` | `a680d927bed9cb864ddbd63521868891af2bfbe755092761b4837487618df8ac` |
+| `basis/basis_transcoder.js` | `8478b5b6d6b74e7d3082b89f6417321d8d1dc0307f2b30d4484bb11b441696a1` |
+| `basis/basis_transcoder.wasm` | `6cf17dc889352c42e9acf8897107978d127005fe3386c36a0e3845e27967630a` |
+
+Both profiles package one static `local-decoder.worker-*.js`, separate lazy decoder JavaScript chunks, and the two byte-identical decoder WASMs. FrilLens adapts the version-matched Three.js loader interfaces to pass admitted buffer views to the Worker. The build replaces the Basis glue's dynamic synchronous bindings with static functions and limits each decoder's WASM heap growth to 96 MiB. The existing MV3 script CSP stays in force. The Worker opens only its own packaged WASM, processes one job at a time, and terminates on abort, completion or a 15-second deadline. There are no JavaScript-only decoder binaries or new runtime dependencies. [Three.js Draco distribution](https://github.com/mrdoob/three.js/tree/r187/examples/jsm/libs/draco) · [Three.js Basis distribution](https://github.com/mrdoob/three.js/tree/r187/examples/jsm/libs/basis)
+
+Each compressed buffer view or texture is at most 5 MiB. Geometry must match its admitted accessor types, counts and bounds, within the existing model and thumbnail budgets. Basis transcodes to checked RGBA8. Standalone inspection admits at most 2 million pixels across the mip chain and decodes only the chosen mip. Models share an aggregate 4 million thumbnail or 16 million detail texture pixel budget including mip allocation. KTX2 arrays, cubemaps, 3D textures, unsupported color descriptors and other compression modes keep the format placeholder. Chrome E2E covers 192 × 112 thumbnails, WebGL rendering, mip selection, error cases, and independent SHA-256 checks of originals. GPU allocation byte counts require separate measurement.

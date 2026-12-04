@@ -1035,7 +1035,7 @@
     "message": "対応する描画の上限内でこのテクスチャをプレビューできません。"
   },
   "textureViewerKtx2Unavailable": {
-    "message": "KTX2のプレビューには非圧縮の2D RGBA8テクスチャが必要です。"
+    "message": "このKTX2形式または寸法はプレビューに対応していません。"
   },
   "textureChannel_rgb": { "message": "RGB" },
   "textureChannel_red": { "message": "赤" },

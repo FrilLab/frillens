@@ -60,7 +60,7 @@ export default function ModelViewer({
             setViewer(null);
             setError("modelViewerContextLost");
           },
-          admission.meshopt,
+          admission,
         );
         if (!signal.aborted) setViewer(instance);
       } catch {

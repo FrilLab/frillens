@@ -1262,6 +1262,77 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       await popup.getByText("Source unavailable", { exact: true }).last().waitFor();
       localAssets.staleReferenceRejected = true;
     }
+    let compressedAssets;
+    if (!full) {
+      await website.bringToFront();
+      await website.goto(`${primaryOrigin}/compressed.html`);
+      await website.locator('body[data-compressed-ready="true"]').waitFor({ state: "attached" });
+      compressedAssets = {};
+      for (const [surface, view] of [["popup", popup], ["sidepanel", sidePanel]]) {
+        const outcomes = {};
+        const close = view.getByRole("button", { name: "Close details", exact: true });
+        await view.bringToFront();
+        for (const file of ["draco.glb", "draco.gltf", "draco-basis.glb", "etc1s.ktx2", "uastc.ktx2"]) {
+          const card = tile(view, file);
+          await card.waitFor();
+          await card.scrollIntoViewIfNeeded();
+          const thumbnail = card.locator("[data-advanced-thumbnail]");
+          await thumbnail.waitFor({ timeout: 25_000 }).catch(async (error) => {
+            throw new Error(`${surface} ${file} thumbnail unavailable: ${await card.innerText()}`, { cause: error });
+          });
+          assert.deepEqual(await thumbnail.evaluate(async (img) => {
+            await img.decode();
+            return [img.naturalWidth, img.naturalHeight];
+          }), [192, 112]);
+        }
+        for (const file of ["draco.glb", "draco.gltf", "draco-basis.glb", "etc1s.ktx2", "uastc.ktx2"]) {
+          if (file.endsWith(".ktx2")) {
+            await tile(view, file).evaluate((node) => node.click());
+            await view.getByRole("button", { name: "Inspect", exact: true }).click();
+            const inspector = view.getByRole("region", { name: "Inspector", exact: true });
+            const canvas = inspector.locator("canvas");
+            await canvas.waitFor();
+            const size = await canvas.evaluate((node) => ({
+              w: node.width, h: node.height,
+              samples: Array.from(node.getContext("2d").getImageData(0, 0, node.width, node.height).data)
+            }));
+            assert.equal(size.w, 12);
+            assert.equal(size.h, 8);
+            assert.ok(size.samples.some((byte) => byte > 0));
+            await inspector.getByRole("combobox", { name: "Mip levels" }).selectOption("1");
+            await inspector.getByText("6 × 4", { exact: true }).waitFor();
+            outcomes[file] = { width: size.w, height: size.h };
+          } else {
+            outcomes[file] = await renderModel(view, file);
+          }
+          const [download] = await Promise.all([
+            view.waitForEvent("download"),
+            view.getByRole("button", { name: "Download", exact: true }).last().evaluate((node) => node.click()),
+          ]);
+          const sha = sha256Bytes(readFileSync(await download.path()));
+          assert.equal(sha, manifest.hashes[file], file);
+          outcomes[file].sha256 = sha;
+          await close.evaluate((node) => node.click());
+        }
+        for (const file of ["corrupt-draco.glb", "oversized-draco.glb", "oversized-basis.ktx2", "truncated-basis.ktx2"]) {
+          const card = tile(view, file);
+          await card.evaluate((node) => node.click());
+          if (file.endsWith(".glb")) {
+            await view.getByRole("button", { name: "3D view", exact: true }).click();
+            await view.getByText(/model exceeds the rendering budget|model could not be rendered|unsupported or invalid rendering data/i).waitFor();
+          } else if (file !== "truncated-basis.ktx2") {
+            await view.getByRole("button", { name: "Inspect", exact: true }).click();
+            await view.getByText("KTX2 format or dimensions are unavailable for preview.").waitFor();
+          } else {
+            await view.getByText("Source unavailable", { exact: true }).last().waitFor();
+          }
+          assert.equal(await view.locator("section canvas").count(), 0, file);
+          await close.evaluate((node) => node.click());
+          assert.equal(await card.locator("[data-advanced-thumbnail]").count(), 0, file);
+        }
+        compressedAssets[surface] = outcomes;
+      }
+    }
     let advancedMilestone;
     if (!full) {
       // Navigate with detection still enabled, then verify the new document with
@@ -1472,7 +1543,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       assert.equal(await sidePanel.locator("[data-advanced-thumbnail]").count(), 0);
     }
     assert.deepEqual(errors.flat(), [], "Packaged Quick surfaces must not throw");
-    return { startupMs, discoveryMs, viewers, details, handoff, sharedOriginalDownload, sampleExports, localAssets, advancedMilestone,
+    return { startupMs, discoveryMs, viewers, details, handoff, sharedOriginalDownload, sampleExports, localAssets, compressedAssets, advancedMilestone,
       bridgeMessages: bridgeMessages?.map(({ platformLookups, messages }) => ({ platformLookups, messages: [...new Set(messages)] })),
       loopbackGrant: true };
   } finally {

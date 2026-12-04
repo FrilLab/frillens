@@ -1,7 +1,9 @@
+import { basisTextureLayout } from "../assets/basis-texture";
 import { parseRasterDimensions } from "../assets/dimensions";
 import { imageFormat } from "../assets/local";
 import { MAX_ASSET_BYTES, sanitizeLeafFilename } from "../assets/resource";
 import { inspectTexture, textureFormat } from "../assets/texture";
+import { localDecoder } from "./local-decoder";
 
 const MAX_PIXELS = 2_000_000;
 
@@ -78,6 +80,41 @@ export async function texturePixels(
     }
     const view = new DataView(bytes.buffer);
     const vk = view.getUint32(12, true);
+    if (vk === 0) {
+      const layout = basisTextureLayout(bytes, MAX_PIXELS);
+      const expected = layout.mips[level];
+      if (!expected) throw new Error("invalid Basis mip selection");
+      const worker = localDecoder(signal);
+      try {
+        const result = await worker.run({
+          kind: "basis",
+          bytes: bytes.buffer,
+          level,
+          maxPixels: MAX_PIXELS,
+        });
+        const mip = result.mips[0];
+        if (
+          !mip ||
+          result.mips.length !== 1 ||
+          mip.width !== expected.width ||
+          mip.height !== expected.height ||
+          mip.pixels.byteLength !== expected.width * expected.height * 4
+        )
+          throw new Error("invalid Basis mip output");
+        return {
+          width: mip.width,
+          height: mip.height,
+          levels: layout.mips.length,
+          pixels: new Uint8ClampedArray(mip.pixels.buffer),
+          encoding: result.srgb ? "srgb" : "linear8",
+          ...(thumbnail
+            ? { sourceSize: { width: layout.width, height: layout.height } }
+            : {}),
+        };
+      } finally {
+        worker.close();
+      }
+    }
     if (
       (vk !== 37 && vk !== 43) ||
       view.getUint32(44, true) !== 0 ||
