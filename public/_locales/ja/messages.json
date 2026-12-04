@@ -1019,6 +1019,7 @@
     "message": "WebGLコンテキストが失われました。3Dビューを開き直してください。"
   },
   "textureViewerTitle": { "message": "テクスチャを検査" },
+  "textureDownloadSnapshot": { "message": "検査結果のPNGをダウンロード" },
   "textureViewerRepresentation": { "message": "テクスチャの表示結果" },
   "textureViewerChannel": { "message": "チャンネル" },
   "textureViewerZoom": { "message": "ズーム" },
