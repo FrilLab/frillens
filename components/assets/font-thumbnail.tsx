@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import { isFontFormat } from "../../lib/assets/font";
 import {
   canAutoPreviewFont,
   createFontThumbnailQueue,
   makeFontThumbnail,
 } from "../../lib/assets/font-thumbnail";
-import { isFontFormat } from "../../lib/assets/font";
 import type { Asset } from "../../types/asset";
 
 const queue = createFontThumbnailQueue();
