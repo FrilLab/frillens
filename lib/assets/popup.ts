@@ -83,6 +83,7 @@ import {
   describeRead,
   hasHostPermission,
   processFetchedResult,
+  processObservedBlobModel,
   processObservedResult,
   readAuthorizedImage,
   readDataImage,
@@ -1167,7 +1168,7 @@ export function createPopupSession(
             ...(item.dimensions && !existing.dimensions
               ? { dimensions: item.dimensions }
               : {}),
-            sources: mergeSources(existing, [item.source]),
+            sources: mergeSources(existing, item.sources ?? [item.source]),
           });
           continue;
         }
@@ -1194,7 +1195,7 @@ export function createPopupSession(
               readable: true,
               ...(svg ? { status: svg.status } : {}),
               ...(svg?.diagnostic ? { diagnostic: svg.diagnostic } : {}),
-              sources: ["data", item.source],
+              sources: ["data", ...(item.sources ?? [item.source])],
             });
             readers.set(id, () =>
               Promise.resolve(svg ? { blob, svg } : { blob }),
@@ -1209,15 +1210,17 @@ export function createPopupSession(
           } catch {
             sameOrigin = false;
           }
+          const model = item.modelReference === true;
+          if (model && (!sameOrigin || !documentId)) continue;
           assets.set(id, {
             id,
             name: `blob-${id}`,
             format: "unknown",
-            category: "image",
+            category: model ? "model" : "image",
             size: null,
             ...(item.dimensions ? { dimensions: item.dimensions } : {}),
             readable: sameOrigin,
-            sources: ["blob", item.source],
+            sources: ["blob", ...(item.sources ?? [item.source])],
           });
           if (sameOrigin) {
             const targetTabId = tabId;
@@ -1231,20 +1234,40 @@ export function createPopupSession(
               ) {
                 throw new Error("unavailable");
               }
+              const selectedDocument = documentScope;
+              if (model) {
+                if (!selectedDocument) throw new Error("unavailable");
+                await assertCurrentDocument(selectedDocument, op.signal);
+              }
               const res = await withOperationTimeout(
                 chrome.scripting.executeScript({
                   target,
                   func: readObservedResource,
-                  args: [targetUrl, MAX_ASSET_BYTES, origin, false],
+                  args: [
+                    targetUrl,
+                    model ? maxBytesForFormat("glb") : MAX_ASSET_BYTES,
+                    origin,
+                    false,
+                    null,
+                    model,
+                  ],
                 }),
                 10000,
                 op.signal,
               );
               if (!op.isCurrent()) throw new Error("unavailable");
+              if (model && selectedDocument)
+                await assertCurrentDocument(selectedDocument, op.signal);
               const data = res[0]?.result as
                 | { mime?: unknown; body?: unknown; reason?: unknown }
                 | undefined;
-              return processFetchedResult(data ?? {});
+              return model
+                ? processObservedBlobModel(
+                    data ?? {},
+                    maxBytesForFormat("glb"),
+                    op.signal,
+                  )
+                : processFetchedResult(data ?? {});
             });
           }
         }
@@ -1400,7 +1423,8 @@ export function createPopupSession(
         throw new Error("unavailable");
       const reservation = budget.reserveRead(
         `popup:${asset.id}`,
-        asset.size ?? maxBytesForFormat(asset.format),
+        asset.size ??
+          maxBytesForFormat(asset.category === "model" ? "glb" : asset.format),
       );
       if (!reservation) {
         // A concurrent detail or media read may temporarily occupy the budget.
@@ -1604,6 +1628,8 @@ export function createPopupSession(
   async function readThumbnail(asset: Asset): Promise<Blob> {
     const current = assets.get(asset.id);
     if (!current || !activeOrigin) throw new Error("unavailable");
+    if (current.sources.includes("blob") && !readCache.has(current.id))
+      throw new Error("unavailable");
     // Prefer validated bytes from the thumbnail verification or detail read.
     // A previously verified, evicted preview may be reacquired when needed.
     if (

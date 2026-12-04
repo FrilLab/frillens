@@ -672,6 +672,7 @@ export function createInspectionSession(
           });
         }
         for (const item of snapshot.locals) {
+          if (item.modelReference) continue;
           const existingId = urls.get(item.url);
           const existing =
             existingId === undefined ? undefined : assets.get(existingId);

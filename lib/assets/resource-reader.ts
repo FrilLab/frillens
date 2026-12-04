@@ -1,5 +1,6 @@
 import type { AcquisitionAttempt, AssetFormat } from "../../types/asset";
 import { hostPermissionPattern } from "../runtime/http-url";
+import { inspectAdvancedAsset } from "./advanced-inspection";
 import { base64Bytes } from "./base64";
 import { inspectExtendedBytes } from "./binary-inspection";
 import { classifyAssetMimeType } from "./classify";
@@ -12,6 +13,7 @@ import { extendedFormat } from "./extended-formats";
 import { decodeDataImage, imageFormat } from "./local";
 import { isMediaFile } from "./media";
 import { validatedMediaBlob } from "./media-processing";
+import { modelFormat } from "./model";
 import {
   isAmbiguousImageMime,
   MAX_ASSET_BYTES,
@@ -28,7 +30,8 @@ export async function readObservedResource(
   maxBytes: number,
   expectedOrigin: string,
   external: boolean,
-  signal?: AbortSignal,
+  signal?: AbortSignal | null,
+  modelReference = false,
 ) {
   try {
     const parsed = new URL(targetUrl);
@@ -43,6 +46,21 @@ export async function readObservedResource(
         !parsed.password &&
         (parsed.origin === location.origin || external);
     if (!allowedOrigin) return { failed: true, reason: "origin_not_allowed" };
+
+    const hasModelReference = () => {
+      const elements = document.getElementsByTagName("model-viewer");
+      for (let i = 0; i < Math.min(elements.length, 3000); i++) {
+        const element = elements[i];
+        if (
+          element?.namespaceURI === "http://www.w3.org/1999/xhtml" &&
+          element.getAttribute("src")?.trim() === targetUrl
+        )
+          return true;
+      }
+      return false;
+    };
+    if (modelReference && (!isBlob || !hasModelReference()))
+      return { failed: true, reason: "resource_read_failed" };
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
@@ -84,6 +102,7 @@ export async function readObservedResource(
       }
       const mime = response.headers.get("content-type") || "";
       if (
+        !(modelReference && /^application\/json(?:;|$)/i.test(mime.trim())) &&
         /^(?:text\/html|application\/(?:xhtml\+xml|json|javascript)|text\/javascript)(?:;|$)/i.test(
           mime.trim(),
         )
@@ -126,6 +145,8 @@ export async function readObservedResource(
         Number.isSafeInteger(length) &&
         size !== length
       )
+        return { failed: true, reason: "resource_read_failed" };
+      if (modelReference && !hasModelReference())
         return { failed: true, reason: "resource_read_failed" };
       let binary = "";
       for (const chunk of chunks) {
@@ -422,6 +443,48 @@ export async function readObservedMediaMetadata(
   } catch {
     return null;
   }
+}
+
+export async function processObservedBlobModel(
+  data: Parameters<typeof processFetchedResult>[0],
+  limit: number,
+  signal: AbortSignal,
+) {
+  if (typeof data.body !== "string" || data.reason)
+    return processFetchedResult(data);
+  const bytes = decodeBase64Body(data.body, limit);
+  const mime =
+    typeof data.mime === "string"
+      ? (data.mime.split(";", 1)[0]?.trim().toLowerCase() ?? "")
+      : "";
+  const glb =
+    bytes[0] === 0x67 &&
+    bytes[1] === 0x6c &&
+    bytes[2] === 0x54 &&
+    bytes[3] === 0x46;
+  const format = glb ? "glb" : "gltf";
+  const declared = modelFormat(mime);
+  if (
+    (declared && declared !== format) ||
+    (!declared &&
+      mime !== "" &&
+      mime !== "application/octet-stream" &&
+      !(mime === "application/json" && format === "gltf"))
+  ) {
+    throw new SvgStageError(
+      "unsupported",
+      "mime_classification",
+      "export_restricted",
+      declared || mime === "application/json"
+        ? "signature_mismatch"
+        : "unexpected_mime",
+    );
+  }
+  const blob = new Blob([bytes], {
+    type: glb ? "model/gltf-binary" : "model/gltf+json",
+  });
+  await inspectAdvancedAsset(blob, format, signal);
+  return { blob };
 }
 
 /** Use the existing bounded acquisition path; only extended formats need async detection. */
