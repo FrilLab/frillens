@@ -961,8 +961,7 @@ export function createInspectionSession(
           ) {
             // Chromium can emit navigation before the new execution context
             // answers eval. Keep the prior session deadline while it settles.
-            if (attempt < 40)
-              op.setTimeout(() => identify(attempt + 1), 500);
+            if (attempt < 40) op.setTimeout(() => identify(attempt + 1), 500);
             else stop();
             return;
           }
