@@ -1509,7 +1509,9 @@ export function QuickAssetExplorer({
                   const grouped = members.length > 1;
                   const name = grouped && family ? family : asset.name;
                   const formats = [
-                    ...new Set(members.map((member) => member.format.toUpperCase())),
+                    ...new Set(
+                      members.map((member) => member.format.toUpperCase()),
+                    ),
                   ].join(" / ");
                   const metadata = grouped
                     ? `${formats} · ${msg("fontFileCount", String(members.length))} · ${selectedAssetBytes(members)}`
@@ -1534,7 +1536,8 @@ export function QuickAssetExplorer({
                         checked={allSelected}
                         ref={(node) => {
                           if (node)
-                            node.indeterminate = selectedCount > 0 && !allSelected;
+                            node.indeterminate =
+                              selectedCount > 0 && !allSelected;
                         }}
                         disabled={memberIds.length === 0}
                         onChange={(event) => {
@@ -1619,7 +1622,9 @@ export function QuickAssetExplorer({
                             Promise.reject(new Error("unavailable"))
                           }
                           onDownloaded={(id) =>
-                            setHandedOff((previous) => new Set([...previous, id]))
+                            setHandedOff(
+                              (previous) => new Set([...previous, id]),
+                            )
                           }
                           lock={quickActionLock}
                         />
@@ -1649,7 +1654,10 @@ export function QuickAssetExplorer({
                   <div className="space-y-1">
                     <p className="text-xs font-medium">
                       {selectedFamily.family} ·{" "}
-                      {msg("fontFileCount", String(selectedFamily.members.length))}
+                      {msg(
+                        "fontFileCount",
+                        String(selectedFamily.members.length),
+                      )}
                     </p>
                     <div className="flex flex-wrap gap-1">
                       {selectedFamily.members.map((member) => (
