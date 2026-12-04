@@ -233,7 +233,7 @@ export function createPopupSession(
   const decodedFrames = new WeakMap<Blob, { width: number; height: number }>();
   const automaticReaders = new Map<
     number,
-    (signal: AbortSignal) => Promise<Blob>
+    (signal: AbortSignal) => Promise<AssetReadResult>
   >();
   const readCache = new Map<number, Promise<AssetReadResult>>();
   const svgPipelines = new Map<number, SvgPipelineResult>();
@@ -515,6 +515,11 @@ export function createPopupSession(
         ...new Set([...asset.sources, ...sources]),
       ];
 
+      function hasBoundedRecordedFont(url: string) {
+        const size = recordedUrls.get(url)?.observedSize;
+        return typeof size === "number" && size > 0 && size <= MAX_ASSET_BYTES;
+      }
+
       function registerAdvancedReader(asset: Asset, url: string) {
         const id = asset.id;
         if (asset.format === "glb") glbSources.set(id, url);
@@ -532,8 +537,8 @@ export function createPopupSession(
           let body: { body?: string; mime?: string; reason?: string } | null =
             null;
           if (
-            !automatic &&
             asset.category === "font" &&
+            (!automatic || hasBoundedRecordedFont(url)) &&
             recordedProvider &&
             recordedScope &&
             recordedUrls.has(url)
@@ -609,11 +614,12 @@ export function createPopupSession(
         readers.set(id, () =>
           readAdvanced(maxBytesForFormat(asset.format), op.signal),
         );
-        if (observed.has(url)) {
-          automaticReaders.set(
-            id,
-            async (signal) =>
-              (await readAdvanced(MAX_ASSET_BYTES, signal, true)).blob,
+        if (
+          observed.has(url) ||
+          (asset.category === "font" && hasBoundedRecordedFont(url))
+        ) {
+          automaticReaders.set(id, (signal) =>
+            readAdvanced(MAX_ASSET_BYTES, signal, true),
           );
         }
       }
@@ -702,7 +708,8 @@ export function createPopupSession(
             font &&
             next.category === "font" &&
             (existing.category !== "font" ||
-              (observed.has(item.url) && !automaticReaders.has(next.id)))
+              ((observed.has(item.url) || hasBoundedRecordedFont(item.url)) &&
+                !automaticReaders.has(next.id)))
           )
             registerAdvancedReader(next, item.url);
           return true;
@@ -1379,10 +1386,13 @@ export function createPopupSession(
     }
   }
 
-  async function acquireEntry(asset: Asset): Promise<AssetReadResult> {
+  async function acquireEntry(
+    asset: Asset,
+    op: ReturnType<typeof scope.begin>,
+    readBoundedFont?: () => Promise<AssetReadResult>,
+  ): Promise<AssetReadResult> {
     const reader = readers.get(asset.id);
     if (!reader || !activeOrigin) throw new Error("unavailable");
-    const op = scope.begin();
     let pending = readCache.get(asset.id);
     if (pending) budget.touch(`popup:${asset.id}`);
     while (!pending) {
@@ -1409,7 +1419,7 @@ export function createPopupSession(
           "session_budget_exceeded",
         );
       }
-      pending = reader()
+      pending = (readBoundedFont ?? reader)()
         .then((result) => {
           if (
             !op.isCurrent() ||
@@ -1559,11 +1569,16 @@ export function createPopupSession(
   }
 
   // All entry points (thumbnail, detail and batch) share status updates.
-  async function readEntry(asset: Asset): Promise<AssetReadResult> {
-    const revision = scope.revision;
+  async function readEntry(
+    asset: Asset,
+    readBoundedFont?: () => Promise<AssetReadResult>,
+  ): Promise<AssetReadResult> {
+    const op = scope.begin();
+    const revision = op.revision;
     try {
-      return await acquireEntry(asset);
+      return await acquireEntry(asset, op, readBoundedFont);
     } finally {
+      op.cancel();
       const latest = assets.get(asset.id);
       if (scope.isCurrent(revision) && latest?.status === "loading") {
         assets.set(asset.id, { ...latest, status: "source_unavailable" });
@@ -1680,13 +1695,13 @@ export function createPopupSession(
       if (!reservation) throw new Error("limit");
       try {
         // Already validated sources keep their exact Blob identity. Automatic
-        // reads use a separate cap and never promote the list's trust status.
+        // model and texture reads have a separate cap. Fonts use the existing
+        // verification status path with a bounded page or known recorded read.
         const blob = cached
           ? (await cached).blob
-          : item.category === "font" &&
-              (automatic || (recordedProvider && Boolean(item.observedSize)))
-            ? await read(item)
-            : await automatic?.(signal);
+          : item.category === "font" && automatic
+            ? (await readEntry(item, () => automatic(op.signal))).blob
+            : (await automatic?.(signal))?.blob;
         if (!blob?.size || blob.size > MAX_ASSET_BYTES)
           throw new Error("limit");
         await assertCurrentDocument(document, signal);

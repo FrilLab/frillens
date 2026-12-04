@@ -543,9 +543,6 @@ export function QuickAssetExplorer({
     }
 
     function permissionsRemoved() {
-      thumbnails.clear();
-      sequenceQueue.clear();
-      if (!disposed) instance.clear();
       if (!disposed && tabIdRef.current !== null) void sync();
     }
     function permissionsAdded() {
