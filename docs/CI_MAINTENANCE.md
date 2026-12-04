@@ -14,7 +14,7 @@ Existing Dependabot PRs do not automatically become a group immediately. After t
 
 ## Browser test reliability
 
-The E2E harness must select the native DevTools panel attached to the actual fixture document, not the first frontend. Startup failures record observed targets, tabs and errors. The assertion remains mandatory; there is no skip or success-on-retry fallback. Inspect the diagnostic artifact before attributing a failure to dependencies.
+The E2E harness must select the native DevTools panel attached to the actual fixture document, not the first frontend. Startup failures record observed targets, tabs and errors. The assertion remains mandatory in Browser QA; there is no skip or success-on-retry fallback. Inspect the diagnostic artifact before attributing a failure to dependencies.
 
 ## CI caching
 
@@ -23,3 +23,11 @@ The Cargo cache and Chromium cache are repository-scoped optimizations; exact lo
 ## Remaining verification
 
 Check the first actual merge_group run before requiring the queue. Browser and cache improvements must be validated on GitHub Actions; a configuration change alone does not prove flaky failures are resolved.
+
+## Fast merge policy
+
+The required `verify` job runs on pull_request and merge_group (if the queue is enabled), plus manual dispatch. It retains lint, typecheck, native Rust format/Clippy/tests, Vitest, WASM/ZIP build, manifest and packaged runtime checks. No browser or FFmpeg installation is required. Dependency review, lockfile audit and secret scan remain required and unchanged.
+
+For a solo maintainer prioritizing development latency, the optional merge queue may be disabled in the repository's main ruleset. To avoid mandatory rechecks for unrelated main changes, disable only the strict up-to-date option if the maintainer accepts the risk that independently passing PRs can interact after merging. Keep required status checks, pull requests, conversation resolution, force-push/deletion protection and all existing security checks. Review actual conflicts and risky combined changes manually. Merge queue support remains available if needed; enabling it necessarily runs checks on the merge-group commit again. The fast workflow no longer duplicates its work on main push; protected merges require PR checks. Existing scheduled and main-push security workflows remain unchanged.
+
+Full Browser QA runs nightly (03:27 Asia/Seoul) and on manual dispatch, not on routine PR, merge group or push. Run it on the exact candidate ref before merging changes to binary parsers, security/authorization, download/streaming, decoders, rendering or extension lifecycle when practical, and require a passing result for the exact release commit before any publication. Nightly failures must be triaged; do not treat a fast check as evidence of browser compatibility. Native OS picker and permission acceptance remain manual release gates. No test assertions are removed. Install and test steps have explicit timeouts.

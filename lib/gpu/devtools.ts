@@ -191,8 +191,7 @@ function buildCancelRafTimingExpr(expectedToken?: string | null): string {
 }
 
 function buildClearFinalExpr(): string {
-  const finalKeyLit = JSON.stringify(GPU_FINAL_KEY);
-  return `(() => { try { delete window[${finalKeyLit}]; } catch { window[${finalKeyLit}] = undefined; } return { ok: true }; })()`;
+  return `(() => { try { delete window.${GPU_FINAL_KEY}; } catch { window.${GPU_FINAL_KEY} = undefined; } return { ok: true }; })()`;
 }
 
 function buildGpuCaptureInstallExpr(token: string): string {
@@ -830,9 +829,9 @@ export function createGpuSession(
       const token = activeCaptureToken;
       onBusy(true);
       try {
-        if (token) {
+        if (token && /^[a-zA-Z0-9_-]+$/.test(token)) {
           await evalInspectedWindow(
-            `(() => { const h = window[${JSON.stringify(GPU_CAPTURE_KEY)}]; if (h?.token === ${JSON.stringify(token)} && h.setEndReason) h.setEndReason("manual_stop"); return true; })()`,
+            `(() => { const h = window.${GPU_CAPTURE_KEY}; if (h?.token === "${token}" && h.setEndReason) h.setEndReason("manual_stop"); return true; })()`,
             { timeoutMs: 3000 },
           ).catch(() => {});
         }

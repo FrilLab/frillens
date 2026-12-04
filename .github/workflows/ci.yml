@@ -1,12 +1,11 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
   merge_group:
     types: [checks_requested]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -18,7 +17,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,7 +34,7 @@ jobs:
       - run: pnpm typecheck
       - run: rustup show
       - name: Cache Cargo registry and build outputs
-        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/index
@@ -52,7 +51,7 @@ jobs:
         id: wasm-version
         run: echo "version=$(node scripts/build-wasm.mjs --version)" >> "$GITHUB_OUTPUT"
       - name: Cache pinned wasm-bindgen CLI
-        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/bin/wasm-bindgen
           key: ${{ runner.os }}-${{ runner.arch }}-wasm-bindgen-cli-${{ steps.wasm-version.outputs.version }}-${{ hashFiles('rust-toolchain.toml') }}
@@ -69,29 +68,6 @@ jobs:
       - run: pnpm verify:manifest
       - name: Check runtime assets in the extension ZIP
         run: bash -o pipefail -c 'unzip -Z1 .output/frillens-*-chrome.zip | awk "/^wasm\/frillens_bg\.wasm$/{wasm=1} /^assets\/asset\.worker-.*\.js$/{worker=1} /^chunks\/model-viewer-.*\.js$/{viewer=1} /^chunks\/font-preview-.*\.js$/{font=1} END { exit !(wasm && worker && viewer && font) }"'
-      - name: Cache Playwright Chromium
-        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-${{ runner.arch }}-chromium-${{ hashFiles('pnpm-lock.yaml') }}
-      - name: Install Chromium and media fixture tooling
-        run: |
-          pnpm exec playwright-core install --with-deps chromium
-          sudo apt-get install -y ffmpeg
-      - run: pnpm test:processing --phase3
-      - name: Verify desktop Chromium under a virtual display
-        run: xvfb-run -a pnpm test:e2e
-      - name: Retain browser diagnostics on failure
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: frillens-browser-diagnostics
-          path: |
-            .output/e2e-artifacts/
-            .output/chromium-evidence.json
-            .output/processing-chromium.json
-          if-no-files-found: ignore
-          retention-days: 3
       - name: Retain unpacked extension for browser QA
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

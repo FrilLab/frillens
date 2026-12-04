@@ -1,0 +1,98 @@
+name: Browser QA
+
+# Non-required full browser regression suite; mandatory evidence before release.
+on:
+  schedule:
+    - cron: '27 18 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: browser-qa-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  browser-qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.21.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: rustup show
+      - name: Cache Cargo registry and build outputs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust-toolchain.toml', '**/Cargo.toml', 'Cargo.lock', 'crates/**/src/**') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Resolve pinned wasm-bindgen CLI version
+        id: wasm-version
+        run: echo "version=$(node scripts/build-wasm.mjs --version)" >> "$GITHUB_OUTPUT"
+      - name: Cache pinned wasm-bindgen CLI
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: ${{ runner.os }}-${{ runner.arch }}-wasm-bindgen-cli-${{ steps.wasm-version.outputs.version }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Install pinned wasm-bindgen CLI
+        env:
+          WASM_BINDGEN_VERSION: ${{ steps.wasm-version.outputs.version }}
+        run: |
+          if [ "$(wasm-bindgen --version 2>/dev/null || true)" != "wasm-bindgen $WASM_BINDGEN_VERSION" ]; then
+            cargo install wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION" --locked --force
+          fi
+      # WXT zip builds the unpacked extension and the archive in one invocation.
+      - run: pnpm zip
+      - run: pnpm verify:manifest
+      - name: Check runtime assets in the extension ZIP
+        run: bash -o pipefail -c 'unzip -Z1 .output/frillens-*-chrome.zip | awk "/^wasm\/frillens_bg\.wasm$/{wasm=1} /^assets\/asset\.worker-.*\.js$/{worker=1} /^chunks\/model-viewer-.*\.js$/{viewer=1} /^chunks\/font-preview-.*\.js$/{font=1} END { exit !(wasm && worker && viewer && font) }"'
+      - name: Cache Playwright Chromium
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-${{ runner.arch }}-chromium-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install Chromium and media fixture tooling
+        timeout-minutes: 6
+        run: |
+          pnpm exec playwright-core install --with-deps chromium
+          sudo apt-get install -y ffmpeg
+      - name: Verify large-file processing in packaged Chromium
+        timeout-minutes: 10
+        run: pnpm test:processing --phase3
+      - name: Verify desktop Chromium under a virtual display
+        timeout-minutes: 10
+        run: xvfb-run -a pnpm test:e2e
+      - name: Retain browser diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frillens-browser-diagnostics
+          path: |
+            .output/e2e-artifacts/
+            .output/chromium-evidence.json
+            .output/processing-chromium.json
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Retain unpacked extension for browser QA
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frillens-browser-qa-chrome-mv3
+          path: .output/chrome-mv3/
+          if-no-files-found: error
+          retention-days: 3
+          include-hidden-files: true
