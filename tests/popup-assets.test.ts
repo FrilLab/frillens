@@ -10,6 +10,8 @@ import {
 
 const PNG_1X1 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+const PNG_16X16 =
+  "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAGUlEQVR4nGMUbDvHQApgIkn1qIZRDUNKAwB2FQGFDvV1tAAAAABJRU5ErkJggg==";
 const SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#1186ce"/></svg>';
 
@@ -219,6 +221,92 @@ describe("Quick Mode popup session", () => {
       await vi.advanceTimersByTimeAsync(2000);
       expect(current?.assets).toHaveLength(2);
       expect(current?.assets[1]?.id).toBe(late.id);
+    } finally {
+      session.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it("excludes external 1x1 pixels without excluding same-origin textures or extensionless images", async () => {
+    let current: PopupInspectionState | undefined;
+    executeMock.mockResolvedValueOnce([
+      {
+        result: {
+          urls: [
+            {
+              url: "https://ads.test/cookie",
+              source: "dom",
+              dimensions: { width: 1, height: 1 },
+            },
+            {
+              url: "https://example.test/texture.png",
+              source: "dom",
+              dimensions: { width: 1, height: 1 },
+            },
+            {
+              url: "https://cdn.test/image",
+              source: "dom",
+              dimensions: { width: 16, height: 16 },
+            },
+            { url: "https://cdn.test/unknown", source: "dom" },
+          ],
+        },
+      },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    try {
+      await session.inspect(true);
+      expect(current?.assets.map((asset) => asset.name)).toEqual([
+        "texture.png",
+        "image",
+        "unknown",
+      ]);
+      expect(executeMock).toHaveBeenCalledOnce();
+      const unknown = current?.assets[2];
+      if (!unknown) throw new Error("missing unknown image");
+      session.reportDimensions(unknown.id, 1, 1);
+      expect(current?.assets).toHaveLength(2);
+      expect(session.previewSource(unknown)).toBeNull();
+      expect(session.canDownloadOriginal(unknown)).toBe(false);
+      await session.verifyPreview(unknown);
+      expect(executeMock).toHaveBeenCalledOnce();
+    } finally {
+      session.dispose();
+    }
+  });
+
+  it("removes a previously discovered pixel on observer updates and does not re-add it from timing history", async () => {
+    vi.useFakeTimers();
+    let current: PopupInspectionState | undefined;
+    const url = "https://ads.test/pbs";
+    const item = { url, source: "dom" };
+    executeMock.mockResolvedValueOnce([{ result: { urls: [item] } }]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    try {
+      await session.inspect(true);
+      expect(current?.assets).toHaveLength(1);
+      executeMock.mockResolvedValueOnce([
+        {
+          result: {
+            origin: "https://example.test",
+            suppressedImageUrls: [url],
+            urls: [item],
+          },
+        },
+      ]);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(current?.assets).toHaveLength(0);
+      executeMock.mockResolvedValueOnce([
+        {
+          result: { origin: "https://example.test", urls: [item] },
+        },
+      ]);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(current?.assets).toHaveLength(0);
     } finally {
       session.dispose();
       vi.useRealTimers();
@@ -650,24 +738,25 @@ describe("Quick Mode popup session", () => {
       current = next;
     });
     await session.inspect(true);
-    const [tracking, dynamic, delayed] = current?.assets ?? [];
-    expect(current?.assets).toHaveLength(3);
-    if (!tracking || !dynamic || !delayed) throw new Error("missing assets");
-    expect(session.previewSource(tracking)).toBe(pixel);
+    const [dynamic, delayed] = current?.assets ?? [];
+    expect(current?.assets).toHaveLength(2);
+    if (!dynamic || !delayed) throw new Error("missing assets");
+    expect(session.previewSource(dynamic)).not.toBe(pixel);
     expect(session.previewSource(dynamic)).toBe(image);
     expect(session.canDownloadOriginal(dynamic)).toBe(true);
     await session.verifyPreview(dynamic);
     expect(executeMock).toHaveBeenCalledTimes(1);
     session.reportDimensions(delayed.id, 1, 1);
-    expect(current?.assets).toHaveLength(3);
-    expect(session.previewSource(delayed)).toBe(late);
+    expect(current?.assets).toHaveLength(1);
+    expect(session.previewSource(delayed)).toBeNull();
+    expect(session.canDownloadOriginal(delayed)).toBe(false);
     await session.verifyPreview(delayed);
     expect(executeMock).toHaveBeenCalledTimes(1);
     executeMock.mockResolvedValueOnce([
       { result: { mime: "image/png", body: PNG_1X1 } },
     ]);
     await session.read(dynamic);
-    expect(current?.assets[1]?.format).toBe("png");
+    expect(current?.assets[0]?.format).toBe("png");
     session.dispose();
   });
 
@@ -750,7 +839,7 @@ describe("Quick Mode popup session", () => {
         if (message.request.action === "list") {
           return [
             { url, observedSize: 19149 },
-            { url: network, observedSize: 68 },
+            { url: network, observedSize: 82 },
           ];
         }
         if (message.request.url === url) {
@@ -759,7 +848,7 @@ describe("Quick Mode popup session", () => {
             body: Buffer.from(SVG).toString("base64"),
           };
         }
-        return { mime: "image/png", body: PNG_1X1 };
+        return { mime: "image/png", body: PNG_16X16 };
       },
     );
     Object.assign(chrome, { runtime: { sendMessage } });
@@ -785,7 +874,7 @@ describe("Quick Mode popup session", () => {
     expect(session.sourceDetails(wood)?.url).toBe(url);
     expect(session.sourceDetails(png)?.url).toBe(network);
     expect(wood.observedSize).toBe(19149);
-    expect(png.observedSize).toBe(68);
+    expect(png.observedSize).toBe(82);
     expect(wood.size).toBeNull();
     expect(png.size).toBeNull();
     expect(sendMessage).toHaveBeenCalledTimes(1);
@@ -805,7 +894,7 @@ describe("Quick Mode popup session", () => {
     vi.stubGlobal("location", { origin: "chrome-extension://test" });
     const fetch = vi.fn(
       async () =>
-        new Response(Buffer.from(PNG_1X1, "base64"), {
+        new Response(Buffer.from(PNG_16X16, "base64"), {
           headers: { "Content-Type": "image/png" },
         }),
     );
@@ -837,6 +926,32 @@ describe("Quick Mode popup session", () => {
     expect(request).not.toHaveBeenCalled();
     expect(session.permissionOrigin(asset)).toBeNull();
     session.dispose();
+  });
+
+  it("excludes an external pixel confirmed by acquired PNG bytes", async () => {
+    let current: PopupInspectionState | undefined;
+    const url = "https://cdn.other.test/pixel.png";
+    executeMock.mockResolvedValueOnce([
+      { result: { urls: [{ url, source: "dom" }] } },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    try {
+      await session.inspect(true);
+      const asset = current?.assets[0];
+      if (!asset) throw new Error("missing candidate");
+      executeMock.mockResolvedValueOnce([
+        { result: { mime: "image/png", body: PNG_1X1 } },
+      ]);
+      await expect(session.read(asset)).rejects.toThrow("unavailable");
+      expect(current?.assets).toHaveLength(0);
+      expect(session.previewSource(asset)).toBeNull();
+      expect(session.canDownloadOriginal(asset)).toBe(false);
+      expect(session.budgetSnapshot?.().retainedBytes).toBe(0);
+    } finally {
+      session.dispose();
+    }
   });
 
   it("keeps native URL previews and raw downloads independent of CORS reads", async () => {

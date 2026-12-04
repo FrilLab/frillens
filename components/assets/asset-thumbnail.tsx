@@ -271,6 +271,7 @@ export function QuickAssetThumbnail({
   verifyPreview?: (asset: Asset) => Promise<void>;
 }) {
   const [failedSource, setFailedSource] = useState<string | null>(null);
+  const [loadedSource, setLoadedSource] = useState<string | null>(null);
   const nativeRef = useRef<HTMLSpanElement | null>(null);
   const latest = useRef(asset);
   latest.current = asset;
@@ -280,7 +281,15 @@ export function QuickAssetThumbnail({
     canReadAsset(asset) && needsPreviewVerification(asset);
 
   useEffect(() => {
-    if (!native || !needsVerification || !verifyPreview || !nativeRef.current)
+    // For an unknown-size native preview, wait for intrinsic dimensions before
+    // replaying the URL for verification. The session may exclude a single pixel.
+    if (
+      !native ||
+      (!asset.dimensions && loadedSource !== source) ||
+      !needsVerification ||
+      !verifyPreview ||
+      !nativeRef.current
+    )
       return;
     let cancelled = false;
     let cancelQueued: (() => void) | undefined;
@@ -299,7 +308,15 @@ export function QuickAssetThumbnail({
       observer.disconnect();
       cancelQueued?.();
     };
-  }, [id, native, needsVerification, verifyPreview]);
+  }, [
+    id,
+    native,
+    asset.dimensions,
+    loadedSource,
+    source,
+    needsVerification,
+    verifyPreview,
+  ]);
 
   if (!source || failedSource === source || preferValidated) {
     return (
@@ -333,6 +350,7 @@ export function QuickAssetThumbnail({
             setFailedSource(source);
           } else {
             onDimensions?.(asset.id, naturalWidth, naturalHeight);
+            setLoadedSource(source);
           }
         }}
         onError={() => setFailedSource(source)}

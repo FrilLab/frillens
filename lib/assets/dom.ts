@@ -63,6 +63,7 @@ export function collectDocumentAssets(
     nodes?: unknown[];
   }[] = [];
   const urlIndex = new Map<string, number>();
+  const pixelUrls = new Set<string>();
   let bytes = 0;
   let localBytes = 0;
   let svgNodeBudget = limits.maxNodeStylesPerScan;
@@ -126,6 +127,15 @@ export function collectDocumentAssets(
         return;
       }
       url.hash = "";
+      // All asset inspectors use intrinsic dimensions, not CSS size or URL keywords.
+      if (url.origin !== location.origin && dims) {
+        if (dims.width === 1 && dims.height === 1) {
+          if (pixelUrls.size < 200) pixelUrls.add(url.href);
+          return;
+        }
+        pixelUrls.delete(url.href);
+      }
+      if (pixelUrls.has(url.href)) return;
       const idx = urlIndex.get(url.href);
       if (idx !== undefined) {
         const existing = urls[idx];
@@ -608,6 +618,7 @@ export function collectDocumentAssets(
         generation?: string;
         urls: Set<string>;
         sizes?: Map<string, number>;
+        pixelUrls?: Set<string>;
         media?: Map<string, (typeof media)[number]>;
       };
     };
@@ -615,6 +626,12 @@ export function collectDocumentAssets(
     generation = observation?.generation;
     if (observation?.media instanceof Map) {
       media.unshift(...[...observation.media.values()].slice(0, 50));
+    }
+    if (observation?.pixelUrls instanceof Set) {
+      for (const url of observation.pixelUrls) {
+        if (pixelUrls.size >= 200) break;
+        if (typeof url === "string" && url.length <= 8192) pixelUrls.add(url);
+      }
     }
     const observed = observation?.urls;
     if (observed instanceof Set) {
@@ -663,7 +680,8 @@ export function collectDocumentAssets(
     } catch {}
   }
   return {
-    urls,
+    urls: urls.filter((item) => !pixelUrls.has(item.url)),
+    ...(pixelUrls.size ? { suppressedImageUrls: [...pixelUrls] } : {}),
     media,
     svgs,
     svgHints,
@@ -1002,4 +1020,34 @@ export function parseDomSnapshot(value: unknown) {
     ...(Array.isArray(item.svgHints) ? { svgHints } : {}),
     ...(coverage ? { coverage } : {}),
   };
+}
+
+/** Bounded, document-local exclusions; never a claim about a server's intent. */
+export function parseSuppressedImageUrls(
+  value: unknown,
+  origin: string,
+): string[] {
+  if (!Array.isArray(value)) return [];
+  const urls = new Set<string>();
+  for (const raw of value.slice(0, 200)) {
+    const item = parseDomImage({ url: raw, source: "dom" });
+    if (item && new URL(item.url).origin !== origin) urls.add(item.url);
+  }
+  return [...urls];
+}
+
+export function isExternalSinglePixel(
+  url: string,
+  origin: string,
+  dimensions?: { width: number; height: number },
+): boolean {
+  if (dimensions?.width !== 1 || dimensions.height !== 1) return false;
+  try {
+    const parsed = new URL(url);
+    return (
+      ["http:", "https:"].includes(parsed.protocol) && parsed.origin !== origin
+    );
+  } catch {
+    return false;
+  }
 }
