@@ -2329,39 +2329,6 @@ export function QuickAssetExplorer({
               </div>
 
               <footer className="shrink-0 space-y-1.5 border-t border-border pt-2">
-                {exportSession &&
-                  exportDocument &&
-                  textureBlob &&
-                  rasterSize &&
-                  preview &&
-                  !previewError &&
-                  assetTrust(selected) === "verified" &&
-                  canExportRaster(
-                    selected.format,
-                    selected.animated,
-                    rasterSize,
-                  ) && (
-                    <RasterExport
-                      key={selected.id}
-                      source={textureBlob}
-                      original={rasterSize}
-                      name={selected.name}
-                      busy={
-                        rasterExportBusy ||
-                        downloadBusy ||
-                        batchActive ||
-                        familyBatchActive
-                      }
-                      setBusy={setRasterExportBusy}
-                      beforeEncode={thumbnails.whenIdle}
-                      confirmCurrent={(signal) =>
-                        exportSession.assertCurrentDocument(
-                          exportDocument,
-                          signal,
-                        )
-                      }
-                    />
-                  )}
                 <div className="flex items-center justify-between gap-2">
                   <span className="min-w-0 max-w-[35%] break-words text-[11px] text-muted">
                     {selected.sources
@@ -2369,6 +2336,39 @@ export function QuickAssetExplorer({
                       .join(" · ")}
                   </span>
                   <div className="flex min-w-0 items-center justify-end gap-1.5">
+                    {exportSession &&
+                      exportDocument &&
+                      textureBlob &&
+                      rasterSize &&
+                      preview &&
+                      !previewError &&
+                      assetTrust(selected) === "verified" &&
+                      canExportRaster(
+                        selected.format,
+                        selected.animated,
+                        rasterSize,
+                      ) && (
+                        <RasterExport
+                          key={selected.id}
+                          source={textureBlob}
+                          original={rasterSize}
+                          name={selected.name}
+                          busy={
+                            rasterExportBusy ||
+                            downloadBusy ||
+                            batchActive ||
+                            familyBatchActive
+                          }
+                          setBusy={setRasterExportBusy}
+                          beforeEncode={thumbnails.whenIdle}
+                          confirmCurrent={(signal) =>
+                            exportSession.assertCurrentDocument(
+                              exportDocument,
+                              signal,
+                            )
+                          }
+                        />
+                      )}
                     <Button
                       type="button"
                       size="sm"
