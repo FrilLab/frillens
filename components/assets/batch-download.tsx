@@ -470,7 +470,7 @@ export function BatchDownload({
             type="button"
             size="sm"
             variant="filter"
-            className="h-6 aria-pressed:font-medium"
+            className="h-6"
             aria-pressed={safeMode}
             tooltip={msg("safeModeHelp")}
             disabled={busy || Boolean(review)}
