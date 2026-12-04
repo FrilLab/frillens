@@ -142,7 +142,9 @@ export async function openGifFrames(
               height,
               levels: 1,
               encoding: "srgb",
-              pixels: context.getImageData(0, 0, width, height).data,
+              pixels: new Uint8ClampedArray(
+                context.getImageData(0, 0, width, height).data,
+              ),
               duration: gifFrameDelay(image.duration),
             };
           } finally {
