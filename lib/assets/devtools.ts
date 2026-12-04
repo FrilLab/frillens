@@ -26,7 +26,7 @@ import {
 } from "./content";
 import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
 import {
-  DOM_SCAN,
+  DEVTOOLS_DOM_SCAN,
   hasHttpAssetEvidence,
   htmlDocumentUrl,
   isExternalSinglePixel,
@@ -58,6 +58,7 @@ import {
 } from "./native-download";
 import { type BuiltModelPackage, buildModelPackageZip } from "./package";
 import {
+  findRecordedResource,
   readRecordedBody,
   readRecordedImage,
   responseUnavailable,
@@ -164,6 +165,7 @@ export function createInspectionSession(
   let documentUrl: string | null = null;
   let queuedNetwork: unknown[] = [];
   let scanTimer: ReturnType<typeof setTimeout> | undefined;
+  let rescanTimer: ReturnType<typeof setTimeout> | undefined;
   const pending = new Map<string, AssetSource[]>();
   const observedUrls = new Map<number, string>();
   let srcObjectId: number | undefined;
@@ -426,8 +428,22 @@ export function createInspectionSession(
     }
   }
 
+  // A network event is not required for late DOM, font or model discovery.
+  // Keep one bounded, non-overlapping scan scheduled per active document.
+  function scheduleRescan() {
+    if (!active || timeOrigin === null || rescanTimer !== undefined) return;
+    rescanTimer = scope.setTimeout(() => {
+      rescanTimer = undefined;
+      scan();
+    }, 5000);
+  }
+
   function scan() {
     if (!active || timeOrigin === null || scanning) return;
+    if (rescanTimer !== undefined) {
+      scope.clearTimeout(rescanTimer);
+      rescanTimer = undefined;
+    }
     scanning = true;
     const scanOp = scope.begin();
     activeScanOp = scanOp;
@@ -438,10 +454,11 @@ export function createInspectionSession(
         scanOp.cancel();
         flushNetwork();
         publish();
+        scheduleRescan();
       }
     }, 10000);
     chrome.devtools.inspectedWindow.eval(
-      DOM_SCAN,
+      DEVTOOLS_DOM_SCAN,
       (result: unknown, exceptionInfo: unknown) => {
         if (!active || !scanOp.isCurrent() || activeScanOp !== scanOp) {
           return;
@@ -452,7 +469,26 @@ export function createInspectionSession(
         if (exceptionInfo) {
           flushNetwork();
           publish();
+          scheduleRescan();
           return;
+        }
+        if (typeof result === "object" && result !== null) {
+          const identity = result as Record<string, unknown>;
+          if (
+            typeof identity.origin === "string" &&
+            httpOrigin(identity.origin) !== documentOrigin
+          ) {
+            stop();
+            return;
+          }
+          if (
+            typeof identity.timeOrigin === "number" &&
+            identity.timeOrigin !== timeOrigin
+          ) {
+            if (documentOrigin) beginDocument(sessionDeadline, documentOrigin);
+            else stop();
+            return;
+          }
         }
         const snapshot = parseDomSnapshot(result);
         if (documentOrigin && typeof result === "object" && result !== null) {
@@ -801,6 +837,7 @@ export function createInspectionSession(
           readers.set(id, (callback) => callback(code, ""));
         }
         publish();
+        scheduleRescan();
       },
     );
   }
@@ -821,6 +858,7 @@ export function createInspectionSession(
     documentUrl = null;
     queuedNetwork = [];
     scanTimer = undefined;
+    rescanTimer = undefined;
     pending.clear();
     observedUrls.clear();
     srcObjectId = undefined;
@@ -919,26 +957,38 @@ export function createInspectionSession(
             exceptionInfo ||
             typeof documentTime !== "number" ||
             !Number.isFinite(documentTime) ||
-            documentTime <= 0 ||
-            (expectedOrigin && documentTime === previousTimeOrigin)
+            documentTime <= 0
           ) {
             // Chromium can emit navigation before the new execution context
             // answers eval. Keep the prior session deadline while it settles.
-            if (expectedOrigin && attempt < 20)
-              op.setTimeout(() => identify(attempt + 1), 150);
+            if (attempt < 40) op.setTimeout(() => identify(attempt + 1), 500);
             else stop();
             return;
           }
           const origin = httpOrigin(data?.origin);
-          if (expectedOrigin && origin !== expectedOrigin) {
+          if (!origin || (expectedOrigin && origin !== expectedOrigin)) {
             stop();
+            return;
+          }
+          // SPA/hash navigation can preserve timeOrigin. Give a new execution
+          // context a short settling window, then resume a valid same-origin
+          // document instead of silently turning inspection off.
+          if (
+            expectedOrigin &&
+            documentTime === previousTimeOrigin &&
+            attempt < 20
+          ) {
+            op.setTimeout(() => identify(attempt + 1), 150);
             return;
           }
           documentOrigin = origin;
           timeOrigin = documentTime;
           lastTimeOrigin = documentTime;
+          // Do not let an unavailable HAR snapshot block live inspection.
+          const harTimer = op.setTimeout(scan, 3000);
           chrome.devtools.network.getHAR((log) => {
             if (!active || !op.isCurrent()) return;
+            op.clearTimeout(harTimer);
             const entries = Array.isArray(log?.entries) ? log.entries : [];
             queuedNetwork = [...entries.slice(-1000), ...queuedNetwork].slice(
               -1000,
@@ -1147,9 +1197,16 @@ export function createInspectionSession(
         if (isFontFormat(asset.format) && !reader) {
           body = await readRecordedImage(targetUrl, undefined, isCurrent);
         } else {
-          if (!reader) throw responseUnavailable("missing_response_body");
+          const recorded =
+            reader ??
+            ((isModelFormat(asset.format) || isTextureFormat(asset.format)) &&
+            targetUrl &&
+            observedUrls.get(asset.id) === targetUrl
+              ? await findRecordedResource(targetUrl, isCurrent)
+              : undefined);
+          if (!recorded) throw responseUnavailable("missing_response_body");
           body = await readRecordedBody(
-            reader,
+            recorded,
             isCurrent,
             maxBytesForFormat(asset.format),
           );

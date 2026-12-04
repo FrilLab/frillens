@@ -35,6 +35,7 @@ export function collectDocumentAssets(
     maxNodeStylesPerScan: number;
   },
   includeObservedHistory = false,
+  includeAdvancedHistory = includeObservedHistory,
 ) {
   const urls: {
     url: string;
@@ -575,7 +576,7 @@ export function collectDocumentAssets(
           resource.responseStatus === 200 ||
           resource.responseStatus === 304);
       const sameOriginAdvanced =
-        includeObservedHistory &&
+        includeAdvancedHistory &&
         url.origin === location.origin &&
         /\.(glb|gltf|ktx2|hdr|ttf|otf|woff2?)$/i.test(url.pathname) &&
         resource.responseStatus === 200;
@@ -591,7 +592,7 @@ export function collectDocumentAssets(
   }
 
   let generation: string | undefined;
-  if (includeObservedHistory) {
+  if (includeAdvancedHistory) {
     let remainingFontRules = 800;
     let fontReferences = 0;
     const sheets = document.styleSheets;
@@ -635,6 +636,8 @@ export function collectDocumentAssets(
         }
       } catch {}
     }
+  }
+  if (includeObservedHistory) {
     const scope = globalThis as typeof globalThis & {
       __frillensQuickObservationV1?: {
         generation?: string;
@@ -749,6 +752,7 @@ export const DOM_SCAN_LIMITS = {
 };
 
 export const DOM_SCAN = `(${collectDocumentAssets.toString()})(${JSON.stringify(SVG_VISUAL_PROPERTIES)}, ${JSON.stringify(DOM_SCAN_LIMITS)})`;
+export const DEVTOOLS_DOM_SCAN = `(${collectDocumentAssets.toString()})(${JSON.stringify(SVG_VISUAL_PROPERTIES)}, ${JSON.stringify(DOM_SCAN_LIMITS)}, false, true)`;
 
 export interface DomImage {
   url: string;
