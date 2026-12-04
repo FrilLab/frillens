@@ -231,18 +231,36 @@ describe("Quick Mode popup session", () => {
       {
         result: {
           urls: [
-            { url: "https://ads.test/cookie", source: "dom", dimensions: { width: 1, height: 1 } },
-            { url: "https://example.test/texture.png", source: "dom", dimensions: { width: 1, height: 1 } },
-            { url: "https://cdn.test/image", source: "dom", dimensions: { width: 16, height: 16 } },
+            {
+              url: "https://ads.test/cookie",
+              source: "dom",
+              dimensions: { width: 1, height: 1 },
+            },
+            {
+              url: "https://example.test/texture.png",
+              source: "dom",
+              dimensions: { width: 1, height: 1 },
+            },
+            {
+              url: "https://cdn.test/image",
+              source: "dom",
+              dimensions: { width: 16, height: 16 },
+            },
             { url: "https://cdn.test/unknown", source: "dom" },
           ],
         },
       },
     ]);
-    const session = createPopupSession((next) => { current = next; });
+    const session = createPopupSession((next) => {
+      current = next;
+    });
     try {
       await session.inspect(true);
-      expect(current?.assets.map((asset) => asset.name)).toEqual(["texture.png", "image", "unknown"]);
+      expect(current?.assets.map((asset) => asset.name)).toEqual([
+        "texture.png",
+        "image",
+        "unknown",
+      ]);
       expect(executeMock).toHaveBeenCalledOnce();
       const unknown = current?.assets[2];
       if (!unknown) throw new Error("missing unknown image");
@@ -263,21 +281,28 @@ describe("Quick Mode popup session", () => {
     const url = "https://ads.test/pbs";
     const item = { url, source: "dom" };
     executeMock.mockResolvedValueOnce([{ result: { urls: [item] } }]);
-    const session = createPopupSession((next) => { current = next; });
+    const session = createPopupSession((next) => {
+      current = next;
+    });
     try {
       await session.inspect(true);
       expect(current?.assets).toHaveLength(1);
-      executeMock.mockResolvedValueOnce([{ result: {
-        origin: "https://example.test",
-        suppressedImageUrls: [url],
-        urls: [item],
-      } }]);
+      executeMock.mockResolvedValueOnce([
+        {
+          result: {
+            origin: "https://example.test",
+            suppressedImageUrls: [url],
+            urls: [item],
+          },
+        },
+      ]);
       await vi.advanceTimersByTimeAsync(2000);
       expect(current?.assets).toHaveLength(0);
-      executeMock.mockResolvedValueOnce([{ result: {
-        origin: "https://example.test",
-        urls: [item],
-      } }]);
+      executeMock.mockResolvedValueOnce([
+        {
+          result: { origin: "https://example.test", urls: [item] },
+        },
+      ]);
       await vi.advanceTimersByTimeAsync(2000);
       expect(current?.assets).toHaveLength(0);
     } finally {

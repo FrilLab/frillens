@@ -1023,7 +1023,10 @@ export function parseDomSnapshot(value: unknown) {
 }
 
 /** Bounded, document-local exclusions; never a claim about a server's intent. */
-export function parseSuppressedImageUrls(value: unknown, origin: string): string[] {
+export function parseSuppressedImageUrls(
+  value: unknown,
+  origin: string,
+): string[] {
   if (!Array.isArray(value)) return [];
   const urls = new Set<string>();
   for (const raw of value.slice(0, 200)) {
@@ -1041,7 +1044,9 @@ export function isExternalSinglePixel(
   if (dimensions?.width !== 1 || dimensions.height !== 1) return false;
   try {
     const parsed = new URL(url);
-    return ["http:", "https:"].includes(parsed.protocol) && parsed.origin !== origin;
+    return (
+      ["http:", "https:"].includes(parsed.protocol) && parsed.origin !== origin
+    );
   } catch {
     return false;
   }

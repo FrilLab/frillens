@@ -108,7 +108,9 @@ describe("isolated document URL observer", () => {
       } as PerformanceResourceTiming,
     ]);
     expect(quickObserver("start", origin)).toBe(true);
-    expect(quickMediaSnapshot(origin)?.urls.some((item) => item.url === pixel)).toBe(false);
+    expect(
+      quickMediaSnapshot(origin)?.urls.some((item) => item.url === pixel),
+    ).toBe(false);
     expect(quickMediaSnapshot(origin)?.suppressedImageUrls).toEqual([pixel]);
     vi.restoreAllMocks();
   });
@@ -119,14 +121,18 @@ describe("isolated document URL observer", () => {
     img.src = "https://ads.test/getuid";
     document.body.append(img);
     img.dispatchEvent(new dom.window.Event("load"));
-    expect(quickMediaSnapshot(origin)?.urls.some((item) => item.url === img.src)).toBe(true);
+    expect(
+      quickMediaSnapshot(origin)?.urls.some((item) => item.url === img.src),
+    ).toBe(true);
     Object.defineProperties(img, {
       complete: { value: true },
       naturalWidth: { value: 1 },
       naturalHeight: { value: 1 },
     });
     img.dispatchEvent(new dom.window.Event("load"));
-    expect(quickMediaSnapshot(origin)?.urls.some((item) => item.url === img.src)).toBe(false);
+    expect(
+      quickMediaSnapshot(origin)?.urls.some((item) => item.url === img.src),
+    ).toBe(false);
     const icon = document.createElement("img");
     icon.src = "https://cdn.test/image";
     Object.defineProperties(icon, {

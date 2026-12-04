@@ -400,7 +400,10 @@ export function createPopupSession(
         ? { tabId, documentIds: [documentId] }
         : { tabId };
       const snapshot = parseDomSnapshot(rawResult);
-      for (const url of parseSuppressedImageUrls(rawResult?.suppressedImageUrls, origin)) {
+      for (const url of parseSuppressedImageUrls(
+        rawResult?.suppressedImageUrls,
+        origin,
+      )) {
         suppressImage(url);
       }
       const timeOrigin =
@@ -880,7 +883,10 @@ export function createPopupSession(
           if (result.origin !== origin) return;
           let changed = false;
           const live = parseDomSnapshot(result);
-          for (const url of parseSuppressedImageUrls(result.suppressedImageUrls, origin)) {
+          for (const url of parseSuppressedImageUrls(
+            result.suppressedImageUrls,
+            origin,
+          )) {
             observed.delete(url);
             if (suppressImage(url, urls.get(url))) changed = true;
           }
@@ -1226,7 +1232,11 @@ export function createPopupSession(
       }
     }
     const result = await pending;
-    if (!op.isCurrent() || !assets.has(asset.id) || assets.get(asset.id)?.mediaStatus === "protected")
+    if (
+      !op.isCurrent() ||
+      !assets.has(asset.id) ||
+      assets.get(asset.id)?.mediaStatus === "protected"
+    )
       throw new Error("unavailable");
     const { blob, svg } = result;
     if (svg) svgPipelines.set(asset.id, svg);
@@ -1240,7 +1250,8 @@ export function createPopupSession(
           classification.format,
         );
       }
-      if (!op.isCurrent() || !assets.has(asset.id)) throw new Error("unavailable");
+      if (!op.isCurrent() || !assets.has(asset.id))
+        throw new Error("unavailable");
       const animated = rasterInfo?.animated ?? current.animated;
       const category =
         animated === true ? "animation" : classification.category;

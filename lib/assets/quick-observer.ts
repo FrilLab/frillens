@@ -66,7 +66,8 @@ export function quickObserver(
         pixelUrls.has(url.href) ||
         urls.has(url.href) ||
         retained + url.href.length > 524288
-      ) return;
+      )
+        return;
       urls.add(url.href);
       retained += url.href.length;
     } catch {}
@@ -150,7 +151,11 @@ export function quickObserver(
     const width = node.naturalWidth;
     const height = node.naturalHeight;
     if (current && node.complete && width > 0 && height > 0) {
-      if (new URL(current).origin !== expectedOrigin && width === 1 && height === 1) {
+      if (
+        new URL(current).origin !== expectedOrigin &&
+        width === 1 &&
+        height === 1
+      ) {
         if (pixelUrls.size < 200) pixelUrls.add(current);
         if (urls.delete(current)) retained -= current.length;
         sizes.delete(current);
@@ -274,7 +279,15 @@ export function quickObserver(
     crypto.getRandomValues(new Uint8Array(16)),
     (byte) => byte.toString(16).padStart(2, "0"),
   ).join("");
-  const observation = { generation, urls, sizes, pixelUrls, imageDimensions, media, stop };
+  const observation = {
+    generation,
+    urls,
+    sizes,
+    pixelUrls,
+    imageDimensions,
+    media,
+    stop,
+  };
   scope.__frillensQuickObservationV1 = observation;
   try {
     // Observe current and subsequent image URL metadata only.
