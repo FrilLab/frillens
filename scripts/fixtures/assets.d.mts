@@ -8,6 +8,7 @@ export function createFixtureAssets(): {
   models: FixtureAssets;
 };
 export function createSequenceFixture(): FixtureAssets;
+export function createSequenceArchiveFixture(): FixtureAssets;
 export function sha256(bytes: Buffer): string;
 export function makeLargeFixtureGlb(
   original: Buffer,

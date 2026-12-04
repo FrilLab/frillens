@@ -682,6 +682,23 @@ export function createSequenceFixture() {
   return frames;
 }
 
+export function createSequenceArchiveFixture() {
+  const frames = {};
+  const ancillary = pngChunk("tEXt", Buffer.concat([
+    Buffer.from("fixture\0"),
+    Buffer.alloc(4_500_000, 0x61),
+  ]));
+  for (let i = 1; i <= 6; i++) {
+    const png = encodePngRgba(32, 32, () => [i * 25, 80, 160, 255]);
+    // A valid ancillary chunk exercises the archive input budget while
+    // the browser's decoded pixel cost stays small.
+    frames[`sequence-file/ordered_${i}.png`] = ["image/png", Buffer.concat([
+      png.subarray(0, -12), ancillary, png.subarray(-12),
+    ])];
+  }
+  return frames;
+}
+
 export function makeLargeFixtureGlb(original, binSize, physicalMaterial = false) {
   const previousJsonSize = original.readUInt32LE(12);
   const previousBinOffset = 20 + previousJsonSize + 8;

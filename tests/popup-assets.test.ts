@@ -7,6 +7,8 @@ import {
   isInspectableTabUrl,
   type PopupInspectionState,
 } from "../lib/assets/popup";
+import { detectionKey } from "../lib/assets/quick-detection";
+import { MAX_ASSET_BYTES } from "../lib/assets/resource";
 
 import { recordedResourceProvider } from "../lib/runtime/full-view";
 
@@ -96,6 +98,106 @@ describe("Quick Mode popup session", () => {
       if (!model) throw new Error("Missing model");
       expect(session.previewSource(model)).toBeNull();
       expect(session.canDownloadOriginal(model)).toBe(false);
+    } finally {
+      session.dispose();
+    }
+  });
+
+  it("caps the automatic model reader and rejects stale or unapproved documents", async () => {
+    const origin = "https://example.test";
+    const bodyUrl = `${origin}/observed.glb`;
+    const generation = "a".repeat(32);
+    let allowed = true;
+    Object.assign(chrome, {
+      storage: {
+        session: {
+          get: vi.fn(async () => ({
+            [detectionKey(42)]: allowed ? origin : null,
+          })),
+        },
+      },
+    });
+    Object.assign(chrome.tabs, {
+      query: vi.fn(async () => [{ id: 42, url: activeUrl, windowId: 7 }]),
+    });
+    const documentResult = {
+      frameId: 0,
+      documentId: "advanced-doc",
+      result: { generation, href: activeUrl },
+    };
+    executeMock.mockResolvedValueOnce([
+      {
+        ...documentResult,
+        result: {
+          ...documentResult.result,
+          origin,
+          urls: [
+            { url: bodyUrl, source: "dom", observedSize: 1024 },
+            { url: `${origin}/unknown.glb`, source: "dom" },
+            {
+              url: `${origin}/large.glb`,
+              source: "dom",
+              observedSize: MAX_ASSET_BYTES + 1,
+            },
+          ],
+        },
+      },
+    ]);
+    let current: PopupInspectionState | undefined;
+    const session = createPopupSession((state) => {
+      current = state;
+    });
+    try {
+      await session.inspect(true);
+      const [model, unknown, large] = current?.assets ?? [];
+      if (!model || !unknown || !large) throw new Error("missing fixtures");
+      const render = vi.fn(async () => new Blob());
+      const signal = new AbortController().signal;
+      await expect(
+        session.renderThumbnail(unknown, signal, render),
+      ).rejects.toThrow();
+      await expect(
+        session.renderThumbnail(large, signal, render),
+      ).rejects.toThrow();
+      expect(executeMock).toHaveBeenCalledOnce();
+      allowed = false;
+      await expect(
+        session.renderThumbnail(model, signal, render),
+      ).rejects.toThrow();
+      expect(executeMock).toHaveBeenCalledOnce();
+      allowed = true;
+      executeMock.mockResolvedValueOnce([
+        {
+          ...documentResult,
+          result: { ...documentResult.result, generation: "b".repeat(32) },
+        },
+      ]);
+      await expect(
+        session.renderThumbnail(model, signal, render),
+      ).rejects.toThrow();
+      expect(executeMock).toHaveBeenCalledTimes(2);
+      executeMock
+        .mockResolvedValueOnce([documentResult])
+        .mockResolvedValueOnce([
+          {
+            result: {
+              body: Buffer.alloc(MAX_ASSET_BYTES + 1).toString("base64"),
+              mime: "model/gltf-binary",
+            },
+          },
+        ]);
+      await expect(
+        session.renderThumbnail(model, signal, render),
+      ).rejects.toThrow("body size");
+      expect(executeMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          target: { tabId: 42, documentIds: ["advanced-doc"] },
+          args: [bodyUrl, MAX_ASSET_BYTES, origin, false],
+        }),
+      );
+      expect(session.budgetSnapshot?.().pendingBytes).toBe(0);
+      expect(render).not.toHaveBeenCalled();
+      expect(assetTrust(model)).toBe("unverified");
     } finally {
       session.dispose();
     }

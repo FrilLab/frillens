@@ -1,8 +1,17 @@
 import { createRequire } from "node:module";
+import {
+  Box3,
+  BufferGeometry,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  Vector3,
+} from "three";
 import { describe, expect, it } from "vitest";
 import { modelRenderAdmission } from "../lib/assets/model";
 import { MAX_ASSET_BYTES } from "../lib/assets/resource";
 import { canAutoThumbnail } from "../lib/assets/thumbnail-policy";
+import { modelBounds } from "../lib/rendering/model-source";
 import { projectTexture, texturePixels } from "../lib/rendering/texture-view";
 import {
   createFixtureAssets,
@@ -84,6 +93,37 @@ describe("automatic model render admission", () => {
       reason: "budget",
     });
     expect(modelRenderAdmission(large, "glb").allowed).toBe(true);
+  });
+
+  it("keeps explicit model complexity limits independent of thumbnails", () => {
+    const gltf = {
+      asset: { version: "2.0" },
+      scenes: [{ nodes: [0] }],
+      nodes: Array.from({ length: 513 }, () => ({})),
+    };
+    const bytes = new TextEncoder().encode(JSON.stringify(gltf));
+    expect(modelRenderAdmission(bytes, "gltf").allowed).toBe(true);
+    expect(modelRenderAdmission(bytes, "gltf", true)).toEqual({
+      allowed: false,
+      reason: "budget",
+    });
+  });
+
+  it("rejects empty and nonfinite bounds before renderer allocation", () => {
+    expect(() => modelBounds(new Group())).toThrow("invalid model bounds");
+    const geometry = new BufferGeometry();
+    geometry.boundingBox = new Box3(
+      new Vector3(-Infinity, 0, 0),
+      new Vector3(1, 1, 1),
+    );
+    const material = new MeshBasicMaterial();
+    const mesh = new Mesh(geometry, material);
+    try {
+      expect(() => modelBounds(mesh)).toThrow("invalid model bounds");
+    } finally {
+      geometry.dispose();
+      material.dispose();
+    }
   });
 
   it("keeps the font-only unknown-size exception", () => {

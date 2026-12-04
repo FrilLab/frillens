@@ -1,7 +1,7 @@
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
-import { createFixtureAssets, createSequenceFixture, makeLargeFixtureGlb, sha256 } from "./fixtures/assets.mjs";
+import { createFixtureAssets, createSequenceArchiveFixture, createSequenceFixture, makeLargeFixtureGlb, sha256 } from "./fixtures/assets.mjs";
 
 const svg =
   '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="#1186ce"/></svg>';
@@ -439,11 +439,23 @@ window.__runGraphicsChecks = async () => {
   };
 
   const sequences = createSequenceFixture();
+  const archiveFrames = createSequenceArchiveFixture();
   const advancedRequests = {};
   let largeQuickGlb;
   const mainServer = createServer((request, response) => {
     const reqUrl = new URL(request.url || "/", `http://127.0.0.1:${primaryPort}`);
     const path = reqUrl.pathname;
+    if (path === "/sequence-file.html") {
+      response.writeHead(200, { "Content-Type": "text/html" });
+      response.end(`<!doctype html><title>Sequence file destination</title>
+${Object.keys(archiveFrames).map((name) => `<img src="/${name}" alt="">`).join("")}`);
+      return;
+    }
+    if (path === "/advanced-empty.html") {
+      response.writeHead(200, { "Content-Type": "text/html" });
+      response.end("<!doctype html><title>Empty sequence fixture</title>");
+      return;
+    }
     if (path === "/advanced.html") {
       const frames = Object.keys(sequences);
       const first = frames.filter((name) => !name.includes("_340_0"));
@@ -472,7 +484,7 @@ Promise.all(["fixture.glb", "embedded-fixture.gltf", "fixture.gltf", "fixture.kt
       return;
     }
     if (reqUrl.search === "?advanced") advancedRequests[path] = (advancedRequests[path] ?? 0) + 1;
-    const sequence = sequences[path.slice(1)];
+    const sequence = sequences[path.slice(1)] ?? archiveFrames[path.slice(1)];
     if (sequence) {
       const [mime, bytes] = sequence;
       response.writeHead(200, { "Content-Type": mime, "Content-Length": bytes.length });
