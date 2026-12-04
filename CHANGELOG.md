@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Add bounded static GLB, self-contained glTF, HDR and uncompressed 2D RGBA8 KTX2 thumbnails in Popup and Side Panel, sharing the local font thumbnail lane.
+- Group validated observed still images into sequences with frame controls, angular coverage labels and original-frame ZIP export.
+
 - Complete full stabilization roadmap Phases 1–6 (#25–#30, #31–#51):
   - **Runtime & Budgets (Phase 1):** add transactional token-owned Shader/GPU hook installation with partial rollback and third-party wrapper preservation (`lib/runtime/instrumentation.ts`), operation-owned cancellation/timer scopes (`lib/runtime/session.ts`), deterministic `ObjectUrlRegistry` cleanup (`lib/runtime/object-url.ts`), session-wide LRU memory/concurrency budgets (`lib/runtime/budget.ts`), and pre-decode raster header dimension guards (`lib/assets/dimensions.ts`).
   - **Chromium Test Infrastructure (Phase 2):** add synthetic pure-Node multi-format raster/animation/3D/KTX2/HDR fixture generators (`scripts/fixtures/assets.mjs`), loopback fixture pages (`scripts/asset-fixture.mjs`), and real unpacked MV3 DevTools & Chromium E2E runner (`pnpm test:e2e`, `scripts/verify-chromium-e2e.mjs`).

@@ -78,3 +78,8 @@ DevTools development is deferred. Keep the existing internal Full source, tests 
 Freeze major feature development after this release candidate. Follow release-blocking failures from the native acceptance checklist and real UX reports. Track expanded model and texture decoder support in [model and texture follow-up #30](https://github.com/FrilLab/frillens/issues/30), diagnostics improvements in [shader and GPU follow-up #28](https://github.com/FrilLab/frillens/issues/28), and shared Rust engine extraction in [#83](https://github.com/FrilLab/frillens/issues/83). Incremental WebM, FLAC and OGG, broader glTF dependency acquisition and the full performance matrix remain post-release work.
 
 The manifest permission list, optional host patterns and script CSP match the prior development build. Quick Mode uses authorized website requests for selected previews and exports and retains bounded metadata locally during the browser session. Production ZIP verification includes local Rust and MediaInfo WASM, the Worker, Three.js and Meshopt, icons and all three locales. The review artifact keeps the existing version and branding.
+
+
+## Advanced thumbnail and sequence acceptance
+
+Verify the public Popup and Side Panel with the fixture and evidence checklist in [Asset testing](ASSET_TESTING.md). Cover local static GLB/glTF, HDR and uncompressed 2D RGBA8 KTX2 thumbnails, fallback format labels, progressive sequence grouping and original-frame ZIP. Record actual Chromium results and the Quick and Full package verification output before making release claims. New DevTools integration is deferred.
