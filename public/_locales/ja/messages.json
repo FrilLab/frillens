@@ -1023,7 +1023,9 @@
   "gifPlay": { "message": "再生" },
   "gifPause": { "message": "一時停止" },
   "gifFrame": { "message": "フレーム" },
-  "gifFrameUnavailable": { "message": "フレームを操作できないため、静止画像のみ表示します。" },
+  "gifFrameUnavailable": {
+    "message": "フレームを操作できないため、静止画像のみ表示します。"
+  },
   "textureDownloadSnapshot": { "message": "検査結果のPNGをダウンロード" },
   "textureViewerRepresentation": { "message": "テクスチャの表示結果" },
   "textureViewerChannel": { "message": "チャンネル" },
