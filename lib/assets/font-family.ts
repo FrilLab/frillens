@@ -45,7 +45,8 @@ export function fontFamilyCards(assets: readonly Asset[]): FontFamilyCard[] {
   const groups = new Map<string, FontFamilyCard>();
   for (const asset of assets) {
     const family = familyKey(asset);
-    if (!family) {
+    const face = asset.fontFace;
+    if (!family || !face) {
       cards.push({ key: `asset:${asset.id}`, asset, members: [asset] });
       continue;
     }
@@ -58,7 +59,7 @@ export function fontFamilyCards(assets: readonly Asset[]): FontFamilyCard[] {
       key: `asset:${asset.id}`,
       asset,
       members: [asset],
-      family: asset.fontFace?.family.trim(),
+      family: face.family.trim(),
     };
     groups.set(family, card);
     cards.push(card);
