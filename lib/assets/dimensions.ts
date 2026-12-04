@@ -160,6 +160,12 @@ function parseWebpHeader(bytes: Uint8Array): RasterHeaderInfo | null {
   if (bytes.length < 20) return null;
   const chunk = ascii(bytes, 12, 4);
   const dv = view(bytes);
+  const riffSize = 8 + dv.getUint32(4, true);
+  const chunkLength = dv.getUint32(16, true);
+  const simpleStatic =
+    riffSize === bytes.length &&
+    20 + chunkLength + (chunkLength % 2) === riffSize;
+
   if (chunk === "VP8X") {
     if (bytes.length < 30) return null;
     const flags = bytes[20] ?? 0;
@@ -170,7 +176,7 @@ function parseWebpHeader(bytes: Uint8Array): RasterHeaderInfo | null {
       1 +
       ((bytes[27] ?? 0) | ((bytes[28] ?? 0) << 8) | ((bytes[29] ?? 0) << 16));
     const dimensions = { width, height };
-    const end = 8 + dv.getUint32(4, true);
+    const end = riffSize;
     if (end !== bytes.length || dv.getUint32(16, true) !== 10)
       return dimensions;
     let animationHeader = false;
@@ -228,7 +234,7 @@ function parseWebpHeader(bytes: Uint8Array): RasterHeaderInfo | null {
     const bits = dv.getUint32(21, true);
     const width = (bits & 0x3fff) + 1;
     const height = ((bits >> 14) & 0x3fff) + 1;
-    return { width, height, animated: false };
+    return { width, height, ...(simpleStatic ? { animated: false } : {}) };
   }
   if (chunk === "VP8 ") {
     if (bytes.length < 30) return null;
@@ -237,7 +243,7 @@ function parseWebpHeader(bytes: Uint8Array): RasterHeaderInfo | null {
     }
     const width = dv.getUint16(26, true) & 0x3fff;
     const height = dv.getUint16(28, true) & 0x3fff;
-    return { width, height, animated: false };
+    return { width, height, ...(simpleStatic ? { animated: false } : {}) };
   }
   return null;
 }

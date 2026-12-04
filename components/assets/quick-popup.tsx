@@ -386,6 +386,9 @@ export function QuickAssetExplorer({
     setPreviewError("");
     setNativeFailed(false);
     setDownloadStatus("");
+    setDownloadBusy(false);
+    setRasterExportBusy(false);
+    setPermissionBusy(false);
     setPermissionDenied(false);
     setExportRestricted(false);
   }
@@ -429,6 +432,9 @@ export function QuickAssetExplorer({
         detailExport.current?.abort();
         detailInspection.current?.abort();
         revision.current += 1;
+        setDownloadBusy(false);
+        setRasterExportBusy(false);
+        setPermissionBusy(false);
         stopDownloadWatch.current?.();
         urls.clear();
         previewUrl.current = null;
@@ -1276,12 +1282,19 @@ export function QuickAssetExplorer({
     } catch {
       setPermissionDenied(true);
     } finally {
-      setPermissionBusy(false);
+      if (current === revision.current && session.current === instance)
+        setPermissionBusy(false);
     }
   }
 
   async function downloadSelected(representation?: "png") {
-    if (!selected || !canReadAsset(selected) || downloadBusy) return;
+    if (
+      !selected ||
+      !canReadAsset(selected) ||
+      downloadBusy ||
+      rasterExportBusy
+    )
+      return;
     setDownloadBusy(true);
     setDownloadStatus("");
     const current = revision.current;
@@ -1323,7 +1336,8 @@ export function QuickAssetExplorer({
 
   async function downloadOriginal() {
     const instance = session.current;
-    if (!selected || !instance || !enabled || downloadBusy) return;
+    if (!selected || !instance || !enabled || downloadBusy || rasterExportBusy)
+      return;
     if (
       !window.confirm(
         msg(
@@ -1356,7 +1370,8 @@ export function QuickAssetExplorer({
         setDownloadStatus("popupOriginalDownloadFailed");
       }
     } finally {
-      setDownloadBusy(false);
+      if (current === revision.current && session.current === instance)
+        setDownloadBusy(false);
     }
   }
 
@@ -2331,8 +2346,14 @@ export function QuickAssetExplorer({
                       source={textureBlob}
                       original={rasterSize}
                       name={selected.name}
-                      busy={rasterExportBusy}
+                      busy={
+                        rasterExportBusy ||
+                        downloadBusy ||
+                        batchActive ||
+                        familyBatchActive
+                      }
                       setBusy={setRasterExportBusy}
+                      beforeEncode={thumbnails.whenIdle}
                       confirmCurrent={(signal) =>
                         exportSession.assertCurrentDocument(
                           exportDocument,
@@ -2362,6 +2383,7 @@ export function QuickAssetExplorer({
                         largeMediaRoute(selected) !== "body" ||
                         Boolean(extendedFormat(selected.format)) ||
                         downloadBusy ||
+                        rasterExportBusy ||
                         familyBatchActive ||
                         batchActive ||
                         exportRestricted
@@ -2403,7 +2425,7 @@ export function QuickAssetExplorer({
                         size="sm"
                         variant="outline"
                         className="h-auto min-h-7 min-w-0 whitespace-normal"
-                        disabled={downloadBusy}
+                        disabled={downloadBusy || rasterExportBusy}
                         onClick={() => void downloadOriginal()}
                       >
                         <Download
