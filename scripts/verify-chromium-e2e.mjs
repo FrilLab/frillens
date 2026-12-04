@@ -960,6 +960,43 @@ async function verifyQuickViews(primaryOrigin, manifest) {
           ]);
           assert.equal(sha256Bytes(readFileSync(await download.path())), manifest.hashes["fixture.png"]);
         }
+        if (file === "fixture.gif") {
+          const toggle = popup.getByRole("button", { name: "Inspect texture", exact: true });
+          await toggle.click();
+          const inspector = popup.getByRole("region", { name: "Inspect texture", exact: true });
+          const canvas = inspector.locator("canvas");
+          await canvas.waitFor();
+          assert.equal(await image.count(), 0, "Inspector replaces the original preview");
+          await inspector.getByRole("combobox", { name: "Channel" }).selectOption("red");
+          const expected = await canvas.evaluate((node) => ({
+            width: node.width,
+            height: node.height,
+            pixels: Array.from(node.getContext("2d").getImageData(0, 0, node.width, node.height).data),
+          }));
+          const [snapshot] = await Promise.all([
+            popup.waitForEvent("download"),
+            inspector.getByRole("button", { name: "Download inspected PNG", exact: true }).click(),
+          ]);
+          assert.equal(snapshot.suggestedFilename(), "fixture-red.png");
+          const actual = await popup.evaluate(async (bytes) => {
+            const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
+            try {
+              const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+              const context = canvas.getContext("2d");
+              context.drawImage(bitmap, 0, 0);
+              return {
+                width: bitmap.width,
+                height: bitmap.height,
+                pixels: Array.from(context.getImageData(0, 0, bitmap.width, bitmap.height).data),
+              };
+            } finally {
+              bitmap.close();
+            }
+          }, Array.from(readFileSync(await snapshot.path())));
+          assert.deepEqual(actual, expected, "Exported PNG matches the inspected channel pixels");
+          await toggle.click();
+          await image.waitFor();
+        }
         await close.evaluate((node) => node.click());
       }
       const safe = popup.getByRole("button", { name: "Safe", exact: true });
