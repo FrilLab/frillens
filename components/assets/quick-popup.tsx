@@ -48,6 +48,7 @@ import {
   assetMetadata,
   displayAssetSize,
   formatAssetBytes,
+  selectedAssetBytes,
 } from "../../lib/assets/metadata";
 import {
   waitForDownloadCompletion,
@@ -1226,6 +1227,7 @@ export function QuickAssetExplorer({
     (asset) =>
       canReadAsset(asset) || session.current?.canDownloadOriginal(asset),
   );
+  const selectableIds = new Set(selectable.map((asset) => asset.id));
   const batchSelected = selectable.filter((asset) =>
     batchIds.includes(asset.id),
   );
@@ -1506,14 +1508,18 @@ export function QuickAssetExplorer({
                 {visibleCards.map(({ asset, key, members, family }) => {
                   const grouped = members.length > 1;
                   const name = grouped && family ? family : asset.name;
+                  const formats = [...new Set(members.map((member) => member.format.toUpperCase()))].join(" / ");
                   const metadata = grouped
-                    ? `${[...new Set(members.map((member) => member.format.toUpperCase()))].join(" / ")} · ${msg("fontFileCount", String(members.length))}`
+                    ? `${formats} · ${msg("fontFileCount", String(members.length))} · ${selectedAssetBytes(members)}`
                     : assetMetadata(asset);
                   const memberIds = members
-                    .filter((member) => selectable.some((item) => item.id === member.id))
+                    .filter((member) => selectableIds.has(member.id))
                     .map((member) => member.id);
-                  const selectedCount = memberIds.filter((id) => batchIds.includes(id)).length;
-                  const allSelected = memberIds.length > 0 && selectedCount === memberIds.length;
+                  const selectedCount = memberIds.filter((id) =>
+                    batchIds.includes(id),
+                  ).length;
+                  const allSelected =
+                    memberIds.length > 0 && selectedCount === memberIds.length;
                   return (
                     <li
                       key={key}
@@ -1525,7 +1531,8 @@ export function QuickAssetExplorer({
                         aria-label={`${msg("selectAsset")} ${name}`}
                         checked={allSelected}
                         ref={(node) => {
-                          if (node) node.indeterminate = selectedCount > 0 && !allSelected;
+                          if (node)
+                            node.indeterminate = selectedCount > 0 && !allSelected;
                         }}
                         disabled={memberIds.length === 0}
                         onChange={(event) => {
@@ -1539,7 +1546,9 @@ export function QuickAssetExplorer({
                       />
                       <button
                         type="button"
-                        aria-pressed={members.some((member) => member.id === selected?.id)}
+                        aria-pressed={members.some(
+                          (member) => member.id === selected?.id,
+                        )}
                         onClick={() => void selectAsset(asset)}
                         className="flex w-full min-w-0 shrink-0 flex-col gap-1 rounded-sm text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
@@ -1593,25 +1602,25 @@ export function QuickAssetExplorer({
                         </span>
                       </button>
                       {!grouped && (
-                      <AssetCardActions
-                        asset={asset}
-                        source={
-                          session.current?.sourceDetails(asset)?.url ?? null
-                        }
-                        read={readAsset}
-                        inspectSvg={inspectSvg}
-                        canDownloadOriginal={(item) =>
-                          session.current?.canDownloadOriginal(item) ?? false
-                        }
-                        downloadOriginal={(item) =>
-                          session.current?.downloadOriginal(item) ??
-                          Promise.reject(new Error("unavailable"))
-                        }
-                        onDownloaded={(id) =>
-                          setHandedOff((previous) => new Set([...previous, id]))
-                        }
-                        lock={quickActionLock}
-                      />
+                        <AssetCardActions
+                          asset={asset}
+                          source={
+                            session.current?.sourceDetails(asset)?.url ?? null
+                          }
+                          read={readAsset}
+                          inspectSvg={inspectSvg}
+                          canDownloadOriginal={(item) =>
+                            session.current?.canDownloadOriginal(item) ?? false
+                          }
+                          downloadOriginal={(item) =>
+                            session.current?.downloadOriginal(item) ??
+                            Promise.reject(new Error("unavailable"))
+                          }
+                          onDownloaded={(id) =>
+                            setHandedOff((previous) => new Set([...previous, id]))
+                          }
+                          lock={quickActionLock}
+                        />
                       )}
                       <AssetTrustLabel asset={asset} />
                     </li>
@@ -1637,7 +1646,8 @@ export function QuickAssetExplorer({
                 {selectedFamily && selectedFamily.members.length > 1 && (
                   <div className="space-y-1">
                     <p className="text-xs font-medium">
-                      {selectedFamily.family} · {msg("fontFileCount", String(selectedFamily.members.length))}
+                      {selectedFamily.family} ·{" "}
+                      {msg("fontFileCount", String(selectedFamily.members.length))}
                     </p>
                     <div className="flex flex-wrap gap-1">
                       {selectedFamily.members.map((member) => (
@@ -1650,10 +1660,12 @@ export function QuickAssetExplorer({
                           title={member.name}
                           aria-pressed={selected.id === member.id}
                           onClick={() => {
-                            if (selected.id !== member.id) void selectAsset(member);
+                            if (selected.id !== member.id)
+                              void selectAsset(member);
                           }}
                         >
-                          {member.fontFace?.style} {member.fontFace?.weight} · {member.name}
+                          {member.fontFace?.style} {member.fontFace?.weight} ·{" "}
+                          {member.name}
                         </Button>
                       ))}
                     </div>
