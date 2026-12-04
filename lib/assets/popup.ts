@@ -126,6 +126,10 @@ export interface PopupInspectionState {
 
 export interface PopupSession {
   documentScope: () => QuickDocumentScope | null;
+  assertCurrentDocument: (
+    document: QuickDocumentScope,
+    signal: AbortSignal,
+  ) => Promise<void>;
   sourceIdentity: (id: number) => string | undefined;
   inspect: (external?: boolean, expectedTabId?: number) => Promise<void>;
   clear: () => void;
@@ -2548,6 +2552,7 @@ export function createPopupSession(
 
   return {
     documentScope: () => documentScope,
+    assertCurrentDocument,
     sourceIdentity: (id) => sourceIdentities.get(id),
     inspect,
     clear,

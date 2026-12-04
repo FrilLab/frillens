@@ -1018,6 +1018,21 @@
   "modelViewerContextLost": {
     "message": "WebGLコンテキストが失われました。3Dビューを開き直してください。"
   },
+  "rasterExportTitle": { "message": "書き出し" },
+  "rasterExportFormat": { "message": "形式" },
+  "rasterExportWidth": { "message": "幅" },
+  "rasterExportHeight": { "message": "高さ" },
+  "rasterExportAspect": { "message": "アスペクト比を固定" },
+  "rasterExportQuality": { "message": "品質" },
+  "rasterExportJpegBackground": {
+    "message": "JPEGの透明部分は白で塗りつぶします。"
+  },
+  "rasterExportSizeError": {
+    "message": "元のサイズ以下の整数ピクセル数を指定してください。"
+  },
+  "rasterExportProcessing": { "message": "書き出しを準備中…" },
+  "rasterExportComplete": { "message": "書き出しが完了しました。" },
+  "rasterExportFailed": { "message": "この設定では書き出せません。" },
   "textureViewerTitle": { "message": "検査" },
   "textureInspectorRegion": { "message": "テクスチャ検査" },
   "animationPlay": { "message": "再生" },
