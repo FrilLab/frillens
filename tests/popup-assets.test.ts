@@ -736,24 +736,25 @@ describe("Quick Mode popup session", () => {
       current = next;
     });
     await session.inspect(true);
-    const [tracking, dynamic, delayed] = current?.assets ?? [];
-    expect(current?.assets).toHaveLength(3);
-    if (!tracking || !dynamic || !delayed) throw new Error("missing assets");
-    expect(session.previewSource(tracking)).toBe(pixel);
+    const [dynamic, delayed] = current?.assets ?? [];
+    expect(current?.assets).toHaveLength(2);
+    if (!dynamic || !delayed) throw new Error("missing assets");
+    expect(session.previewSource(dynamic)).not.toBe(pixel);
     expect(session.previewSource(dynamic)).toBe(image);
     expect(session.canDownloadOriginal(dynamic)).toBe(true);
     await session.verifyPreview(dynamic);
     expect(executeMock).toHaveBeenCalledTimes(1);
     session.reportDimensions(delayed.id, 1, 1);
-    expect(current?.assets).toHaveLength(3);
-    expect(session.previewSource(delayed)).toBe(late);
+    expect(current?.assets).toHaveLength(1);
+    expect(session.previewSource(delayed)).toBeNull();
+    expect(session.canDownloadOriginal(delayed)).toBe(false);
     await session.verifyPreview(delayed);
     expect(executeMock).toHaveBeenCalledTimes(1);
     executeMock.mockResolvedValueOnce([
       { result: { mime: "image/png", body: PNG_1X1 } },
     ]);
     await session.read(dynamic);
-    expect(current?.assets[1]?.format).toBe("png");
+    expect(current?.assets[0]?.format).toBe("png");
     session.dispose();
   });
 
