@@ -1242,7 +1242,9 @@ export function QuickAssetExplorer({
   const familySelected = familySelectable.filter((asset) =>
     familyBatchIds.includes(asset.id),
   );
-  const familySelectableIds = new Set(familySelectable.map((asset) => asset.id));
+  const familySelectableIds = new Set(
+    familySelectable.map((asset) => asset.id),
+  );
 
   const selectable = visible.filter(
     (asset) =>
@@ -1637,7 +1639,6 @@ export function QuickAssetExplorer({
                           <span
                             className="px-1 font-semibold text-xs tabular-nums"
                             title={fontCount(members.length)}
-                            aria-label={fontCount(members.length)}
                           >
                             {members.length}
                           </span>
@@ -1650,7 +1651,8 @@ export function QuickAssetExplorer({
                             aria-label={msg("downloadZip")}
                             tooltip={msg("downloadZip")}
                             onClick={() => {
-                              if (batchActive || quickActionLock.current) return;
+                              if (batchActive || quickActionLock.current)
+                                return;
                               // Mount the existing archive controller during the
                               // explicit gesture so a file picker can still open.
                               flushSync(() => {
@@ -1728,7 +1730,9 @@ export function QuickAssetExplorer({
                       onSafeModeChange={setSafeMode}
                       handedOff={NO_HANDED_OFF_FONTS}
                       onHandedOff={(ids) =>
-                        setHandedOff((previous) => new Set([...previous, ...ids]))
+                        setHandedOff(
+                          (previous) => new Set([...previous, ...ids]),
+                        )
                       }
                       onSelect={setFamilyBatchIds}
                       read={readAsset}
