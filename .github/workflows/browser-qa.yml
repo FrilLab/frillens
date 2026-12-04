@@ -59,8 +59,10 @@ jobs:
       # WXT zip builds the unpacked extension and the archive in one invocation.
       - run: pnpm zip
       - run: pnpm verify:manifest
-      - name: Check runtime assets in the extension ZIP
-        run: bash -o pipefail -c 'unzip -Z1 .output/frillens-*-chrome.zip | awk "/^wasm\/frillens_bg\.wasm$/{wasm=1} /^assets\/asset\.worker-.*\.js$/{worker=1} /^chunks\/model-viewer-.*\.js$/{viewer=1} /^chunks\/font-preview-.*\.js$/{font=1} END { exit !(wasm && worker && viewer && font) }"'
+      - name: Verify Full Profile compatibility
+        run: |
+          time pnpm zip:full
+          pnpm verify:manifest:full
       - name: Cache Playwright Chromium
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -74,9 +76,12 @@ jobs:
       - name: Verify large-file processing in packaged Chromium
         timeout-minutes: 10
         run: pnpm test:processing --phase4
-      - name: Verify desktop Chromium under a virtual display
+      - name: Verify Quick Profile under a virtual display
         timeout-minutes: 10
         run: xvfb-run -a pnpm test:e2e
+      - name: Verify Full Profile DevTools under a virtual display
+        timeout-minutes: 10
+        run: xvfb-run -a pnpm test:e2e:full
       - name: Retain browser diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -86,13 +91,19 @@ jobs:
             .output/e2e-artifacts/
             .output/chromium-evidence.json
             .output/processing-chromium.json
+            .output/full/e2e-artifacts/
+            .output/full/chromium-evidence.json
           if-no-files-found: ignore
           retention-days: 3
       - name: Retain unpacked extension for browser QA
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: frillens-browser-qa-chrome-mv3
-          path: .output/chrome-mv3/
+          path: |
+            .output/chromium-evidence.json
+            .output/full/chromium-evidence.json
+            .output/processing-chromium.json
+            .output/chrome-mv3/
           if-no-files-found: error
           retention-days: 3
           include-hidden-files: true

@@ -578,6 +578,12 @@
   "popupExternalOptIn": {
     "message": "外部画像をプレビュー"
   },
+  "popupQuickHelp": {
+    "message": "検査のヘルプ"
+  },
+  "popupQuickCoverage": {
+    "message": "クイックモードでは現在のページで観測されたアセットを検出します。ブラウザーのネットワーク記録にしかないリソースは対象外です。"
+  },
   "popupHelp": {
     "message": "使い方 / 詳細検査"
   },

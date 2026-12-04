@@ -5,7 +5,7 @@ import { chromium } from "playwright-core";
 
 const names = ["wood.svg", "gold.svg", "diamond.svg"];
 const homepage = "https://www.w3schools.com/";
-const extension = resolve(".output/chrome-mv3");
+const extension = resolve(".output/full/chrome-mv3");
 const profile = await mkdtemp(join(tmpdir(), "frillens-w3schools-"));
 const port = Number(process.env.FRILLENS_W3_CDP_PORT ?? 9242);
 let context;
@@ -54,7 +54,7 @@ try {
     await view.showPanel(panel);
   });
   const panel = devtools.frameLocator('iframe[src$="/panel.html"]');
-  await panel.getByRole("button", { name: "Start", exact: true }).evaluate((button) => button.click());
+  await panel.getByRole("switch", { name: /detection/i, checked: false }).evaluate((button) => button.click());
 
   const observed = await inspected.evaluate(async (names) => {
     const results = [];

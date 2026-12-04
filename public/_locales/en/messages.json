@@ -578,6 +578,12 @@
   "popupExternalOptIn": {
     "message": "Load external previews"
   },
+  "popupQuickHelp": {
+    "message": "Inspection help"
+  },
+  "popupQuickCoverage": {
+    "message": "Quick Mode finds assets observed by the current page. Resources available only in browser network records are outside its coverage."
+  },
   "popupHelp": {
     "message": "Help / advanced inspection"
   },

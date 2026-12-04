@@ -4,7 +4,13 @@ Tracking issue: [#2 — Frontend Rendering Inspector](https://github.com/FrilLab
 
 Single purpose: inspect and debug frontend rendering resources. This roadmap describes planned capabilities, not current functionality or a commitment to store approval.
 
-## Milestones
+## Release direction
+
+The first public Chrome package is the Quick Profile, focused on the Popup and Side Panel Asset Explorer. The Full Profile preserves all existing DevTools source and coverage in this repository. DevTools feature development is deferred, and the corresponding roadmap issues stay open. HAR-only discovery, recorded response reads and recorded glTF dependency acquisition require Full. Both profiles use the same processing engines and permissions.
+
+Keep Blob model discovery [#104](https://github.com/FrilLab/frillens/issues/104), static model thumbnails [#105](https://github.com/FrilLab/frillens/issues/105), texture thumbnails [#106](https://github.com/FrilLab/frillens/issues/106), image sequences [#107](https://github.com/FrilLab/frillens/issues/107) and Rust extraction [#83](https://github.com/FrilLab/frillens/issues/83) independently reviewable.
+
+## Development history and milestones
 
 - **0.1 — Asset Explorer (P0):** user-initiated inspection in the current DevTools tab; discover images (PNG/JPEG/WebP/AVIF/GIF), SVG and CSS background assets; classify, deduplicate, filter, preview, show available metadata and export authorized assets on request. Add 3D files, textures and font metadata as follow-up work.
 - **0.2 — Element Inspector:** select a page element, inspect DOM/SVG, computed CSS and accessible rules, variables, pseudo-elements, layout and inherited styles. Export a clearly labeled reconstruction rather than claiming original component source.
@@ -13,7 +19,7 @@ Single purpose: inspect and debug frontend rendering resources. This roadmap des
   - Intentionally unsupported without separate security review: arbitrary third-party runtime animation engines (GSAP timelines, custom `requestAnimationFrame` loops, Three.js `AnimationMixer`, Lottie internals), because automatic monkey-patching or private object traversal violates page non-mutation and strict isolation boundaries.
 - **0.4 — Shader Inspector:** GLSL/WGSL source and stage, uniform/binding metadata. Any execution preview requires a separate sandbox and security review.
 - **0.5 — GPU Inspector:** Canvas, WebGL/WebGL2 and WebGPU resource/command diagnostics, draw calls and performance; bounded, explicitly initiated frame recording/replay on authorized test pages.
-- **1.0 — Release:** stability, accessibility, en/ko/ja localization, optional FrilCraft integration, security and policy review, package verification and human-approved store submission.
+- **Public release preparation:** stabilize Quick, verify accessibility and en/ko/ja localization, review security and policy, and require exact-commit browser evidence and owner approval before submission.
 
 ## First implementation slice
 

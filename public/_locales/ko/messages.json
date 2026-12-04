@@ -578,6 +578,12 @@
   "popupExternalOptIn": {
     "message": "외부 이미지 미리보기"
   },
+  "popupQuickHelp": {
+    "message": "검사 도움말"
+  },
+  "popupQuickCoverage": {
+    "message": "빠른 모드는 현재 페이지에서 관찰된 에셋을 찾습니다. 브라우저 네트워크 기록에서만 확인할 수 있는 리소스는 검사 범위에서 제외됩니다."
+  },
   "popupHelp": {
     "message": "사용법 / 고급 분석"
   },

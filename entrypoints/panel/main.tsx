@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { Panel } from "../../components/panel";
-import "./style.css";
+import "../../styles/extension.css";
 
 document.documentElement.lang = chrome.i18n.getUILanguage();
 const root = document.getElementById("root");

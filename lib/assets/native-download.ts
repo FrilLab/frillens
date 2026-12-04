@@ -1,5 +1,5 @@
 import type { Asset } from "../../types/asset";
-import { httpUrl } from "../runtime/resource-bridge";
+import { httpUrl } from "../runtime/http-url";
 import { assetTrust } from "./asset-trust";
 import { extendedFormat } from "./extended-formats";
 import { isMediaCategory, isMediaFile } from "./media";

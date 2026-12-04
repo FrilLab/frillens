@@ -241,7 +241,26 @@ document.querySelector("#draw").onclick = window.__renderWebGL1Fixture;
 fetch("/partial.png", { headers: { Range: "bytes=0-15" } }).catch(() => {});
 </script></html>`;
 
+  const wave = Buffer.alloc(44 + 8000, 128);
+  wave.write("RIFF", 0);
+  wave.writeUInt32LE(wave.length - 8, 4);
+  wave.write("WAVEfmt ", 8);
+  wave.writeUInt32LE(16, 16);
+  wave.writeUInt16LE(1, 20);
+  wave.writeUInt16LE(1, 22);
+  wave.writeUInt32LE(8000, 24);
+  wave.writeUInt32LE(8000, 28);
+  wave.writeUInt16LE(1, 32);
+  wave.writeUInt16LE(8, 34);
+  wave.write("data", 36);
+  wave.writeUInt32LE(wave.length - 44, 40);
+  const embeddedGltf = JSON.parse(assets.models["fixture.gltf"][1].toString());
+  embeddedGltf.buffers[0].uri = `data:application/octet-stream;base64,${assets.models["fixture.bin"][1].toString("base64")}`;
+  embeddedGltf.images[0].uri = `data:image/png;base64,${assets.models["textures/albedo.png"][1].toString("base64")}`;
+  assets.models["embedded-fixture.gltf"] = ["model/gltf+json", Buffer.from(JSON.stringify(embeddedGltf))];
+
   const mediaFiles = {
+    "/fixture.wav": ["audio/wav", wave],
     "/fixture.mp4": ["video/mp4", readFileSync(new URL("./fixtures/fixture.mp4", import.meta.url))],
     "/fixture.webm": ["video/webm", readFileSync(new URL("./fixtures/fixture.webm", import.meta.url))],
   };
@@ -249,6 +268,7 @@ fetch("/partial.png", { headers: { Range: "bytes=0-15" } }).catch(() => {});
 <title>FrilLens media fixture</title>
 <video id="mp4" preload="metadata" poster="/fixture.png"><source src="/fixture.mp4" type="video/mp4"></video>
 <video id="webm" preload="metadata" src="/fixture.webm"></video>
+<audio preload="metadata" src="/fixture.wav"></audio>
 <video id="manifest" preload="none" src="/stream.m3u8"></video>
 <video id="media-source" preload="none"></video>
 <video id="video-blob" preload="metadata"></video>

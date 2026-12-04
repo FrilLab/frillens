@@ -10,7 +10,7 @@ const ARTIFACT_DIR =
   resolve(".output/svg-artifacts");
 mkdirSync(ARTIFACT_DIR, { recursive: true });
 
-const EXTENSION_DIR = resolve(".output/chrome-mv3");
+const EXTENSION_DIR = resolve(".output/full/chrome-mv3");
 
 function startFixtureServer() {
   return new Promise((resolvePromise, reject) => {
@@ -283,7 +283,7 @@ async function runExtensionTest() {
 
       // Click Start in Asset Explorer inside real DevTools
       await panelFrame
-        .getByRole("button", { name: /^Start$/i })
+        .getByRole("switch", { name: /detection/i, checked: false })
         .evaluate((el) => el.click());
       await dtPage.waitForTimeout(1500);
 
@@ -477,7 +477,7 @@ async function runExtensionTest() {
 
       // Test Stop clears all results cleanly
       await panelFrame
-        .getByRole("button", { name: /^Stop$/i })
+        .getByRole("switch", { name: /detection/i, checked: true })
         .evaluate((el) => el.click());
       await dtPage.waitForTimeout(300);
       const afterStopCount = await panelFrame.locator("ul li").count();

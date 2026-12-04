@@ -1,5 +1,5 @@
 import type { AcquisitionAttempt, AssetFormat } from "../../types/asset";
-import { hostPermissionPattern } from "../runtime/resource-bridge";
+import { hostPermissionPattern } from "../runtime/http-url";
 import { base64Bytes } from "./base64";
 import { inspectExtendedBytes } from "./binary-inspection";
 import { classifyAssetMimeType } from "./classify";

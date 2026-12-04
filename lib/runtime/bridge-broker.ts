@@ -1,11 +1,11 @@
 import { detectionKey } from "../assets/quick-detection";
+import { httpUrl } from "./http-url";
 import {
   BRIDGE_PORT,
-  httpUrl,
   parseResourceBody,
-  parseResourceMetadataList,
   parseResourceRequest,
 } from "./resource-bridge";
+import { parseResourceMetadataList } from "./resource-metadata";
 
 export function createResourceBroker() {
   const ports = new Map<number, chrome.runtime.Port>();

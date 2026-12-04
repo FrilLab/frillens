@@ -19,7 +19,7 @@ import { canReadAsset } from "../../lib/assets/resource";
 import { isRasterFormat } from "../../lib/assets/signatures";
 import type { SvgPipelineResult } from "../../lib/assets/svg/types";
 import { isTextureFormat } from "../../lib/assets/texture";
-import { httpUrl } from "../../lib/runtime/resource-bridge";
+import { httpUrl } from "../../lib/runtime/http-url";
 import type { Asset } from "../../types/asset";
 import { Button } from "../ui/button";
 

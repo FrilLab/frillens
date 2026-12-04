@@ -9,6 +9,9 @@
     "dev": "pnpm wasm:build && wxt",
     "build": "pnpm wasm:build && wxt build",
     "zip": "pnpm wasm:build && wxt zip",
+    "dev:full": "pnpm wasm:build && wxt --config wxt.full.config.ts",
+    "build:full": "pnpm wasm:build && wxt build --config wxt.full.config.ts",
+    "zip:full": "pnpm wasm:build && wxt zip --config wxt.full.config.ts",
     "wasm:build": "node scripts/build-wasm.mjs",
     "rust:fmt": "cargo fmt --all -- --check",
     "rust:clippy": "cargo clippy --locked --workspace --all-targets -- -D warnings",
@@ -19,8 +22,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "verify:manifest": "node scripts/verify-manifest.mjs",
+    "verify:manifest:full": "node scripts/verify-manifest.mjs full",
     "fixture": "node scripts/asset-fixture.mjs",
     "test:e2e": "node scripts/verify-chromium-e2e.mjs",
+    "test:e2e:full": "node scripts/verify-chromium-e2e.mjs full",
     "test:processing": "node scripts/verify-processing-chromium.mjs"
   },
   "dependencies": {

@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { hostPermissionPattern } from "../lib/runtime/http-url";
 import {
-  hostPermissionPattern,
   MAX_BODY_CHARS,
   MAX_MEDIA_BODY_CHARS,
   parseResourceBody,
   parseResourceList,
-  parseResourceMetadataList,
   parseResourceRequest,
 } from "../lib/runtime/resource-bridge";
+import { parseResourceMetadataList } from "../lib/runtime/resource-metadata";
 
 describe("recorded resource bridge boundary", () => {
   const request = {

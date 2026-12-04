@@ -16,6 +16,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { devtoolsHelp, recordedResourceProvider } from "#profile-view";
 import { isAdvancedAsset } from "../../lib/assets/advanced-format";
 import {
   type AdvancedPreview,
@@ -86,10 +87,7 @@ import {
   routeQuickOperation,
 } from "../../lib/runtime/quick-operation";
 import { createTrackedTimers } from "../../lib/runtime/session";
-import {
-  devtoolsShortcut,
-  openQuickSidePanel,
-} from "../../lib/runtime/tab-controls";
+import { openQuickSidePanel } from "../../lib/runtime/tab-controls";
 import { assetWorker } from "../../lib/workers/client";
 import type { Asset, AssetCategory } from "../../types/asset";
 import { Button } from "../ui/button";
@@ -330,12 +328,12 @@ export function QuickAssetExplorer({
         setDownloadStatus("");
         setExportRestricted(false);
       }
-    });
+    }, recordedResourceProvider);
     session.current = instance;
-    void chrome.runtime
-      .getPlatformInfo()
-      .then(({ os }) => {
-        if (!disposed) setShortcut(devtoolsShortcut(os));
+    void devtoolsHelp
+      ?.shortcut()
+      .then((value) => {
+        if (!disposed) setShortcut(value);
       })
       .catch(() => {});
 
@@ -1317,12 +1315,10 @@ export function QuickAssetExplorer({
             size="icon"
             variant="ghost"
             className="size-7 text-muted"
-            aria-label={msg("popupHelp")}
+            aria-label={msg(devtoolsHelp ? "popupHelp" : "popupQuickHelp")}
             wideTooltip
             tooltip={[
-              shortcut
-                ? msg("popupDevtoolsHint", shortcut)
-                : msg("popupDevtoolsMenuHint"),
+              devtoolsHelp?.hint(shortcut) ?? msg("popupQuickCoverage"),
               msg("assetCoverageHint"),
               msg("exportNotice"),
             ].join("\n\n")}

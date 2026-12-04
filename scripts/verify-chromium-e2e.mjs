@@ -1,19 +1,24 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
+import { buildProfile } from "../config/build-profile.ts";
 import { startFixtureServers } from "./asset-fixture.mjs";
+import { verifyNativeQuickViews } from "./verify-quick-native.mjs";
 import { createFixtureAssets, makeLargeFixtureGlb, makeMeshoptFixtureGlb } from "./fixtures/assets.mjs";
 
-const EXTENSION_DIR = resolve(".output/chrome-mv3");
-const EVIDENCE_PATH = resolve(".output/chromium-evidence.json");
-const ARTIFACT_DIR = resolve(".output/e2e-artifacts");
+const profile = buildProfile(process.argv[2]);
+const full = profile.name === "full";
+const EXTENSION_DIR = resolve(profile.outDir, "chrome-mv3");
+const EVIDENCE_PATH = resolve(profile.outDir, "chromium-evidence.json");
+const ARTIFACT_DIR = resolve(profile.outDir, "e2e-artifacts");
 mkdirSync(ARTIFACT_DIR, { recursive: true });
 
 function sha256Bytes(buf) {
@@ -269,7 +274,7 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await dtPage.waitForTimeout(600);
 
       // 1. Asset Explorer: Start, verify original byte integrity on fixture.png & wood.svg, ZIP, Stop
-      await panelFrame.getByRole("button", { name: /^Start$/i }).evaluate((el) => el.click());
+      await panelFrame.getByRole("switch", { name: /detection/i, checked: false }).evaluate((el) => el.click());
       await dtPage.waitForTimeout(1200);
 
       await panelFrame.locator('button:has-text("fixture.png")').first().evaluate((el) => el.click());
@@ -391,7 +396,7 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await panelFrame.getByText("The WebGL context was lost. Reopen the 3D view to retry.", { exact: true }).waitFor();
       assert.equal(await modelCanvas.count(), 0);
       console.log(`3D viewer ready in ${viewerMs.toFixed(1)} ms; ${renderedPixels} nonempty pixels.`);
-      await panelFrame.getByRole("button", { name: "Inspect texture", exact: true }).evaluate((el) => el.click());
+      await panelFrame.getByRole("button", { name: "Inspect texture", exact: true }).first().evaluate((el) => el.click());
       const embeddedCanvas = panelFrame.getByRole("region", { name: "Inspect texture" }).locator("canvas");
       await embeddedCanvas.waitFor();
       await panelFrame.getByRole("combobox", { name: "Channel" }).selectOption("red");
@@ -414,10 +419,10 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
         `Expected Validated payload on fixture.ktx2, got: ${ktxPanelText}`,
       );
 
-      await panelFrame.getByRole("button", { name: "Inspect texture", exact: true }).evaluate((el) => el.click());
+      await panelFrame.getByRole("button", { name: "Inspect texture", exact: true }).first().evaluate((el) => el.click());
       await panelFrame.getByRole("region", { name: "Inspect texture" }).locator("canvas").waitFor();
       await panelFrame.locator('button:has-text("fixture.hdr")').first().evaluate((el) => el.click());
-      await panelFrame.getByRole("button", { name: "Inspect texture", exact: true }).evaluate((el) => el.click());
+      await panelFrame.getByRole("button", { name: "Inspect texture", exact: true }).first().evaluate((el) => el.click());
       await panelFrame.getByRole("slider", { name: "Exposure" }).waitFor();
 
       const require = createRequire(import.meta.url);
@@ -480,14 +485,14 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await panelFrame.getByRole("button", { name: "All", exact: true }).evaluate((el) => el.click());
 
       // Stop clears results
-      await panelFrame.getByRole("button", { name: /^Stop$/i }).evaluate((el) => el.click());
+      await panelFrame.getByRole("switch", { name: /detection/i, checked: true }).evaluate((el) => el.click());
       await dtPage.waitForTimeout(300);
       assert.equal(await panelFrame.locator("ul li").count(), 0);
 
       // 1c. Verify DOM coverage (open Shadow DOM + image-set + iframe) & Network edge cases (extensionless promotion + decompression bomb block)
       await page.goto(`${primaryOrigin}/dom-coverage.html`, { waitUntil: "networkidle" });
       await dtPage.waitForTimeout(400);
-      await panelFrame.getByRole("button", { name: /^Start$/i }).evaluate((el) => el.click());
+      await panelFrame.getByRole("switch", { name: /detection/i, checked: false }).evaluate((el) => el.click());
       await dtPage.waitForTimeout(1000);
       const domCoverageList = await panelFrame.locator("ul").first().textContent();
       assert.ok(
@@ -497,12 +502,12 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
           domCoverageList?.includes("cors-ok.png"),
         `Missing Shadow DOM, ::marker, iframe, or border-image assets on /dom-coverage.html: ${domCoverageList}`,
       );
-      await panelFrame.getByRole("button", { name: /^Stop$/i }).evaluate((el) => el.click());
+      await panelFrame.getByRole("switch", { name: /detection/i, checked: true }).evaluate((el) => el.click());
       await dtPage.waitForTimeout(200);
 
       await page.goto(`${primaryOrigin}/network.html`, { waitUntil: "networkidle" });
       await dtPage.waitForTimeout(500);
-      await panelFrame.getByRole("button", { name: /^Start$/i }).evaluate((el) => el.click());
+      await panelFrame.getByRole("switch", { name: /detection/i, checked: false }).evaluate((el) => el.click());
       await dtPage.waitForTimeout(1000);
       await panelFrame.locator('button:has-text("extensionless-png")').first().evaluate((el) => el.click());
       await dtPage.waitForTimeout(400);
@@ -518,11 +523,11 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
         bombText?.toLowerCase().includes("limit") || bombText?.toLowerCase().includes("exceeded") || bombText?.toLowerCase().includes("failed"),
         `Decompression bomb must be blocked cleanly, got: ${bombText}`,
       );
-      await panelFrame.getByRole("button", { name: /^Stop$/i }).evaluate((el) => el.click());
+      await panelFrame.getByRole("switch", { name: /detection/i, checked: true }).evaluate((el) => el.click());
       await dtPage.waitForTimeout(200);
 
       // Recover SVG effects, preserve query identities and keep inspection ON after reload.
-      await panelFrame.getByRole("button", { name: /^Start$/i }).evaluate((el) => el.click());
+      await panelFrame.getByRole("switch", { name: /detection/i, checked: false }).evaluate((el) => el.click());
       await panelFrame.getByRole("checkbox", { name: /foreign-extensionless/i }).first().waitFor();
       assert.equal(await panelFrame.getByRole("checkbox", { name: /foreign-extensionless/i }).count(), 2);
       await panelFrame.getByRole("searchbox").fill("download-only.png");
@@ -571,14 +576,14 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       const reloaded = page.waitForEvent("load");
       await panelFrame.getByRole("button", { name: "Reload without cache", exact: true }).evaluate((el) => el.click());
       await reloaded;
-      await panelFrame.getByRole("button", { name: /^Stop$/i }).waitFor();
+      await panelFrame.getByRole("switch", { name: /detection/i, checked: true }).waitFor();
       assert.equal(await safeSvgButton.count(), 0, "Reload retained a selected asset");
       await panelFrame.getByRole("checkbox", { name: /foreign-extensionless/i }).first().waitFor();
-      await panelFrame.getByRole("button", { name: /^Stop$/i }).evaluate((el) => el.click());
+      await panelFrame.getByRole("switch", { name: /detection/i, checked: true }).evaluate((el) => el.click());
 
       // Full WebM recording and document-local Blob, plus stream metadata.
       await page.goto(`${primaryOrigin}/media.html`, { waitUntil: "networkidle" });
-      await panelFrame.getByRole("button", { name: /^Start$/i }).evaluate((el) => el.click());
+      await panelFrame.getByRole("switch", { name: /detection/i, checked: false }).evaluate((el) => el.click());
       await panelFrame.getByRole("button", { name: "Video", exact: true }).evaluate((el) => el.click());
       await panelFrame.locator('button:has-text("fixture.webm")').first().evaluate((el) => el.click());
       await panelFrame.locator("video").first().waitFor();
@@ -613,7 +618,7 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await panelFrame.locator('button:has-text("stream.m3u8")').first().evaluate((el) => el.click());
       await previewDetail.getByRole("paragraph").filter({ hasText: /^Streaming manifest$/ }).waitFor();
       assert.equal(await previewDetail.locator("video").count(), 0);
-      await panelFrame.getByRole("button", { name: /^Stop$/i }).evaluate((el) => el.click());
+      await panelFrame.getByRole("switch", { name: /detection/i, checked: true }).evaluate((el) => el.click());
 
       // Return to primary fixture page for Motion / Shader / GPU checks
       await page.goto(`${primaryOrigin}/`, { waitUntil: "networkidle" });
@@ -701,6 +706,27 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await popupPage.emulateMedia({ colorScheme: "dark" });
       await popupPage.waitForTimeout(200);
       await popupPage.screenshot({ path: resolve(ARTIFACT_DIR, "popup-dark.png") });
+      const worker = readdirSync(resolve(EXTENSION_DIR, "assets")).find((file) => /^asset\.worker-.*\.js$/.test(file));
+      assert.ok(worker);
+      const shaderWorker = await popupPage.evaluate((path) => new Promise((resolve, reject) => {
+        const worker = new Worker(path, { type: "module" });
+        worker.onerror = (error) => {
+          worker.terminate();
+          reject(error.message);
+        };
+        worker.onmessage = ({ data }) => {
+          worker.terminate();
+          resolve(data);
+        };
+        worker.postMessage({
+          kind: "run", id: 33, session: 1,
+          job: {
+            operation: "shader.inspect", language: "wgsl", stage: "unknown",
+            source: "@compute @workgroup_size(8, 4) fn main() {}",
+          },
+        });
+      }), `/assets/${worker}`);
+      assert.deepEqual(shaderWorker.result.workgroups, ["8, 4"]);
       await popupPage.close();
 
       assert.equal(dtErrors.length, 0, `DevTools errors: ${dtErrors.join("; ")}`);
@@ -721,6 +747,7 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
         streamingManifestMetadata: true,
         documentLocalVideoBlob: true,
         mediaSourceMetadata: true,
+        shaderWorkerWorkgroups: shaderWorker.result.workgroups,
         shaderHookCleaned: !leakedShaderHook,
         gpuHookCleaned: !leakedGpuHook,
       };
@@ -734,7 +761,7 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
   }
 }
 
-async function verifyQuickViews(primaryOrigin) {
+async function verifyQuickViews(primaryOrigin, manifest) {
   const scratch = mkdtempSync(resolve(tmpdir(), "frillens-quick-e2e-"));
   const extension = resolve(scratch, "extension");
   cpSync(EXTENSION_DIR, extension, { recursive: true });
@@ -760,6 +787,11 @@ async function verifyQuickViews(primaryOrigin) {
     await website.goto(`${primaryOrigin}/`);
     const bootstrap = await context.newPage();
     await bootstrap.goto(`${origin}/sidepanel.html`);
+    const capture = (view) => {
+      const errors = [];
+      view.on("pageerror", (error) => errors.push(error.message));
+      return errors;
+    };
     const websiteWindow = await worker.evaluate(async (url) =>
       (await chrome.tabs.query({ url }))[0].windowId,
       `${primaryOrigin}/*`,
@@ -772,18 +804,34 @@ async function verifyQuickViews(primaryOrigin) {
       await bootstrap.evaluate((url) => chrome.windows.create({ url }), `${origin}/${name}.html`);
       const view = await created;
       await view.waitForLoadState();
-      await view.addInitScript((windowId) => {
+      await view.addInitScript(({ windowId, quick }) => {
+        if (!globalThis.chrome?.runtime || !chrome.tabs?.query) return;
+        if (quick) {
+          const traffic = { messages: [], platformLookups: 0 };
+          window.__frillensTestTraffic = traffic;
+          const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+          chrome.runtime.sendMessage = (message, ...args) => {
+            traffic.messages.push(message?.type);
+            return send(message, ...args);
+          };
+          const platform = chrome.runtime.getPlatformInfo.bind(chrome.runtime);
+          chrome.runtime.getPlatformInfo = (...args) => {
+            traffic.platformLookups += 1;
+            return platform(...args);
+          };
+        }
         const query = chrome.tabs.query.bind(chrome.tabs);
         chrome.tabs.query = (filter) => {
           if (!filter.currentWindow) return query(filter);
           const { currentWindow: _currentWindow, ...rest } = filter;
           return query({ ...rest, windowId });
         };
-      }, websiteWindow);
+      }, { windowId: websiteWindow, quick: !full });
       return view;
     }
     const popup = await detachedView("popup");
     const sidePanel = await detachedView("sidepanel");
+    const errors = [popup, sidePanel].map(capture);
     await bootstrap.close();
     await website.bringToFront();
 
@@ -875,7 +923,7 @@ async function verifyQuickViews(primaryOrigin) {
       await view.frameLocator('iframe[title="Font preview"]').getByText("FrilLens 04", { exact: true }).waitFor();
       await close.evaluate((node) => node.click());
       await tile(view, "fixture.ktx2").evaluate((node) => node.click());
-      await view.getByRole("button", { name: "Inspect texture", exact: true }).evaluate((node) => node.click());
+      await view.getByRole("button", { name: "Inspect texture", exact: true }).first().evaluate((node) => node.click());
       const texture = view.getByRole("region", { name: "Inspect texture" }).locator("canvas");
       await texture.waitFor();
       const pixels = await texture.evaluate((canvas) => {
@@ -886,6 +934,80 @@ async function verifyQuickViews(primaryOrigin) {
       await close.evaluate((node) => node.click());
       await view.locator("section canvas").waitFor({ state: "detached" });
       details[name] = { font: "isolated WOFF2", texturePixels: pixels };
+    }
+
+    let bridgeMessages = null;
+    let sampleExports = null;
+    if (!full) {
+      // Check help, batch policy and local exports with the bridge absent, using
+      // original fixtures so download digests can be compared independently.
+      const help = popup.getByRole("button", { name: "Inspection help", exact: true });
+      await help.focus();
+      const tooltip = popup.getByRole("tooltip").filter({ hasText: "Resources available only in browser network records" });
+      await tooltip.waitFor();
+      assert.doesNotMatch(await tooltip.innerText(), /open Chrome DevTools/i);
+      await popup.keyboard.press("Escape");
+      const close = popup.getByRole("button", { name: "Close details", exact: true });
+      for (const file of ["fixture.png", "fixture.gif", "fixture.svg"]) {
+        await tile(popup, file).evaluate((node) => node.click());
+        const image = popup.getByRole("img", { name: "Preview", exact: true });
+        await image.waitFor();
+        assert.ok(await image.evaluate((img) => img.decode().then(() => img.naturalWidth)));
+        if (file === "fixture.png") {
+          const [download] = await Promise.all([
+            popup.waitForEvent("download"),
+            popup.getByRole("button", { name: "Download", exact: true }).last().evaluate((node) => node.click()),
+          ]);
+          assert.equal(sha256Bytes(readFileSync(await download.path())), manifest.hashes["fixture.png"]);
+        }
+        await close.evaluate((node) => node.click());
+      }
+      const safe = popup.getByRole("button", { name: "Safe", exact: true });
+      assert.equal(await safe.getAttribute("aria-pressed"), "true");
+      await safe.evaluate((node) => node.click());
+      assert.equal(await safe.getAttribute("aria-pressed"), "false");
+      await safe.evaluate((node) => node.click());
+      for (const name of ["fixture.png", "rgb.png"]) {
+        const checkbox = popup.getByRole("checkbox", { name: new RegExp(name.replace(".", "\\."), "i") }).first();
+        await checkbox.evaluate((node) => node.click());
+        assert.ok(await checkbox.isChecked(), `Expected selected asset ${name}`);
+      }
+      const [archive] = await Promise.all([
+        popup.waitForEvent("download"),
+        popup.getByRole("button", { name: "Download (ZIP)", exact: true }).evaluate((node) => node.click()),
+      ]);
+      const archivePath = await archive.path();
+      for (const name of ["fixture.png", "rgb.png"]) {
+        assert.equal(sha256Bytes(execFileSync("unzip", ["-p", archivePath, name])), manifest.hashes[name]);
+      }
+      sampleExports = { individual: "fixture.png", archive: ["fixture.png", "rgb.png"] };
+
+      await website.evaluate(async () => {
+        await Promise.all(["/embedded-fixture.gltf", "/fixture.hdr"].map(async (name) => (await fetch(name)).arrayBuffer()));
+      });
+      viewers.embeddedGltf = await renderModel(popup, "embedded-fixture.gltf");
+      await close.evaluate((node) => node.click());
+      await tile(popup, "fixture.hdr").evaluate((node) => node.click());
+      await popup.getByRole("button", { name: "Inspect texture", exact: true }).first().evaluate((node) => node.click());
+      const hdr = popup.getByRole("region", { name: "Inspect texture" }).locator("canvas");
+      await hdr.waitFor();
+      assert.ok(await hdr.evaluate((canvas) => canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data.some((channel) => channel > 0)));
+      await close.evaluate((node) => node.click());
+
+      await website.goto(`${primaryOrigin}/media.html`);
+      for (const [file, tag] of [["fixture.webm", "video"], ["fixture.wav", "audio"]]) {
+        await tile(popup, file).evaluate((node) => node.click());
+        await popup.waitForFunction((tag) => [...document.querySelectorAll(`section ${tag}[controls]`)].some((media) => media.readyState >= 1 && media.duration > 0), tag);
+        assert.equal(await popup.locator(`section ${tag}[controls]`).evaluate((media) => media.paused), true);
+        await close.evaluate((node) => node.click());
+      }
+
+      bridgeMessages = await Promise.all([popup, sidePanel].map((view) => view.evaluate(() => window.__frillensTestTraffic)));
+      for (const traffic of bridgeMessages) {
+        assert.equal(traffic.platformLookups, 0);
+        assert.ok(traffic.messages.includes("frillens-quick-detection"));
+        assert.ok(!traffic.messages.some((type) => /frillens-(?:recorded|devtools)/.test(type)));
+      }
     }
 
     const activation = await popupSwitch.getAttribute("aria-checked");
@@ -902,6 +1024,11 @@ async function verifyQuickViews(primaryOrigin) {
     if (existsSync(resolve(".output/processing-fixtures/50-mib.mp4"))) {
       await website.goto(`${primaryOrigin}/large-media.html`);
       await tile(popup, "50-mib.mp4").waitFor();
+      if (!full) {
+        await tile(sidePanel, "50-mib.mp4").evaluate((node) => node.click());
+        await sidePanel.getByText("Supported structure checked through end of file", { exact: true }).waitFor();
+        await sidePanel.getByRole("button", { name: "Close details", exact: true }).evaluate((node) => node.click());
+      }
       await popup.evaluate(() => Object.defineProperty(window, "showSaveFilePicker", { value: undefined, configurable: true }));
       await popup.getByRole("checkbox", { name: /50-mib.mp4/i }).evaluate((node) => node.click());
       const zip = popup.getByRole("button", { name: "Download (ZIP)", exact: true });
@@ -931,7 +1058,10 @@ async function verifyQuickViews(primaryOrigin) {
       await sidePanel.getByText("Original download completed.", { exact: true }).waitFor();
       sharedOriginalDownload = "Chrome completed the Popup original and Side Panel recovered its status";
     }
-    return { startupMs, discoveryMs, viewers, details, handoff, sharedOriginalDownload, loopbackGrant: true };
+    assert.deepEqual(errors.flat(), [], "Packaged Quick surfaces must not throw");
+    return { startupMs, discoveryMs, viewers, details, handoff, sharedOriginalDownload, sampleExports,
+      bridgeMessages: bridgeMessages?.map(({ platformLookups, messages }) => ({ platformLookups, messages: [...new Set(messages)] })),
+      loopbackGrant: true };
   } finally {
     await context?.close();
     rmSync(scratch, { recursive: true, force: true });
@@ -939,6 +1069,8 @@ async function verifyQuickViews(primaryOrigin) {
 }
 
 async function main() {
+  const packagedManifest = JSON.parse(readFileSync(resolve(EXTENSION_DIR, "manifest.json"), "utf8"));
+  assert.equal(packagedManifest.devtools_page, full ? "devtools.html" : undefined);
   const servers = await startFixtureServers({ primaryPort: 4188, secondaryPort: 4189 });
   try {
     const browser = await chromium.launch({ headless: true });
@@ -953,20 +1085,24 @@ async function main() {
       await browser.close();
     }
 
-    const extensionReport = await verifyExtensionRuntime(
-      servers.primaryOrigin,
-      servers.manifest,
-    );
+    const extensionReport = full
+      ? await verifyExtensionRuntime(servers.primaryOrigin, servers.manifest)
+      : null;
 
-    const quickViews = await verifyQuickViews(servers.primaryOrigin);
+    const nativeQuick = full ? null : await verifyNativeQuickViews(
+      EXTENSION_DIR, servers.primaryOrigin, servers.secondaryOrigin,
+    );
+    const quickViews = await verifyQuickViews(servers.primaryOrigin, servers.manifest);
 
     const evidence = {
+      profile: profile.name,
       timestamp: new Date().toISOString(),
       os: `${process.platform} (${process.arch})`,
       directBrowser: directReport,
       extensionRuntime: extensionReport,
+      nativeQuick,
       quickViews,
-      note: "Automated popup activeTab ON click requires interactive toolbar gesture and is noted separately.",
+      note: "Detailed asset tests use detached extension pages. Native surface checks use a real toolbar Popup and docked Side Panel. OS prompts and pickers require manual acceptance.",
     };
     writeFileSync(EVIDENCE_PATH, JSON.stringify(evidence, null, 2));
     console.log("CHROMIUM E2E VERIFICATION PASSED:", EVIDENCE_PATH);

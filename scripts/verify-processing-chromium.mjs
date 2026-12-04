@@ -8,9 +8,11 @@ import { pathToFileURL } from "node:url";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
+import { buildProfile } from "../config/build-profile.ts";
 import { createFixtureAssets, makeLargeFixtureGlb } from "./fixtures/assets.mjs";
 
-const packaged = resolve(".output/chrome-mv3");
+const profile = buildProfile();
+const packaged = resolve(profile.outDir, "chrome-mv3");
 const baseline = process.argv.includes("--benchmark");
 const phase4 = process.argv.includes("--phase4");
 const phase3 = phase4 || process.argv.includes("--phase3");
@@ -39,6 +41,7 @@ if (temporary) {
     `export { ${name} } from ${JSON.stringify(resolve(`lib/assets/${module}.ts`))};`).join("\n"));
   await build({
     configFile: false, publicDir: false, base: "./", worker: { format: "es" },
+    resolve: { alias: { "#profile-shader": resolve(profile.shaderWorker) } },
     build: { outDir: resolve(temporary, "bench"), lib: { entry, formats: ["es"], fileName: "baseline" } },
   });
 }
@@ -522,7 +525,7 @@ try {
   assert.equal(results.boundedModel.result.details.geometry.triangles, 1);
   assert.equal(results.boundedModel.result.details.validationCoverage, "metadata_only");
   assert.equal(results.boundedModel.result.details.packageReady, false);
-  assert.deepEqual(results.shader.result.workgroups, ["8, 4"]);
+  assert.equal(results.shader.kind, "error", "Quick Worker must reject the Full-only shader job");
   assert.equal(results.archiveResult.result, true);
   assert.equal(results.smallZip.result, true);
   assert.ok(results.archiveBytes < results.bytes + 1024);

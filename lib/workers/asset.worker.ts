@@ -1,4 +1,4 @@
-import type { ShaderStage } from "../../types/shader";
+import { inspectShaderJob } from "#profile-shader";
 import { inspectBinaryDetails } from "../assets/binary-inspection";
 import { readStream, streamChunks } from "../assets/binary-source";
 import { assertMediaStructure, isMediaFile } from "../assets/media";
@@ -16,11 +16,6 @@ import {
 import { SvgStageError } from "../assets/svg/types";
 import { inspectTexture } from "../assets/texture";
 import { MAX_BATCH_BYTES, MAX_BATCH_FILES } from "../assets/zip";
-import {
-  analyzeShaderMetadata,
-  MAX_SHADER_BYTES,
-  validateShaderSource,
-} from "../shaders/analyze";
 import { inspectFontCore } from "../wasm/font";
 import { glbHeaders, readGlbMetadata, verifySampledGlb } from "../wasm/glb";
 import {
@@ -172,28 +167,17 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       });
       return;
     }
-    if ("operation" in job && job.operation === "shader.inspect") {
-      if (
-        !("source" in job) ||
-        typeof job.source !== "string" ||
-        job.source.length > MAX_SHADER_BYTES ||
-        !validateShaderSource(job.source) ||
-        !("language" in job) ||
-        (job.language !== "glsl" && job.language !== "wgsl") ||
-        !("stage" in job) ||
-        !["unknown", "vertex", "fragment", "compute", "multi"].includes(
-          String(job.stage),
-        )
-      ) {
-        send({ id, session, kind: "error", code: "invalid" });
-        return;
-      }
-      const result = analyzeShaderMetadata(
-        job.source,
-        job.language,
-        job.stage as ShaderStage,
+    if (
+      inspectShaderJob &&
+      "operation" in job &&
+      job.operation === "shader.inspect"
+    ) {
+      const result = inspectShaderJob(job);
+      send(
+        result
+          ? { id, session, kind: "result", result }
+          : { id, session, kind: "error", code: "invalid" },
       );
-      send({ id, session, kind: "result", result });
       return;
     }
     if (
