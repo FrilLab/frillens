@@ -559,7 +559,7 @@ export function createPopupSession(
           return {
             blob,
             fontFace: {
-              family: family.slice(0, 256),
+              family: family.length <= 256 ? family : "",
               style: style.slice(0, 128),
               weight,
               sampleCoverage: sampleCoverage.slice(0, 256),
