@@ -511,7 +511,12 @@ export function createPopupSession(
               chrome.scripting.executeScript({
                 target,
                 func: readObservedResource,
-                args: [url, limit, origin, asset.category === "font" && external],
+                args: [
+                  url,
+                  limit,
+                  origin,
+                  asset.category === "font" && external,
+                ],
               }),
               10000,
               op.signal,
@@ -520,8 +525,7 @@ export function createPopupSession(
           }
           if (!op.isCurrent()) throw new Error("unavailable");
           if (!body?.body) return processFetchedResult(body ?? {});
-          const mime =
-            body.mime?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+          const mime = body.mime?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
           const known = classifyAssetMimeType(mime);
           const format = asset.format;
           if (
@@ -558,7 +562,9 @@ export function createPopupSession(
 
       function registerImage(item: DomImage): boolean {
         const recorded = recordedUrls.get(item.url);
-        const recordedClassification = classifyAssetMimeType(recorded?.mime ?? "");
+        const recordedClassification = classifyAssetMimeType(
+          recorded?.mime ?? "",
+        );
         const candidate =
           recordedClassification?.category === "font" &&
           (!item.classification || item.classification.category === "font")

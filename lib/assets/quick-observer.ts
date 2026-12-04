@@ -244,7 +244,9 @@ export function quickObserver(
         (resource.responseStatus === 200 &&
           href !== undefined &&
           new URL(href).origin === expectedOrigin &&
-          /\.(glb|gltf|ktx2|hdr|ttf|otf|woff2?)$/i.test(new URL(href).pathname));
+          /\.(glb|gltf|ktx2|hdr|ttf|otf|woff2?)$/i.test(
+            new URL(href).pathname,
+          ));
       if (isAdvanced) {
         if (advanced.size >= 30 && !advanced.has(href)) continue;
         advanced.add(href);

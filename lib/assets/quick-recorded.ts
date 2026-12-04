@@ -85,8 +85,7 @@ export async function provideRecordedResource(request: ResourceRequest) {
       )
       .sort((a, b) => b.startedAt - a.startedAt)[0];
     if (
-      !match ||
-      match.category !== "font" ||
+      match?.category !== "font" ||
       match.size === null ||
       match.size > MAX_ASSET_BYTES
     )

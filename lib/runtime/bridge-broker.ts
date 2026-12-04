@@ -100,7 +100,11 @@ export function createResourceBroker() {
     }
     return parsed.action === "list"
       ? parseResourceMetadataList(response)
-      : parseResourceBody(response, parsed.media === true, parsed.font === true);
+      : parseResourceBody(
+          response,
+          parsed.media === true,
+          parsed.font === true,
+        );
   }
 
   function invalidate(tabId: number) {
