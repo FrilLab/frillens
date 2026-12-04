@@ -365,7 +365,9 @@ mod tests {
         );
         assert_eq!(
             fallback_sample(
-                (0xe100..0xe140).enumerate().map(|(i, cp)| (cp, i as u32 + 1)),
+                (0xe100..0xe140)
+                    .enumerate()
+                    .map(|(i, cp)| (cp, i as u32 + 1)),
                 65
             )
             .chars()
