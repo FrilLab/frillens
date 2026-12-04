@@ -1,5 +1,5 @@
 import type { Asset } from "../../types/asset";
-import { httpUrl } from "../runtime/resource-bridge";
+import { httpUrl } from "../runtime/http-url";
 import { assetTrust, diagnosticTrust, trustReason } from "./asset-trust";
 import { prepareAssetExport } from "./export";
 import { extendedFormat } from "./extended-formats";

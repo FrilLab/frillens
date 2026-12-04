@@ -8,7 +8,12 @@
     "esModuleInterop": true,
     "types": ["chrome"],
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "paths": { "@/*": ["./*"] },
+    "paths": {
+      "@/*": ["./*"],
+      "#profile-shader": ["./lib/runtime/quick-profile.ts"],
+      "#profile-background": ["./lib/runtime/quick-profile.ts"],
+      "#profile-view": ["./lib/runtime/quick-profile.ts"]
+    },
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,

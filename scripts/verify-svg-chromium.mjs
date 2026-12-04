@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -10,7 +10,7 @@ const ARTIFACT_DIR =
   resolve(".output/svg-artifacts");
 mkdirSync(ARTIFACT_DIR, { recursive: true });
 
-const EXTENSION_DIR = resolve(".output/chrome-mv3");
+const EXTENSION_DIR = resolve(".output/full/chrome-mv3");
 
 function startFixtureServer() {
   return new Promise((resolvePromise, reject) => {
@@ -281,9 +281,9 @@ async function runExtensionTest() {
       await fixturePage.reload({ waitUntil: "networkidle" });
       await dtPage.waitForTimeout(800);
 
-      // Click Start in Asset Explorer inside real DevTools
+      // Activate Asset Explorer inside real DevTools
       await panelFrame
-        .getByRole("button", { name: /^Start$/i })
+        .getByRole("switch", { name: /detection/i, checked: false })
         .evaluate((el) => el.click());
       await dtPage.waitForTimeout(1500);
 
@@ -292,6 +292,11 @@ async function runExtensionTest() {
         .getByRole("button", { name: /^SVG$/i })
         .evaluate((el) => el.click());
       await dtPage.waitForTimeout(1000);
+
+      const safe = panelFrame.getByRole("button", { name: "Safe", exact: true });
+      assert.equal(await safe.getAttribute("aria-pressed"), "true");
+      // All mode shows restricted fixtures so their preview behavior can be inspected.
+      await safe.evaluate((el) => el.click());
 
       // Scroll through every SVG card so IntersectionObserver triggers lazy thumbnail reads
       const cardCount = await panelFrame.locator("ul li").count();
@@ -351,7 +356,6 @@ async function runExtensionTest() {
         "embedded-raster.svg",
         "animated-standalone.svg",
         "fixture.svg",
-        "sprite.svg",
       ]) {
         const card = svgThumbCheck.find((c) => c.title === expectedName);
         assert.ok(card, `Missing SVG card in DevTools: ${expectedName}`);
@@ -360,6 +364,21 @@ async function runExtensionTest() {
           `Thumbnail not rendered with visible pixels for ${expectedName}: ${JSON.stringify(card)}`,
         );
       }
+
+      // The raw fixture contains a cyclic symbol. Its valid 24px consumer
+      // should still resolve to a safe standalone image with visible pixels.
+      const sprite = svgThumbCheck.find((card) => card.title === "sprite.svg");
+      assert.ok(sprite, "Expected the raw SVG symbol library in All mode");
+      assert.equal(sprite.hasImg, false, "The cyclic raw library stays restricted");
+      const consumer = svgThumbCheck.find((card) =>
+        /^inline-\d+\.svg$/.test(card.title) && card.w === 24 && card.h === 24 &&
+        card.nonZero > 0 && card.nonZero < 100);
+      assert.ok(consumer, "Expected a rendered thumbnail for the bounded sprite-check consumer");
+      await panelFrame.getByRole("button", { name: new RegExp(consumer.title) }).first()
+        .evaluate((el) => el.click());
+      const resolved = panelFrame.getByRole("textbox", { name: "Resolved SVG (copy or download)" });
+      await resolved.waitFor();
+      assert.match(await resolved.inputValue(), /sprite-check/);
 
       // Verify unsupported.svg is NOT rendered as downloadable/ready (shows Export restricted)
       const unsupportedCard = svgThumbCheck.find(
@@ -371,6 +390,8 @@ async function runExtensionTest() {
         false,
         "unsupported.svg should not render unsafe SVG thumbnail",
       );
+
+      await safe.evaluate((el) => el.click());
 
       // Select wood.svg and verify detail preview + enabled Download + individual download filename
       await panelFrame
@@ -430,17 +451,26 @@ async function runExtensionTest() {
       await selectAll.evaluate((el) => el.click());
       await dtPage.waitForTimeout(200);
       const batchDownloadBtn = panelFrame
-        .getByRole("button", { name: /^Download$/i })
-        .first();
-      const [zipDownload] = await Promise.all([
-        dtPage.waitForEvent("download"),
-        batchDownloadBtn.evaluate((el) => el.click()),
-      ]);
-      assert.equal(zipDownload.suggestedFilename(), "frillens-assets.zip");
+        .getByRole("button", { name: "Download (ZIP)", exact: true });
+      await panelFrame.evaluate(() => {
+        const download = chrome.downloads.download.bind(chrome.downloads);
+        chrome.downloads.download = (options) => {
+          window.__frillensQaZipName = options.filename;
+          return download(options);
+        };
+      });
+      const saveZip = dtPage.waitForEvent("download");
+      await batchDownloadBtn.evaluate((el) => el.click());
+      const verifiedOnly = panelFrame.getByRole("button", { name: "Verified only", exact: true });
+      if (await Promise.race([verifiedOnly.waitFor().then(() => true), saveZip.then(() => false)]))
+        await verifiedOnly.evaluate((el) => el.click());
+      const zipDownload = await saveZip;
       const zipPath = await zipDownload.path();
       assert.ok(zipPath, "Expected downloaded ZIP path");
-      const zipBuf = readFileSync(zipPath);
-      const zipText = zipBuf.toString("utf8");
+      // Playwright can save under a temporary GUID. Check the name requested
+      // from Chrome independently of the completed archive's bytes.
+      assert.equal(await panelFrame.evaluate(() => window.__frillensQaZipName), "frillens-assets.zip");
+      const zipText = execFileSync("unzip", ["-Z1", zipPath], { encoding: "utf8" });
       assert.ok(zipText.includes("wood.svg"), "ZIP missing wood.svg");
       assert.ok(
         zipText.includes("frillens-regression-128.svg"),
@@ -475,9 +505,9 @@ async function runExtensionTest() {
       });
       await dtPage.emulateMedia({ colorScheme: "light" });
 
-      // Test Stop clears all results cleanly
+      // Turning detection OFF clears all results
       await panelFrame
-        .getByRole("button", { name: /^Stop$/i })
+        .getByRole("switch", { name: /detection/i, checked: true })
         .evaluate((el) => el.click());
       await dtPage.waitForTimeout(300);
       const afterStopCount = await panelFrame.locator("ul li").count();

@@ -1,3 +1,4 @@
+import { startRecordedResourceBroker } from "#profile-background";
 import { clearQuickBinaryDetails } from "../lib/assets/quick-binary-details";
 import {
   createQuickDetectionController,
@@ -5,19 +6,16 @@ import {
   detectionOrigin,
 } from "../lib/assets/quick-detection";
 import { clearQuickDownloads } from "../lib/assets/quick-download-state";
-import { createResourceBroker } from "../lib/runtime/bridge-broker";
 import { setQuickActionIcon } from "../lib/runtime/quick-action-icon";
 import { createQuickHandoffController } from "../lib/runtime/quick-handoff";
 import { QUICK_HANDOFF } from "../lib/runtime/quick-operation";
-import { BRIDGE_MESSAGE } from "../lib/runtime/resource-bridge";
 import { isQuickViewSender } from "../lib/runtime/tab-controls";
 
 export default defineBackground(() => {
   const controller = createQuickDetectionController(setQuickActionIcon);
   void setQuickActionIcon();
-  const broker = createResourceBroker();
+  const invalidateRecordedResources = startRecordedResourceBroker?.();
   const handoff = createQuickHandoffController();
-  chrome.runtime.onConnect.addListener(broker.connect);
 
   async function clearQuickRecords(tabId: number) {
     await Promise.all([
@@ -41,24 +39,6 @@ export default defineBackground(() => {
       void response.then(sendResponse, () => sendResponse(null));
       return true;
     }
-    if (isQuickViewSender(sender) && message?.type === BRIDGE_MESSAGE) {
-      void broker
-        .request(message.request)
-        .then(sendResponse, () => sendResponse(null));
-      return true;
-    }
-    if (
-      isQuickViewSender(sender) &&
-      message?.type === "frillens-devtools-status" &&
-      Number.isSafeInteger(message.tabId) &&
-      message.tabId >= 0
-    ) {
-      sendResponse({
-        connected: broker.connected(message.tabId),
-        tabId: message.tabId,
-      });
-      return false;
-    }
     // Only the extension's own Quick Mode views may change detection intent.
     if (
       !isQuickViewSender(sender) ||
@@ -78,7 +58,7 @@ export default defineBackground(() => {
       const tab = await chrome.tabs.get(message.tabId).catch(() => undefined);
       if (!tab?.active) return false;
       if (message.action === "stop") {
-        broker.invalidate(message.tabId);
+        invalidateRecordedResources?.(message.tabId);
         void clearQuickRecords(message.tabId).catch(() => {});
       }
       return controller.request(
@@ -109,18 +89,18 @@ export default defineBackground(() => {
 
   chrome.tabs.onUpdated.addListener((tabId, change) => {
     if (change.status === "loading" || change.url) {
-      broker.invalidate(tabId);
+      invalidateRecordedResources?.(tabId);
       void clearQuickRecords(tabId).catch(() => {});
     }
     void controller.updated(tabId, change).catch(() => {});
   });
   chrome.tabs.onRemoved.addListener((tabId) => {
-    broker.invalidate(tabId);
+    invalidateRecordedResources?.(tabId);
     void clearQuickRecords(tabId).catch(() => {});
     void controller.removed(tabId).catch(() => {});
   });
   chrome.tabs.onReplaced.addListener((_added, removed) => {
-    broker.invalidate(removed);
+    invalidateRecordedResources?.(removed);
     void clearQuickRecords(removed).catch(() => {});
     void controller.removed(removed).catch(() => {});
   });

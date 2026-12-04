@@ -1,5 +1,5 @@
 import type { Asset } from "../../types/asset";
-import { httpUrl } from "../runtime/resource-bridge";
+import { httpUrl } from "../runtime/http-url";
 
 /** Observed sizes are advisory and do not affect acquisition limits. */
 export function displayAssetSize(asset: Asset): number | null {

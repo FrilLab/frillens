@@ -1,5 +1,13 @@
 # Real Chrome smoke test (#5)
 
+## Choose the build under test
+
+- Quick release: `pnpm zip && pnpm verify:manifest`, then `pnpm test:processing --phase4` and `pnpm test:e2e`. The processing test prepares large-media fixtures for the E2E run. Evidence lands in `.output/processing-chromium.json` and `.output/chromium-evidence.json`.
+- Full internal: `pnpm zip:full && pnpm verify:manifest:full`, then `pnpm test:e2e:full`. Evidence and diagnostics land under `.output/full/`. Standalone DevTools probes `node scripts/verify-svg-chromium.mjs` and `node scripts/verify-w3schools-chromium.mjs` use the Full unpacked directory too. The public-site probe is supplementary.
+- Native Quick automation triggers Chrome's action on the fixture tab and exercises the real toolbar Popup and docked Side Panel from the unmodified Quick package. Detached extension pages with loopback grants test detailed rendering and handoff separately. Physical permission prompts, native picker confirmation and cancellation, and manual dashboard acceptance remain release gates on the exact candidate commit.
+- The historical DevTools and recorded-resource cases below apply to Full. Run Quick with the recorded bridge absent. Check that normal observed image, media, font, texture and model reads work and that no recorded-resource actions, status messages or help appear. Quick has no HAR-only discovery or recorded glTF dependency resolution.
+
+
 ## Reproducible fixture
 
 ```sh
@@ -66,21 +74,21 @@ A network URL ending in `wood.svg` must display and save as `wood.svg`, ignoring
 
 ## Automated Chromium & MV3 DevTools E2E suite (`scripts/verify-chromium-e2e.mjs`)
 
-Run after `pnpm build`:
+Run after `pnpm build:full`:
 
 ```sh
-pnpm test:e2e
+pnpm test:e2e:full
 ```
 
 The automated Chromium E2E harness (`scripts/verify-chromium-e2e.mjs`, using synthetic loopback fixtures from `scripts/fixtures/assets.mjs` and `scripts/asset-fixture.mjs`) verifies:
 
 - Direct Chromium pixel decode (`Image.decode()` + `<canvas>`) for 13 positive raster fixtures (RGB/RGBA/indexed/interlaced PNG, APNG, baseline & EXIF-rotated JPEG, lossy & animated WebP, AVIF, GIF, BMP, ICO), plus WebCodecs `ImageDecoder` multi-frame progression on APNG/WebP/GIF, WebGL1/WebGL2 shader compile/link/draw pixel output, explicit WebGPU feature detection, and adversarial SVG XSS/network-trap isolation.
-- Live unpacked `.output/chrome-mv3` DevTools extension:
+- Live unpacked `.output/full/chrome-mv3` DevTools extension:
   - Asset Explorer SHA-256 original file fidelity (`fixture.png`, `wood.svg`), extensionless generic-MIME promotion (`extensionless-png` on `/network.html`), decompression bomb blocking (`bomb.png`), open Shadow DOM / `::marker` / `border-image-source` / same-origin `<iframe>` discovery (`/dom-coverage.html`), complete multi-file `fixture.gltf` package ZIP download containing exact `fixture.bin` and `textures/albedo.png` bytes, `fixture.glb` embedded PNG extraction, and `fixture.ktx2` `Validated payload` verification.
   - Motion Inspector (`pulse-box`), Shader Inspector (inline + runtime-hook collection + clean hook teardown), GPU Inspector (live polling draw counters + clean hook teardown), and Popup light/dark rendering with `0` console/page errors.
-- Manual desktop Chrome interactive toolbar gesture (`#5`) remains noted separately because Chrome restricts programmatic `activeTab` popup grants without an interactive toolbar click.
+- Quick has a separate native toolbar and docked-panel check. Interactive Chrome permission prompts and OS pickers remain separate.
 
-Run after `pnpm build`:
+Run after `pnpm build:full`:
 
 ```sh
 node scripts/verify-svg-chromium.mjs
@@ -118,16 +126,16 @@ Use two local HTTP origins with an image/SVG response that has no Access-Control
 
 ## Shared Side Panel and platform help (real Chrome pending)
 
-Open Side Panel from the Popup with a click (Chrome 116+); verify the same asset grid, filter, SVG detail, individual download and ZIP actions, responsive width and no nested fixed-height grid. Verify ? hover and keyboard focus display Mac or Windows/Linux/ChromeOS shortcut only; unsupported platform falls back to browser menu guidance. With Side Panel open in window A, switch to tab B: clear selected assets, object URLs and pending batch; no automatic ON or host grant. Press ON directly in the Side Panel in B. With the URL hidden, verify the optional HTTP(S) all-sites permission disclosure and native Chrome prompt; deny first (OFF), grant next (ON), and verify ON/OFF changes propagate to both views. Existing activeTab or host grants must not trigger another prompt. Switch back to A and restore its own existing intent. Test cross-origin navigation, tab removal/replacement, two browser windows, rapid switching while a read is pending, and restricted pages. Confirm no extra permission beyond sidePanel, DevTools remains manual, and the generated manifest includes sidepanel.html. Record real browser evidence separately.
+Open Side Panel from the Popup with a click (Chrome 116+); verify the same asset grid, filter, SVG detail, individual download and ZIP actions, responsive width and no nested fixed-height grid. Verify ? hover and keyboard focus display coverage and export guidance in Quick. In Full, verify the platform shortcut or browser menu fallback is also shown. With Side Panel open in window A, switch to tab B: clear selected assets, object URLs and pending batch; no automatic ON or host grant. Press ON directly in the Side Panel in B. With the URL hidden, verify the optional HTTP(S) all-sites permission disclosure and native Chrome prompt; deny first (OFF), grant next (ON), and verify ON/OFF changes propagate to both views. Existing activeTab or host grants must not trigger another prompt. Switch back to A and restore its own existing intent. Test cross-origin navigation, tab removal/replacement, two browser windows, rapid switching while a read is pending, and restricted pages. Confirm no extra permission beyond sidePanel, DevTools remains manual, and the generated manifest includes sidepanel.html. Record real browser evidence separately.
 
 
 ## Acquisition regression and live W3Schools evidence
 
-Run the unpacked build on a headed Chrome for Testing installation. The automated fixture suite writes `.output/chromium-evidence.json`. The separate public-site probe writes `.output/w3schools-evidence.json`.
+Run the unpacked build on a headed Chrome for Testing installation. The Full automated fixture suite writes `.output/full/chromium-evidence.json`. The separate public-site probe writes `.output/w3schools-evidence.json`.
 
 ```sh
-pnpm build
-pnpm test:e2e
+pnpm build:full
+pnpm test:e2e:full
 node scripts/verify-svg-chromium.mjs
 node scripts/verify-w3schools-chromium.mjs
 ```
@@ -170,7 +178,7 @@ Media size regression: inspect a complete ordinary MP4 of approximately 24 MiB. 
 
 ## Worker and WASM processing
 
-`pnpm test:processing` launches the packaged extension in Playwright Chromium. Install Chromium with `pnpm exec playwright-core install chromium` and provide FFmpeg with libx264 and `unzip`. The harness generates its own playable FFmpeg fixtures under ignored `.output/`. It checks the packaged Worker and WASM ABI, MediaInfo, Chromium H.264 decoding, MP4/WebM/MOV/MP3/WAV/FLAC structure checks, MP4 streams near 32 MiB and at 50 and 100 MiB, unknown and mismatched lengths, truncated input, stream cancellation, PNG metadata, GLB geometry, HDR estimates, WGSL workgroups, and a mixed ZIP checked independently with `unzip -t`. It exercises the Worker from an actual extension page. Trusted toolbar permission prompts and the OS save picker still require interactive testing.
+`pnpm test:processing` launches the packaged extension in Playwright Chromium. Install Chromium with `pnpm exec playwright-core install chromium` and provide FFmpeg with libx264 and `unzip`. The harness generates its own playable FFmpeg fixtures under ignored `.output/`. It checks the packaged Worker and WASM ABI, MediaInfo, Chromium H.264 decoding, MP4/WebM/MOV/MP3/WAV/FLAC structure checks, MP4 streams near 32 MiB and at 50 and 100 MiB, unknown and mismatched lengths, truncated input, stream cancellation, PNG metadata, GLB geometry, HDR estimates, rejection of Full-only shader jobs, and a mixed ZIP checked independently with `unzip -t`. It exercises the Worker from an actual extension page. Trusted toolbar permission prompts and the OS save picker still require interactive testing.
 
 Use `pnpm test:processing --benchmark` for a local comparison with the contemporaneous TypeScript validation, metadata and ZIP paths in a temporary unpacked extension. The baseline compares computation paths on identical inputs; it excludes DevTools acquisition, rendering and file output. Results are recorded in `.output/processing-chromium.json`.
 
@@ -191,7 +199,7 @@ The mixed ZIP shrank from 25,317,490 to 25,292,033 bytes. WASM initialization to
 
 Run `pnpm test:processing --phase2 --benchmark` for the 250/500 MiB playable MP4 fixtures, WAV stream validation, a 96 MiB GLB metadata read, and file-backed output. The extension harness writes a 50 MiB MP4 to a private test file and checks SHA-256 against the original. It attempts a truncated overwrite and checks the prior file survives. It writes 50, 100, and 250 MiB archives with entries over 25 MiB and 1 MiB of compressible text, then runs `unzip -t` on each. The file harness uses browser-managed test storage for deterministic automation. Manually check that the real Side Panel save picker opens from the user gesture and that cancellation, tab changes, and destination write failures abort a pending save.
 
-Run `pnpm test:e2e` for Popup, Side Panel, and DevTools coverage. DevTools renders an animated textured GLB to real WebGL2 pixels, switches wireframe and mesh visibility, scrubs animation, releases the viewer after context loss, opens embedded texture channels, previews HDR and uncompressed KTX2, and checks isolated WOFF preview and original download. Shader search and GPU capture diagnostics are exercised in DevTools. The harness records browser evidence under ignored `.output/`.
+Run `pnpm test:e2e` for Quick and `pnpm test:e2e:full` for Full. DevTools renders an animated textured GLB to real WebGL2 pixels, switches wireframe and mesh visibility, scrubs animation, releases the viewer after context loss, opens embedded texture channels, previews HDR and uncompressed KTX2, and checks isolated WOFF preview and original download. Full also verifies packaged WGSL Worker workgroup analysis, Shader search and GPU capture diagnostics. The harness records browser evidence under ignored `.output/`.
 
 Sample Phase 2 run on Apple Silicon macOS with Playwright Chromium. Each time in the table comes from one observation. File-backed timing includes writes and file close. The mixed ZIP counting-sink row measures computation and transfer without file writes.
 
@@ -213,7 +221,7 @@ The bundled core WASM is 198,325 bytes. The unpacked extension is about 4.90 MB 
 
 Run `pnpm test:processing --phase3 --benchmark` for the actual packaged Worker, bounded MP3, a 100 MiB HTTP GLB and same-origin byte ranges, and transactional files. The GLB test reads through a real browser page and sends those exact samples to the packaged extension Worker. It rejects a changed precondition and verifies metadata-only coverage. `unzip -t` independently checks archives up to 512 MiB of input, plus an archive containing independently streamed 50 and 100 MiB MP4 entries. The latter test verifies both entry SHA-256 digests against the originals and checks rollback after a truncated second entry. The browsers use private test storage as the file destination.
 
-Desktop `pnpm test:e2e` renders the original animated fixture, a 24 MiB local GLB with physical material extensions, and a Meshopt fixture whose degenerate fallback cannot produce visible triangles. It opens an external glTF using recorded BIN and texture responses, previews a variable WOFF2 in the isolated font document, confirms original download, and checks observed buffer calls and instrument cleanup. Renderer and source test assets are synthesized locally.
+Desktop `pnpm test:e2e:full` renders the original animated fixture, a 24 MiB local GLB with physical material extensions, and a Meshopt fixture whose degenerate fallback cannot produce visible triangles. It opens an external glTF using recorded BIN and texture responses, previews a variable WOFF2 in the isolated font document, confirms original download, and checks observed buffer calls and instrument cleanup. Renderer and source test assets are synthesized locally.
 
 ### Native Side Panel picker acceptance
 
@@ -251,7 +259,7 @@ The full packaged Chromium processing and desktop E2E suites run in the separate
 
 ## Phase 4 release acceptance
 
-Run the existing fast gates with the current Node 22 LTS line and the lockfile, then run `pnpm test:processing --phase4 --benchmark` and `pnpm test:e2e` against that same build. Browser QA remains a separate scheduled and manually dispatched workflow. The Phase 4 processing suite includes a real 1 GiB ZIP32 input written to Chrome private test storage. It reads the resulting file with `unzip -t`. The streamed-media archive includes a chunked HTTP response without a declared length and verifies both extracted SHA-256 hashes against the two source files. Truncation and incorrect declared size must preserve the existing destination.
+Run the existing fast gates with the current Node 22 LTS line and the lockfile, then run `pnpm test:processing --phase4 --benchmark` and `pnpm test:e2e` against that same Quick build. Run `pnpm test:e2e:full` against the separate Full build. Browser QA remains a separate scheduled and manually dispatched workflow. The Phase 4 processing suite includes a real 1 GiB ZIP32 input written to Chrome private test storage. It reads the resulting file with `unzip -t`. The streamed-media archive includes a chunked HTTP response without a declared length and verifies both extracted SHA-256 hashes against the two source files. Truncation and incorrect declared size must preserve the existing destination.
 
 The desktop suite exercises the unpacked production DevTools panel. The additional Quick Mode tests use the packaged scripts in detached Chrome windows with a fixture-only loopback grant and a test window lookup. This allows the website tab to stay active and each view to draw pixels while it is visible. The handoff uses the actual Side Panel API and shared extension storage. Native toolbar Popup lifetime and native OS destination dialogs still require interactive acceptance.
 

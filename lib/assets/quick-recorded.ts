@@ -1,10 +1,10 @@
+import type { ResourceRequest } from "../../types/recorded-resource";
+import { httpUrl } from "../runtime/http-url";
 import {
-  httpUrl,
   MAX_BODY_CHARS,
   MAX_MEDIA_BODY_CHARS,
-  parseResourceMetadataList,
-  type ResourceRequest,
 } from "../runtime/resource-bridge";
+import { parseResourceMetadataList } from "../runtime/resource-metadata";
 import { imageFormat } from "./local";
 import { isMediaCategory, isMediaFile } from "./media";
 import { readRecordedBody, readRecordedImage } from "./recorded-resource";

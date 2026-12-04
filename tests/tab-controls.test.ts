@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   devtoolsShortcut,
   devtoolsStatusReply,
+  queryDevtoolsStatus,
+} from "../lib/runtime/devtools-controls";
+import {
   isQuickViewSender,
   openQuickSidePanel,
-  queryDevtoolsStatus,
   reloadCurrentTab,
 } from "../lib/runtime/tab-controls";
 

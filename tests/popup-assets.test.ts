@@ -8,6 +8,8 @@ import {
   type PopupInspectionState,
 } from "../lib/assets/popup";
 
+import { recordedResourceProvider } from "../lib/runtime/full-view";
+
 const PNG_1X1 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const PNG_16X16 =
@@ -144,6 +146,52 @@ describe("Quick Mode popup session", () => {
     }
   });
 
+  it("uses the observed page reader immediately without sending bridge messages", async () => {
+    const url = "https://example.test/observed.png";
+    const sendMessage = vi.fn(() => new Promise(() => {}));
+    Object.assign(chrome, { runtime: { sendMessage } });
+    executeMock
+      .mockResolvedValueOnce([
+        {
+          documentId: "quick-doc",
+          result: {
+            origin: "https://example.test",
+            timeOrigin: 1700000000000,
+            urls: [{ url, source: "dom" }],
+          },
+        },
+      ])
+      .mockResolvedValueOnce([
+        { result: { mime: "image/png", body: PNG_16X16 } },
+      ]);
+    let state: PopupInspectionState | undefined;
+    const session = createPopupSession((next) => {
+      state = next;
+    });
+    try {
+      await session.inspect(true);
+      const image = state?.assets[0];
+      if (!image) throw new Error("Missing observed image");
+      expect(image.sources).toEqual(["dom"]);
+      expect((await session.read(image)).type).toBe("image/png");
+      expect(executeMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          target: { tabId: 42, documentIds: ["quick-doc"] },
+          args: [url, 5 * 1024 * 1024, "https://example.test", true],
+        }),
+      );
+      expect(sendMessage).not.toHaveBeenCalled();
+      expect(state?.assets[0]?.acquisition).toEqual([
+        expect.objectContaining({
+          strategy: "page_cors",
+          outcome: "available",
+        }),
+      ]);
+    } finally {
+      session.dispose();
+    }
+  });
+
   it("classifies an extensionless recorded font without replaying its URL", async () => {
     const url = "https://cdn.test/font?id=2";
     const sendMessage = vi.fn(
@@ -166,7 +214,7 @@ describe("Quick Mode popup session", () => {
     let current: PopupInspectionState | undefined;
     const session = createPopupSession((next) => {
       current = next;
-    });
+    }, recordedResourceProvider);
     try {
       await session.inspect(true);
       expect(current?.assets[0]).toMatchObject({
@@ -1056,7 +1104,7 @@ describe("Quick Mode popup session", () => {
     ]);
     const session = createPopupSession((next) => {
       current = next;
-    });
+    }, recordedResourceProvider);
     await session.inspect(true);
     const wood = current?.assets.find((asset) => asset.name === "wood.svg");
     const png = current?.assets.find((asset) => asset.name === "network.png");
@@ -1100,7 +1148,7 @@ describe("Quick Mode popup session", () => {
     ]);
     const session = createPopupSession((next) => {
       current = next;
-    });
+    }, recordedResourceProvider);
     try {
       await session.inspect(true);
       expect(current?.assets).toHaveLength(1);

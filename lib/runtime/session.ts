@@ -254,3 +254,33 @@ export function evalInspectedWindow<T = unknown>(
     }
   });
 }
+
+export function withOperationTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  signal: AbortSignal,
+): Promise<T> {
+  if (signal.aborted) {
+    return Promise.reject(new SessionOperationError("cancelled"));
+  }
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const finish = (cb: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      cb();
+    };
+    const onAbort = () =>
+      finish(() => reject(new SessionOperationError("cancelled")));
+    const timer = setTimeout(() => {
+      finish(() => reject(new SessionOperationError("timeout")));
+    }, timeoutMs);
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (val) => finish(() => resolve(val)),
+      (err) => finish(() => reject(err)),
+    );
+  });
+}

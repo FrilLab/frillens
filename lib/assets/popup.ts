@@ -1,21 +1,19 @@
 import type { AcquisitionAttempt, Asset, AssetSource } from "../../types/asset";
+import type {
+  RecordedResourceMetadata,
+  RecordedResourceProvider,
+} from "../../types/recorded-resource";
 import {
   type BudgetSnapshot,
   createAssetSessionBudget,
 } from "../runtime/budget";
+import { hostPermissionPattern, httpUrl } from "../runtime/http-url";
 import type { QuickDocumentScope } from "../runtime/quick-operation";
-import {
-  hostPermissionPattern,
-  httpUrl,
-  parseResourceBody,
-  parseResourceMetadataList,
-  type RecordedResourceMetadata,
-  requestRecordedResource,
-} from "../runtime/resource-bridge";
+import { parseResourceMetadataList } from "../runtime/resource-metadata";
 import {
   createOperationScope,
-  SessionOperationError,
   sleepWithSignal,
+  withOperationTimeout,
 } from "../runtime/session";
 import { MAX_GLB_INSPECTION_BYTES, MAX_GLB_JSON_BYTES } from "../wasm/glb";
 import { MAX_STREAM_MEDIA_BYTES, type StreamMediaFormat } from "../wasm/iso";
@@ -157,36 +155,6 @@ export interface PopupSession {
   budgetSnapshot?: () => BudgetSnapshot;
 }
 
-function executeScriptWithTimeout<T>(
-  promise: Promise<T>,
-  timeoutMs: number,
-  signal: AbortSignal,
-): Promise<T> {
-  if (signal.aborted) {
-    return Promise.reject(new SessionOperationError("cancelled"));
-  }
-  return new Promise<T>((resolve, reject) => {
-    let settled = false;
-    const finish = (cb: () => void) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      signal.removeEventListener("abort", onAbort);
-      cb();
-    };
-    const onAbort = () =>
-      finish(() => reject(new SessionOperationError("cancelled")));
-    const timer = setTimeout(() => {
-      finish(() => reject(new SessionOperationError("timeout")));
-    }, timeoutMs);
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.then(
-      (val) => finish(() => resolve(val)),
-      (err) => finish(() => reject(err)),
-    );
-  });
-}
-
 export function isInspectableTabUrl(rawUrl: string | undefined): {
   supported: boolean;
   host: string;
@@ -206,6 +174,7 @@ export function isInspectableTabUrl(rawUrl: string | undefined): {
 
 export function createPopupSession(
   onChange: (state: PopupInspectionState) => void,
+  recordedProvider?: RecordedResourceProvider,
 ): PopupSession {
   let activeTabId: number | null = null;
   let activeOrigin: string | null = null;
@@ -381,7 +350,7 @@ export function createPopupSession(
     const origin = check.origin;
     allowExternalMedia = external;
     try {
-      const results = await executeScriptWithTimeout(
+      const results = await withOperationTimeout(
         chrome.scripting.executeScript({
           target: { tabId },
           func: collectDocumentAssets,
@@ -435,22 +404,25 @@ export function createPopupSession(
         rawResult.timeOrigin > 0
           ? rawResult.timeOrigin
           : null;
-      const bridge =
-        external && timeOrigin !== null ? { tabId, origin, timeOrigin } : null;
+      const recordedScope =
+        recordedProvider && external && timeOrigin !== null
+          ? { tabId, origin, timeOrigin }
+          : null;
       const recordedUrls = new Map<string, RecordedResourceMetadata>();
       let nextRecordedRefresh = 0;
       async function refreshRecordedMetadata(): Promise<boolean> {
-        if (!bridge || !op.isCurrent() || Date.now() < nextRecordedRefresh)
+        if (
+          !recordedProvider ||
+          !recordedScope ||
+          !op.isCurrent() ||
+          Date.now() < nextRecordedRefresh
+        )
           return false;
         nextRecordedRefresh = Date.now() + 10000;
         try {
-          const list = await executeScriptWithTimeout(
-            requestRecordedResource({ ...bridge, action: "list" }),
-            10000,
-            op.signal,
-          );
-          if (!op.isCurrent() || !Array.isArray(list)) return false;
-          for (const item of parseResourceMetadataList(list)) {
+          const list = await recordedProvider.list(recordedScope, op.signal);
+          if (!op.isCurrent() || !list) return false;
+          for (const item of list) {
             if (recordedUrls.size < MAX_ASSETS || recordedUrls.has(item.url)) {
               const previous = recordedUrls.get(item.url);
               recordedUrls.set(
@@ -466,7 +438,7 @@ export function createPopupSession(
           return false;
         }
       }
-      await refreshRecordedMetadata();
+      if (recordedScope) await refreshRecordedMetadata();
       if (!op.isCurrent()) return;
       const observed = new Set(snapshot.urls.map((item) => item.url));
       for (const url of recordedUrls.keys()) {
@@ -510,25 +482,24 @@ export function createPopupSession(
             throw new Error("unavailable");
           let body: { body?: string; mime?: string; reason?: string } | null =
             null;
-          if (asset.category === "font" && bridge && recordedUrls.has(url)) {
-            const recorded = await executeScriptWithTimeout(
-              requestRecordedResource({
-                ...bridge,
-                action: "read",
-                url,
-                font: true,
-              }),
-              29000,
+          if (
+            asset.category === "font" &&
+            recordedProvider &&
+            recordedScope &&
+            recordedUrls.has(url)
+          ) {
+            body = await recordedProvider.read(
+              recordedScope,
+              { url, font: true },
               op.signal,
-            ).catch(() => null);
+            );
             if (!op.isCurrent()) throw new Error("unavailable");
-            body = parseResourceBody(recorded, false, true);
           }
           if (!body) {
             // Network-only font candidates may use recorded bytes but must not
             // replay their URL. Page-observed fonts use the existing CORS reader.
             if (!observed.has(url)) throw new Error("unavailable");
-            const response = await executeScriptWithTimeout(
+            const response = await withOperationTimeout(
               chrome.scripting.executeScript({
                 target,
                 func: readObservedResource,
@@ -729,18 +700,13 @@ export function createPopupSession(
             ) {
               throw new Error("unavailable");
             }
-            if (bridge) {
-              const recorded = await executeScriptWithTimeout(
-                requestRecordedResource({
-                  ...bridge,
-                  action: "read",
-                  url: targetUrl,
-                }),
-                29000,
+            if (recordedProvider && recordedScope) {
+              const body = await recordedProvider.read(
+                recordedScope,
+                { url: targetUrl },
                 op.signal,
-              ).catch(() => null);
+              );
               if (!op.isCurrent()) throw new Error("unavailable");
-              const body = parseResourceBody(recorded);
               recordAttempt(
                 id,
                 describeRead(
@@ -788,7 +754,7 @@ export function createPopupSession(
               if (!op.isCurrent()) throw new Error("unavailable");
               return fetched;
             }
-            const res = await executeScriptWithTimeout(
+            const res = await withOperationTimeout(
               chrome.scripting.executeScript({
                 target,
                 func: readObservedResource,
@@ -910,7 +876,7 @@ export function createPopupSession(
           readers.set(id, async () => {
             if (!op.isCurrent()) throw new Error("unavailable");
             if (isBlob) {
-              const res = await executeScriptWithTimeout(
+              const res = await withOperationTimeout(
                 chrome.scripting.executeScript({
                   target,
                   func: readObservedResource,
@@ -928,19 +894,13 @@ export function createPopupSession(
               );
             }
             if (!url) throw new Error("unavailable");
-            if (bridge) {
-              const response = await executeScriptWithTimeout(
-                requestRecordedResource({
-                  ...bridge,
-                  action: "read",
-                  url: url.href,
-                  media: true,
-                }),
-                29000,
+            if (recordedProvider && recordedScope) {
+              const body = await recordedProvider.read(
+                recordedScope,
+                { url: url.href, media: true },
                 op.signal,
-              ).catch(() => null);
+              );
               if (!op.isCurrent()) throw new Error("unavailable");
-              const body = parseResourceBody(response, true);
               if (body)
                 return processObservedResult(
                   body,
@@ -949,7 +909,7 @@ export function createPopupSession(
                   op.signal,
                 );
             }
-            const res = await executeScriptWithTimeout(
+            const res = await withOperationTimeout(
               chrome.scripting.executeScript({
                 target,
                 func: readObservedResource,
@@ -1002,7 +962,7 @@ export function createPopupSession(
       async function pollObservedAssets() {
         if (!op.isCurrent() || !external) return;
         try {
-          const response = await executeScriptWithTimeout(
+          const response = await withOperationTimeout(
             chrome.scripting.executeScript({
               target,
               func: quickMediaSnapshot,
@@ -1077,7 +1037,7 @@ export function createPopupSession(
           }
           if (changed) emit({ assets: [...assets.values()] });
           changed = false;
-          if (await refreshRecordedMetadata()) {
+          if (recordedScope && (await refreshRecordedMetadata())) {
             if (!op.isCurrent()) return;
             for (const [url, metadata] of recordedUrls) {
               const mediaId = mediaIds.get(url);
@@ -1193,7 +1153,7 @@ export function createPopupSession(
               ) {
                 throw new Error("unavailable");
               }
-              const res = await executeScriptWithTimeout(
+              const res = await withOperationTimeout(
                 chrome.scripting.executeScript({
                   target,
                   func: readObservedResource,
@@ -1648,7 +1608,7 @@ export function createPopupSession(
     const task = mediaProbeTail.then(async () => {
       try {
         if (!op.isCurrent() || assets.get(asset.id)?.mediaStatus) return;
-        const results = await executeScriptWithTimeout(
+        const results = await withOperationTimeout(
           chrome.scripting.executeScript({
             target,
             func: readObservedMediaMetadata,
@@ -1777,7 +1737,7 @@ export function createPopupSession(
         throw new Error("unavailable");
       const target = { tabId, documentIds: [documentId] };
       const sample = await sampleGlbRanges(async (start, length, tag) => {
-        const [reply] = await executeScriptWithTimeout(
+        const [reply] = await withOperationTimeout(
           chrome.scripting.executeScript({
             target,
             func: fetchObservedGlbRange,
@@ -1789,7 +1749,7 @@ export function createPopupSession(
         return reply?.result ?? null;
       }, signal).catch(async () => {
         signal.throwIfAborted();
-        const [reply] = await executeScriptWithTimeout(
+        const [reply] = await withOperationTimeout(
           chrome.scripting.executeScript({
             target,
             func: fetchObservedGlbPrefix,
@@ -1863,18 +1823,14 @@ export function createPopupSession(
       if (tab?.id !== tabId || tab.url !== href || documentScope !== document)
         throw new Error("unavailable");
       opened = true;
-      const [start] = await executeScriptWithTimeout(
-        execute("open"),
-        8000,
-        signal,
-      );
+      const [start] = await withOperationTimeout(execute("open"), 8000, signal);
       const source = start?.result;
       if (!source || source.reason) throw new Error("unavailable");
       const parts: Blob[] = [];
       let size = 0;
       for (;;) {
         signal.throwIfAborted();
-        const [reply] = await executeScriptWithTimeout(
+        const [reply] = await withOperationTimeout(
           execute("read"),
           8000,
           signal,
@@ -1910,7 +1866,7 @@ export function createPopupSession(
       return { kind: "model", format: "glb", details, blob, sourceBytes: size };
     } finally {
       if (opened) {
-        await executeScriptWithTimeout(
+        await withOperationTimeout(
           execute("close"),
           1000,
           new AbortController().signal,
@@ -2025,7 +1981,7 @@ export function createPopupSession(
     const close = async () => {
       op.cancel();
       if (opened) {
-        await executeScriptWithTimeout(
+        await withOperationTimeout(
           execute("close"),
           1000,
           new AbortController().signal,
@@ -2046,7 +2002,7 @@ export function createPopupSession(
       )
         return null;
       opened = true;
-      const response = await executeScriptWithTimeout(
+      const response = await withOperationTimeout(
         execute("open"),
         8000,
         signal,
@@ -2085,7 +2041,7 @@ export function createPopupSession(
         {
           async pull(controller) {
             if (!isCurrent()) throw new Error("inspection_changed");
-            const response = await executeScriptWithTimeout(
+            const response = await withOperationTimeout(
               execute("read"),
               8000,
               signal,

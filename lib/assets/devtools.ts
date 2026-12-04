@@ -9,7 +9,7 @@ import {
   type BudgetSnapshot,
   createAssetSessionBudget,
 } from "../runtime/budget";
-import { hostPermissionPattern } from "../runtime/resource-bridge";
+import { hostPermissionPattern } from "../runtime/http-url";
 import { createOperationScope } from "../runtime/session";
 import { assetWorker } from "../workers/client";
 import { isAdvancedAsset } from "./advanced-format";

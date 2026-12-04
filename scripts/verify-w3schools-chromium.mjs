@@ -5,7 +5,7 @@ import { chromium } from "playwright-core";
 
 const names = ["wood.svg", "gold.svg", "diamond.svg"];
 const homepage = "https://www.w3schools.com/";
-const extension = resolve(".output/chrome-mv3");
+const extension = resolve(".output/full/chrome-mv3");
 const profile = await mkdtemp(join(tmpdir(), "frillens-w3schools-"));
 const port = Number(process.env.FRILLENS_W3_CDP_PORT ?? 9242);
 let context;
@@ -54,7 +54,7 @@ try {
     await view.showPanel(panel);
   });
   const panel = devtools.frameLocator('iframe[src$="/panel.html"]');
-  await panel.getByRole("button", { name: "Start", exact: true }).evaluate((button) => button.click());
+  await panel.getByRole("switch", { name: /detection/i, checked: false }).evaluate((button) => button.click());
 
   const observed = await inspected.evaluate(async (names) => {
     const results = [];
@@ -128,7 +128,7 @@ try {
 
         const checkbox = panel.getByRole("checkbox", { name: new RegExp(name.replace(".", "\\.")) }).first();
         await checkbox.check();
-        const batch = panel.getByRole("button", { name: "Download", exact: true }).first();
+        const batch = panel.getByRole("button", { name: "Download (ZIP)", exact: true });
         const archive = devtools.waitForEvent("download", { timeout: 7000 }).catch(() => null);
         await batch.evaluate((element) => element.click());
         const zipFile = await archive;
@@ -157,7 +157,7 @@ try {
   const loaded = inspected.waitForEvent("load", { timeout: 30_000 });
   await panel.getByRole("button", { name: "Reload without cache", exact: true }).evaluate((button) => button.click());
   await loaded;
-  await panel.getByRole("button", { name: "Stop", exact: true }).waitFor();
+  await panel.getByRole("switch", { name: /detection/i, checked: true }).waitFor();
   const after = await sample(true);
   const report = { chromium: context.browser()?.version(), before, after };
   await writeFile(".output/w3schools-evidence.json", JSON.stringify(report, null, 2));
