@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { gifFrameBudget, gifFrameDelay } from "../lib/rendering/gif-frames";
 import {
   projectTexture,
   textureSnapshotFilename,
@@ -38,5 +39,24 @@ describe("texture inspector snapshots", () => {
       "texture-alpha-mip2.png",
     );
     expect(textureSnapshotFilename("sky.hdr", "rgb", 0)).toBe("sky-rgb.png");
+    expect(textureSnapshotFilename("dance.gif", "red", 0, 19)).toBe(
+      "dance-red-frame020.png",
+    );
+  });
+});
+
+describe("GIF frame limits and timing", () => {
+  it("bounds frames, dimensions, and cumulative pixel cost", () => {
+    expect(gifFrameBudget(220, 166, 20)).toBe(true);
+    expect(gifFrameBudget(4097, 1, 1)).toBe(false);
+    expect(gifFrameBudget(100, 100, 241)).toBe(false);
+    expect(gifFrameBudget(1000, 1000, 17)).toBe(false);
+    expect(gifFrameBudget(0, 100, 1)).toBe(false);
+  });
+
+  it("uses frame durations with a minimum delay and safe default", () => {
+    expect(gifFrameDelay(250000)).toBe(250);
+    expect(gifFrameDelay(1000)).toBe(20);
+    expect(gifFrameDelay(null)).toBe(100);
   });
 });
