@@ -273,3 +273,23 @@ The desktop suite exercises the unpacked production DevTools panel. The addition
 4. Confirm Chrome continues an eligible original HTTP(S) download after closing the initiating view. Check interrupted and blocked downloads in Chrome Downloads. Repeat the public-site smoke test with an eligible original to confirm completion.
 
 The public-site smoke test against the W3Schools homepage discovered and decoded three SVG image resources. After a reload, DevTools exported all three from recorded bodies. The site did not expose a normal cross-origin read to this setup and the smoke test could not confirm the original native downloads. Synthetic fixtures independently exercise completion. [W3Schools homepage](https://www.w3schools.com/)
+
+### Phase 4 local measurements
+
+The comparison uses Apple Silicon and the packaged Chromium 159 Worker. The merged Phase 3 baseline is `c2f7fff`. Local Phase 4 runs used Chrome private test storage and loopback HTTP. Times include scheduling, browser transfer and filesystem effects where applicable.
+
+| Workload | Phase 3 sample | Phase 4 measured range |
+| --- | ---: | ---: |
+| 24 MiB TypeScript ZIP path | 1,462 ms | 93–122 ms |
+| Warm 24 MiB MP4 Worker validation | 21 ms | 17–18 ms |
+| 500 MiB MP4 sequential inspection | 1,566 ms | 1,187–1,578 ms |
+| 512 MiB input to file-backed ZIP | 1,250 ms | 2,147–2,963 ms |
+| 1 GiB input to file-backed ZIP | Out of bounds | 1,805–6,143 ms |
+| 150 MiB of two streamed MP4 entries | 1,280 ms | 1,205–6,540 ms |
+| 100 MiB website GLB | 1,772 B over stable ranges | 1,772 B over stable ranges or 65,536 B sent by the sequential server |
+
+The compact and expanded test windows reached their enabled controls in median times of 63 ms and 29 ms respectively over three opens. Late discovery took about 2.36 seconds including the fixture requests and polling. The two small-model views drew 5,742 and 5,252 nontransparent pixels respectively. Explicit rendering of the website model above 24 MiB drew 5,742 pixels. Both isolated WOFF2 samples and both 16-pixel uncompressed KTX2 fixtures rendered. Chrome completed a Popup original download and the Side Panel recovered its status.
+
+During the 1 GiB writes, CDP sampled about 5.0–5.3 MB of main-page JavaScript heap. The summed live descendant-process RSS reached approximately 406–560 MB in these two runs, including shared pages counted by each process. The separate initialized WASM sample was 1.25 MB. These samples leave Worker heap, peak browser allocation and physical GPU memory unmeasured. File-backed timing varied enough to retain Side Panel guidance for large jobs.
+
+The broader workload matrix, disk pressure, native dialog behavior and longer-lived renderer memory remain outside these local measurements. There is no duration-based estimate in the application.
