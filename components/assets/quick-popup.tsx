@@ -37,6 +37,7 @@ import {
   pruneAssetSelection,
 } from "../../lib/assets/batch";
 import type { BinaryDetails } from "../../lib/assets/binary-inspection";
+import { classifyAssetMimeType } from "../../lib/assets/classify";
 import { exportName, prepareAssetExport } from "../../lib/assets/export";
 import { extendedFormat } from "../../lib/assets/extended-formats";
 import {
@@ -1086,8 +1087,13 @@ export function QuickAssetExplorer({
         return;
       }
       const blob = await instance.read(asset);
-      if (isAdvancedAsset(asset)) {
-        const result = await inspectAdvancedAsset(blob, asset.format, signal);
+      const classification = classifyAssetMimeType(blob.type) ?? asset;
+      if (isAdvancedAsset(classification)) {
+        const result = await inspectAdvancedAsset(
+          blob,
+          classification.format,
+          signal,
+        );
         if (current === revision.current) {
           setAdvancedPreview(result);
           if (result.kind === "texture") setTextureBlob(result.blob);
@@ -1105,7 +1111,7 @@ export function QuickAssetExplorer({
           : "";
       if (current !== revision.current) return;
       setPreviewError("");
-      if (isRasterFormat(asset.format)) setTextureBlob(blob);
+      if (isRasterFormat(classification.format)) setTextureBlob(blob);
       setSvgCode(code);
       setExportRestricted(Boolean(svgInfo && !svgInfo.exportDecision.allowed));
       setDownloadName(exportName(asset, blob));

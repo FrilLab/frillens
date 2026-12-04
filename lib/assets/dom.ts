@@ -42,6 +42,7 @@ export function collectDocumentAssets(
     source: "dom" | "background";
     sources?: ("dom" | "background")[];
     observedSize?: number;
+    modelReference?: true;
     dimensions?: { width: number; height: number };
   }[] = [];
   const media: {
@@ -236,6 +237,25 @@ export function collectDocumentAssets(
       const node = element as Element;
       const tag = node.localName;
       const isHtml = node.namespaceURI === "http://www.w3.org/1999/xhtml";
+      if (isHtml && tag === "model-viewer" && node.getRootNode() === document) {
+        const source = node.getAttribute("src")?.trim();
+        if (
+          source &&
+          source.length <= 8192 &&
+          (source.startsWith("blob:") ||
+            /\.(?:gltf|glb)(?:[?#]|$)/i.test(source))
+        ) {
+          add(source, "dom", baseUri);
+          if (source.startsWith("blob:")) {
+            const index = urlIndex.get(source);
+            const item = index === undefined ? undefined : urls[index];
+            if (item) {
+              item.source = "dom";
+              item.modelReference = true;
+            }
+          }
+        }
+      }
       if (isHtml && tag === "img") {
         const image = node as HTMLImageElement;
         let candidateUrl =
@@ -1007,13 +1027,16 @@ export function parseDomSnapshot(value: unknown) {
   const locals: {
     url: string;
     source: "dom" | "background";
+    sources?: ("dom" | "background")[];
+    modelReference?: true;
     dimensions?: { width: number; height: number };
   }[] = [];
   let localBytes = 0;
   if (Array.isArray(item.urls)) {
     for (const raw of item.urls.slice(0, 200)) {
       if (typeof raw === "object" && raw !== null) {
-        const { url, source, dimensions } = raw as Record<string, unknown>;
+        const { url, source, dimensions, sources, modelReference } =
+          raw as Record<string, unknown>;
         if (
           typeof url === "string" &&
           (source === "dom" || source === "background") &&
@@ -1025,6 +1048,16 @@ export function parseDomSnapshot(value: unknown) {
           locals.push({
             url,
             source,
+            ...(Array.isArray(sources) &&
+            sources.includes("dom") &&
+            sources.includes("background")
+              ? { sources: ["dom", "background"] }
+              : {}),
+            ...(source === "dom" &&
+            modelReference === true &&
+            isLocalBlobUrl(url)
+              ? { modelReference: true }
+              : {}),
             ...(parsedDims ? { dimensions: parsedDims } : {}),
           });
           localBytes += url.length;

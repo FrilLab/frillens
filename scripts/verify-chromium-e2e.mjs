@@ -1149,6 +1149,66 @@ async function verifyQuickViews(primaryOrigin, manifest) {
       await sidePanel.getByText("Original download completed.", { exact: true }).waitFor();
       sharedOriginalDownload = "Chrome completed the Popup original and Side Panel recovered its status";
     }
+    let localAssets;
+    if (!full) {
+      await website.bringToFront();
+      await website.goto(`${primaryOrigin}/local-assets.html`);
+      localAssets = {};
+      let staleName;
+      for (const [surface, view] of [["popup", popup], ["sidepanel", sidePanel]]) {
+        const close = view.getByRole("button", { name: "Close details", exact: true });
+        const listed = view.locator("li > button span[title]").filter({ hasText: /^(?:data|blob)-\d+(?:\.[a-z]+)?$/ });
+        await listed.nth(14).waitFor();
+        const names = (await listed.allTextContents())
+          .sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]));
+        assert.equal(names.length, 15, "Foreign-origin Blob models are omitted");
+        assert.equal(names.filter((name) => /^blob-\d+$/.test(name)).length, 10,
+          "Blob thumbnails must leave sources unread before selection");
+        staleName = names[14];
+        const expected = ["fixture.png", "fixture.jpg", "fixture.gif", "fixture.webp", "fixture.svg"];
+        const outputs = {};
+        const downloadOriginal = async (name, fixture) => {
+          const [download] = await Promise.all([
+            view.waitForEvent("download"),
+            view.getByRole("button", { name: "Download", exact: true }).last().evaluate((node) => node.click()),
+          ]);
+          const sha = sha256Bytes(readFileSync(await download.path()));
+          assert.equal(sha, manifest.hashes[fixture], name);
+          outputs[name] = sha;
+        };
+        for (const [i, fixture] of [...expected, ...expected].entries()) {
+          const name = names[i];
+          await tile(view, name).evaluate((node) => node.click());
+          const image = view.getByRole("img", { name: "Preview", exact: true });
+          await image.waitFor({ timeout: 10_000 }).catch(async (error) => {
+            throw new Error(`${surface} ${name} (${fixture}) did not preview: ${await view.locator('p[role="status"]').allTextContents()}`, { cause: error });
+          });
+          assert.ok(await image.evaluate((node) => node.decode().then(() => node.naturalWidth)));
+          await downloadOriginal(name, fixture);
+          await close.evaluate((node) => node.click());
+        }
+        for (const [i, fixture] of ["fixture.glb", "embedded-fixture.gltf"].entries()) {
+          const name = names[10 + i];
+          await renderModel(view, name);
+          await downloadOriginal(name, fixture);
+          await close.evaluate((node) => node.click());
+        }
+        await view.getByRole("button", { name: "Safe", exact: true }).evaluate((node) => node.click());
+        for (const name of names.slice(12, 14)) {
+          await tile(view, name).evaluate((node) => node.click());
+          await view.getByText(/^(Source unavailable|Export restricted)$/i).last().waitFor();
+          assert.equal(await view.getByRole("img", { name: "Preview", exact: true }).count(), 0);
+          assert.equal(await view.getByRole("button", { name: "3D view", exact: true }).count(), 0);
+          await close.evaluate((node) => node.click());
+        }
+        await view.getByRole("button", { name: "Safe", exact: true }).evaluate((node) => node.click());
+        localAssets[surface] = outputs;
+      }
+      await website.evaluate(() => window.removeLocalModelReference());
+      await tile(popup, staleName).evaluate((node) => node.click());
+      await popup.getByText("Source unavailable", { exact: true }).last().waitFor();
+      localAssets.staleReferenceRejected = true;
+    }
     let advancedMilestone;
     if (!full) {
       // Navigate with detection still enabled, then verify the new document with
@@ -1359,7 +1419,7 @@ async function verifyQuickViews(primaryOrigin, manifest) {
       assert.equal(await sidePanel.locator("[data-advanced-thumbnail]").count(), 0);
     }
     assert.deepEqual(errors.flat(), [], "Packaged Quick surfaces must not throw");
-    return { startupMs, discoveryMs, viewers, details, handoff, sharedOriginalDownload, sampleExports, advancedMilestone,
+    return { startupMs, discoveryMs, viewers, details, handoff, sharedOriginalDownload, sampleExports, localAssets, advancedMilestone,
       bridgeMessages: bridgeMessages?.map(({ platformLookups, messages }) => ({ platformLookups, messages: [...new Set(messages)] })),
       loopbackGrant: true };
   } finally {

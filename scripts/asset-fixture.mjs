@@ -259,6 +259,38 @@ fetch("/partial.png", { headers: { Range: "bytes=0-15" } }).catch(() => {});
   embeddedGltf.images[0].uri = `data:image/png;base64,${assets.models["textures/albedo.png"][1].toString("base64")}`;
   assets.models["embedded-fixture.gltf"] = ["model/gltf+json", Buffer.from(JSON.stringify(embeddedGltf))];
 
+  const localImages = {
+    ...Object.fromEntries(["fixture.png", "fixture.jpg", "fixture.gif", "fixture.webp"]
+      .map((name) => [name, assets.images[name]])),
+    "fixture.svg": ["image/svg+xml", Buffer.from(svg)],
+  };
+  const localModels = Object.fromEntries(["fixture.glb", "embedded-fixture.gltf"]
+    .map((name) => [name, assets.models[name]]));
+  const localAssetPage = `<!doctype html><meta charset="utf-8">
+<title>FrilLens local assets</title>
+${Object.entries(localImages).map(([name, [mime, bytes]]) => name.endsWith(".svg")
+    ? `<div style='width:24px;height:24px;background-image:url("data:${mime},${encodeURIComponent(svg)}")'></div>`
+    : `<img src="data:${mime};base64,${bytes.toString("base64")}">`).join("")}
+<script>
+const attach = (tag, url) => {
+  const element = document.createElement(tag);
+  element.setAttribute("src", url);
+  document.body.append(element);
+  return element;
+};
+const blob = (mime, encoded) => URL.createObjectURL(new Blob([
+  Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0))
+], { type: mime }));
+${Object.values({...localImages, ...localModels}).map(([mime, bytes]) =>
+    `attach("${mime.startsWith("model/") ? "model-viewer" : "img"}", blob(${JSON.stringify(mime)}, "${bytes.toString("base64")}"));`).join("\n")}
+const revoked = blob("image/png", "${localImages["fixture.png"][1].toString("base64")}");
+attach("img", revoked);
+URL.revokeObjectURL(revoked);
+attach("model-viewer", blob("model/gltf-binary", "${localModels["embedded-fixture.gltf"][1].toString("base64")}"));
+attach("model-viewer", "blob:http://127.0.0.1:${secondaryPort}/12345678-1234-1234-1234-123456789abc");
+const stale = attach("model-viewer", blob("model/gltf-binary", "${localModels["fixture.glb"][1].toString("base64")}"));
+window.removeLocalModelReference = () => stale.remove();
+</script>`;
   const mediaFiles = {
     "/fixture.wav": ["audio/wav", wave],
     "/fixture.mp4": ["video/mp4", readFileSync(new URL("./fixtures/fixture.mp4", import.meta.url))],
@@ -428,6 +460,7 @@ window.__runGraphicsChecks = async () => {
     hashes: Object.fromEntries([
       ...Object.entries(assets.images).map(([k, [, buf]]) => [k, sha256(buf)]),
       ...Object.entries(assets.models).map(([k, [, buf]]) => [k, sha256(buf)]),
+      ...Object.entries(localImages).map(([k, [, buf]]) => [k, sha256(buf)]),
     ]),
     expected: {
       positiveImages: Object.keys(assets.images),
@@ -528,6 +561,11 @@ Promise.all(["fixture.glb", "embedded-fixture.gltf", "fixture.gltf", "fixture.kt
     if (path === "/network.html") {
       response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
       response.end(networkPage);
+      return;
+    }
+    if (path === "/local-assets.html") {
+      response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+      response.end(localAssetPage);
       return;
     }
     if (path === "/dom-coverage.html") {
