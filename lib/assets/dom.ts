@@ -81,8 +81,7 @@ export function collectDocumentAssets(
     width?: number,
     height?: number,
   ) => {
-    if (!value.trim() || value.startsWith("#") || value.length > 131072)
-      return;
+    if (!value.trim() || value.startsWith("#") || value.length > 131072) return;
     const dims =
       typeof width === "number" &&
       typeof height === "number" &&
@@ -1117,10 +1116,7 @@ export function hasHttpAssetEvidence(
 }
 
 /** Match only the actual HTML/XHTML navigation URL, not a hostname or path. */
-export function htmlDocumentUrl(
-  href: unknown,
-  mime: unknown,
-): string | null {
+export function htmlDocumentUrl(href: unknown, mime: unknown): string | null {
   if (
     typeof href !== "string" ||
     (mime !== "text/html" && mime !== "application/xhtml+xml")

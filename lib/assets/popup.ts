@@ -415,7 +415,10 @@ export function createPopupSession(
         ? { tabId, documentIds: [documentId] }
         : { tabId };
       const snapshot = parseDomSnapshot(rawResult);
-      const documentUrl = htmlDocumentUrl(rawResult?.href, rawResult?.documentMime);
+      const documentUrl = htmlDocumentUrl(
+        rawResult?.href,
+        rawResult?.documentMime,
+      );
       for (const url of parseSuppressedImageUrls(
         rawResult?.suppressedImageUrls,
         origin,
