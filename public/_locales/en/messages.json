@@ -1204,5 +1204,12 @@
   "sequenceCurrentDownloaded": { "message": "Current frame downloaded." },
   "sequenceCurrentFailed": {
     "message": "Could not download the current frame."
+  },
+  "discoveryLimitReached": { "message": "$1 assets · Limit reached" },
+  "discoveryLimitHelp": {
+    "message": "FrilLens stops adding new assets after reaching the per-session discovery limit."
+  },
+  "previewUnavailableOriginalAvailable": {
+    "message": "Preview unavailable — original download available."
   }
 }

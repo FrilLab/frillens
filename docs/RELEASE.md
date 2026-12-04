@@ -12,7 +12,7 @@ This is the preparation checklist for the initial v1.0.0 release. The current re
 
 FrilLens helps frontend developers inspect assets used by the active page. Use Quick Mode in the toolbar or Side Panel to view observed images, SVG, media, and supported same-origin models, textures, and fonts.
 
-After turning on inspection, select an asset to view metadata, preview it, or export permitted bytes. Both layouts provide the same inspection and rendering tools. For supported large media and ZIPs, choose a file destination where Chrome allows it. Continue in the Side Panel if the Popup requires a compatible picker or would be easy to interrupt. Supported previews include common raster formats, GLB/glTF, HDR, uncompressed RGBA8 KTX2, and TTF, OTF, WOFF, and supported WOFF2. A compatibility limit can prevent preview or export. Protected media, remote decoder code, Draco models, and compressed KTX2 previews are unavailable.
+After turning on inspection, select an asset to view metadata, preview it, or export permitted bytes. Both layouts provide the same inspection and rendering tools: channel analysis, paused-by-default animated frame playback and scrubbing (GIF, WebP, APNG, AVIF), font family grouping, image sequence browsing with current-frame and selective ZIP export, and lightweight static raster Export (PNG, JPEG, WebP with resize and quality controls). For supported large media and ZIPs, choose a file destination where Chrome allows it, or continue in the Side Panel if the Popup needs a compatible picker. Supported previews include common raster formats, GLB/glTF (including locally decoded Meshopt, Draco, and embedded ETC1S/UASTC KTX2), HDR, uncompressed RGBA8 and supported ETC1S/UASTC KTX2, and TTF, OTF, WOFF, and supported WOFF2. A resource or compatibility limit can prevent preview or export. Protected media, remote decoder code, animated re-encoding, and arbitrary external model dependency recovery are unavailable.
 
 ### 한국어
 
@@ -22,7 +22,7 @@ After turning on inspection, select an asset to view metadata, preview it, or ex
 
 툴바의 빠른 모드나 사이드 패널에서 현재 탭의 이미지, SVG, 미디어와 지원되는 동일 출처 모델, 텍스처, 글꼴을 확인하세요.
 
-검사를 켜고 에셋을 선택하면 메타데이터와 미리보기를 확인하고 허용된 파일을 저장할 수 있습니다. 두 화면에서 같은 검사 및 렌더링 도구를 사용할 수 있습니다. 지원되는 대용량 미디어와 ZIP을 저장할 때 Chrome에서 저장 위치를 선택할 수 있습니다. 팝업에서 저장 위치를 열 수 없거나 작업이 길어지면 사이드 패널에서 계속할 수 있습니다. 일반 래스터 이미지, GLB/glTF, HDR, 비압축 RGBA8 KTX2, TTF·OTF·WOFF와 지원되는 WOFF2를 미리 볼 수 있습니다. 보호된 미디어, Draco 모델, 압축 KTX2 미리보기는 지원하지 않습니다.
+검사를 켜고 에셋을 선택하면 메타데이터와 미리보기를 확인하고 허용된 파일을 저장할 수 있습니다. 두 화면에서 채널 분석, 애니메이션 프레임 재생·탐색(GIF, WebP, APNG, AVIF), 글꼴 패밀리 그룹화, 시퀀스 현재 프레임 및 선택 ZIP 내보내기, 정적 래스터 경량 내보내기(PNG, JPEG, WebP 변환 및 크기·품질 조정)를 동일하게 사용할 수 있습니다. 지원되는 대용량 미디어와 ZIP은 Chrome에서 저장 위치를 선택하거나 사이드 패널에서 계속할 수 있습니다. 일반 래스터 이미지, GLB/glTF(로컬 Meshopt·Draco·내장 ETC1S/UASTC KTX2 포함), HDR, 비압축 RGBA8 및 지원되는 ETC1S/UASTC KTX2, TTF·OTF·WOFF 및 지원되는 WOFF2를 미리 볼 수 있습니다. 보호된 미디어, 원격 디코더 코드, 애니메이션 재인코딩, 임의의 외부 모델 의존성 복구는 지원하지 않습니다.
 
 ### 日本語
 
@@ -32,7 +32,7 @@ After turning on inspection, select an asset to view metadata, preview it, or ex
 
 ツールバーのクイックモードやサイドパネルで、現在のタブの画像、SVG、メディア、対応する同一オリジンのモデル、テクスチャ、フォントを調査できます。
 
-検査を開始してアセットを選択すると、メタデータやプレビューを確認し、許可されたファイルを保存できます。どちらの画面でも同じ調査と描画機能を利用できます。対応する Chrome では、大容量メディアと ZIP の保存先を選べます。ポップアップで保存先を開けない場合や長時間の操作にはサイドパネルを利用できます。一般的なラスター画像、GLB/glTF、HDR、非圧縮 RGBA8 KTX2、TTF・OTF・WOFF、および対応する WOFF2 をプレビューできます。保護されたメディア、Draco モデル、圧縮 KTX2 のプレビューには対応していません。
+検査を開始してアセットを選択すると、メタデータやプレビューを確認し、許可されたファイルを保存できます。どちらの画面でも、チャンネル解析、アニメーション画像のフレーム再生・シーク（GIF・WebP・APNG・AVIF）、フォントファミリーのグループ化、シーケンスの現在フレーム保存と選択 ZIP 出力、静止ラスター画像の軽量書き出し（PNG・JPEG・WebP 変換とサイズ・品質設定）を利用できます。対応する Chrome では大容量メディアと ZIP の保存先を選べ、ポップアップからサイドパネルへ引き継ぐこともできます。一般的なラスター画像、GLB/glTF（ローカル同梱の Meshopt・Draco・内蔵 ETC1S/UASTC KTX2 を含む）、HDR、非圧縮 RGBA8 および対応 ETC1S/UASTC KTX2、TTF・OTF・WOFF・対応 WOFF2 をプレビューできます。保護されたメディア、リモートデコーダー、アニメーションの再エンコード、任意の外部モデル依存関係の取得には対応していません。
 
 ## Permissions and privacy
 
@@ -63,9 +63,15 @@ Public support uses the [FrilLab issue tracker](https://github.com/FrilLab/frill
 
 ## Release notes draft
 
-Quick Mode brings the same inspection and WebGL2 renderer to the Popup and Side Panel. It adds an explicit, one-time Side Panel handoff, shares small binary reports by exact captured-byte identity, and displays Chrome original download status across open views. Eligible website GLB files support range-based or prefix inspection and an explicit, separately bounded rendering read. File-backed ZIPs can receive unknown-length media while checking the exact output bytes through EOF.
+FrilLens v1.0.0 release candidate delivers the public Quick Mode Asset Explorer across the Chrome toolbar Popup and Side Panel (**Detect → Organize → Inspect → Export**):
 
-The public package covers page-observed assets. Recorded-only browser resources require internal Full. Known limitations include native picker behavior by Chrome surface, source and decoded-resource limits, and unsupported codecs and decoders documented in the [roadmap](ROADMAP.md). Native UI checks remain a manual release gate.
+- **Discovery and validation**: Observed HTTP(S), Data URL, Blob URL, CSS background, inline SVG, and observed same-origin Blob GLB/glTF discovery with per-session 200-asset capacity tracking and clear limit indicators.
+- **Advanced thumbnails and organization**: Bounded local thumbnails for eligible GLB/glTF, HDR, KTX2, and fonts; verified font family grouping with individual member downloads; and image sequence grouping with 360° rotation previews, **Current** frame downloads, and selective frame **ZIP** export.
+- **Animated image inspection**: Unified **Animated** filter with preserved format labels and paused-by-default frame playback, scrubbing, channel projection, and current-frame **PNG** snapshots for GIF, WebP, APNG, and AVIF where supported by Chrome's native `ImageDecoder`.
+- **Compressed 3D and texture previews**: Locally packaged, hash-pinned Draco (`KHR_draco_mesh_compression`) and Basis ETC1S/UASTC (`KHR_texture_basisu` and standalone KTX2) decoders running in a static Worker with bounded memory and decoded-resource caps, alongside Meshopt, Radiance HDR, and uncompressed RGBA8 KTX2.
+- **Downloads and lightweight Export**: Byte-verified original downloads, consented unverified original HTTP(S) downloads, reviewed file-backed or bounded-part ZIP archives, one-time Side Panel handoff, and an accessible **Export** settings dialog for static PNG, JPEG, and WebP conversion with resize, aspect-ratio lock, and quality controls.
+
+Known limitations: public Quick Mode covers page-observed assets (recorded-only network bodies require internal Full); native file-picker behavior varies by Chrome surface; source, frame, pixel, and output budgets remain enforced; animated re-encoding, unsupported GPU-compressed KTX2 formats, and arbitrary external model dependency recovery are out of scope. Native Chrome UI acceptance remains a manual release gate. The manifest version stays at `0.1.0` until maintainer approval.
 
 ## Release browser gate
 
@@ -77,7 +83,7 @@ DevTools development is deferred. Keep the existing internal Full source, tests 
 
 Freeze major feature development after this release candidate. Follow release-blocking failures from the native acceptance checklist and real UX reports. Track expanded model and texture decoder support in [model and texture follow-up #30](https://github.com/FrilLab/frillens/issues/30), diagnostics improvements in [shader and GPU follow-up #28](https://github.com/FrilLab/frillens/issues/28), and shared Rust engine extraction in [#83](https://github.com/FrilLab/frillens/issues/83). Incremental WebM, FLAC and OGG, broader glTF dependency acquisition and the full performance matrix remain post-release work.
 
-The manifest permission list, optional host patterns and script CSP match the prior development build. Quick Mode uses authorized website requests for selected previews and exports and retains bounded metadata locally during the browser session. Production ZIP verification includes local Rust and MediaInfo WASM, the Worker, Three.js and Meshopt, icons and all three locales. The review artifact keeps the existing version and branding.
+The manifest permission list, optional host patterns and script CSP match the prior development build. Quick Mode uses authorized website requests for selected previews and exports and retains bounded metadata locally during the browser session. Production ZIP verification includes local Rust, MediaInfo, Draco, and Basis WASM binaries, `decoder-licenses.txt`, the static Workers, Three.js and Meshopt, icons and all three locales. The review artifact keeps the existing version and branding.
 
 
 ## Advanced thumbnail and sequence acceptance

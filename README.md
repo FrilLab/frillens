@@ -2,9 +2,9 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md)
 
-Chrome frontend rendering resource inspector by [FrilLab](https://github.com/FrilLab).
+Chrome frontend rendering resource inspector by [FrilLab](https://github.com/FrilLab) — **Detect → Organize → Inspect → Export**.
 
-The public release is scoped to the toolbar Popup and Chrome Side Panel. Both run the same Quick Mode Asset Explorer on the active tab. FrilLens has yet to be published on the Chrome Web Store.
+The public release is scoped to the toolbar Popup and Chrome Side Panel. Both run the same Quick Mode Asset Explorer on the active tab. FrilLens is a lightweight asset discovery, inspection, and export tool—not a general image editor, video editor, or website copier. FrilLens has yet to be published on the Chrome Web Store.
 
 ## Development
 
@@ -37,6 +37,11 @@ See [Privacy](PRIVACY.md), [Security](SECURITY.md), [Contributing](CONTRIBUTING.
 
 ## Asset Explorer
 
+- **Detect**: Discover observed images, animated images (GIF, WebP, APNG, AVIF), inline and referenced SVG, video, audio, fonts, supported 3D models (GLB/glTF, including observed same-origin Blobs), and textures (HDR, KTX2) up to the per-session 200-asset discovery cap.
+- **Organize**: Filter by category (including **Animated** and **Sequences**), search, group verified font families, group validated image sequences with 360° rotation previews, and multi-select for batch review.
+- **Inspect**: View asset metadata, RGB/alpha channel projections, paused-by-default animated frame playback and scrubbing (GIF, WebP, APNG, AVIF where supported by Chrome's native `ImageDecoder`), isolated font previews, local 3D model rendering (including Meshopt, Draco, and embedded ETC1S/UASTC KTX2), and texture mip/HDR exposure controls.
+- **Export**: Download validated original bytes, explicitly consented original HTTP(S) URLs, individual **Current** collection members (font families and sequences), reviewed partial or full **ZIP** archives, Inspector **PNG** snapshots, and lightweight static raster **Export** (PNG, JPEG, WebP with resize, aspect-ratio lock, and quality controls). Animated re-encoding and arbitrary external model dependency recovery are not supported.
+
 1. Open the toolbar Popup or Side Panel and press **ON** for the active HTTP(S) tab.
 2. Select an asset for its preview, metadata and available export options. Use **Refresh** to rescan the page or **Reload without cache** to reload it while preserving same-origin detection intent.
 3. Use **Download** for validated bytes or **Download original (unverified)** for eligible observed HTTP(S) URLs. Chrome can apply browser-managed cookies, redirects and download preferences to original downloads.
@@ -54,11 +59,11 @@ Design follows [FrilLab Design Principles](https://github.com/FrilLab/.github/bl
 
 **Download (ZIP)** supports a user-selected file with up to 1 GiB of input where Chrome provides a working file picker. Eligible large media streams through container validation into the pending archive, including streams whose length is absent from the response. A failed streamed entry aborts the archive. The bounded fallback uses 25 MiB ZIP parts.
 
-Quick Mode can inspect selected same-origin models, native texture formats, and fonts observed in the active document. Observed same-origin GLB files up to 256 MiB can show layout and JSON metadata using stable ranges or JSON-prefix metadata using a sequential read. Both Quick Mode layouts render admitted models, including explicitly loaded website GLB up to 28 MiB. Supported preview extensions include Meshopt with bounded buffer views and selected glTF materials. Texture previews include raster channels, Radiance HDR exposure, and uncompressed RGBA8 KTX2 mip levels. TTF, OTF, WOFF, and supported WOFF2 fonts provide an isolated sample with available variable axes.
+Quick Mode can inspect selected same-origin models, native texture formats, and fonts observed in the active document. Observed same-origin GLB files up to 256 MiB can show layout and JSON metadata using stable ranges or JSON-prefix metadata using a sequential read. Both Quick Mode layouts render admitted models, including explicitly loaded website GLB up to 28 MiB and observed same-origin Blob models. Supported preview extensions include Meshopt, locally packaged Draco (`KHR_draco_mesh_compression`), and embedded ETC1S/UASTC Basis textures (`KHR_texture_basisu`) with bounded buffer and pixel limits. Texture previews include raster channels, Radiance HDR exposure, uncompressed RGBA8 KTX2 mip levels, and supported standalone ETC1S/UASTC KTX2. TTF, OTF, WOFF, and supported WOFF2 fonts provide an isolated sample with available variable axes.
 
-Popup and Side Panel can generate local static thumbnails for visible eligible GLB, self-contained glTF (including admitted Meshopt), Radiance HDR, uncompressed 2D RGBA8 KTX2 and supported fonts. Automatic reads use a 5 MiB source limit. Unsupported compression, unavailable bytes and external model dependencies keep the format placeholder. The existing explicit detail limits still apply.
+Popup and Side Panel can generate local static thumbnails for visible eligible GLB, self-contained glTF (including admitted Meshopt, Draco, and embedded Basis textures), Radiance HDR, uncompressed 2D RGBA8 and supported ETC1S/UASTC KTX2, and supported fonts. Automatic reads use a 5 MiB source limit. Unsupported compression, unavailable bytes and external model dependencies keep the format placeholder. The existing explicit detail limits still apply.
 
-**Sequences** groups observed static PNG, JPEG and WebP frames after validation. Matching filenames, original dimensions and source variants are required. Browse frames with drag, keyboard or the slider. Only explicit angular patterns with complete, regular coverage show 360°. Partial and inferred groups retain their observed frame order. Originals remain under **All** and **Images**, and the sequence ZIP uses revalidated original bytes.
+**Sequences** groups observed static PNG, JPEG and WebP frames after validation. Matching filenames, original dimensions and source variants are required. Browse frames with drag, keyboard or the slider, download the **Current** validated frame, or select individual frames for a reviewed sequence **ZIP**. Only explicit angular patterns with complete, regular coverage show 360°. Partial and inferred groups retain their observed frame order. Originals remain under **All** and **Images**, and exports use revalidated original bytes.
 
 See [release checklist and store listing drafts](docs/RELEASE.md).
 

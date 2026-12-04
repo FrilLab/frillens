@@ -1659,6 +1659,16 @@ export function QuickAssetExplorer({
               ))}
             </div>
 
+            {state.discoveryLimitReached && !showingDetail && (
+              <p
+                role="status"
+                className="text-[11px] text-muted"
+                title={msg("discoveryLimitHelp")}
+              >
+                {msg("discoveryLimitReached", String(state.assets.length))}
+              </p>
+            )}
+
             {state.assets.length > 0 && (
               <BatchDownload
                 onRoute={routeOperation}
@@ -2090,6 +2100,9 @@ export function QuickAssetExplorer({
                   {previewError && !displayPreview && (
                     <p role="status" className="text-xs text-muted">
                       {msg(previewError)}
+                      {canDownloadOriginal && assetTrust(selected) !== "unsafe"
+                        ? ` ${msg("previewUnavailableOriginalAvailable")}`
+                        : ""}
                     </p>
                   )}
 

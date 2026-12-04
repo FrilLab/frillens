@@ -122,6 +122,7 @@ export interface PopupInspectionState {
   supported: boolean;
   scanned: boolean;
   error: string | null;
+  discoveryLimitReached?: boolean;
 }
 
 export interface PopupSession {
@@ -251,6 +252,7 @@ export function createPopupSession(
   const mediaMetadataAttempts = new Set<number>();
   let mediaProbeTail: Promise<void> = Promise.resolve();
   let allowExternalMedia = false;
+  let discoveryLimitReached = false;
 
   let state: PopupInspectionState = {
     assets: [],
@@ -258,10 +260,11 @@ export function createPopupSession(
     supported: true,
     scanned: false,
     error: null,
+    discoveryLimitReached: false,
   };
 
   function emit(next: Partial<PopupInspectionState>) {
-    state = { ...state, ...next };
+    state = { ...state, ...next, discoveryLimitReached };
     onChange(state);
   }
 
@@ -314,6 +317,7 @@ export function createPopupSession(
     mediaMetadataAttempts.clear();
     mediaProbeTail = Promise.resolve();
     allowExternalMedia = false;
+    discoveryLimitReached = false;
     emit({ assets: [], scanned: false, error: null });
   }
 
@@ -720,7 +724,6 @@ export function createPopupSession(
           return true;
         }
         if (
-          assets.size >= MAX_ASSETS ||
           !hasHttpAssetEvidence(
             item.url,
             origin,
@@ -730,6 +733,10 @@ export function createPopupSession(
           )
         )
           return false;
+        if (assets.size >= MAX_ASSETS) {
+          discoveryLimitReached = true;
+          return false;
+        }
         let sameOrigin = false;
         try {
           sameOrigin = new URL(item.url).origin === check.origin;
@@ -912,7 +919,10 @@ export function createPopupSession(
           assets.set(existing.id, next);
           return true;
         }
-        if (assets.size >= MAX_ASSETS) return false;
+        if (assets.size >= MAX_ASSETS) {
+          discoveryLimitReached = true;
+          return false;
+        }
         const isBlob =
           isLocalBlobUrl(item.url) && new URL(item.url).origin === origin;
         const url = httpUrl(item.url);
@@ -1176,10 +1186,11 @@ export function createPopupSession(
           });
           continue;
         }
-        if (
-          assets.size >= MAX_ASSETS ||
-          localBytes + item.url.length > MAX_LOCAL_TOTAL
-        ) {
+        if (assets.size >= MAX_ASSETS) {
+          discoveryLimitReached = true;
+          continue;
+        }
+        if (localBytes + item.url.length > MAX_LOCAL_TOTAL) {
           continue;
         }
         const id = ++nextId;
@@ -1293,7 +1304,11 @@ export function createPopupSession(
           hasReconstructedAnimation,
           diagnostic: resolveDiagnostic,
         } = resolved;
-        if (assets.size >= MAX_ASSETS || inlineSeen.has(code)) continue;
+        if (inlineSeen.has(code)) continue;
+        if (assets.size >= MAX_ASSETS) {
+          discoveryLimitReached = true;
+          continue;
+        }
         const size = new TextEncoder().encode(code).length;
         const retained =
           size + (original ? new TextEncoder().encode(original).length : 0);

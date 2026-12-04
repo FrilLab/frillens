@@ -1202,5 +1202,12 @@
   },
   "sequenceCurrentFailed": {
     "message": "현재 프레임을 다운로드할 수 없습니다."
+  },
+  "discoveryLimitReached": { "message": "에셋 $1개 · 한도 도달" },
+  "discoveryLimitHelp": {
+    "message": "세션당 탐색 한도에 도달하면 추가 에셋을 수집하지 않습니다."
+  },
+  "previewUnavailableOriginalAvailable": {
+    "message": "미리보기를 표시할 수 없지만 원본 다운로드는 가능합니다."
   }
 }
