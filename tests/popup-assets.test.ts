@@ -885,6 +885,50 @@ describe("Quick Mode popup session", () => {
     session.dispose();
   });
 
+  it("enriches extensionless images before registering and excludes known non-assets", async () => {
+    let current: PopupInspectionState | undefined;
+    const image = "https://cdn.test/asset";
+    const rejected = "https://cdn.test/error.png";
+    const sendMessage = vi.fn(async () => [
+      { url: image, mime: "image/webp", observedSize: 104857600 },
+      { url: rejected, mime: "text/html", observedSize: 100 },
+    ]);
+    Object.assign(chrome, { runtime: { sendMessage } });
+    executeMock.mockResolvedValueOnce([
+      {
+        result: {
+          origin: "https://example.test",
+          timeOrigin: 1700000000000,
+          urls: [
+            { url: image, source: "dom" },
+            { url: rejected, source: "dom" },
+          ],
+        },
+      },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    try {
+      await session.inspect(true);
+      expect(current?.assets).toHaveLength(1);
+      expect(current?.assets[0]).toMatchObject({
+        id: 1,
+        name: "asset.webp",
+        format: "webp",
+        size: null,
+        observedSize: 104857600,
+      });
+      const asset = current?.assets[0];
+      if (!asset) throw new Error("missing asset");
+      expect(assetTrust(asset)).toBe("unverified");
+      expect(executeMock).toHaveBeenCalledOnce();
+      expect(sendMessage).toHaveBeenCalledOnce();
+    } finally {
+      session.dispose();
+    }
+  });
+
   it("uses an existing host grant without first repeating the page CORS read", async () => {
     let current: PopupInspectionState | undefined;
     const url = "https://cdn.other.test/remote.png?variant=1";

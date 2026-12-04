@@ -240,8 +240,18 @@ export function quickObserver(
       if (isAdvanced) {
         if (advanced.size >= 30 && !advanced.has(href)) continue;
         advanced.add(href);
-      } else if (resource.initiatorType !== "img") continue;
+      } else if (
+        resource.initiatorType !== "img" &&
+        (!href || !urls.has(href))
+      )
+        continue;
       add(resource.name);
+      if (
+        resource.responseStatus &&
+        resource.responseStatus !== 200 &&
+        resource.responseStatus !== 304
+      )
+        continue;
       const size = resource.decodedBodySize;
       if (!Number.isSafeInteger(size) || size <= 0) continue;
       try {
@@ -324,7 +334,10 @@ export function quickObserver(
 }
 
 /** Read only the active isolated observer's bounded URL metadata. */
-export function quickMediaSnapshot(expectedOrigin: string) {
+export function quickMediaSnapshot(
+  expectedOrigin: string,
+  knownUrls: string[] = [],
+) {
   if (location.origin !== expectedOrigin) return null;
   const scope = globalThis as typeof globalThis & {
     __frillensQuickObservationV1?: {
@@ -338,10 +351,32 @@ export function quickMediaSnapshot(expectedOrigin: string) {
   };
   const observation = scope.__frillensQuickObservationV1;
   if (!observation || !(observation.urls instanceof Set)) return null;
+  const known = new Set(knownUrls.slice(0, 200));
+  const sizeUpdates = new Map<string, number>();
+  for (const entry of performance.getEntriesByType("resource").slice(-1000)) {
+    const resource = entry as PerformanceResourceTiming;
+    if (
+      resource.responseStatus &&
+      resource.responseStatus !== 200 &&
+      resource.responseStatus !== 304
+    )
+      continue;
+    const size = resource.decodedBodySize;
+    if (!Number.isSafeInteger(size) || size <= 0) continue;
+    try {
+      const url = new URL(entry.name);
+      url.hash = "";
+      if (known.has(url.href)) sizeUpdates.set(url.href, size);
+    } catch {}
+  }
   return {
     origin: location.origin,
     href: location.href,
     generation: observation.generation,
+    sizeUpdates: [...sizeUpdates].map(([url, observedSize]) => ({
+      url,
+      observedSize,
+    })),
     urls: [...observation.urls].slice(0, 200).map((url) => ({
       url,
       source: "dom",

@@ -89,6 +89,31 @@ describe("isolated document URL observer", () => {
     vi.restoreAllMocks();
   });
 
+  it("updates known CSS resource sizes without registering unrelated requests", () => {
+    quickObserver("start", origin);
+    const url = `${origin}/background.webp`;
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([
+      {
+        name: url,
+        entryType: "resource",
+        initiatorType: "css",
+        decodedBodySize: 8192,
+        responseStatus: 200,
+      } as PerformanceResourceTiming,
+      {
+        name: `${origin}/partial.webp`,
+        entryType: "resource",
+        decodedBodySize: 128,
+        responseStatus: 206,
+      } as PerformanceResourceTiming,
+    ]);
+    expect(
+      quickMediaSnapshot(origin, [url, `${origin}/partial.webp`])?.sizeUpdates,
+    ).toEqual([{ url, observedSize: 8192 }]);
+    expect(scope.__frillensQuickObservationV1?.urls.has(url)).toBe(false);
+    vi.restoreAllMocks();
+  });
+
   it("excludes known external single pixels and does not reintroduce timing records", () => {
     const pixel = "https://ads.test/cookie";
     const img = document.createElement("img");

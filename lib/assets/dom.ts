@@ -669,7 +669,14 @@ export function collectDocumentAssets(
         if (item.url === resource.name) item.observedSize = size;
       }
     }
-    if (!Number.isSafeInteger(size) || size <= 0) continue;
+    if (
+      (resource.responseStatus &&
+        resource.responseStatus !== 200 &&
+        resource.responseStatus !== 304) ||
+      !Number.isSafeInteger(size) ||
+      size <= 0
+    )
+      continue;
     try {
       const url = new URL(entry.name);
       url.hash = "";

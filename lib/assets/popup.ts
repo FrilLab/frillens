@@ -9,6 +9,7 @@ import {
   httpUrl,
   parseResourceBody,
   parseResourceMetadataList,
+  type RecordedResourceMetadata,
   requestRecordedResource,
 } from "../runtime/resource-bridge";
 import {
@@ -65,6 +66,7 @@ import { quickMediaSnapshot } from "./quick-observer";
 import {
   assetFilename,
   canReadAsset,
+  isNonAssetMime,
   MAX_ASSET_BYTES,
   MAX_ASSETS,
   MAX_MEDIA_BYTES,
@@ -281,8 +283,12 @@ export function createPopupSession(
     emit({ assets: [], scanned: false, error: null });
   }
 
-  function suppressImage(url: string, id?: number): boolean {
-    if (suppressedImages.size < 200) suppressedImages.add(url);
+  function suppressImage(
+    url: string,
+    id?: number,
+    remember = true,
+  ): boolean {
+    if (remember && suppressedImages.size < 200) suppressedImages.add(url);
     if (id === undefined || !assets.has(id)) return false;
     assets.delete(id);
     sourceIdentities.delete(id);
@@ -414,26 +420,55 @@ export function createPopupSession(
           : null;
       const bridge =
         external && timeOrigin !== null ? { tabId, origin, timeOrigin } : null;
-      const recordedUrls = new Map<string, number | undefined>();
-      if (bridge) {
+      const recordedUrls = new Map<string, RecordedResourceMetadata>();
+      let nextRecordedRefresh = 0;
+      async function refreshRecordedMetadata(): Promise<boolean> {
+        if (!bridge || !op.isCurrent() || Date.now() < nextRecordedRefresh)
+          return false;
+        nextRecordedRefresh = Date.now() + 10000;
         try {
           const list = await executeScriptWithTimeout(
             requestRecordedResource({ ...bridge, action: "list" }),
             10000,
             op.signal,
           );
+          if (!op.isCurrent() || !Array.isArray(list)) return false;
           for (const item of parseResourceMetadataList(list)) {
-            recordedUrls.set(item.url, item.observedSize);
+            if (
+              recordedUrls.size < MAX_ASSETS ||
+              recordedUrls.has(item.url)
+            ) {
+              const previous = recordedUrls.get(item.url);
+              recordedUrls.set(
+                item.url,
+                item.mime && previous?.mime !== item.mime
+                  ? item
+                  : { ...previous, ...item },
+              );
+            }
           }
-        } catch {}
-        if (!op.isCurrent()) return;
+          return true;
+        } catch {
+          return false;
+        }
       }
+      await refreshRecordedMetadata();
+      if (!op.isCurrent()) return;
       const observed = new Set(snapshot.urls.map((item) => item.url));
       for (const url of recordedUrls.keys()) {
         if (
           suppressedImages.has(url) ||
           observed.has(url) ||
           snapshot.urls.length >= MAX_ASSETS
+        )
+          continue;
+        const metadata = recordedUrls.get(url);
+        const classification = classifyAssetMimeType(metadata?.mime ?? "");
+        if (
+          isNonAssetMime(metadata?.mime ?? "") ||
+          (classification &&
+            (isAdvancedAsset(classification) ||
+              isMediaCategory(classification.category)))
         )
           continue;
         const item = parseDomImage({ url, source: "dom" });
@@ -457,14 +492,25 @@ export function createPopupSession(
             !observed.has(item.url))
         )
           return false;
+        const recorded = recordedUrls.get(item.url);
         if (!advanced) {
+          if (isNonAssetMime(recorded?.mime ?? ""))
+            return suppressImage(item.url, urls.get(item.url), false);
           if (isExternalSinglePixel(item.url, origin, item.dimensions)) {
             return suppressImage(item.url, urls.get(item.url));
           }
           if (item.dimensions) suppressedImages.delete(item.url);
           if (suppressedImages.has(item.url)) return false;
         }
-        const observedSize = recordedUrls.get(item.url) ?? item.observedSize;
+        const mimeClassification = classifyAssetMimeType(recorded?.mime ?? "");
+        const classification =
+          !advanced &&
+          mimeClassification &&
+          !isAdvancedAsset(mimeClassification) &&
+          !isMediaCategory(mimeClassification.category)
+            ? mimeClassification
+            : item.classification;
+        const observedSize = item.observedSize ?? recorded?.observedSize;
         const itemSources: AssetSource[] = observed.has(item.url)
           ? [...(item.sources ?? [item.source])]
           : [];
@@ -478,7 +524,16 @@ export function createPopupSession(
             ...(item.dimensions && !existing.dimensions
               ? { dimensions: item.dimensions }
               : {}),
-            ...(observedSize && !existing.observedSize ? { observedSize } : {}),
+            ...(observedSize ? { observedSize } : {}),
+            ...(classification &&
+            existing.format === "unknown" &&
+            existing.status === undefined
+              ? {
+                  ...classification,
+                  name: assetFilename(new URL(item.url), classification.format),
+                  formatConfidence: "inferred" as const,
+                }
+              : {}),
             sources: mergeSources(existing, itemSources),
           };
           if (observed.has(item.url)) {
@@ -504,12 +559,13 @@ export function createPopupSession(
         }
         const id = ++nextId;
         const asset: Asset = {
-          ...(item.classification ?? { format: "unknown", category: "image" }),
+          ...(classification ?? { format: "unknown", category: "image" }),
           id,
-          name: item.name || assetFilename(new URL(item.url), "unknown"),
-          ...(item.classification
-            ? { formatConfidence: "inferred" as const }
-            : {}),
+          name: assetFilename(
+            new URL(item.url),
+            classification?.format ?? "unknown",
+          ),
+          ...(classification ? { formatConfidence: "inferred" as const } : {}),
           size: null,
           ...(observedSize ? { observedSize } : {}),
           ...(item.dimensions ? { dimensions: item.dimensions } : {}),
@@ -616,7 +672,11 @@ export function createPopupSession(
                   body ?? undefined,
                 ),
               );
-              if (body) return processObservedResult(body, asset.format);
+              if (body)
+                return processObservedResult(
+                  body,
+                  assets.get(id)?.format ?? asset.format,
+                );
             }
             // Network-only candidates must not trigger a new request.
             if (!observed.has(targetUrl)) {
@@ -626,7 +686,7 @@ export function createPopupSession(
             const permission = permissionOrigins.get(id);
             if (
               permission &&
-              !extendedFormat(asset.format) &&
+              !extendedFormat(assets.get(id)?.format ?? asset.format) &&
               (await hasHostPermission(permission))
             ) {
               const [currentTab] = await chrome.tabs.query({
@@ -666,7 +726,7 @@ export function createPopupSession(
             try {
               const result = await processObservedResult(
                 data ?? {},
-                asset.format,
+                assets.get(id)?.format ?? asset.format,
               );
               outcome = "available";
               return result;
@@ -692,6 +752,11 @@ export function createPopupSession(
 
       const mediaIds = new Map<string, number>();
       function registerMedia(item: DomMedia): boolean {
+        const recorded = recordedUrls.get(item.url);
+        const observedSize =
+          classifyAssetMimeType(recorded?.mime ?? "")?.format === item.format
+            ? (item.observedSize ?? recorded?.observedSize)
+            : item.observedSize;
         const knownId = mediaIds.get(item.url);
         const existing =
           knownId === undefined ? undefined : assets.get(knownId);
@@ -701,7 +766,7 @@ export function createPopupSession(
             ...(item.duration ? { duration: item.duration } : {}),
             ...(item.dimensions ? { dimensions: item.dimensions } : {}),
             ...(item.poster ? { poster: item.poster } : {}),
-            ...(item.observedSize ? { observedSize: item.observedSize } : {}),
+            ...(observedSize ? { observedSize } : {}),
             ...(item.status === "protected"
               ? {
                   mediaStatus: "protected" as const,
@@ -747,7 +812,7 @@ export function createPopupSession(
           ...(item.duration ? { duration: item.duration } : {}),
           format: item.format,
           size: null,
-          ...(item.observedSize ? { observedSize: item.observedSize } : {}),
+          ...(observedSize ? { observedSize } : {}),
           ...(item.poster ? { poster: item.poster } : {}),
           readable: canAttempt,
           ...(item.status ? { mediaStatus: item.status } : {}),
@@ -864,7 +929,10 @@ export function createPopupSession(
             chrome.scripting.executeScript({
               target,
               func: quickMediaSnapshot,
-              args: [origin],
+              args: [
+                origin,
+                [...urls.keys(), ...mediaIds.keys()].slice(0, 200),
+              ],
             }),
             5000,
             op.signal,
@@ -897,6 +965,52 @@ export function createPopupSession(
           }
           for (const item of live.media ?? []) {
             if (registerMedia(item)) changed = true;
+          }
+          for (const item of parseResourceMetadataList(result.sizeUpdates)) {
+            const id = urls.get(item.url) ?? mediaIds.get(item.url);
+            const asset = id === undefined ? undefined : assets.get(id);
+            if (
+              asset &&
+              item.observedSize &&
+              asset.observedSize !== item.observedSize
+            ) {
+              assets.set(asset.id, { ...asset, observedSize: item.observedSize });
+              changed = true;
+            }
+          }
+          if (changed) emit({ assets: [...assets.values()] });
+          changed = false;
+          if (await refreshRecordedMetadata()) {
+            if (!op.isCurrent()) return;
+            for (const [url, metadata] of recordedUrls) {
+              const mediaId = mediaIds.get(url);
+              const media =
+                mediaId === undefined ? undefined : assets.get(mediaId);
+              const classification = classifyAssetMimeType(metadata.mime ?? "");
+              if (media) {
+                if (
+                  metadata.observedSize &&
+                  media.observedSize !== metadata.observedSize &&
+                  classification?.format === media.format
+                ) {
+                  assets.set(media.id, {
+                    ...media,
+                    observedSize: metadata.observedSize,
+                  });
+                  changed = true;
+                }
+                continue;
+              }
+              if (
+                !observed.has(url) &&
+                classification &&
+                (isAdvancedAsset(classification) ||
+                  isMediaCategory(classification.category))
+              )
+                continue;
+              const item = parseDomImage({ url, source: "dom" });
+              if (item && registerImage(item)) changed = true;
+            }
           }
           if (changed) emit({ assets: [...assets.values()] });
         } catch {
