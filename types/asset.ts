@@ -125,7 +125,10 @@ export interface Asset extends AssetClassification {
   formatConfidence?: "inferred" | "confirmed";
   revision?: number;
   /** Metadata from a validated font body, never from its filename. */
-  fontFace?: Pick<FontDetails, "family" | "style" | "weight" | "sampleCoverage"> & {
+  fontFace?: Pick<
+    FontDetails,
+    "family" | "style" | "weight" | "sampleCoverage"
+  > & {
     origin: string;
   };
   sources: AssetSource[];
