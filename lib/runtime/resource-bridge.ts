@@ -88,6 +88,7 @@ export function parseResourceList(value: unknown): string[] {
 export interface RecordedResourceMetadata {
   url: string;
   observedSize?: number;
+  mime?: string;
 }
 
 /** Project only bounded, advisory response-body metadata, never headers. */
@@ -105,13 +106,22 @@ export function parseResourceMetadataList(
     const url = httpUrl(record ? record.url : item)?.href;
     if (!url || records.has(url) || chars + url.length > 524288) continue;
     const size = record?.observedSize;
+    const mime =
+      typeof record?.mime === "string"
+        ? record.mime.split(";", 1)[0]?.trim().toLowerCase()
+        : undefined;
     records.set(url, {
       url,
       ...(typeof size === "number" &&
       Number.isSafeInteger(size) &&
       size > 0 &&
-      size <= MAX_ASSET_BYTES
+      size <= 1024 * 1024 * 1024
         ? { observedSize: size }
+        : {}),
+      ...(mime &&
+      mime.length <= 128 &&
+      /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mime)
+        ? { mime }
         : {}),
     });
     chars += url.length;

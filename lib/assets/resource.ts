@@ -129,11 +129,109 @@ export function isAmbiguousImageMime(mimeType: string): boolean {
   return AMBIGUOUS_IMAGE_MIMES.has(rawMime);
 }
 
+function responseHeaders(
+  response: Record<string, unknown>,
+  name: string,
+): string[] {
+  if (!Array.isArray(response.headers)) return [];
+  const values = new Set<string>();
+  for (const value of response.headers.slice(0, 200)) {
+    const header = record(value);
+    if (
+      typeof header.name === "string" &&
+      header.name.toLowerCase() === name &&
+      typeof header.value === "string"
+    ) {
+      values.add(header.value.trim());
+    }
+  }
+  return [...values];
+}
+
+function responseMime(response: Record<string, unknown>): string {
+  const content = record(response.content);
+  if (typeof content.mimeType === "string" && content.mimeType)
+    return content.mimeType;
+  const values = responseHeaders(response, "content-type");
+  return values.length === 1 ? (values[0] ?? "") : "";
+}
+
+/** Prefer decoded HAR content; use wire lengths only for complete identity
+ * responses. Never use transferSize or a partial response's length.
+ */
+export function observedHarSize(value: unknown): number | null {
+  const response = record(value);
+  const content = record(response.content);
+  const positive = (size: unknown): size is number =>
+    typeof size === "number" && Number.isSafeInteger(size) && size > 0;
+  if (
+    response.status === 206 ||
+    responseHeaders(response, "content-range").length
+  )
+    return null;
+  if (positive(content.size)) return content.size;
+  if (response.status !== 200) return null;
+  const encodings = responseHeaders(response, "content-encoding");
+  if (encodings.some((value) => value.toLowerCase() !== "identity")) return null;
+  const lengths = responseHeaders(response, "content-length");
+  if (lengths.length) {
+    const length = lengths[0] ?? "";
+    if (lengths.length !== 1 || !/^\d+$/.test(length)) return null;
+    const declared = Number(length);
+    return positive(declared) ? declared : null;
+  }
+  if (responseHeaders(response, "transfer-encoding").length) return null;
+  return positive(response.bodySize) ? response.bodySize : null;
+}
+
+export function isNonAssetMime(value: string): boolean {
+  const mime = value.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  return (
+    /^(?:text\/(?:html|css|javascript|ecmascript)|application\/(?:xhtml\+xml|json|[^/;]+\+json|javascript|ecmascript))$/.test(
+      mime,
+    ) && !classifyAssetMimeType(mime)
+  );
+}
+
+export function networkNonAsset(value: unknown) {
+  const entry = record(value);
+  const request = record(entry.request);
+  const response = record(entry.response);
+  // Negative MIME evidence must belong to a browser image request.
+  if (
+    entry._resourceType !== "image" ||
+    request.method !== "GET" ||
+    response.status !== 200 ||
+    typeof request.url !== "string" ||
+    request.url.length > 8192
+  )
+    return null;
+  const mime = responseMime(response);
+  if (!isNonAssetMime(mime)) return null;
+  const startedAt =
+    typeof entry.startedDateTime === "string"
+      ? Date.parse(entry.startedDateTime)
+      : Number.NaN;
+  if (!Number.isFinite(startedAt)) return null;
+  try {
+    const url = new URL(request.url);
+    if (
+      !["http:", "https:"].includes(url.protocol) ||
+      url.username ||
+      url.password
+    )
+      return null;
+    url.hash = "";
+    return { url: url.href, mime, startedAt, size: observedHarSize(response) };
+  } catch {
+    return null;
+  }
+}
+
 export function networkImage(value: unknown): NetworkImage | null {
   const entry = record(value);
   const request = record(entry.request);
   const response = record(entry.response);
-  const content = record(response.content);
 
   if (
     request.method !== "GET" ||
@@ -143,7 +241,6 @@ export function networkImage(value: unknown): NetworkImage | null {
     ((response.status < 200 || response.status >= 300) &&
       response.status !== 304) ||
     response.status === 206 ||
-    typeof content.mimeType !== "string" ||
     typeof entry.getContent !== "function"
   ) {
     return null;
@@ -165,8 +262,9 @@ export function networkImage(value: unknown): NetworkImage | null {
 
   url.hash = "";
 
-  const rawMime = content.mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
-  let classification = classifyAssetMimeType(content.mimeType);
+  const mime = responseMime(response);
+  const rawMime = mime.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  let classification = classifyAssetMimeType(mime);
   let formatConfidence: "inferred" | "confirmed" = "confirmed";
 
   if (!classification && AMBIGUOUS_IMAGE_MIMES.has(rawMime)) {
@@ -185,12 +283,7 @@ export function networkImage(value: unknown): NetworkImage | null {
 
   if (!classification) return null;
 
-  const size =
-    typeof content.size === "number" &&
-    Number.isSafeInteger(content.size) &&
-    content.size > 0
-      ? content.size
-      : null;
+  const size = observedHarSize(response);
   const startedAt =
     typeof entry.startedDateTime === "string"
       ? Date.parse(entry.startedDateTime)
@@ -246,12 +339,7 @@ export function networkAmbiguousCandidate(value: unknown): NetworkImage | null {
     return null;
   }
   url.hash = "";
-  const size =
-    typeof content.size === "number" &&
-    Number.isSafeInteger(content.size) &&
-    content.size > 0
-      ? content.size
-      : null;
+  const size = observedHarSize(response);
   const startedAt =
     typeof entry.startedDateTime === "string"
       ? Date.parse(entry.startedDateTime)
@@ -319,12 +407,7 @@ export function networkBinaryBufferCandidate(
     return null;
   }
   url.hash = "";
-  const size =
-    typeof content.size === "number" &&
-    Number.isSafeInteger(content.size) &&
-    content.size > 0
-      ? content.size
-      : null;
+  const size = observedHarSize(response);
   if (size !== null && size > MAX_MODEL_BYTES) return null;
   const startedAt =
     typeof entry.startedDateTime === "string"

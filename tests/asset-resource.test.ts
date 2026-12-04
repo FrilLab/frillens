@@ -4,6 +4,8 @@ import {
   canReadAsset,
   MAX_ASSET_BYTES,
   networkImage,
+  networkNonAsset,
+  observedHarSize,
 } from "../lib/assets/resource";
 
 const entry = {
@@ -25,6 +27,44 @@ describe("network image metadata", () => {
       size: 42,
       startedAt: Date.parse(entry.startedDateTime),
     });
+  });
+
+  it("uses complete response metadata independently of body acquisition", () => {
+    const headers = [{ name: "Content-Length", value: "104857600" }];
+    const response = {
+      status: 200,
+      content: { mimeType: "image/png", size: -1 },
+      headers,
+    };
+    expect(observedHarSize(response)).toBe(104857600);
+    expect(observedHarSize({ ...response, status: 206 })).toBeNull();
+    expect(
+      observedHarSize({
+        ...response,
+        headers: [...headers, { name: "Content-Encoding", value: "gzip" }],
+      }),
+    ).toBeNull();
+    expect(
+      observedHarSize({
+        ...response,
+        content: { size: 128 },
+        headers: [],
+      }),
+    ).toBe(128);
+    expect(
+      networkImage({
+        ...entry,
+        request: { ...entry.request, url: "https://cdn.test/asset" },
+        response,
+      }),
+    ).toMatchObject({ name: "asset.png", size: 104857600, format: "png" });
+    expect(
+      networkNonAsset({
+        ...entry,
+        _resourceType: "image",
+        response: { status: 200, content: { mimeType: "text/html" } },
+      }),
+    ).toMatchObject({ mime: "text/html" });
   });
 
   it("preserves original file names and corrects mismatched extensions", () => {
