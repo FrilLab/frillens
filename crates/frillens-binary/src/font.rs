@@ -184,6 +184,33 @@ fn name(face: &FontRef<'_>, id: u16) -> String {
         .unwrap_or_default()
 }
 
+// Enumerate only a bounded number of cmap mappings. This fallback handles
+// icon fonts, private-use characters and subsets without the preferred sample.
+fn fallback_sample(mappings: impl Iterator<Item = (u32, u32)>, glyphs: u16) -> String {
+    let mut seen = BTreeSet::new();
+    mappings
+        .take(65_536)
+        .filter_map(|(codepoint, glyph)| {
+            if glyph == 0 || glyph >= u32::from(glyphs) || !seen.insert(glyph) {
+                return None;
+            }
+            let character = char::from_u32(codepoint)?;
+            if character.is_control()
+                || character.is_whitespace()
+                || matches!(
+                    codepoint,
+                    0x00ad | 0x061c | 0x200b..=0x200f | 0x202a..=0x202e
+                        | 0x2060..=0x206f | 0xfe00..=0xfe0f | 0xfeff | 0xe0100..=0xe01ef
+                )
+            {
+                return None;
+            }
+            Some(character)
+        })
+        .take(12)
+        .collect()
+}
+
 pub fn inspect_font(bytes: &[u8]) -> Result<FontDetails, FontError> {
     if bytes.len() > MAX_FONT {
         return Err(FontError::Limit);
@@ -254,14 +281,22 @@ pub fn inspect_font(bytes: &[u8]) -> Result<FontDetails, FontError> {
         })
         .collect();
     let charmap = face.charmap();
-    let sample_coverage = "AZaz09éΩЖあア漢한글"
+    let mut sample_coverage: String = "AZaz09éΩЖあア漢한글"
         .chars()
         .filter(|character| {
             charmap
                 .map(*character)
-                .is_some_and(|index| index.to_u32() < u32::from(glyphs))
+                .is_some_and(|index| index.to_u32() > 0 && index.to_u32() < u32::from(glyphs))
         })
         .collect();
+    if sample_coverage.is_empty() {
+        sample_coverage = fallback_sample(
+            charmap
+                .mappings()
+                .map(|(codepoint, glyph)| (codepoint, glyph.to_u32())),
+            glyphs,
+        );
+    }
     Ok(FontDetails {
         format,
         family,
@@ -311,6 +346,32 @@ mod tests {
                 assert_eq!(parsed.axes[0].maximum, 900.0);
             }
         }
+    }
+
+    #[test]
+    fn samples_private_use_and_other_mapped_glyphs_without_fallback() {
+        let mappings = [
+            (0x20, 1),
+            (0xe000, 2),
+            (0xe001, 2),
+            (0xe002, 3),
+            (0xe003, 0),
+            (0xe004, 9),
+            (0x1f600, 4),
+        ];
+        assert_eq!(
+            fallback_sample(mappings.into_iter(), 5),
+            "\u{e000}\u{e002}\u{1f600}"
+        );
+        assert_eq!(
+            fallback_sample(
+                (0xe100..0xe140).enumerate().map(|(i, cp)| (cp, i as u32 + 1)),
+                65
+            )
+            .chars()
+            .count(),
+            12
+        );
     }
 
     #[test]

@@ -15,7 +15,9 @@ export default function FontPreview({
   const [doc, setDoc] = useState<Document | null>(null);
   const [family, setFamily] = useState("");
   const [size, setSize] = useState(32);
-  const [sample, setSample] = useState(msg("fontSample"));
+  // Icon fonts and subset fonts may not contain the localized pangram.
+  // Start with parser-confirmed characters instead of system fallback text.
+  const [sample, setSample] = useState(details.sampleCoverage);
   const [axes, setAxes] = useState<Record<string, number>>({});
   const [failed, setFailed] = useState(false);
 
@@ -50,6 +52,7 @@ export default function FontPreview({
   useEffect(() => {
     if (!doc || !family) return;
     doc.body.textContent = sample;
+    doc.body.style.fontSynthesis = "none";
     doc.body.style.fontFamily = `"${family}"`;
     doc.body.style.fontSize = `${size}px`;
     doc.body.style.fontVariationSettings =
