@@ -128,6 +128,12 @@
   "batchSelected": {
     "message": "選択: $1"
   },
+  "safeMode": {
+    "message": "Safe"
+  },
+  "safeModeHelp": {
+    "message": "Unsafe と判定されたアセットを非表示にします。未検証のアセットは表示されます。"
+  },
   "selectVisible": {
     "message": "表示項目を選択"
   },
