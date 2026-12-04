@@ -537,7 +537,8 @@ export function AssetExplorer() {
         (selected.status === "source_unavailable" || !canReadAsset(selected))))
       ? session.current?.previewSource(selected)
       : null;
-  const displayPreview = selected && !previewFailed ? preview ?? nativeSource : null;
+  const displayPreview =
+    selected && !previewFailed ? (preview ?? nativeSource) : null;
 
   return (
     <section className="space-y-3" data-preview-background={previewBackground}>

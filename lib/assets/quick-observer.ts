@@ -240,10 +240,7 @@ export function quickObserver(
       if (isAdvanced) {
         if (advanced.size >= 30 && !advanced.has(href)) continue;
         advanced.add(href);
-      } else if (
-        resource.initiatorType !== "img" &&
-        (!href || !urls.has(href))
-      )
+      } else if (resource.initiatorType !== "img" && (!href || !urls.has(href)))
         continue;
       add(resource.name);
       if (

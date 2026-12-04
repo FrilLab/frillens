@@ -279,7 +279,9 @@ export function createInspectionSession(
         ? { formatConfidence: image.formatConfidence }
         : {}),
       ...(existing?.dimensions ? { dimensions: existing.dimensions } : {}),
-      ...(existing?.observedSize ? { observedSize: existing.observedSize } : {}),
+      ...(existing?.observedSize
+        ? { observedSize: existing.observedSize }
+        : {}),
       sources: existing ? mergeSources(existing, sources) : sources,
     };
     // Preserve an already readable response if a later duplicate has no body.

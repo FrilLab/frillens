@@ -172,7 +172,8 @@ export function observedHarSize(value: unknown): number | null {
   if (positive(content.size)) return content.size;
   if (response.status !== 200) return null;
   const encodings = responseHeaders(response, "content-encoding");
-  if (encodings.some((value) => value.toLowerCase() !== "identity")) return null;
+  if (encodings.some((value) => value.toLowerCase() !== "identity"))
+    return null;
   const lengths = responseHeaders(response, "content-length");
   if (lengths.length) {
     const length = lengths[0] ?? "";

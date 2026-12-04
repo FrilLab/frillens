@@ -283,11 +283,7 @@ export function createPopupSession(
     emit({ assets: [], scanned: false, error: null });
   }
 
-  function suppressImage(
-    url: string,
-    id?: number,
-    remember = true,
-  ): boolean {
+  function suppressImage(url: string, id?: number, remember = true): boolean {
     if (remember && suppressedImages.size < 200) suppressedImages.add(url);
     if (id === undefined || !assets.has(id)) return false;
     assets.delete(id);
@@ -434,10 +430,7 @@ export function createPopupSession(
           );
           if (!op.isCurrent() || !Array.isArray(list)) return false;
           for (const item of parseResourceMetadataList(list)) {
-            if (
-              recordedUrls.size < MAX_ASSETS ||
-              recordedUrls.has(item.url)
-            ) {
+            if (recordedUrls.size < MAX_ASSETS || recordedUrls.has(item.url)) {
               const previous = recordedUrls.get(item.url);
               recordedUrls.set(
                 item.url,
@@ -974,7 +967,10 @@ export function createPopupSession(
               item.observedSize &&
               asset.observedSize !== item.observedSize
             ) {
-              assets.set(asset.id, { ...asset, observedSize: item.observedSize });
+              assets.set(asset.id, {
+                ...asset,
+                observedSize: item.observedSize,
+              });
               changed = true;
             }
           }

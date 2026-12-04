@@ -55,7 +55,9 @@ export function hasPreviewEvidence(asset: Asset): boolean {
 }
 
 export function withinAutomaticPreviewLimit(asset: Asset): boolean {
-  return (asset.size ?? asset.observedSize ?? 0) <= maxBytesForFormat(asset.format);
+  return (
+    (asset.size ?? asset.observedSize ?? 0) <= maxBytesForFormat(asset.format)
+  );
 }
 
 /** An observed format and byte count are not content validation. */
