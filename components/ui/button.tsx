@@ -11,6 +11,8 @@ const buttonVariants = cva(
       variant: {
         default: "bg-primary text-primary-foreground hover:bg-primary/90",
         ghost: "hover:bg-accent hover:text-accent-foreground",
+        filter:
+          "text-foreground hover:bg-accent hover:text-accent-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground disabled:text-muted disabled:opacity-100",
         outline:
           "border border-border hover:bg-accent hover:text-accent-foreground",
       },
