@@ -7,7 +7,8 @@ export function matchesAssetFilter(asset: Asset, filter: AssetFilter): boolean {
   return (
     filter === "all" ||
     asset.category === filter ||
-    (filter === "texture" && (asset.format === "hdr" || asset.format === "ktx2"))
+    (filter === "texture" &&
+      (asset.format === "hdr" || asset.format === "ktx2"))
   );
 }
 
