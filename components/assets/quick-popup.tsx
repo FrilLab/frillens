@@ -42,6 +42,7 @@ import {
   fileDestinationMessage,
   supportsFileDestination,
 } from "../../lib/assets/file-destination";
+import { fontFamilyCards } from "../../lib/assets/font-family";
 import { isMediaCategory } from "../../lib/assets/media";
 import {
   assetMetadata,
@@ -1208,12 +1209,19 @@ export function QuickAssetExplorer({
       (asset) =>
         assetAllowedInMode(asset, safeMode) &&
         matchesAssetFilter(asset, activeFilter) &&
-        `${asset.name} ${asset.format}`
+        `${asset.name} ${asset.format} ${asset.fontFace?.family ?? ""}`
           .toLowerCase()
           .includes(query.trim().toLowerCase()),
     ),
     handedOff,
   );
+  const visibleCards = fontFamilyCards(visible);
+  const selectedFamily =
+    selected?.category === "font"
+      ? fontFamilyCards(
+          state.assets.filter((asset) => assetAllowedInMode(asset, safeMode)),
+        ).find((card) => card.members.some((asset) => asset.id === selected.id))
+      : undefined;
   const selectable = visible.filter(
     (asset) =>
       canReadAsset(asset) || session.current?.canDownloadOriginal(asset),
@@ -1495,35 +1503,43 @@ export function QuickAssetExplorer({
               <ul
                 className={`grid auto-rows-max grid-cols-2 items-start gap-2 ${expanded ? "sm:grid-cols-3" : "max-h-72 overflow-y-auto pr-0.5"}`}
               >
-                {visible.map((asset) => {
-                  const readable =
-                    canReadAsset(asset) ||
-                    Boolean(session.current?.canDownloadOriginal(asset));
+                {visibleCards.map(({ asset, key, members, family }) => {
+                  const grouped = members.length > 1;
+                  const name = grouped && family ? family : asset.name;
+                  const metadata = grouped
+                    ? `${[...new Set(members.map((member) => member.format.toUpperCase()))].join(" / ")} · ${msg("fontFileCount", String(members.length))}`
+                    : assetMetadata(asset);
+                  const memberIds = members
+                    .filter((member) => selectable.some((item) => item.id === member.id))
+                    .map((member) => member.id);
+                  const selectedCount = memberIds.filter((id) => batchIds.includes(id)).length;
+                  const allSelected = memberIds.length > 0 && selectedCount === memberIds.length;
                   return (
                     <li
-                      key={asset.id}
+                      key={key}
                       className={`relative flex min-w-0 flex-col gap-1 rounded-md border p-1.5 ${selected?.id === asset.id ? "border-[#1186ce] bg-accent" : "border-border hover:bg-accent"}`}
                     >
                       <input
                         type="checkbox"
                         className="absolute top-2 left-2 z-10 accent-[#1186ce]"
-                        aria-label={`${msg("selectAsset")} ${asset.name}`}
-                        checked={batchSelected.some(
-                          (item) => item.id === asset.id,
-                        )}
-                        disabled={!readable}
+                        aria-label={`${msg("selectAsset")} ${name}`}
+                        checked={allSelected}
+                        ref={(node) => {
+                          if (node) node.indeterminate = selectedCount > 0 && !allSelected;
+                        }}
+                        disabled={memberIds.length === 0}
                         onChange={(event) => {
                           const checked = event.target.checked;
                           setBatchIds((ids) =>
                             checked
-                              ? [...new Set([...ids, asset.id])]
-                              : ids.filter((id) => id !== asset.id),
+                              ? [...new Set([...ids, ...memberIds])]
+                              : ids.filter((id) => !memberIds.includes(id)),
                           );
                         }}
                       />
                       <button
                         type="button"
-                        aria-pressed={selected?.id === asset.id}
+                        aria-pressed={members.some((member) => member.id === selected?.id)}
                         onClick={() => void selectAsset(asset)}
                         className="flex w-full min-w-0 shrink-0 flex-col gap-1 rounded-sm text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
@@ -1565,17 +1581,18 @@ export function QuickAssetExplorer({
                         )}
                         <span
                           className="w-full truncate font-medium"
-                          title={asset.name}
+                          title={name}
                         >
-                          {asset.name}
+                          {name}
                         </span>
                         <span
                           className="w-full break-words text-[11px] text-muted"
-                          title={assetMetadata(asset)}
+                          title={metadata}
                         >
-                          {assetMetadata(asset)}
+                          {metadata}
                         </span>
                       </button>
+                      {!grouped && (
                       <AssetCardActions
                         asset={asset}
                         source={
@@ -1595,6 +1612,7 @@ export function QuickAssetExplorer({
                         }
                         lock={quickActionLock}
                       />
+                      )}
                       <AssetTrustLabel asset={asset} />
                     </li>
                   );
@@ -1616,6 +1634,31 @@ export function QuickAssetExplorer({
               />
 
               <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-0.5">
+                {selectedFamily && selectedFamily.members.length > 1 && (
+                  <div className="space-y-1">
+                    <p className="text-xs font-medium">
+                      {selectedFamily.family} · {msg("fontFileCount", String(selectedFamily.members.length))}
+                    </p>
+                    <div className="flex flex-wrap gap-1">
+                      {selectedFamily.members.map((member) => (
+                        <Button
+                          key={member.id}
+                          type="button"
+                          size="sm"
+                          variant="filter"
+                          className="h-auto min-h-6 max-w-full whitespace-normal break-all px-2 text-xs"
+                          title={member.name}
+                          aria-pressed={selected.id === member.id}
+                          onClick={() => {
+                            if (selected.id !== member.id) void selectAsset(member);
+                          }}
+                        >
+                          {member.fontFace?.style} {member.fontFace?.weight} · {member.name}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div
                   className={
                     largePreview
