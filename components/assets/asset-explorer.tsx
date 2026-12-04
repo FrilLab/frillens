@@ -114,9 +114,10 @@ export function AssetExplorer() {
   );
   const selected = hiddenDetail ? null : selectedAsset;
   const [batchIds, setBatchIds] = useState<number[]>([]);
+  const allowedBatchIds = pruneAssetSelection(assets, batchIds, safeMode);
   useEffect(() => {
-    setBatchIds((ids) => pruneAssetSelection(assets, ids, safeMode));
-  }, [assets, safeMode]);
+    if (allowedBatchIds !== batchIds) setBatchIds(allowedBatchIds);
+  }, [allowedBatchIds, batchIds]);
   const quickActionLock = useRef<AbortController | null>(null);
   const [handedOff, setHandedOff] = useState<ReadonlySet<number>>(
     () => new Set(),

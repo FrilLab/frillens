@@ -40,7 +40,10 @@ describe("batch selection", () => {
     const visible = all.filter((item) => assetAllowedInMode(item, true));
     expect(visible.map((item) => item.id)).toEqual([1, 2]);
     expect(
-      batchSelection(visible.map((item) => item.id), []).ids,
+      batchSelection(
+        visible.map((item) => item.id),
+        [],
+      ).ids,
     ).toEqual([1, 2]);
     const selected = pruneAssetSelection(all, [1, 2, 3, 4], true);
     expect(selected).toEqual([1, 2]);

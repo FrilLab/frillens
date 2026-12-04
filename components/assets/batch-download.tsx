@@ -357,7 +357,7 @@ export function BatchDownload({
                 inspectSvg,
               );
               signal.throwIfAborted();
-              if (safeMode && prepared.mode && prepared.mode !== "original")
+              if (safeMode && prepared.mode === "sanitized")
                 throw new Error("unsafe_asset");
               yield { name: prepared.filename, blob: prepared.blob };
             }

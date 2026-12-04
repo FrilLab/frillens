@@ -181,9 +181,10 @@ export function QuickAssetExplorer({
   );
   const selected = hiddenDetail ? undefined : selectedAsset;
   const [batchIds, setBatchIds] = useState<number[]>([]);
+  const allowedBatchIds = pruneAssetSelection(state.assets, batchIds, safeMode);
   useEffect(() => {
-    setBatchIds((ids) => pruneAssetSelection(state.assets, ids, safeMode));
-  }, [state.assets, safeMode]);
+    if (allowedBatchIds !== batchIds) setBatchIds(allowedBatchIds);
+  }, [allowedBatchIds, batchIds]);
   const quickActionLock = useRef<AbortController | null>(null);
   const [handedOff, setHandedOff] = useState<ReadonlySet<number>>(
     () => new Set(),
@@ -285,15 +286,11 @@ export function QuickAssetExplorer({
 
   const closeHiddenDetail = useEffectEvent(() => resetPreview());
   const closeStaleArchive = useEffectEvent(() => {
-    if (
-      handoff &&
-      pruneAssetSelection(state.assets, batchIds, safeMode) !== batchIds
-    )
-      closeHandoff();
+    if (handoff) closeHandoff();
   });
   useEffect(() => {
-    closeStaleArchive();
-  }, [state.assets, batchIds, safeMode]);
+    if (allowedBatchIds !== batchIds) closeStaleArchive();
+  }, [allowedBatchIds, batchIds]);
   useEffect(() => {
     if (hiddenDetail) closeHiddenDetail();
   }, [hiddenDetail]);
@@ -1498,7 +1495,9 @@ export function QuickAssetExplorer({
                         type="checkbox"
                         className="absolute top-2 left-2 z-10 accent-[#1186ce]"
                         aria-label={`${msg("selectAsset")} ${asset.name}`}
-                        checked={batchSelected.some((item) => item.id === asset.id)}
+                        checked={batchSelected.some(
+                          (item) => item.id === asset.id,
+                        )}
                         disabled={!readable}
                         onChange={(event) => {
                           const checked = event.target.checked;
