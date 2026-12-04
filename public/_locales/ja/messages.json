@@ -1204,5 +1204,12 @@
   },
   "sequenceCurrentFailed": {
     "message": "現在のフレームをダウンロードできませんでした。"
+  },
+  "discoveryLimitReached": { "message": "$1件のアセット · 上限に到達" },
+  "discoveryLimitHelp": {
+    "message": "セッションあたりの検出上限に達したため、新しいアセットの追加を停止しました。"
+  },
+  "previewUnavailableOriginalAvailable": {
+    "message": "プレビューは利用できませんが、元のファイルはダウンロードできます。"
   }
 }
