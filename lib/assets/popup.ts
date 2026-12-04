@@ -37,6 +37,8 @@ import {
   DOM_SCAN_LIMITS,
   type DomImage,
   type DomMedia,
+  hasHttpAssetEvidence,
+  htmlDocumentUrl,
   isExternalSinglePixel,
   MAX_INLINE_TOTAL,
   parseDomImage,
@@ -247,6 +249,17 @@ export function createPopupSession(
 
   function recordAttempt(id: number, attempt: AcquisitionAttempt) {
     const asset = assets.get(id);
+    const identity = sourceIdentities.get(id);
+    if (
+      asset?.format === "unknown" &&
+      identity?.startsWith("resource:") &&
+      attempt.httpStatus === 200 &&
+      isNonAssetMime(attempt.mime ?? "")
+    ) {
+      if (suppressImage(identity.slice("resource:".length), id))
+        emit({ assets: [...assets.values()] });
+      return;
+    }
     if (asset)
       assets.set(id, {
         ...asset,
@@ -402,6 +415,10 @@ export function createPopupSession(
         ? { tabId, documentIds: [documentId] }
         : { tabId };
       const snapshot = parseDomSnapshot(rawResult);
+      const documentUrl = htmlDocumentUrl(
+        rawResult?.href,
+        rawResult?.documentMime,
+      );
       for (const url of parseSuppressedImageUrls(
         rawResult?.suppressedImageUrls,
         origin,
@@ -561,6 +578,8 @@ export function createPopupSession(
       }
 
       function registerImage(item: DomImage): boolean {
+        if (item.url === documentUrl)
+          return suppressImage(item.url, urls.get(item.url));
         const recorded = recordedUrls.get(item.url);
         const recordedClassification = classifyAssetMimeType(
           recorded?.mime ?? "",
@@ -642,7 +661,17 @@ export function createPopupSession(
             registerAdvancedReader(next, item.url);
           return true;
         }
-        if (assets.size >= MAX_ASSETS) return false;
+        if (
+          assets.size >= MAX_ASSETS ||
+          !hasHttpAssetEvidence(
+            item.url,
+            origin,
+            classification?.format,
+            item.dimensions,
+            observedSize,
+          )
+        )
+          return false;
         let sameOrigin = false;
         try {
           sameOrigin = new URL(item.url).origin === check.origin;
@@ -975,7 +1004,9 @@ export function createPopupSession(
               func: quickMediaSnapshot,
               args: [
                 origin,
-                [...urls.keys(), ...mediaIds.keys()].slice(0, 200),
+                [
+                  ...new Set([...urls.keys(), ...mediaIds.keys(), ...observed]),
+                ].slice(0, 200),
               ],
             }),
             5000,
@@ -1013,6 +1044,21 @@ export function createPopupSession(
           for (const item of parseResourceMetadataList(result.sizeUpdates)) {
             const id = urls.get(item.url) ?? mediaIds.get(item.url);
             const asset = id === undefined ? undefined : assets.get(id);
+            if (
+              !asset &&
+              item.observedSize &&
+              observed.has(item.url) &&
+              !suppressedImages.has(item.url)
+            ) {
+              const original =
+                live.urls.find((entry) => entry.url === item.url) ??
+                snapshot.urls.find((entry) => entry.url === item.url);
+              if (
+                original &&
+                registerImage({ ...original, observedSize: item.observedSize })
+              )
+                changed = true;
+            }
             if (
               asset &&
               item.observedSize &&

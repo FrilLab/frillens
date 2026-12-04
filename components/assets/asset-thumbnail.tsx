@@ -236,7 +236,7 @@ export function AssetThumbnail({
       : "statusSourceUnavailable";
   const status = !withinLimit
     ? "statusSizeLimitExceeded"
-    : !readable || assetTrust(asset) === "unsafe"
+    : !automatic
       ? assetStatusKey
       : failed || "previewLoading";
   return (

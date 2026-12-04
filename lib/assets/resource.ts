@@ -198,9 +198,10 @@ export function networkNonAsset(value: unknown) {
   const entry = record(value);
   const request = record(entry.request);
   const response = record(entry.response);
-  // Negative MIME evidence must belong to a browser image request.
+  // Negative evidence must belong to an image request or an actual HTML
+  // navigation, not an unrelated fetch that may use content negotiation.
   if (
-    entry._resourceType !== "image" ||
+    (entry._resourceType !== "image" && entry._resourceType !== "document") ||
     request.method !== "GET" ||
     response.status !== 200 ||
     typeof request.url !== "string" ||
@@ -209,6 +210,11 @@ export function networkNonAsset(value: unknown) {
     return null;
   const mime = responseMime(response);
   if (!isNonAssetMime(mime)) return null;
+  if (
+    entry._resourceType === "document" &&
+    !/^(?:text\/html|application\/xhtml\+xml)(?:;|$)/i.test(mime.trim())
+  )
+    return null;
   const startedAt =
     typeof entry.startedDateTime === "string"
       ? Date.parse(entry.startedDateTime)

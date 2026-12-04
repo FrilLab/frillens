@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  hasHttpAssetEvidence,
   MAX_INLINE_BYTES,
   parseDomImage,
   parseDomSnapshot,
@@ -18,6 +19,19 @@ describe("DOM asset metadata", () => {
       classification: { format: "webp", category: "image" },
       name: "hero.webp",
     });
+  });
+
+  it("requires passive evidence for unknown external HTTP assets", () => {
+    const url = "https://cdn.test/cookie";
+    const origin = "https://example.test";
+    expect(hasHttpAssetEvidence(url, origin)).toBe(false);
+    expect(hasHttpAssetEvidence(url, origin, "unknown")).toBe(false);
+    expect(hasHttpAssetEvidence(url, origin, "png")).toBe(true);
+    expect(
+      hasHttpAssetEvidence(url, origin, null, { width: 16, height: 16 }),
+    ).toBe(true);
+    expect(hasHttpAssetEvidence(url, origin, null, undefined, 128)).toBe(true);
+    expect(hasHttpAssetEvidence(`${origin}/image`, origin)).toBe(true);
   });
 
   it("keeps extensionless references for network matching", () => {

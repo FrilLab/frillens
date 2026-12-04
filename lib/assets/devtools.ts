@@ -27,6 +27,8 @@ import {
 import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
 import {
   DOM_SCAN,
+  hasHttpAssetEvidence,
+  htmlDocumentUrl,
   isExternalSinglePixel,
   MAX_INLINE_TOTAL,
   parseDomSnapshot,
@@ -63,6 +65,7 @@ import {
 import {
   assetFilename,
   canReadAsset,
+  isNonAssetMime,
   MAX_ASSET_BYTES,
   MAX_ASSETS,
   MAX_MEDIA_BYTES,
@@ -158,6 +161,7 @@ export function createInspectionSession(
   const suppressedImages = new Set<string>();
   const recordedImages = new Map<string, NetworkImage>();
   const nonAssetUrls = new Set<string>();
+  let documentUrl: string | null = null;
   let queuedNetwork: unknown[] = [];
   let scanTimer: ReturnType<typeof setTimeout> | undefined;
   const pending = new Map<string, AssetSource[]>();
@@ -222,6 +226,7 @@ export function createInspectionSession(
   function registerNetworkCandidate(
     image: NetworkImage,
     extraSources: AssetSource[] = [],
+    dimensions?: Asset["dimensions"],
   ) {
     const previous = recordedImages.get(image.url);
     if (
@@ -233,11 +238,23 @@ export function createInspectionSession(
     if (recordedImages.size < MAX_ASSETS * 2 || previous)
       recordedImages.set(image.url, image);
     nonAssetUrls.delete(image.url);
+    if (image.url === documentUrl) return;
     if (suppressedImages.has(image.url) && isStandaloneImage(image)) return;
     const existingId = urls.get(image.url);
     const existing =
       existingId === undefined ? undefined : assets.get(existingId);
-    if (!existing && assets.size >= MAX_ASSETS) return;
+    if (
+      !existing &&
+      (assets.size >= MAX_ASSETS ||
+        !hasHttpAssetEvidence(
+          image.url,
+          documentOrigin,
+          image.format,
+          dimensions,
+          image.size,
+        ))
+    )
+      return;
     const sources: AssetSource[] = [
       "network",
       ...extraSources,
@@ -266,6 +283,7 @@ export function createInspectionSession(
       ? (existing?.revision ?? 1) + 1
       : (existing?.revision ?? 1);
 
+    const observedDimensions = dimensions ?? existing?.dimensions;
     const asset: Asset = {
       id: existing?.id ?? ++nextId,
       format: image.format,
@@ -278,7 +296,7 @@ export function createInspectionSession(
       ...(image.formatConfidence
         ? { formatConfidence: image.formatConfidence }
         : {}),
-      ...(existing?.dimensions ? { dimensions: existing.dimensions } : {}),
+      ...(observedDimensions ? { dimensions: observedDimensions } : {}),
       ...(existing?.observedSize
         ? { observedSize: existing.observedSize }
         : {}),
@@ -361,7 +379,9 @@ export function createInspectionSession(
       const pendingSources = pending.get(ambiguous.url);
       if (pendingSources) {
         registerNetworkCandidate(ambiguous, pendingSources);
-      } else if (
+        if (urls.has(ambiguous.url)) return;
+      }
+      if (
         ambiguousNetwork.size < MAX_ASSETS ||
         ambiguousNetwork.has(ambiguous.url)
       ) {
@@ -429,6 +449,8 @@ export function createInspectionSession(
         const snapshot = parseDomSnapshot(result);
         if (documentOrigin && typeof result === "object" && result !== null) {
           const raw = result as Record<string, unknown>;
+          documentUrl = htmlDocumentUrl(raw.href, raw.documentMime);
+          if (documentUrl) suppressImage(documentUrl);
           for (const url of parseSuppressedImageUrls(
             raw.suppressedImageUrls,
             documentOrigin,
@@ -446,7 +468,7 @@ export function createInspectionSession(
         }
         flushNetwork();
         for (const item of snapshot.urls) {
-          if (nonAssetUrls.has(item.url)) continue;
+          if (item.url === documentUrl || nonAssetUrls.has(item.url)) continue;
           if (documentOrigin && item.dimensions) {
             if (
               isExternalSinglePixel(item.url, documentOrigin, item.dimensions)
@@ -478,12 +500,13 @@ export function createInspectionSession(
           if (!item.classification) {
             const amb = ambiguousNetwork.get(item.url);
             if (amb) {
-              ambiguousNetwork.delete(item.url);
-              registerNetworkCandidate(amb, itemSources);
+              registerNetworkCandidate(amb, itemSources, item.dimensions);
               const registeredId = urls.get(item.url);
-              if (registeredId !== undefined)
+              if (registeredId !== undefined) {
+                ambiguousNetwork.delete(item.url);
                 observedUrls.set(registeredId, item.url);
-              continue;
+                continue;
+              }
             }
             if (pending.size < MAX_ASSETS || pending.has(item.url)) {
               pending.set(item.url, [
@@ -491,7 +514,17 @@ export function createInspectionSession(
               ]);
             }
           }
-          if (assets.size >= MAX_ASSETS) continue;
+          if (
+            assets.size >= MAX_ASSETS ||
+            !hasHttpAssetEvidence(
+              item.url,
+              documentOrigin,
+              item.classification?.format,
+              item.dimensions,
+              item.observedSize,
+            )
+          )
+            continue;
           const asset: Asset = {
             ...(item.classification ?? {
               format: "unknown",
@@ -777,6 +810,7 @@ export function createInspectionSession(
     suppressedImages.clear();
     recordedImages.clear();
     nonAssetUrls.clear();
+    documentUrl = null;
     queuedNetwork = [];
     scanTimer = undefined;
     pending.clear();
@@ -962,6 +996,17 @@ export function createInspectionSession(
 
   function recordAttempt(id: number, attempt: AcquisitionAttempt) {
     const asset = assets.get(id);
+    const url = observedUrls.get(id);
+    if (
+      asset?.format === "unknown" &&
+      url &&
+      attempt.httpStatus === 200 &&
+      isNonAssetMime(attempt.mime ?? "")
+    ) {
+      suppressImage(url);
+      publish();
+      return;
+    }
     if (asset)
       assets.set(id, {
         ...asset,
