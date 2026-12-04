@@ -1,11 +1,21 @@
+import type { SequenceFormat } from "../../types/image-sequence";
+
 export type QuickSurface = "popup" | "sidepanel";
 export type QuickOperation = "archive" | "media-save" | "media-inspect";
+
+export interface SequenceArchive {
+  name: string;
+  format: SequenceFormat;
+  width: number;
+  height: number;
+}
 
 export interface QuickOperationRequest {
   operation: QuickOperation;
   assetIds: number[];
   knownBytes: number;
   needsFile: boolean;
+  sequence?: SequenceArchive;
 }
 
 export type OperationRoute =
@@ -48,6 +58,7 @@ export interface QuickHandoff {
   operation: QuickOperation;
   sources: string[];
   nonce: string;
+  sequence?: SequenceArchive;
 }
 
 export const QUICK_HANDOFF = "frillens-quick-handoff";

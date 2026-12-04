@@ -12,7 +12,7 @@ import { chromium } from "playwright-core";
 import { buildProfile } from "../config/build-profile.ts";
 import { startFixtureServers } from "./asset-fixture.mjs";
 import { verifyNativeQuickViews } from "./verify-quick-native.mjs";
-import { createFixtureAssets, makeLargeFixtureGlb, makeMeshoptFixtureGlb } from "./fixtures/assets.mjs";
+import { createFixtureAssets, createSequenceFixture, makeLargeFixtureGlb, makeMeshoptFixtureGlb } from "./fixtures/assets.mjs";
 
 const profile = buildProfile(process.argv[2]);
 const full = profile.name === "full";
@@ -23,6 +23,14 @@ mkdirSync(ARTIFACT_DIR, { recursive: true });
 
 function sha256Bytes(buf) {
   return createHash("sha256").update(buf).digest("hex");
+}
+
+// Some Chromium versions report the Blob URL basename when Playwright owns
+// the final path. Inspect the actual Chrome API request and the resulting bytes.
+async function assertDownloadName(view, download, name) {
+  if (download.suggestedFilename() === name) return;
+  const requested = await view.evaluate(() => window.__frillensDownloadNames.at(-1));
+  assert.equal(requested, name);
 }
 
 async function verifyDirectBrowserFixtures(browser, primaryOrigin, manifest) {
@@ -820,6 +828,35 @@ async function verifyQuickViews(primaryOrigin, manifest) {
             return platform(...args);
           };
         }
+        const download = chrome.downloads.download.bind(chrome.downloads);
+        window.__frillensDownloadNames = [];
+        chrome.downloads.download = (options, ...args) => {
+          window.__frillensDownloadNames.push(options.filename);
+          return download(options, ...args);
+        };
+        const counters = { contexts: 0, lost: 0, active: 0, peak: 0, raf: 0 };
+        window.__frillensRenderCounters = counters;
+        const getContext = HTMLCanvasElement.prototype.getContext;
+        const tracked = new WeakSet();
+        HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
+          const ctx = getContext.call(this, kind, ...args);
+          if (kind.startsWith("webgl") && ctx && !tracked.has(ctx)) {
+            tracked.add(ctx);
+            counters.contexts++;
+            counters.active++;
+            counters.peak = Math.max(counters.peak, counters.active);
+            this.addEventListener("webglcontextlost", () => {
+              counters.lost++;
+              counters.active--;
+            }, { once: true });
+          }
+          return ctx;
+        };
+        const raf = window.requestAnimationFrame.bind(window);
+        window.requestAnimationFrame = (callback) => {
+          counters.raf++;
+          return raf(callback);
+        };
         const query = chrome.tabs.query.bind(chrome.tabs);
         chrome.tabs.query = (filter) => {
           if (!filter.currentWindow) return query(filter);
@@ -861,7 +898,7 @@ async function verifyQuickViews(primaryOrigin, manifest) {
       await img.decode();
       await fetch("/fixture.glb?phase4-late").then((response) => response.arrayBuffer());
     });
-    const tile = (page, name) => page.locator(`button:has-text("${name}")`).first();
+    const tile = (page, name) => page.locator("li > button").filter({ has: page.getByText(name, { exact: true }) }).first();
     await Promise.all([popup, sidePanel].map((page) => tile(page, "fixture.glb").waitFor()));
     const discoveryMs = performance.now() - beginDiscovery;
     assert.equal(await popup.getByRole("checkbox", { name: /rgb.png/i }).count(),
@@ -942,8 +979,9 @@ async function verifyQuickViews(primaryOrigin, manifest) {
       // Check help, batch policy and local exports with the bridge absent, using
       // original fixtures so download digests can be compared independently.
       const help = popup.getByRole("button", { name: "Inspection help", exact: true });
-      await help.focus();
-      const tooltip = popup.getByRole("tooltip").filter({ hasText: "Resources available only in browser network records" });
+      await popup.bringToFront();
+      await help.hover();
+      const tooltip = popup.getByRole("tooltip").filter({ hasText: /browser network records/i });
       await tooltip.waitFor();
       assert.doesNotMatch(await tooltip.innerText(), /open Chrome DevTools/i);
       await popup.keyboard.press("Escape");
@@ -993,7 +1031,7 @@ async function verifyQuickViews(primaryOrigin, manifest) {
             popup.waitForEvent("download"),
             inspector.getByRole("button", { name: "Download inspected PNG", exact: true }).click(),
           ]);
-          assert.equal(snapshot.suggestedFilename(), "fixture-red-frame002.png");
+          await assertDownloadName(popup, snapshot, "fixture-red-frame002.png");
           const actual = await popup.evaluate(async (bytes) => {
             const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
             try {
@@ -1111,8 +1149,217 @@ async function verifyQuickViews(primaryOrigin, manifest) {
       await sidePanel.getByText("Original download completed.", { exact: true }).waitFor();
       sharedOriginalDownload = "Chrome completed the Popup original and Side Panel recovered its status";
     }
+    let advancedMilestone;
+    if (!full) {
+      // Navigate with detection still enabled, then verify the new document with
+      // the production bundles in both detached surface layouts.
+      const requestBaseline = await website.evaluate(() => fetch("/advanced-requests.json").then((r) => r.json()));
+      await website.goto(`${primaryOrigin}/advanced.html`);
+      await website.locator('body[data-advanced-ready="true"]').waitFor();
+      advancedMilestone = {};
+      for (const [surface, view] of [["popup", popup], ["sidepanel", sidePanel]]) {
+        await view.bringToFront();
+        const filter = (name) => view.getByRole("button", { name, exact: true });
+        const performanceSession = await context.newCDPSession(view);
+        await performanceSession.send("Performance.enable");
+        const heap = async () => (await performanceSession.send("Performance.getMetrics")).metrics
+          .find(({ name }) => name === "JSHeapUsedSize")?.value;
+        const beforeThumbnailHeapBytes = await heap();
+        const reset = await view.evaluate(() => {
+          const c = window.__frillensRenderCounters;
+          c.peak = c.active;
+          return { ...c };
+        });
+        let encodedThumbnailBytes = 0;
+        for (const [category, fixtures] of [
+          ["3D", [["fixture.glb", "glb"], ["embedded-fixture.gltf", "gltf"]]],
+          ["Textures", [["fixture.hdr", "hdr"], ["fixture.ktx2", "ktx2"]]],
+          ["Fonts", [["fixture.woff2", "woff2"]]],
+        ]) {
+          const button = filter(category).and(view.locator("button:enabled"));
+          await button.waitFor();
+          await button.evaluate((node) => node.click());
+          for (const [filename, format] of fixtures) {
+            const card = tile(view, filename);
+            await card.scrollIntoViewIfNeeded();
+            const thumbnail = card.locator(`[data-advanced-thumbnail="${format}"]`);
+            await thumbnail.waitFor();
+            const image = await thumbnail.evaluate(async (element) => {
+              await element.decode();
+              const canvas = new OffscreenCanvas(element.naturalWidth, element.naturalHeight);
+              const ctx = canvas.getContext("2d");
+              ctx.drawImage(element, 0, 0);
+              const values = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+              return { width: canvas.width, height: canvas.height, alpha: values.filter((v, i) => i % 4 === 3 && v > 0).length, url: element.src, bytes: (await (await fetch(element.src)).blob()).size };
+            });
+            assert.ok(image.bytes > 0 && image.bytes <= 128 * 1024);
+            encodedThumbnailBytes += image.bytes;
+            assert.equal(image.width, 192);
+            assert.equal(image.height, 112);
+            assert.ok(image.alpha > 0);
+            if (category === "3D") assert.ok(image.alpha < 192 * 112, "model has transparent padding");
+            await card.scrollIntoViewIfNeeded();
+            assert.equal(await thumbnail.getAttribute("src"), image.url, "scrolling reuses the cached URL");
+          }
+          if (category === "3D") {
+            assert.equal(await tile(view, "large-quick.glb").locator("[data-advanced-thumbnail]").count(), 0);
+            assert.equal(await tile(view, "fixture.gltf").locator("[data-advanced-thumbnail]").count(), 0);
+          }
+          if (category === "Textures") {
+            const unsupported = tile(view, "compressed.ktx2");
+            await unsupported.scrollIntoViewIfNeeded();
+            assert.equal(await unsupported.locator("[data-advanced-thumbnail]").count(), 0);
+          }
+        }
+        const white = view.locator('button[data-preview-background="white"]');
+        await white.evaluate((node) => node.click());
+        assert.equal(await white.getAttribute("aria-pressed"), "true");
+        assert.equal(await view.locator("canvas").count(), 0);
+        await view.waitForFunction(() => window.__frillensRenderCounters.active === 0);
+        const counters = await view.evaluate(() => ({ ...window.__frillensRenderCounters }));
+        assert.equal(counters.peak, 1, "thumbnail contexts must serialize");
+        assert.ok(counters.contexts - reset.contexts <= 2);
+        assert.equal(counters.contexts, counters.lost);
+        await delay(250);
+        assert.equal(await view.evaluate(() => window.__frillensRenderCounters.raf), counters.raf);
+        advancedMilestone[surface] = { contexts: counters.contexts - reset.contexts, peak: counters.peak, retainedCanvases: 0, retainedContexts: counters.active, idleFramesIn250ms: 0, encodedThumbnailBytes, beforeThumbnailHeapBytes, afterThumbnailHeapBytes: await heap() };
+        await performanceSession.detach();
+
+        const images = filter("Images");
+        await images.evaluate((node) => node.click());
+        // Grid validation is visibility-driven. Visit every synthetic frame.
+        const frames = Object.keys(createSequenceFixture()).filter((name) => !name.includes("_340_0"));
+        for (const path of frames) {
+          const card = tile(view, path.split("/").at(-1));
+          await card.scrollIntoViewIfNeeded();
+          await card.locator('img[src^="blob:"]').waitFor();
+        }
+        const category = filter("Sequences").and(view.locator("button:enabled"));
+        await category.waitFor();
+        await category.evaluate((node) => node.click());
+        await view.getByText("Partial rotation candidate", { exact: true }).first().waitFor();
+        assert.equal(await view.getByRole("button", { name: /unrelated/i }).count(), 0);
+        const rotation = view.getByRole("button", { name: /turn_angle.*4 frames/i });
+        await rotation.evaluate((node) => node.click());
+        await view.getByAltText("Frame 1 / 4", { exact: true }).waitFor();
+        await view.getByRole("button", { name: "Next frame", exact: true }).click();
+        await view.getByText("Frame 2 / 4 · 90°", { exact: true }).waitFor();
+        const slider = view.getByRole("slider", { name: "Sequence frame" });
+        await slider.press("ArrowRight");
+        await view.getByText("Frame 3 / 4 · 180°", { exact: true }).waitFor();
+        const preview = view.getByRole("region", { name: "Sequence frame" });
+        const box = await preview.boundingBox();
+        await view.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await view.mouse.down();
+        await view.mouse.move(box.x + box.width / 2 - 31, box.y + box.height / 2);
+        await view.mouse.up();
+        await view.getByAltText("Frame 4 / 4", { exact: true }).waitFor();
+        const save = view.waitForEvent("download");
+        await view.getByRole("button", { name: "Download sequence ZIP", exact: true }).evaluate((node) => node.click());
+        const file = await save;
+        const path = await file.path();
+        await assertDownloadName(view, file, "turn_angle-sequence.zip");
+        const names = execFileSync("unzip", ["-Z1", path], { encoding: "utf8" }).trim().split("\n");
+        assert.deepEqual(names, [0, 90, 180, 270].map((index) => `turn_angle_${index}.png`));
+        const originals = createSequenceFixture();
+        for (const name of names)
+          assert.deepEqual(execFileSync("unzip", ["-p", path, name]), originals[`advanced/${name}`][1]);
+        advancedMilestone[surface].sequenceZipEntries = names.length;
+        await view.getByRole("button", { name: "Close details", exact: true }).evaluate((node) => node.click());
+        await filter("Sequences").evaluate((node) => node.click());
+        await view.getByRole("searchbox").fill("no matching sequence");
+        assert.equal(await filter("Sequences").isDisabled(), false);
+        await view.getByRole("searchbox").fill("");
+      }
+      await website.locator("#add-frame").evaluate((node) => node.click());
+      await popup.bringToFront();
+      await popup.getByRole("button", { name: "Images", exact: true }).evaluate((node) => node.click());
+      const lastFrame = tile(popup, "render_720_720_0_340_0.png");
+      await lastFrame.scrollIntoViewIfNeeded();
+      await lastFrame.locator('img[src^="blob:"]').waitFor();
+      await popup.getByRole("button", { name: "Sequences", exact: true }).evaluate((node) => node.click());
+      await popup.getByText(/PNG · 72 × 72 · 18 frames/).waitFor();
+      const requestTotals = await website.evaluate(() => fetch("/advanced-requests.json").then((r) => r.json()));
+      const requests = Object.fromEntries(Object.entries(requestTotals)
+        .map(([name, count]) => [name, count - (requestBaseline[name] ?? 0)]));
+      assert.equal(requests["/large-quick.glb"], 1, "oversized model is only fetched by the fixture page");
+      assert.equal(requests["/compressed.ktx2"], 3, "unsupported KTX2 is attempted once per view");
+      advancedMilestone.fixtureRequests = requests;
+      await popup.getByRole("button", { name: /render_720_720_0.*18 frames/i }).evaluate((node) => node.click());
+      await popup.getByAltText("Frame 1 / 18", { exact: true }).waitFor();
+      await website.goto(`${primaryOrigin}/advanced-empty.html`);
+      for (const view of [popup, sidePanel]) {
+        await view.getByRole("button", { name: "Sequences", exact: true }).and(view.locator("button:disabled")).waitFor();
+        assert.equal(await view.getByRole("button", { name: "All", exact: true }).getAttribute("aria-pressed"), "true");
+        assert.equal(await view.getByRole("region", { name: "Sequence frame" }).count(), 0);
+      }
+      await website.goto(`${primaryOrigin}/sequence-file.html`);
+      await tile(sidePanel, "ordered_6.png").waitFor();
+      await popup.getByRole("button", { name: "Images", exact: true }).and(popup.locator("button:enabled")).click();
+      for (let i = 1; i <= 6; i++) {
+        const frame = tile(popup, `ordered_${i}.png`);
+        await frame.scrollIntoViewIfNeeded();
+        await frame.locator('img[src^="blob:"]').waitFor();
+      }
+      // A visible Popup with the API exposed can still get a Chrome context
+      // rejection. Use the existing forced-context handoff branch.
+      await worker.evaluate((windowId) => chrome.sidePanel.close({ windowId }).catch(() => {}), websiteWindow);
+      await popup.evaluate(() => {
+        Object.defineProperty(window, "showSaveFilePicker", {
+          configurable: true,
+          value: async () => { throw new DOMException("fixture picker context", "SecurityError"); },
+        });
+        // The detached test has one designated Side Panel consumer. Native
+        // panel opening is checked independently against the production manifest.
+        chrome.sidePanel.open = async () => {};
+      });
+      await popup.getByRole("button", { name: "Sequences", exact: true }).click();
+      await popup.getByRole("button", { name: /ordered.*6 frames/i }).click();
+      await popup.getByRole("button", { name: "Download sequence ZIP", exact: true }).click();
+      const sequenceHandoff = popup.getByRole("dialog", { name: "Continue in Side Panel?" });
+      await sequenceHandoff.waitFor();
+      const beforeHandoff = await sidePanel.evaluate(() => window.__frillensDownloadNames.length);
+      await sequenceHandoff.getByRole("button", { name: /open side panel/i }).and(sequenceHandoff.locator("button:enabled")).evaluate((node) => node.click());
+      await sidePanel.getByText("Selection restored. Use the action below to continue.", { exact: true }).waitFor().catch(async (error) => {
+        console.error("Sequence handoff surfaces", { popup: await popup.locator("body").innerText(), sidePanel: await sidePanel.locator("body").innerText() });
+        throw error;
+      });
+      await sidePanel.getByRole("button", { name: "Download sequence ZIP", exact: true }).waitFor();
+
+      assert.equal(await sidePanel.evaluate(() => window.__frillensDownloadNames.length), beforeHandoff);
+      await sidePanel.evaluate(() => Object.defineProperty(window, "showSaveFilePicker", {
+        configurable: true,
+        value: async ({ suggestedName }) => {
+          window.__frillensTestFileName = suggestedName;
+          return (await navigator.storage.getDirectory()).getFileHandle(suggestedName, { create: true });
+        },
+      }));
+      await sidePanel.getByRole("button", { name: "Download sequence ZIP", exact: true }).click();
+      await sidePanel.getByText("ZIPs: 1 · Completed: 6 · Skipped: 0", { exact: true }).waitFor();
+      const fileBackedZip = await sidePanel.evaluate(async () => {
+        const name = window.__frillensTestFileName;
+        const root = await navigator.storage.getDirectory();
+        const file = await (await root.getFileHandle(name)).getFile();
+        const header = new DataView(await file.slice(0, 4).arrayBuffer()).getUint32(0, true);
+        const tail = new DataView(await file.slice(-22).arrayBuffer());
+        const entries = tail.getUint16(10, true);
+        await root.removeEntry(name);
+        return { name, size: file.size, header, entries };
+      });
+      assert.equal(fileBackedZip.name, "ordered-sequence.zip");
+      assert.equal(fileBackedZip.header, 0x04034b50);
+      assert.equal(fileBackedZip.entries, 6);
+      assert.ok(fileBackedZip.size > 25 * 1024 * 1024);
+      advancedMilestone.sequenceHandoff = { freshAction: true, fileBackedZip };
+
+      await popupSwitch.evaluate((node) => node.click());
+      await popup.getByRole("searchbox").waitFor({ state: "detached" });
+      await sidePanel.getByRole("searchbox").waitFor({ state: "detached" });
+      assert.equal(await popup.locator("[data-advanced-thumbnail]").count(), 0);
+      assert.equal(await sidePanel.locator("[data-advanced-thumbnail]").count(), 0);
+    }
     assert.deepEqual(errors.flat(), [], "Packaged Quick surfaces must not throw");
-    return { startupMs, discoveryMs, viewers, details, handoff, sharedOriginalDownload, sampleExports,
+    return { startupMs, discoveryMs, viewers, details, handoff, sharedOriginalDownload, sampleExports, advancedMilestone,
       bridgeMessages: bridgeMessages?.map(({ platformLookups, messages }) => ({ platformLookups, messages: [...new Set(messages)] })),
       loopbackGrant: true };
   } finally {

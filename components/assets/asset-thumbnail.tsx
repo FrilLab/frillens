@@ -154,17 +154,26 @@ export function previewErrorKey(error: unknown): string {
   return "statusSourceUnavailable";
 }
 
+type DecodedReporter = (
+  asset: Asset,
+  blob: Blob,
+  width: number,
+  height: number,
+) => Promise<void>;
+
 type DimensionsReporter = (id: number, width: number, height: number) => void;
 
 export function AssetThumbnail({
   asset,
   read,
   onDimensions,
+  onDecoded,
   fallbackSource,
 }: {
   asset: Asset;
   read: (asset: Asset) => Promise<Blob>;
   onDimensions?: DimensionsReporter | undefined;
+  onDecoded?: DecodedReporter | undefined;
   fallbackSource?: string | null | undefined;
 }) {
   const ref = useRef<HTMLSpanElement | null>(null);
@@ -208,11 +217,20 @@ export function AssetThumbnail({
               ? inspectSvgSprite(await blob.text())
               : null;
           const grid = sprite?.preview(12, 6);
+          let decoded: { width: number; height: number } | undefined;
           const small = grid
             ? new Blob([grid.source], { type: "image/svg+xml" })
             : await thumbnail(blob, (width, height) => {
-                if (!cancelled && !sprite) onDimensions?.(id, width, height);
+                if (!sprite) decoded = { width, height };
               });
+          if (cancelled) return;
+          if (decoded) {
+            const { width, height } = decoded;
+            onDimensions?.(id, width, height);
+            await onDecoded?.(latest.current, blob, width, height).catch(
+              () => {},
+            );
+          }
           if (cancelled) return;
           url = URL.createObjectURL(small);
           setSrc(url);
@@ -228,7 +246,7 @@ export function AssetThumbnail({
       cancelQueued?.();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [id, revision, automatic, read, onDimensions]);
+  }, [id, revision, automatic, read, onDimensions, onDecoded]);
 
   const assetStatusKey =
     asset.status && asset.status !== "ready" && asset.status !== "loading"
@@ -294,12 +312,14 @@ export function QuickAssetThumbnail({
   read,
   source,
   onDimensions,
+  onDecoded,
   verifyPreview,
 }: {
   asset: Asset;
   read: (asset: Asset) => Promise<Blob>;
   source: string | null;
   onDimensions?: DimensionsReporter | undefined;
+  onDecoded?: DecodedReporter | undefined;
   verifyPreview: (asset: Asset) => Promise<void>;
 }) {
   const prepare = useCallback(
@@ -314,6 +334,7 @@ export function QuickAssetThumbnail({
       asset={asset}
       read={prepare}
       onDimensions={onDimensions}
+      onDecoded={onDecoded}
       fallbackSource={
         asset.status === "source_unavailable" && assetTrust(asset) !== "unsafe"
           ? source

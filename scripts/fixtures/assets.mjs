@@ -613,6 +613,8 @@ export function createFixtureAssets() {
 
   const { gltfJson, bin, glb } = buildValidGltfAndBin(pngRgba);
   const ktx2Valid = buildValidKtx2(4, 4);
+  const compressed = Buffer.from(ktx2Valid);
+  compressed.writeUInt32LE(2, 44); // Zstandard is deliberately unsupported.
   const ktx2HeaderOnly = buildHeaderOnlyKtx2();
   const hdrValid = buildValidHdr(16, 16);
   const hdrTruncated = buildTruncatedHdr();
@@ -654,11 +656,47 @@ export function createFixtureAssets() {
       "textures/albedo.png": ["image/png", pngRgba],
       "fixture.glb": ["model/gltf-binary", glb],
       "fixture.ktx2": ["image/ktx2", ktx2Valid],
+      "compressed.ktx2": ["image/ktx2", compressed],
       "header-only.ktx2": ["image/ktx2", ktx2HeaderOnly],
       "fixture.hdr": ["image/vnd.radiance", hdrValid],
       "truncated.hdr": ["image/vnd.radiance", hdrTruncated],
     },
   };
+}
+
+export function createSequenceFixture() {
+  const frames = {};
+  const add = (name, value, width = 72) => {
+    frames[name] = ["image/png", encodePngRgba(width, 72, (x, y) =>
+      [value, x * 3 % 256, y * 3 % 256, 255],
+    )];
+  };
+  for (let index = 0; index < 360; index += 20)
+    add(`advanced/render_720_720_0_${index}_0.png`, index % 256);
+  for (const index of [0, 10, 20, 40])
+    add(`advanced/product_rotate_${String(index).padStart(3, "0")}.png`, index);
+  for (const index of [0, 90, 180, 270])
+    add(`advanced/turn_angle_${index}.png`, index % 256);
+  for (const index of [1, 2, 3, 4])
+    add(`advanced/unrelated_${index}.png`, index, 70 + index);
+  return frames;
+}
+
+export function createSequenceArchiveFixture() {
+  const frames = {};
+  const ancillary = pngChunk("tEXt", Buffer.concat([
+    Buffer.from("fixture\0"),
+    Buffer.alloc(4_500_000, 0x61),
+  ]));
+  for (let i = 1; i <= 6; i++) {
+    const png = encodePngRgba(32, 32, () => [i * 25, 80, 160, 255]);
+    // A valid ancillary chunk exercises the archive input budget while
+    // the browser's decoded pixel cost stays small.
+    frames[`sequence-file/ordered_${i}.png`] = ["image/png", Buffer.concat([
+      png.subarray(0, -12), ancillary, png.subarray(-12),
+    ])];
+  }
+  return frames;
 }
 
 export function makeLargeFixtureGlb(original, binSize, physicalMaterial = false) {

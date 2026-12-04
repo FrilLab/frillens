@@ -1,5 +1,10 @@
 # FrilLens roadmap
 
+## Advanced asset thumbnails and sequences
+
+[#105](https://github.com/FrilLab/frillens/issues/105), [#106](https://github.com/FrilLab/frillens/issues/106) and [#107](https://github.com/FrilLab/frillens/issues/107) target the public Popup and Side Panel. The explicit Full Profile remains a compatibility target. New DevTools UI integration is deferred under the revised milestone scope. Compressed KTX2, external model dependency acquisition, and reconstruction or transcoding of sequences are outside this milestone.
+
+
 Tracking issue: [#2 — Frontend Rendering Inspector](https://github.com/FrilLab/frillens/issues/2).
 
 Single purpose: inspect and debug frontend rendering resources. This roadmap describes planned capabilities, not current functionality or a commitment to store approval.

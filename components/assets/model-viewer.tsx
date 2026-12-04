@@ -10,9 +10,11 @@ type Viewer = Awaited<ReturnType<typeof createModelViewer>>;
 export default function ModelViewer({
   blob,
   format,
+  beforeRender,
 }: {
   blob: Blob;
   format: ModelFormat;
+  beforeRender?: (() => Promise<void>) | undefined;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [viewer, setViewer] = useState<Viewer | null>(null);
@@ -42,10 +44,11 @@ export default function ModelViewer({
           setError(`modelViewer_${admission.reason}`);
           return;
         }
+        await beforeRender?.();
+        signal.throwIfAborted();
         const instance = await createModelViewer(
           element,
           blob,
-          format,
           signal,
           (next, active) => {
             if (signal.aborted) return;
@@ -65,7 +68,7 @@ export default function ModelViewer({
       }
     })();
     return () => controller.abort();
-  }, [blob, format]);
+  }, [blob, format, beforeRender]);
 
   const selectedMesh = viewer?.meshes[mesh];
   const selectedClip = viewer?.clips[clip];

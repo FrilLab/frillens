@@ -46,6 +46,7 @@ import {
   supportsFileDestination,
 } from "../../lib/assets/file-destination";
 import { fontFamilyCards } from "../../lib/assets/font-family";
+import { groupImageSequences } from "../../lib/assets/image-sequence";
 import { isMediaCategory } from "../../lib/assets/media";
 import {
   assetMetadata,
@@ -82,6 +83,14 @@ import { isRasterFormat } from "../../lib/assets/signatures";
 import { largeMediaRoute } from "../../lib/assets/stream-media";
 import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import { SVG_BUDGETS, SvgStageError } from "../../lib/assets/svg/types";
+import {
+  canAutoThumbnail,
+  thumbnailKey,
+} from "../../lib/assets/thumbnail-policy";
+import {
+  createThumbnailQueue,
+  createThumbnailStore,
+} from "../../lib/assets/thumbnail-queue";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
 import {
   authorizeQuickTab,
@@ -101,10 +110,15 @@ import { createTrackedTimers } from "../../lib/runtime/session";
 import { openQuickSidePanel } from "../../lib/runtime/tab-controls";
 import { assetWorker } from "../../lib/workers/client";
 import type { Asset } from "../../types/asset";
+import type { ImageSequence } from "../../types/image-sequence";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
 import { AdvancedAssetPreview } from "./advanced-asset-preview";
+import {
+  AdvancedThumbnail,
+  type AdvancedThumbnailRead,
+} from "./advanced-thumbnail";
 import { AssetCardActions } from "./asset-card-actions";
 import { AssetDetailHeader } from "./asset-detail-header";
 import { AssetDetailInfo } from "./asset-detail-info";
@@ -117,9 +131,9 @@ import {
 import { AssetTrustLabel } from "./asset-trust";
 import { AudioPreview } from "./audio-preview";
 import { BatchDownload } from "./batch-download";
-import { FontThumbnail } from "./font-thumbnail";
 import { MediaThumbnail } from "./media-thumbnail";
 import { OperationHandoff } from "./operation-handoff";
+import { SequenceCard, SequencePanel } from "./sequence-panel";
 import { SvgSpritePreview } from "./svg-sprite-preview";
 import { VideoPreview } from "./video-preview";
 
@@ -135,6 +149,7 @@ const filters: { key: AssetFilter; label: string }[] = [
   { key: "model", label: "filterModel" },
   { key: "texture", label: "filterTexture" },
   { key: "font", label: "filterFont" },
+  { key: "sequences", label: "filterSequences" },
 ];
 
 const msg = (key: string, sub?: string) => chrome.i18n.getMessage(key, sub);
@@ -188,9 +203,47 @@ export function QuickAssetExplorer({
   const [filter, setFilter] = useState<AssetFilter>("all");
   const [query, setQuery] = useState("");
   const [safeMode, setSafeMode] = useState(true);
+  const session = useRef<PopupSession | null>(null);
+  const [sequenceQueue] = useState(createThumbnailQueue);
+  const [sequenceId, setSequenceId] = useState<string | null>(null);
+  const [restoredSequence, setRestoredSequence] =
+    useState<ImageSequence | null>(null);
+  const instance = session.current;
+  const document = instance?.documentScope();
+  const sequences = useMemo(() => {
+    const instance = session.current;
+    if (!instance || !document || !enabled) return [];
+    return groupImageSequences(
+      state.assets.flatMap((asset) => {
+        if (!assetAllowedInMode(asset, safeMode)) return [];
+        const source = instance.sequenceSource(asset);
+        return source ? [source] : [];
+      }),
+    );
+  }, [state.assets, document, enabled, safeMode]);
+  const sequence = restoredSequence?.frames.every(
+    ({ assetId, revision: frameRevision }) => {
+      const item = state.assets.find(
+        (current) =>
+          current.id === assetId && current.revision === frameRevision,
+      );
+      return item && assetAllowedInMode(item, safeMode);
+    },
+  )
+    ? restoredSequence
+    : sequences.find(({ id }) => id === sequenceId);
+  const sequenceKey = sequence?.frames
+    .map(
+      ({ assetId, revision: frameRevision }) =>
+        `${assetId}:${frameRevision ?? 0}`,
+    )
+    .join(",");
+  useEffect(() => {
+    if (sequenceId && !sequence) setSequenceId(null);
+  }, [sequenceId, sequence]);
   const availableFilters = useMemo(
-    () => availableAssetFilters(state.assets, safeMode),
-    [state.assets, safeMode],
+    () => availableAssetFilters(state.assets, safeMode, sequences.length > 0),
+    [state.assets, safeMode, sequences.length],
   );
   const activeFilter = availableFilters.has(filter) ? filter : "all";
   useEffect(() => {
@@ -269,7 +322,18 @@ export function QuickAssetExplorer({
   const [permissionDenied, setPermissionDenied] = useState(false);
   const [exportRestricted, setExportRestricted] = useState(false);
 
-  const session = useRef<PopupSession | null>(null);
+  const [thumbnails] = useState(createThumbnailStore);
+  useEffect(() => {
+    thumbnails.retain(
+      new Set(state.assets.filter(canAutoThumbnail).map(thumbnailKey)),
+    );
+  }, [state.assets, thumbnails]);
+  const renderThumbnail = useCallback<AdvancedThumbnailRead>(
+    (asset, signal, render) =>
+      session.current?.renderThumbnail(asset, signal, render) ??
+      Promise.reject(new Error("unavailable")),
+    [],
+  );
   const previewUrl = useRef<string | null>(null);
   const stopDownloadWatch = useRef<(() => void) | null>(null);
   const revision = useRef(0);
@@ -286,6 +350,8 @@ export function QuickAssetExplorer({
   const urlsRef = useRef(new ObjectUrlRegistry());
 
   function resetPreview() {
+    setSequenceId(null);
+    setRestoredSequence(null);
     detailExport.current?.abort();
     setRestoredOperation(null);
     closeHandoff();
@@ -315,6 +381,14 @@ export function QuickAssetExplorer({
     setExportRestricted(false);
   }
 
+  const closeStaleSequence = useEffectEvent(() => {
+    if (handoff?.intent?.sequence) closeHandoff();
+  });
+  useEffect(() => {
+    void sequenceKey;
+    closeStaleSequence();
+  }, [sequenceKey]);
+
   const closeHiddenDetail = useEffectEvent(() => resetPreview());
   const closeStaleArchive = useEffectEvent(() => {
     if (handoff) closeHandoff();
@@ -334,6 +408,10 @@ export function QuickAssetExplorer({
       if (disposed) return;
       setState(next);
       if (!next.scanned) {
+        thumbnails.clear();
+        sequenceQueue.clear();
+        setSequenceId(null);
+        setRestoredSequence(null);
         handoffAttempt.current++;
         setHandoff(null);
         setRestoredOperation(null);
@@ -508,10 +586,12 @@ export function QuickAssetExplorer({
       previewUrl.current = null;
       instance.dispose();
       session.current = null;
+      thumbnails.clear();
+      sequenceQueue.clear();
       timers.dispose();
       urls.dispose();
     };
-  }, []);
+  }, [sequenceQueue, thumbnails]);
 
   useEffect(() => {
     setSharedDownloadStatus("");
@@ -666,6 +746,7 @@ export function QuickAssetExplorer({
             scope,
             sources,
             operation: request.operation,
+            ...(request.sequence ? { sequence: request.sequence } : {}),
             nonce: crypto.randomUUID(),
           },
         });
@@ -724,10 +805,16 @@ export function QuickAssetExplorer({
       if (!intent || scope !== instance.documentScope()) return;
       const wanted = new Set(intent.sources);
       const matches: Asset[] = [];
+      const sequenceOrder = new Map<string, Asset>();
       for (const asset of state.assets) {
         const source = instance.sourceIdentity(asset.id);
-        if (source && wanted.delete(await assetSourceId(source)))
-          matches.push(asset);
+        if (source) {
+          const hash = await assetSourceId(source);
+          if (wanted.delete(hash)) {
+            matches.push(asset);
+            sequenceOrder.set(hash, asset);
+          }
+        }
         if (!wanted.size || scope !== instance.documentScope()) break;
       }
       if (scope !== instance.documentScope()) return;
@@ -742,7 +829,36 @@ export function QuickAssetExplorer({
         setHandoffMessage("operationHandoffStale");
         return;
       }
-      if (intent.operation === "archive") {
+      if (intent.operation === "archive" && intent.sequence) {
+        const descriptor = intent.sequence;
+        const frames = intent.sources.flatMap((hash, index) => {
+          const asset = sequenceOrder.get(hash);
+          return asset?.format === descriptor.format &&
+            instance.sourceDetails(asset)?.url
+            ? [
+                {
+                  assetId: asset.id,
+                  ...(asset.revision === undefined
+                    ? {}
+                    : { revision: asset.revision }),
+                  index,
+                },
+              ]
+            : [];
+        });
+        if (frames.length !== intent.sources.length) {
+          setHandoffMessage("operationHandoffStale");
+          return;
+        }
+        resetPreview();
+        setRestoredSequence({
+          ...descriptor,
+          frames,
+          id: intent.nonce,
+          kind: "sequence",
+          completeness: "unknown",
+        });
+      } else if (intent.operation === "archive") {
         resetPreview();
         setFilter("all");
         setQuery("");
@@ -880,6 +996,7 @@ export function QuickAssetExplorer({
   }
 
   async function selectAsset(asset: Asset, deferLargeMedia = false) {
+    thumbnails.cancelJobs();
     detailExport.current?.abort();
     setRestoredOperation(null);
     closeHandoff();
@@ -1236,6 +1353,18 @@ export function QuickAssetExplorer({
     } catch {}
   }
 
+  const reportDecodedFrame = useCallback(
+    (asset: Asset, blob: Blob, width: number, height: number) =>
+      session.current?.reportDecodedFrame(asset, blob, width, height) ??
+      Promise.resolve(),
+    [],
+  );
+  const visibleSequences = sequences.filter((item) =>
+    `${item.name} ${item.format}`
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
+  );
+  const showingDetail = Boolean(selected || sequence);
   const visible = orderBatchAssets(
     state.assets.filter(
       (asset) =>
@@ -1318,7 +1447,7 @@ export function QuickAssetExplorer({
   return (
     <main
       data-preview-background={previewBackground}
-      className={`p-3 ${selected ? "flex flex-col gap-2.5 overflow-hidden" : "space-y-2.5 overflow-y-auto"} ${expanded ? `w-full min-w-0 ${selected ? "h-dvh" : ""}` : `w-[400px] max-h-[580px] ${selected ? "h-[580px]" : ""}`}`}
+      className={`p-3 ${showingDetail ? "flex flex-col gap-2.5 overflow-hidden" : "space-y-2.5 overflow-y-auto"} ${expanded ? `w-full min-w-0 ${showingDetail ? "h-dvh" : ""}` : `w-[400px] max-h-[580px] ${showingDetail ? "h-[580px]" : ""}`}`}
     >
       {handoff && (
         <OperationHandoff
@@ -1448,7 +1577,7 @@ export function QuickAssetExplorer({
 
       {enabled && state.supported && state.scanned && !state.error && (
         <>
-          <div className={selected ? "hidden" : "space-y-2.5"}>
+          <div className={showingDetail ? "hidden" : "space-y-2.5"}>
             <div className="flex items-center gap-1.5">
               <div className="relative flex-1">
                 <Search
@@ -1501,6 +1630,7 @@ export function QuickAssetExplorer({
               <BatchDownload
                 onRoute={routeOperation}
                 onActivityChange={setBatchActive}
+                preferencesOnly={activeFilter === "sequences"}
                 filePreferred={restoredOperation === "archive"}
                 canStreamArchive={(asset) =>
                   session.current?.canStreamArchive(asset) ?? false
@@ -1544,7 +1674,29 @@ export function QuickAssetExplorer({
               />
             )}
 
-            {visible.length === 0 ? (
+            {activeFilter === "sequences" &&
+            document &&
+            instance &&
+            visibleSequences.length > 0 ? (
+              <ul
+                className={`grid auto-rows-max grid-cols-2 items-start gap-2 ${expanded ? "sm:grid-cols-3" : "max-h-72 overflow-y-auto pr-0.5"}`}
+              >
+                {!sequence &&
+                  visibleSequences.map((item) => (
+                    <SequenceCard
+                      key={`${item.id}:${item.frames[0]?.assetId}`}
+                      sequence={item}
+                      document={document}
+                      session={instance}
+                      queue={sequenceQueue}
+                      open={() => {
+                        thumbnails.cancelJobs();
+                        setSequenceId(item.id);
+                      }}
+                    />
+                  ))}
+              </ul>
+            ) : visible.length === 0 ? (
               <p className="py-4 text-center text-xs text-muted">
                 {msg("noAssets")}
               </p>
@@ -1620,22 +1772,20 @@ export function QuickAssetExplorer({
                               Promise.resolve()
                             }
                           />
-                        ) : asset.category === "font" ? (
-                          <FontThumbnail
-                            asset={asset}
-                            read={readAsset}
-                            allowUnknownSize={enabled}
-                          />
                         ) : isAdvancedAsset(asset) ? (
-                          <span className="asset-preview-background flex aspect-[3/2] w-full items-center justify-center rounded-sm text-muted">
-                            {asset.format.toUpperCase()}
-                          </span>
+                          <AdvancedThumbnail
+                            asset={asset}
+                            store={thumbnails}
+                            read={renderThumbnail}
+                            paused={Boolean(selected)}
+                          />
                         ) : (
                           <QuickAssetThumbnail
                             asset={asset}
                             read={readThumbnail}
                             verifyPreview={verifyPreview}
                             onDimensions={reportDimensions}
+                            onDecoded={reportDecodedFrame}
                             source={
                               enabled
                                 ? (session.current?.previewSource(asset) ??
@@ -1720,6 +1870,23 @@ export function QuickAssetExplorer({
             )}
           </div>
 
+          {sequence && document && session.current && (
+            <SequencePanel
+              key={`${sequence.id}:${sequenceKey}:${safeMode}`}
+              sequence={sequence}
+              document={document}
+              session={session.current}
+              queue={sequenceQueue}
+              close={resetPreview}
+              safeMode={safeMode}
+              background={previewBackground}
+              route={routeOperation}
+              filePreferred={restoredOperation === "archive"}
+              onHandedOff={(ids) =>
+                setHandedOff((previous) => new Set([...previous, ...ids]))
+              }
+            />
+          )}
           {selected && (
             <section className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
               <AssetDetailHeader
@@ -1834,6 +2001,7 @@ export function QuickAssetExplorer({
                 >
                   {advancedPreview && (
                     <AdvancedAssetPreview
+                      beforeModelRender={thumbnails.whenIdle}
                       key={selected.id}
                       value={advancedPreview}
                       name={selected.name}

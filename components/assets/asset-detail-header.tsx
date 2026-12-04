@@ -12,14 +12,32 @@ export function AssetDetailHeader({
   metadata: string;
   onClose: () => void;
 }) {
+  return (
+    <DetailHeader name={asset.name} metadata={metadata} onClose={onClose}>
+      <AssetTrustLabel asset={asset} />
+    </DetailHeader>
+  );
+}
+
+export function DetailHeader({
+  name,
+  metadata,
+  onClose,
+  children,
+}: {
+  name: string;
+  metadata: string;
+  onClose: () => void;
+  children?: React.ReactNode;
+}) {
   const closeLabel = chrome.i18n.getMessage("closeAssetDetail");
   return (
     <div className="flex min-w-0 shrink-0 items-center gap-1.5 text-xs">
       <div className="flex min-w-0 flex-1 items-center gap-1.5">
-        <span className="min-w-0 truncate font-medium" title={asset.name}>
-          {asset.name}
+        <span className="min-w-0 truncate font-medium" title={name}>
+          {name}
         </span>
-        <AssetTrustLabel asset={asset} />
+        {children}
       </div>
       <span
         className="min-w-0 max-w-[48%] truncate text-right text-[11px] text-muted"

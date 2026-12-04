@@ -256,6 +256,7 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
           : modelRenderAdmission(
               new Uint8Array(await blob.arrayBuffer()),
               job.format,
+              "thumbnail" in job && job.thumbnail === true,
             );
       send({ id, session, kind: "result", result });
       return;

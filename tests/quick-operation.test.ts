@@ -145,6 +145,30 @@ describe("one-shot handoff", () => {
     expect(await worker.consume(scope)).toBeNull();
   });
 
+  it("preserves ordered frame digests and validates the bounded sequence descriptor", async () => {
+    const worker = createQuickHandoffController();
+    const sequence = {
+      ...offer,
+      sources: ["d", "b", "e", "c"].map((id) => id.repeat(64)),
+      sequence: {
+        name: "product_rotate",
+        format: "png",
+        width: 72,
+        height: 72,
+      },
+    } as const;
+    expect(await worker.offer(sequence)).toBe(true);
+    expect(await worker.consume(scope)).toEqual(sequence);
+    for (const invalid of [
+      { ...sequence, operation: "media-save" },
+      { ...sequence, sources: sequence.sources.slice(0, 3) },
+      { ...sequence, sequence: { ...sequence.sequence, width: 400_000 } },
+      { ...sequence, sequence: { ...sequence.sequence, name: "../private" } },
+      { ...sequence, sequence: { ...sequence.sequence, format: "gif" } },
+    ])
+      expect(await worker.offer(invalid)).toBe(false);
+  });
+
   it("expires, cancels, and rejects malformed or duplicate selections", async () => {
     const worker = createQuickHandoffController();
     expect(

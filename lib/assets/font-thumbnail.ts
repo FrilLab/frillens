@@ -1,11 +1,16 @@
 import type { Asset, FontFormat } from "../../types/asset";
 import { assetTrust } from "./asset-trust";
 import { inspectFontBlob, isFontFormat } from "./font";
-import { canReadAsset, MAX_ASSET_BYTES, MAX_ASSETS } from "./resource";
+import { canReadAsset, MAX_ASSET_BYTES } from "./resource";
 
 export const MAX_AUTO_FONT_THUMBNAIL_BYTES = MAX_ASSET_BYTES;
-const WIDTH = 192;
-const HEIGHT = 112;
+
+import {
+  createThumbnailQueue,
+  THUMBNAIL_HEIGHT as HEIGHT,
+  THUMBNAIL_WIDTH as WIDTH,
+} from "./thumbnail-queue";
+
 const MAX_THUMBNAIL_CHARS = 128 * 1024;
 
 /** Verification and rasterization have separate admission limits.
@@ -51,44 +56,13 @@ export function fontThumbnailSample(coverage: string): string {
   return (preferred.length ? preferred : [...known]).slice(0, 4).join("");
 }
 
-type Job = (signal: AbortSignal) => Promise<void>;
-
-/** One view-owned lane. Active cancellation does not release the slot
- * until the underlying bounded reader actually settles.
- */
+// The internal DevTools font surface also uses the bounded lane.
 export function createFontThumbnailQueue() {
-  const pending: { job: Job; controller: AbortController }[] = [];
-  let running = false;
-
-  function pump() {
-    if (running) return;
-    const next = pending.shift();
-    if (!next) return;
-    running = true;
-    void Promise.resolve()
-      .then(() => {
-        if (!next.controller.signal.aborted)
-          return next.job(next.controller.signal);
-      })
-      .catch(() => {})
-      .finally(() => {
-        running = false;
-        pump();
-      });
-  }
-
+  const queue = createThumbnailQueue();
+  let next = 0;
   return {
-    enqueue(job: Job) {
-      if (pending.length >= MAX_ASSETS) return () => {};
-      const controller = new AbortController();
-      const entry = { job, controller };
-      pending.push(entry);
-      pump();
-      return () => {
-        controller.abort();
-        const index = pending.indexOf(entry);
-        if (index >= 0) pending.splice(index, 1);
-      };
+    enqueue(job: (signal: AbortSignal) => Promise<void>) {
+      return queue.enqueue(String(++next), job) ?? (() => {});
     },
   };
 }
@@ -120,12 +94,15 @@ async function rasterize(
         5000,
       );
     });
+    let cancelLoad: (() => void) | undefined;
     const render = async () => {
       await new Promise<void>((resolve, reject) => {
+        cancelLoad = () => reject(new Error("font document cancelled"));
         frame.onload = () => resolve();
         frame.onerror = () => reject(new Error("font document unavailable"));
         document.body.append(frame);
       });
+      cancelLoad = undefined;
       if (disposed) throw new Error("font thumbnail cancelled");
       signal.throwIfAborted();
       const doc = frame.contentDocument;
@@ -167,7 +144,16 @@ async function rasterize(
         throw new Error("font thumbnail limit exceeded");
       return src;
     };
-    return await Promise.race([render(), deadline]);
+    const work = render();
+    try {
+      return await Promise.race([work, deadline]);
+    } finally {
+      disposed = true;
+      cancelLoad?.();
+      frame.remove();
+      // FontFace.load() is not abortable. Keep the lane until it settles.
+      await work.catch(() => {});
+    }
   } finally {
     disposed = true;
     if (timer !== undefined) clearTimeout(timer);
@@ -181,17 +167,18 @@ export async function makeFontThumbnail(
   blob: Blob,
   format: FontFormat,
   signal: AbortSignal,
+  cache = true,
 ): Promise<string> {
   signal.throwIfAborted();
   if (blob.size <= 0 || blob.size > MAX_AUTO_FONT_THUMBNAIL_BYTES)
     throw new Error("font thumbnail limit exceeded");
-  const cached = thumbnails.get(blob);
+  const cached = cache ? thumbnails.get(blob) : undefined;
   if (cached?.format === format) return cached.src;
   const details = await inspectFontBlob(blob, format, signal);
   const sample = fontThumbnailSample(details.sampleCoverage);
   if (!sample) throw new Error("font sample unavailable");
   const src = await rasterize(blob, sample, signal);
   signal.throwIfAborted();
-  thumbnails.set(blob, { format, src });
+  if (cache) thumbnails.set(blob, { format, src });
   return src;
 }

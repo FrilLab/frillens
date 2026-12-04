@@ -43,7 +43,12 @@ export interface ModelInspection {
 }
 
 export type Job =
-  | { operation: "model.render-admission"; blob: Blob; format: ModelFormat }
+  | {
+      operation: "model.render-admission";
+      blob: Blob;
+      format: ModelFormat;
+      thumbnail?: boolean;
+    }
   | { operation: "font.inspect"; blob: Blob; format: FontDetails["format"] }
   | { operation: "model.metadata"; blob: Blob }
   | { operation: "model.metadata.ranges"; sample: GlbRangeSample }

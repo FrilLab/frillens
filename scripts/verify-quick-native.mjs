@@ -112,10 +112,63 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
     await website.goto(`${primaryOrigin}/`);
     await until(() => sidePanel(isOff), "returning to the original site stays OFF");
 
+    // The real toolbar surface keeps its activeTab grant on the fixture origin.
+    await website.goto(`${primaryOrigin}/advanced.html`);
+    await website.locator('body[data-advanced-ready="true"]').waitFor();
+    await cdp.send("Extensions.triggerAction", { id: extensionId, targetId: tab.targetId });
+    const advancedTarget = await until(() => viewTarget("popup"), "native advanced Popup");
+    const advancedPopup = await attachView(cdp, advancedTarget.targetId);
+    await until(() => advancedPopup(`${switchButton}?.disabled === false`), "native advanced detection control");
+    assert.equal(await advancedPopup(`${switchButton}.getAttribute("aria-checked")`), "false");
+    await advancedPopup(`${switchButton}.click()`, true);
+
+    const filter = (label) => `[...document.querySelectorAll("button")].find((button) => button.textContent.trim() === ${JSON.stringify(label)})`;
+    async function verifyNativeThumbnails(view) {
+      for (const [category, file, format] of [
+        ["3D", "fixture.glb", "glb"],
+        ["Textures", "fixture.hdr", "hdr"],
+        ["Textures", "fixture.ktx2", "ktx2"],
+        ["Fonts", "fixture.woff2", "woff2"],
+      ]) {
+        const control = filter(category);
+        await until(() => view(`(${control})?.disabled === false`), `native ${category} filter`);
+        await view(`(${control}).click()`);
+        const card = `document.querySelector('li > button span[title="${file}"]')?.closest("button")`;
+        await until(() => view(`Boolean(${card})`), `native ${file} card`);
+        await view(`(${card}).scrollIntoView({block:"nearest"})`);
+        await until(() => view(`(${card})?.querySelector('img[data-advanced-thumbnail="${format}"]')?.naturalWidth === 192`), `native ${file} static PNG`);
+      }
+      assert.equal(await view('document.querySelectorAll("canvas").length'), 0);
+    }
+    await verifyNativeThumbnails(advancedPopup);
+    await advancedPopup("setTimeout(() => window.close(), 0); true");
+    await until(async () => !(await viewTarget("popup")), "advanced native Popup closure");
+    await verifyNativeThumbnails(sidePanel);
+
+    const images = filter("Images");
+    await sidePanel(`(${images}).click()`);
+    for (const angle of [0, 90, 180, 270]) {
+      const frame = `document.querySelector('li > button span[title="turn_angle_${angle}.png"]')?.closest("button")`;
+      await until(() => sidePanel(`Boolean(${frame})`), "native sequence frame");
+      await sidePanel(`(${frame}).scrollIntoView({block:"nearest"})`);
+      await until(() => sidePanel(`(${frame})?.querySelector('img[src^="blob:"]')?.complete === true`), "native validated frame");
+    }
+    const sequences = filter("Sequences");
+    await until(() => sidePanel(`(${sequences})?.disabled === false`), "native Sequences filter");
+    await sidePanel(`(${sequences}).click()`);
+    const rotation = '[...document.querySelectorAll("li > button")].find((button) => button.textContent.includes("turn_angle"))';
+    await until(() => sidePanel(`Boolean(${rotation})`), "native rotation card");
+    await sidePanel(`(${rotation}).click()`);
+    await until(() => sidePanel(`document.querySelector('img[alt="Frame 1 / 4"]')?.complete === true`), "native sequence playback");
+    await sidePanel(`document.querySelector('button[aria-label="Next frame"]').click()`);
+    await until(() => sidePanel('document.body.innerText.includes("Frame 2 / 4 · 90°")'), "native angular navigation");
+    await sidePanel(`${switchButton}.click()`, true);
+    await until(() => sidePanel(`${switchButton}?.getAttribute("aria-checked") === "false" && !document.querySelector("img[data-advanced-thumbnail], input[type=range]")`), "native OFF clears the sequence");
+
     const { product } = await cdp.send("Browser.getVersion");
     await browser.close();
     return { product, productionManifest: true, toolbarPopup: true, dockedSidePanel: true,
-      sharedDetection: true, popupClosed: true, tabSwitchCleared: true, crossOriginStopped: true };
+      sharedDetection: true, popupClosed: true, tabSwitchCleared: true, crossOriginStopped: true, advancedThumbnails: true, sequenceNavigation: true };
   } finally {
     await context?.close();
     rmSync(directory, { recursive: true, force: true });

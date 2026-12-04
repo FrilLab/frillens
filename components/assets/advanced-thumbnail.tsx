@@ -1,0 +1,116 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { base64Bytes } from "../../lib/assets/base64";
+import { isFontFormat } from "../../lib/assets/font";
+import { makeFontThumbnail } from "../../lib/assets/font-thumbnail";
+import {
+  canAutoThumbnail,
+  thumbnailKey,
+} from "../../lib/assets/thumbnail-policy";
+import type { ThumbnailStore } from "../../lib/assets/thumbnail-queue";
+import type { Asset } from "../../types/asset";
+
+export type AdvancedThumbnailRead = (
+  asset: Asset,
+  signal: AbortSignal,
+  render: (blob: Blob, signal: AbortSignal) => Promise<Blob>,
+) => Promise<Blob>;
+
+export function AdvancedThumbnail({
+  asset,
+  store,
+  read,
+  paused,
+}: {
+  asset: Asset;
+  store: ThumbnailStore;
+  read: AdvancedThumbnailRead;
+  paused: boolean;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [near, setNear] = useState(false);
+  const [visible, setVisible] = useState(() => !document.hidden);
+  const latest = useRef(asset);
+  latest.current = asset;
+  const key = thumbnailKey(asset);
+  const eligible = canAutoThumbnail(asset);
+  const subscribe = useCallback(
+    (notify: () => void) => store.subscribe(key, notify),
+    [store, key],
+  );
+  const snapshot = useCallback(() => store.get(key), [store, key]);
+  const src = useSyncExternalStore(subscribe, snapshot);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const onVisibility = () => setVisible(!document.hidden);
+    document.addEventListener("visibilitychange", onVisibility);
+    const observer = new IntersectionObserver(
+      ([entry]) => setNear(Boolean(entry?.isIntersecting)),
+      { rootMargin: "160px" },
+    );
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!near || !visible || paused || !eligible) return;
+    return store.request(key, async (signal) => {
+      const current = latest.current;
+      if (key !== thumbnailKey(current)) throw new Error("stale thumbnail");
+      const { format } = current;
+      return read(current, signal, async (blob, lifetime) => {
+        lifetime.throwIfAborted();
+        if (isFontFormat(format)) {
+          const src = await makeFontThumbnail(blob, format, lifetime, false);
+          const bytes = base64Bytes(src.slice(src.indexOf(",") + 1));
+          return new Blob([bytes], { type: "image/png" });
+        }
+        if (format === "glb" || format === "gltf") {
+          const { renderModelThumbnail } = await import(
+            "../../lib/rendering/model-thumbnail"
+          );
+          return renderModelThumbnail(blob, format, lifetime);
+        }
+        const { renderTextureThumbnail } = await import(
+          "../../lib/rendering/texture-thumbnail"
+        );
+        return renderTextureThumbnail(blob, lifetime);
+      });
+    });
+  }, [eligible, key, near, paused, read, store, visible]);
+
+  return (
+    <span
+      ref={ref}
+      className="asset-preview-background relative flex aspect-[3/2] w-full shrink-0 items-center justify-center overflow-hidden rounded-sm text-xs text-muted"
+    >
+      {eligible && src ? (
+        <>
+          <img
+            src={src}
+            data-font-thumbnail={asset.category === "font" ? "true" : undefined}
+            data-advanced-thumbnail={asset.format}
+            alt=""
+            className={`absolute inset-0 size-full object-contain ${asset.category === "font" ? "bg-white" : ""}`}
+          />
+          {asset.category === "font" && (
+            <span className="absolute bottom-1 text-[10px] text-neutral-600">
+              {asset.format.toUpperCase()}
+            </span>
+          )}
+        </>
+      ) : (
+        asset.format.toUpperCase()
+      )}
+    </span>
+  );
+}

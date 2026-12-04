@@ -56,6 +56,10 @@ Design follows [FrilLab Design Principles](https://github.com/FrilLab/.github/bl
 
 Quick Mode can inspect selected same-origin models, native texture formats, and fonts observed in the active document. Observed same-origin GLB files up to 256 MiB can show layout and JSON metadata using stable ranges or JSON-prefix metadata using a sequential read. Both Quick Mode layouts render admitted models, including explicitly loaded website GLB up to 28 MiB. Supported preview extensions include Meshopt with bounded buffer views and selected glTF materials. Texture previews include raster channels, Radiance HDR exposure, and uncompressed RGBA8 KTX2 mip levels. TTF, OTF, WOFF, and supported WOFF2 fonts provide an isolated sample with available variable axes.
 
+Popup and Side Panel can generate local static thumbnails for visible eligible GLB, self-contained glTF (including admitted Meshopt), Radiance HDR, uncompressed 2D RGBA8 KTX2 and supported fonts. Automatic reads use a 5 MiB source limit. Unsupported compression, unavailable bytes and external model dependencies keep the format placeholder. The existing explicit detail limits still apply.
+
+**Sequences** groups observed static PNG, JPEG and WebP frames after validation. Matching filenames, original dimensions and source variants are required. Browse frames with drag, keyboard or the slider. Only explicit angular patterns with complete, regular coverage show 360°. Partial and inferred groups retain their observed frame order. Originals remain under **All** and **Images**, and the sequence ZIP uses revalidated original bytes.
+
 See [release checklist and store listing drafts](docs/RELEASE.md).
 
 ### Access and previews

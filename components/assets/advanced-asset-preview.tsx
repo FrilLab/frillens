@@ -12,12 +12,14 @@ export function AdvancedAssetPreview({
   name,
   loadModel,
   loadingModel,
+  beforeModelRender,
   showTextureInspector = true,
 }: {
   value: AdvancedPreview;
   name: string;
   loadModel?: (() => void) | undefined;
   loadingModel: boolean;
+  beforeModelRender?: (() => Promise<void>) | undefined;
   showTextureInspector?: boolean;
 }) {
   const [show, setShow] = useState(false);
@@ -44,7 +46,11 @@ export function AdvancedAssetPreview({
             </Button>
           )}
           {value.blob && show && (
-            <InteractiveModel blob={value.blob} format={value.format} />
+            <InteractiveModel
+              blob={value.blob}
+              format={value.format}
+              beforeRender={beforeModelRender}
+            />
           )}
           <ModelDetails details={value.details} />
         </>
