@@ -13,6 +13,21 @@ function readDecoder(file: string, expected: string) {
   return bytes;
 }
 
+const UMD_EXPORTS: Record<keyof typeof library, string> = {
+  "frillens:draco":
+    '"object"===typeof exports&&"object"===typeof module?module.exports=DracoDecoderModule:"function"===typeof define&&define.amd?define([],function(){return DracoDecoderModule}):"object"===typeof exports&&(exports.DracoDecoderModule=DracoDecoderModule);',
+  "frillens:basis":
+    "if (typeof exports === 'object' && typeof module === 'object')\n  module.exports = BASIS;\nelse if (typeof define === 'function' && define['amd'])\n  define([], () => BASIS);",
+};
+
+function stripUmdExport(source: string, name: keyof typeof library) {
+  const trimmed = source.trimEnd();
+  const footer = UMD_EXPORTS[name];
+  if (!trimmed.endsWith(footer))
+    throw new Error(`Unexpected UMD export in ${name}`);
+  return trimmed.slice(0, -footer.length);
+}
+
 type ViteConfig = Awaited<ReturnType<NonNullable<UserConfig["vite"]>>>;
 type WorkerPlugins = ReturnType<
   NonNullable<NonNullable<ViteConfig["worker"]>["plugins"]>
@@ -27,7 +42,8 @@ export function localDecoders(): WorkerPlugins[number] {
     load(id) {
       const name = id.slice(1);
       if (!id.startsWith("\0") || !Object.hasOwn(library, name)) return null;
-      const decoder = library[name as keyof typeof library];
+      const key = name as keyof typeof library;
+      const decoder = library[key];
       const glue = readDecoder(
         decoder.base + decoder.glue,
         decoder.glueHash,
@@ -37,8 +53,9 @@ export function localDecoders(): WorkerPlugins[number] {
       // Replace its maximum and clamp page-growth requests including overgrowth.
       const dense = glue.replaceAll("2147483648", String(96 * 1024 * 1024));
       if (dense === glue) throw new Error("Local decoder heap cap unavailable");
-      const source =
-        name === "frillens:basis" ? staticBasisBindings(dense) : dense;
+      const patched =
+        key === "frillens:basis" ? staticBasisBindings(dense) : dense;
+      const source = stripUmdExport(patched, key);
       return `${source}\nexport default ${decoder.name};\nexport { default as wasmUrl } from "three/addons/libs/${decoder.base}${decoder.wasm}?url";\n`;
     },
   };
