@@ -9,6 +9,8 @@ import {
   Search,
 } from "lucide-react";
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -76,6 +78,7 @@ import {
   storedQuickDownload,
 } from "../../lib/assets/quick-download-state";
 import { canReadAsset, MAX_MODEL_BYTES } from "../../lib/assets/resource";
+import { isRasterFormat } from "../../lib/assets/signatures";
 import { largeMediaRoute } from "../../lib/assets/stream-media";
 import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import { SVG_BUDGETS, SvgStageError } from "../../lib/assets/svg/types";
@@ -119,6 +122,8 @@ import { MediaThumbnail } from "./media-thumbnail";
 import { OperationHandoff } from "./operation-handoff";
 import { SvgSpritePreview } from "./svg-sprite-preview";
 import { VideoPreview } from "./video-preview";
+
+const TextureViewer = lazy(() => import("./texture-viewer"));
 
 const filters: { key: AssetFilter; label: string }[] = [
   { key: "all", label: "filterAll" },
@@ -242,6 +247,8 @@ export function QuickAssetExplorer({
   const [advancedPreview, setAdvancedPreview] =
     useState<AdvancedPreview | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const [textureBlob, setTextureBlob] = useState<Blob | null>(null);
+  const [textureInspectorOpen, setTextureInspectorOpen] = useState(false);
   const [binaryDetails, setBinaryDetails] = useState<BinaryDetails | null>(
     null,
   );
@@ -292,6 +299,8 @@ export function QuickAssetExplorer({
     setPreview(null);
     setBinaryDetails(null);
     setAdvancedPreview(null);
+    setTextureBlob(null);
+    setTextureInspectorOpen(false);
     setSvgCode("");
     setOriginalOpen(false);
     setSvgCopied(false);
@@ -343,6 +352,8 @@ export function QuickAssetExplorer({
         setPreview(null);
         setBinaryDetails(null);
         setAdvancedPreview(null);
+        setTextureBlob(null);
+        setTextureInspectorOpen(false);
         setSvgCode("");
         setOriginalOpen(false);
         setSvgCopied(false);
@@ -882,6 +893,8 @@ export function QuickAssetExplorer({
     setPreview(null);
     setBinaryDetails(null);
     setAdvancedPreview(null);
+    setTextureBlob(null);
+    setTextureInspectorOpen(false);
     setSvgCode("");
     setOriginalOpen(false);
     setSvgCopied(false);
@@ -958,7 +971,10 @@ export function QuickAssetExplorer({
       const blob = await instance.read(asset);
       if (isAdvancedAsset(asset)) {
         const result = await inspectAdvancedAsset(blob, asset.format, signal);
-        if (current === revision.current) setAdvancedPreview(result);
+        if (current === revision.current) {
+          setAdvancedPreview(result);
+          if (result.kind === "texture") setTextureBlob(result.blob);
+        }
         return;
       }
       const isSvg = blob.type === "image/svg+xml";
@@ -972,6 +988,7 @@ export function QuickAssetExplorer({
           : "";
       if (current !== revision.current) return;
       setPreviewError("");
+      if (isRasterFormat(asset.format)) setTextureBlob(blob);
       setSvgCode(code);
       setExportRestricted(Boolean(svgInfo && !svgInfo.exportDecision.allowed));
       setDownloadName(exportName(asset, blob));
@@ -1288,8 +1305,10 @@ export function QuickAssetExplorer({
     (!preview || previewError || exportRestricted) &&
     session.current?.canDownloadOriginal(selected);
   const hasSvgEditor = Boolean(selected?.svgOriginal || svgCode);
+  const inspectingTexture = Boolean(textureInspectorOpen && textureBlob);
   const largePreview = Boolean(
-    displayPreview &&
+    !inspectingTexture &&
+      displayPreview &&
       !hasSvgEditor &&
       !sprite &&
       selected &&
@@ -1792,6 +1811,20 @@ export function QuickAssetExplorer({
                     </div>
                   </div>
                 )}
+                {textureBlob && (
+                  <div className="flex shrink-0 items-center justify-end">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="filter"
+                      className="h-6 px-2 text-xs"
+                      aria-pressed={inspectingTexture}
+                      onClick={() => setTextureInspectorOpen((open) => !open)}
+                    >
+                      {msg("textureViewerTitle")}
+                    </Button>
+                  </div>
+                )}
                 <div
                   className={
                     largePreview
@@ -1804,6 +1837,7 @@ export function QuickAssetExplorer({
                       key={selected.id}
                       value={advancedPreview}
                       name={selected.name}
+                      showTextureInspector={false}
                       loadModel={
                         advancedPreview.kind === "model" &&
                         !advancedPreview.blob &&
@@ -1903,7 +1937,19 @@ export function QuickAssetExplorer({
                     />
                   )}
                   {sprite && <SvgSpritePreview sprite={sprite} />}
+                  {inspectingTexture && textureBlob && (
+                    <Suspense
+                      fallback={<p role="status">{msg("previewLoading")}</p>}
+                    >
+                      <TextureViewer
+                        key={selected.id}
+                        blob={textureBlob}
+                        name={selected.name}
+                      />
+                    </Suspense>
+                  )}
                   {displayPreview &&
+                    !inspectingTexture &&
                     !sprite &&
                     !isMediaCategory(selected.category) && (
                       <img
@@ -1990,6 +2036,7 @@ export function QuickAssetExplorer({
                 <AssetDetailInfo
                   key={selected.id}
                   asset={selected}
+                  showTextureInspector={false}
                   binaryDetails={binaryDetails}
                   read={readAsset}
                   inspectSvg={inspectSvg}

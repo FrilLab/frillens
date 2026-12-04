@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { Download, LoaderCircle, Pause, Play } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { waitForDownloadCompletion } from "../../lib/assets/native-download";
+import { type GifFrames, openGifFrames } from "../../lib/rendering/gif-frames";
 import {
   projectTexture,
   type TextureChannel,
   texturePixels,
+  textureSnapshotFilename,
 } from "../../lib/rendering/texture-view";
 import { Button } from "../ui/button";
 
@@ -16,28 +20,126 @@ export default function TextureViewer({
 }: {
   blob: Blob;
   name: string;
-  onClose: () => void;
+  onClose?: () => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [level, setLevel] = useState(0);
-  const [texture, setTexture] = useState<Awaited<
-    ReturnType<typeof texturePixels>
-  > | null>(null);
+  const [frame, setFrame] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [gif, setGif] = useState<{
+    blob: Blob;
+    frames: GifFrames | null;
+  } | null>(null);
+  const gifReady = blob.type !== "image/gif" || gif?.blob === blob;
+  const gifFrames = gif?.blob === blob ? gif.frames : null;
+  const frameCount = gifFrames?.count ?? 1;
+  const [decoded, setDecoded] = useState<{
+    blob: Blob;
+    level: number;
+    frame: number;
+    duration: number;
+    texture: Awaited<ReturnType<typeof texturePixels>>;
+  } | null>(null);
+  const texture =
+    decoded?.blob === blob && decoded.level === level ? decoded.texture : null;
+  const frameReady = decoded?.blob === blob && decoded.frame === frame;
   const [channel, setChannel] = useState<TextureChannel>("rgb");
   const [exposure, setExposure] = useState(0);
   const [zoom, setZoom] = useState(0);
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+  const downloadOperation = useRef<AbortController | null>(null);
+  useEffect(() => () => downloadOperation.current?.abort(), []);
+
+  async function downloadSnapshot() {
+    const element = canvas.current;
+    if (!texture || !element || !frameReady || downloadOperation.current)
+      return;
+    if (element.width !== texture.width || element.height !== texture.height)
+      return;
+    setPlaying(false);
+    const controller = new AbortController();
+    downloadOperation.current = controller;
+    setSaving(true);
+    setSaveError(false);
+    try {
+      // Encode the actual rendered projection, not the original file or CSS zoom.
+      const png = await new Promise<Blob>((resolve, reject) => {
+        element.toBlob((result) => {
+          if (result) resolve(result);
+          else reject(new Error("PNG encoding failed"));
+        }, "image/png");
+      });
+      controller.signal.throwIfAborted();
+      // Two million RGBA pixels plus PNG overhead stay within this output cap.
+      if (png.type !== "image/png" || png.size > 9 * 1024 * 1024)
+        throw new Error("PNG output unavailable");
+      const url = URL.createObjectURL(png);
+      try {
+        const id = await chrome.downloads.download({
+          url,
+          filename: textureSnapshotFilename(
+            name,
+            channel,
+            level,
+            frameCount > 1 ? frame : undefined,
+          ),
+          conflictAction: "uniquify",
+        });
+        await waitForDownloadCompletion(id, controller.signal);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    } catch {
+      if (!controller.signal.aborted) setSaveError(true);
+    } finally {
+      downloadOperation.current = null;
+      if (!controller.signal.aborted) setSaving(false);
+    }
+  }
 
   useEffect(() => {
+    setPlaying(false);
+    setFrame(0);
+    if (blob.type !== "image/gif") return;
+    const controller = new AbortController();
+    void openGifFrames(blob, controller.signal)
+      .then((frames) => {
+        if (controller.signal.aborted) frames?.close();
+        else setGif({ blob, frames });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setGif({ blob, frames: null });
+      });
+    return () => controller.abort();
+  }, [blob]);
+
+  useEffect(() => {
+    if (!gifReady) return;
     const controller = new AbortController();
     setError("");
-    void texturePixels(blob, level, controller.signal)
+    const request = gifFrames
+      ? gifFrames.read(frame, controller.signal)
+      : texturePixels(blob, level, controller.signal).then((texture) => ({
+          ...texture,
+          duration: 100,
+        }));
+    void request
       .then((result) => {
-        if (!controller.signal.aborted) setTexture(result);
+        if (!controller.signal.aborted)
+          setDecoded({
+            blob,
+            level,
+            frame,
+            duration: result.duration,
+            texture: result,
+          });
       })
       .catch(() => {
         if (controller.signal.aborted) return;
-        setTexture(null);
+        setPlaying(false);
+        setDecoded(null);
         setError(
           blob.type === "image/ktx2"
             ? "textureViewerKtx2Unavailable"
@@ -45,9 +147,18 @@ export default function TextureViewer({
         );
       });
     return () => controller.abort();
-  }, [blob, level]);
+  }, [blob, level, frame, gifReady, gifFrames]);
 
   useEffect(() => {
+    if (!playing || !frameReady || !decoded || frameCount < 2) return;
+    const timer = setTimeout(
+      () => setFrame((index) => (index + 1) % frameCount),
+      decoded.duration,
+    );
+    return () => clearTimeout(timer);
+  }, [playing, frameReady, decoded, frameCount]);
+
+  useLayoutEffect(() => {
     const element = canvas.current;
     if (!texture || !element) return;
     element.width = texture.width;
@@ -71,17 +182,19 @@ export default function TextureViewer({
 
   return (
     <section
-      aria-label={msg("textureViewerTitle")}
+      aria-label={msg("textureInspectorRegion")}
       className="space-y-2 rounded border border-border p-2"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-xs" title={name}>
-          {name}
-        </span>
-        <Button size="sm" variant="ghost" onClick={onClose}>
-          {msg("cancelBatch")}
-        </Button>
-      </div>
+      {onClose && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="min-w-0 flex-1 truncate text-xs" title={name}>
+            {name}
+          </span>
+          <Button size="sm" variant="ghost" onClick={onClose}>
+            {msg("cancelBatch")}
+          </Button>
+        </div>
+      )}
       {!texture ? (
         <p role="status" className="text-xs text-muted">
           {msg(error || "previewLoading")}
@@ -107,6 +220,46 @@ export default function TextureViewer({
               }
             />
           </div>
+          {frameCount > 1 && (
+            <div className="flex items-center gap-2 text-xs">
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="size-6 shrink-0"
+                aria-label={msg(playing ? "gifPause" : "gifPlay")}
+                onClick={() => setPlaying((value) => !value)}
+              >
+                {playing ? (
+                  <Pause size={14} aria-hidden="true" />
+                ) : (
+                  <Play size={14} aria-hidden="true" />
+                )}
+              </Button>
+              <input
+                type="range"
+                min={0}
+                max={frameCount - 1}
+                step={1}
+                value={frame}
+                aria-label={msg("gifFrame")}
+                aria-valuetext={`${frame + 1}/${frameCount}`}
+                className="min-w-0 flex-1 accent-[#1186ce]"
+                onChange={(event) => {
+                  setPlaying(false);
+                  setFrame(Number(event.currentTarget.value));
+                }}
+              />
+              <span className="shrink-0 tabular-nums">
+                {frame + 1}/{frameCount}
+              </span>
+            </div>
+          )}
+          {blob.type === "image/gif" && gifReady && !gifFrames && (
+            <p role="status" className="text-xs text-muted">
+              {msg("gifFrameUnavailable")}
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span>
               {texture.width} × {texture.height}
@@ -173,7 +326,33 @@ export default function TextureViewer({
                 {exposure} EV
               </label>
             )}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="ml-auto h-6 px-1.5 text-[11px]"
+              disabled={saving || !frameReady}
+              aria-label={msg("textureDownloadSnapshot")}
+              tooltip={msg("textureDownloadSnapshot")}
+              onClick={() => void downloadSnapshot()}
+            >
+              {saving ? (
+                <LoaderCircle
+                  size={13}
+                  className="animate-spin"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Download size={13} aria-hidden="true" />
+              )}
+              PNG
+            </Button>
           </div>
+          {saveError && (
+            <p role="status" className="text-xs text-muted">
+              {msg("detailActionFailed")}
+            </p>
+          )}
         </>
       )}
     </section>

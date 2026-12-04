@@ -396,8 +396,8 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       await panelFrame.getByText("The WebGL context was lost. Reopen the 3D view to retry.", { exact: true }).waitFor();
       assert.equal(await modelCanvas.count(), 0);
       console.log(`3D viewer ready in ${viewerMs.toFixed(1)} ms; ${renderedPixels} nonempty pixels.`);
-      await panelFrame.getByRole("button", { name: "Inspect texture", exact: true }).first().evaluate((el) => el.click());
-      const embeddedCanvas = panelFrame.getByRole("region", { name: "Inspect texture" }).locator("canvas");
+      await panelFrame.getByRole("button", { name: "Inspect", exact: true }).first().evaluate((el) => el.click());
+      const embeddedCanvas = panelFrame.getByRole("region", { name: "Inspector" }).locator("canvas");
       await embeddedCanvas.waitFor();
       await panelFrame.getByRole("combobox", { name: "Channel" }).selectOption("red");
       assert.ok(await embeddedCanvas.evaluate((canvas) => {
@@ -419,10 +419,10 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
         `Expected Validated payload on fixture.ktx2, got: ${ktxPanelText}`,
       );
 
-      await panelFrame.getByRole("button", { name: "Inspect texture", exact: true }).first().evaluate((el) => el.click());
-      await panelFrame.getByRole("region", { name: "Inspect texture" }).locator("canvas").waitFor();
+      await panelFrame.getByRole("button", { name: "Inspect", exact: true }).first().evaluate((el) => el.click());
+      await panelFrame.getByRole("region", { name: "Inspector" }).locator("canvas").waitFor();
       await panelFrame.locator('button:has-text("fixture.hdr")').first().evaluate((el) => el.click());
-      await panelFrame.getByRole("button", { name: "Inspect texture", exact: true }).first().evaluate((el) => el.click());
+      await panelFrame.getByRole("button", { name: "Inspect", exact: true }).first().evaluate((el) => el.click());
       await panelFrame.getByRole("slider", { name: "Exposure" }).waitFor();
 
       const require = createRequire(import.meta.url);
@@ -923,8 +923,8 @@ async function verifyQuickViews(primaryOrigin, manifest) {
       await view.frameLocator('iframe[title="Font preview"]').getByText("FrilLens 04", { exact: true }).waitFor();
       await close.evaluate((node) => node.click());
       await tile(view, "fixture.ktx2").evaluate((node) => node.click());
-      await view.getByRole("button", { name: "Inspect texture", exact: true }).first().evaluate((node) => node.click());
-      const texture = view.getByRole("region", { name: "Inspect texture" }).locator("canvas");
+      await view.getByRole("button", { name: "Inspect", exact: true }).first().evaluate((node) => node.click());
+      const texture = view.getByRole("region", { name: "Inspector" }).locator("canvas");
       await texture.waitFor();
       const pixels = await texture.evaluate((canvas) => {
         const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
@@ -960,6 +960,59 @@ async function verifyQuickViews(primaryOrigin, manifest) {
           ]);
           assert.equal(sha256Bytes(readFileSync(await download.path())), manifest.hashes["fixture.png"]);
         }
+        if (file === "fixture.gif") {
+          const toggle = popup.getByRole("button", { name: "Inspect", exact: true });
+          await toggle.click();
+          const inspector = popup.getByRole("region", { name: "Inspector", exact: true });
+          const canvas = inspector.locator("canvas");
+          await canvas.waitFor();
+          assert.equal(await image.count(), 0, "Inspector replaces the original preview");
+          const frames = inspector.getByRole("slider", { name: "Frame", exact: true });
+          await frames.waitFor();
+          assert.equal(await frames.getAttribute("max"), "1");
+          assert.equal(await frames.inputValue(), "0");
+          const first = await canvas.evaluate((node) => Array.from(node.getContext("2d").getImageData(0, 0, 1, 1).data));
+          await inspector.getByRole("button", { name: "Play", exact: true }).click();
+          await inspector.getByRole("button", { name: "Pause", exact: true }).click();
+          await frames.press("End");
+          assert.equal(await frames.inputValue(), "1");
+          await popup.waitForFunction((previous) => {
+            const node = document.querySelector('section[aria-label="Inspector"] canvas');
+            if (!node) return false;
+            const pixel = Array.from(node.getContext("2d").getImageData(0, 0, 1, 1).data);
+            return pixel.some((value, index) => value !== previous[index]);
+          }, first);
+          assert.equal(await inspector.getByRole("button", { name: "Play", exact: true }).count(), 1);
+          await inspector.getByRole("combobox", { name: "Channel" }).selectOption("red");
+          const expected = await canvas.evaluate((node) => ({
+            width: node.width,
+            height: node.height,
+            pixels: Array.from(node.getContext("2d").getImageData(0, 0, node.width, node.height).data),
+          }));
+          const [snapshot] = await Promise.all([
+            popup.waitForEvent("download"),
+            inspector.getByRole("button", { name: "Download inspected PNG", exact: true }).click(),
+          ]);
+          assert.equal(snapshot.suggestedFilename(), "fixture-red-frame002.png");
+          const actual = await popup.evaluate(async (bytes) => {
+            const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
+            try {
+              const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+              const context = canvas.getContext("2d");
+              context.drawImage(bitmap, 0, 0);
+              return {
+                width: bitmap.width,
+                height: bitmap.height,
+                pixels: Array.from(context.getImageData(0, 0, bitmap.width, bitmap.height).data),
+              };
+            } finally {
+              bitmap.close();
+            }
+          }, Array.from(readFileSync(await snapshot.path())));
+          assert.deepEqual(actual, expected, "Exported PNG matches the inspected channel pixels");
+          await toggle.click();
+          await image.waitFor();
+        }
         await close.evaluate((node) => node.click());
       }
       const safe = popup.getByRole("button", { name: "Safe", exact: true });
@@ -988,8 +1041,8 @@ async function verifyQuickViews(primaryOrigin, manifest) {
       viewers.embeddedGltf = await renderModel(popup, "embedded-fixture.gltf");
       await close.evaluate((node) => node.click());
       await tile(popup, "fixture.hdr").evaluate((node) => node.click());
-      await popup.getByRole("button", { name: "Inspect texture", exact: true }).first().evaluate((node) => node.click());
-      const hdr = popup.getByRole("region", { name: "Inspect texture" }).locator("canvas");
+      await popup.getByRole("button", { name: "Inspect", exact: true }).first().evaluate((node) => node.click());
+      const hdr = popup.getByRole("region", { name: "Inspector" }).locator("canvas");
       await hdr.waitFor();
       assert.ok(await hdr.evaluate((canvas) => canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data.some((channel) => channel > 0)));
       await close.evaluate((node) => node.click());

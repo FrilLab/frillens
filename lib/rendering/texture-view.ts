@@ -1,6 +1,6 @@
 import { parseRasterDimensions } from "../assets/dimensions";
 import { imageFormat } from "../assets/local";
-import { MAX_ASSET_BYTES } from "../assets/resource";
+import { MAX_ASSET_BYTES, sanitizeLeafFilename } from "../assets/resource";
 import { inspectTexture, textureFormat } from "../assets/texture";
 
 const MAX_PIXELS = 2_000_000;
@@ -167,4 +167,18 @@ export function projectTexture(
     }
   }
   return derived;
+}
+
+/** A derived PNG is named independently of the source and its format. */
+export function textureSnapshotFilename(
+  name: string,
+  channel: TextureChannel,
+  level: number,
+  frame?: number,
+): string {
+  const stem = sanitizeLeafFilename(name).replace(/\.[^.]+$/, "");
+  const mip = level > 0 ? `-mip${level}` : "";
+  const index =
+    frame === undefined ? "" : `-frame${String(frame + 1).padStart(3, "0")}`;
+  return `${stem.slice(0, 70)}-${channel}${mip}${index}.png`;
 }
