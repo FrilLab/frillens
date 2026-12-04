@@ -1,15 +1,11 @@
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { waitForDownloadCompletion } from "../../lib/assets/native-download";
 import {
   encodeRasterExport,
   type RasterExportFormat,
+  type RasterExportHandle,
+  type RasterExportPhase,
+  type RasterExportSlot,
   type RasterSize,
   rasterExportFilename,
   rasterExportFormats,
@@ -20,12 +16,46 @@ import { Input } from "../ui/input";
 
 const msg = (key: string) => chrome.i18n.getMessage(key);
 
+const FOCUSABLE_SELECTOR =
+  'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
+
+function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+  ).filter(
+    (el) =>
+      !el.hasAttribute("disabled") &&
+      !el.closest("fieldset[disabled]") &&
+      el.getAttribute("aria-hidden") !== "true",
+  );
+}
+
+function restoreFocus(trigger: HTMLElement | null) {
+  if (
+    trigger?.isConnected &&
+    !(trigger as HTMLButtonElement).disabled &&
+    !trigger.closest("fieldset[disabled]")
+  ) {
+    trigger.focus();
+    return;
+  }
+  const container =
+    trigger?.closest<HTMLElement>("section, aside, main") ??
+    document.querySelector<HTMLElement>("main") ??
+    document.body;
+  const fallback = getFocusableElements(container).find(
+    (el) => !el.closest("dialog"),
+  );
+  fallback?.focus();
+}
+
 export function RasterExport({
   source,
   original,
   name,
   busy,
-  setBusy,
+  slot,
+  phase,
   beforeEncode,
   confirmCurrent,
 }: {
@@ -33,7 +63,8 @@ export function RasterExport({
   original: RasterSize;
   name: string;
   busy: boolean;
-  setBusy(busy: boolean): void;
+  slot: RasterExportSlot;
+  phase: RasterExportPhase;
   beforeEncode?: (() => Promise<void>) | undefined;
   confirmCurrent(signal: AbortSignal): Promise<void>;
 }) {
@@ -47,66 +78,78 @@ export function RasterExport({
   const [quality, setQuality] = useState(90);
   const [status, setStatus] = useState("");
   const previousFocus = useRef<HTMLElement | null>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const formatRef = useRef<HTMLSelectElement>(null);
-  const operation = useRef<AbortController | null>(null);
+  const operation = useRef<RasterExportHandle | null>(null);
+  const mounted = useRef(true);
 
-  useLayoutEffect(
-    () => () => {
-      if (!operation.current) return;
-      operation.current.abort();
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      // Logical cancellation only: keep the view-owned slot occupied until the
+      // underlying native decode/encode promise settles and releases resources.
+      operation.current?.cancel();
       operation.current = null;
-      setBusy(false);
-    },
-    [setBusy],
-  );
+    };
+  }, []);
 
   const closeDialog = useCallback(() => {
     if (operation.current) {
-      operation.current.abort();
+      operation.current.cancel();
       operation.current = null;
-      setBusy(false);
     }
     setOpen(false);
     setStatus("");
-    queueMicrotask(() => previousFocus.current?.focus());
-  }, [setBusy]);
+    const target = previousFocus.current;
+    queueMicrotask(() => {
+      if (mounted.current) restoreFocus(target);
+    });
+  }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
-    formatRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      closeDialog();
+    const element = dialogRef.current;
+    if (!element) return;
+    if (typeof element.showModal === "function") {
+      if (!element.open) element.showModal();
+    } else {
+      element.setAttribute("open", "");
+    }
+    const focusTarget = formatRef.current ?? getFocusableElements(element)[0];
+    focusTarget?.focus();
+    return () => {
+      if (typeof element.close === "function") {
+        if (element.open) element.close();
+      } else {
+        element.removeAttribute("open");
+      }
     };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [open, closeDialog]);
+  }, [open]);
 
   const output = { width: Number(width), height: Number(height) };
   const valid = rasterExportSize(original, output);
   const filename = valid ? rasterExportFilename(name, format, output) : "";
 
   async function save() {
-    if (!valid || busy || operation.current) return;
-    const controller = new AbortController();
-    operation.current = controller;
-    setBusy(true);
+    if (!valid || busy || slot.busy || operation.current) return;
+    const handle = slot.acquire();
+    if (!handle) return;
+    operation.current = handle;
     setStatus("rasterExportProcessing");
     try {
       await beforeEncode?.();
-      controller.signal.throwIfAborted();
+      handle.signal.throwIfAborted();
       const blob = await encodeRasterExport(
         source,
         original,
         output,
         format,
         quality / 100,
-        controller.signal,
+        handle.signal,
       );
-      await confirmCurrent(controller.signal);
-      controller.signal.throwIfAborted();
+      await confirmCurrent(handle.signal);
+      handle.signal.throwIfAborted();
       const url = URL.createObjectURL(blob);
       try {
         const id = await chrome.downloads.download({
@@ -114,13 +157,15 @@ export function RasterExport({
           filename,
           conflictAction: "uniquify",
         });
-        await waitForDownloadCompletion(id, controller.signal);
+        await waitForDownloadCompletion(id, handle.signal);
       } finally {
         URL.revokeObjectURL(url);
       }
-      if (!controller.signal.aborted) setStatus("rasterExportComplete");
+      if (mounted.current && !handle.signal.aborted) {
+        setStatus("rasterExportComplete");
+      }
     } catch (error) {
-      if (!controller.signal.aborted) {
+      if (mounted.current && !handle.signal.aborted) {
         setStatus(
           error instanceof RangeError
             ? "rasterExportOutputLimit"
@@ -128,12 +173,45 @@ export function RasterExport({
         );
       }
     } finally {
-      if (operation.current === controller) {
+      if (operation.current === handle) {
         operation.current = null;
-        setBusy(false);
       }
+      handle.release();
     }
   }
+
+  function onDialogKeyDown(event: React.KeyboardEvent<HTMLDialogElement>) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeDialog();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const focusables = getFocusableElements(dialog);
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (!first || !last) {
+      event.preventDefault();
+      dialog.focus();
+      return;
+    }
+    const active = document.activeElement as HTMLElement | null;
+    if (event.shiftKey) {
+      if (!active || active === first || !dialog.contains(active)) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (!active || active === last || !dialog.contains(active)) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  const isErrorStatus =
+    status === "rasterExportFailed" || status === "rasterExportOutputLimit";
 
   return (
     <>
@@ -145,8 +223,10 @@ export function RasterExport({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? region : undefined}
-        disabled={busy}
+        aria-busy={phase !== "idle" || undefined}
+        disabled={busy || slot.busy}
         onClick={(event) => {
+          if (busy || slot.busy) return;
           previousFocus.current = event.currentTarget;
           setFormat("png");
           setWidth(String(original.width));
@@ -160,19 +240,25 @@ export function RasterExport({
         {msg("rasterExportTitle")}
       </Button>
       {open && (
-        <div
-          role="dialog"
+        <dialog
+          ref={dialogRef}
           aria-modal="true"
           aria-labelledby={titleId}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3"
+          tabIndex={-1}
+          className="fixed inset-0 z-50 m-auto max-h-[90vh] w-[calc(100%-1.5rem)] max-w-xs overflow-y-auto rounded-md border border-border bg-background p-0 text-xs text-foreground shadow-lg backdrop:bg-black/50"
+          onCancel={(event) => {
+            event.preventDefault();
+            closeDialog();
+          }}
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) closeDialog();
           }}
+          onKeyDown={onDialogKeyDown}
         >
           <form
             id={region}
             aria-label={msg("rasterExportTitle")}
-            className="max-h-[90vh] w-full max-w-xs space-y-2.5 overflow-y-auto rounded-md border border-border bg-background p-3 text-xs shadow-lg"
+            className="space-y-2.5 p-3"
             onSubmit={(event) => {
               event.preventDefault();
               void save();
@@ -183,7 +269,7 @@ export function RasterExport({
                 {msg("rasterExportTitle")}
               </h2>
             </div>
-            <fieldset disabled={busy} className="space-y-2.5">
+            <fieldset disabled={busy || slot.busy} className="space-y-2.5">
               <label className="flex items-center justify-between gap-2">
                 <span>{msg("rasterExportFormat")}</span>
                 <select
@@ -324,7 +410,11 @@ export function RasterExport({
               </p>
             </div>
             {status && (
-              <p role="status" className="text-muted">
+              <p
+                role={isErrorStatus ? "alert" : "status"}
+                aria-live={isErrorStatus ? "assertive" : "polite"}
+                className="text-muted"
+              >
                 {msg(status)}
               </p>
             )}
@@ -341,13 +431,13 @@ export function RasterExport({
                 type="submit"
                 size="sm"
                 variant="outline"
-                disabled={busy || !valid}
+                disabled={busy || slot.busy || !valid}
               >
                 {msg("rasterExportTitle")}
               </Button>
             </div>
           </form>
-        </div>
+        </dialog>
       )}
     </>
   );

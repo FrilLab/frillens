@@ -12,7 +12,7 @@ import { chromium } from "playwright-core";
 import { buildProfile } from "../config/build-profile.ts";
 import { startFixtureServers } from "./asset-fixture.mjs";
 import { verifyNativeQuickViews } from "./verify-quick-native.mjs";
-import { createFixtureAssets, createSequenceFixture, makeLargeFixtureGlb, makeMeshoptFixtureGlb } from "./fixtures/assets.mjs";
+import { createFixtureAssets, createSequenceArchiveFixture, createSequenceFixture, makeLargeFixtureGlb, makeMeshoptFixtureGlb } from "./fixtures/assets.mjs";
 
 const profile = buildProfile(process.argv[2]);
 const full = profile.name === "full";
@@ -1271,13 +1271,38 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         await view.bringToFront();
         const close = view.getByRole("button", { name: "Close details", exact: true });
         await tile(view, "fixture.png").evaluate((node) => node.click());
-        await view.getByRole("button", { name: "Export", exact: true }).click();
-        const form = view.getByRole("form", { name: "Export", exact: true });
+        const openExportButton = view.getByRole("button", { name: "Export", exact: true });
+        await openExportButton.focus();
+        await view.keyboard.press("Enter");
+        const dialog = view.getByRole("dialog", { name: "Export", exact: true });
+        await dialog.waitFor();
+        const form = dialog.getByRole("form", { name: "Export", exact: true });
         const format = form.getByRole("combobox", { name: "Format", exact: true });
         const quality = form.getByRole("slider", { name: "Quality" });
         const width = form.getByRole("spinbutton", { name: "Width", exact: true });
         const height = form.getByRole("spinbutton", { name: "Height", exact: true });
         const exportButton = form.getByRole("button", { name: "Export", exact: true });
+
+        // Verify initial focus, forward/backward Tab containment, no background focus, and Escape restoration.
+        assert.equal(await format.evaluate((node) => document.activeElement === node), true, "Initial focus lands on Format select");
+        for (let step = 0; step < 6; step += 1) {
+          await view.keyboard.press("Tab");
+          assert.equal(
+            await dialog.evaluate((node) => node.contains(document.activeElement)),
+            true,
+            `Tab step ${step + 1} stays contained inside Export dialog`,
+          );
+        }
+        assert.equal(await format.evaluate((node) => document.activeElement === node), true, "Tab wraps forward back to Format select");
+        await view.keyboard.press("Shift+Tab");
+        assert.equal(await exportButton.evaluate((node) => document.activeElement === node), true, "Shift+Tab wraps backward to Export submit button");
+        await view.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached" });
+        assert.equal(await openExportButton.evaluate((node) => document.activeElement === node), true, "Escape restores focus to Export trigger");
+
+        // Reopen with keyboard for conversion tests.
+        await view.keyboard.press("Enter");
+        await dialog.waitFor();
         assert.equal(await width.inputValue(), "12");
         assert.equal(await height.inputValue(), "8");
         assert.equal(await quality.count(), 0);
@@ -1292,7 +1317,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         await aspect.check();
         assert.equal(await height.inputValue(), "4");
 
-        const results = {};
+        const results = { focusContained: true, focusRestored: true };
         const save = async (type, extension) => {
           const [download] = await Promise.all([view.waitForEvent("download"), exportButton.click()]);
           const file = `fixture-6x4.${extension}`;
@@ -1344,6 +1369,9 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         results.webp = await save("webp", "webp");
         assert.equal(results.webp.last[3], 128);
 
+        // Close modal before clicking background Download control.
+        await view.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached" });
         const [original] = await Promise.all([
           view.waitForEvent("download"),
           view.getByRole("button", { name: "Download", exact: true }).last().evaluate((node) => node.click()),
@@ -1351,6 +1379,9 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         results.original = sha256Bytes(readFileSync(await original.path()));
         assert.equal(results.original, manifest.hashes["fixture.png"]);
 
+        await openExportButton.click();
+        await dialog.waitFor();
+        await format.selectOption("webp");
         const issued = await view.evaluate(() => {
           window.frillensTestConvert = OffscreenCanvas.prototype.convertToBlob;
           OffscreenCanvas.prototype.convertToBlob = function () {
@@ -1373,15 +1404,38 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         });
         await exportButton.click();
         await view.waitForFunction(() => Boolean(window.frillensReleaseEncoder));
-        await close.evaluate((node) => node.click());
-        await form.waitFor({ state: "detached" });
+        // Close via Escape while encoder is pending: dialog closes immediately,
+        // but processing slot stays locked ("settling") across dialog closure and asset replacement.
+        await view.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached" });
+        assert.equal(await openExportButton.isDisabled(), true, "Export remains disabled while cancelled encoder settles");
+        await view.getByText("Finishing cancelled export…", { exact: true }).waitFor();
+        await tile(view, "rgb.png").evaluate((node) => node.click());
+        const rgbExportButton = view.getByRole("button", { name: "Export", exact: true });
+        await rgbExportButton.waitFor();
+        assert.equal(await rgbExportButton.isDisabled(), true, "Export stays locked across asset replacement until settlement");
         await view.evaluate(() => {
           OffscreenCanvas.prototype.convertToBlob = window.frillensTestConvert;
           window.frillensReleaseEncoder();
         });
         await view.waitForFunction(() => !window.frillensReleaseEncoder);
-        assert.equal(await view.evaluate(() => window.__frillensDownloadNames.length), issued);
+        await view.waitForFunction(() => !document.querySelector('button[aria-haspopup="dialog"]')?.hasAttribute("disabled"));
+        assert.equal(await view.evaluate(() => window.__frillensDownloadNames.length), issued, "Cancelled export cannot initiate a stale download");
         results.closedExportCancelled = true;
+        results.settlingLockEnforced = true;
+
+        // Verify a new Export succeeds after the cancelled operation settles.
+        await rgbExportButton.click();
+        await dialog.waitFor();
+        const [afterSettle] = await Promise.all([
+          view.waitForEvent("download"),
+          dialog.getByRole("button", { name: "Export", exact: true }).click(),
+        ]);
+        await assertDownloadName(view, afterSettle, "rgb-12x8.png");
+        await dialog.getByText("Export complete.", { exact: true }).waitFor();
+        await view.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached" });
+        results.exportAfterSettle = true;
 
         await tile(view, "animated.webp").evaluate((node) => node.click());
         await view.getByRole("button", { name: "Inspect", exact: true }).waitFor();
@@ -1551,11 +1605,48 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         await category.evaluate((node) => node.click());
         await view.getByText("Partial rotation candidate", { exact: true }).first().waitFor();
         assert.equal(await view.getByRole("button", { name: /unrelated/i }).count(), 0);
+        const originals = createSequenceFixture();
+        const verifyCurrentDownload = async (expectedName) => {
+          const [download] = await Promise.all([
+            view.waitForEvent("download"),
+            view.getByRole("button", { name: "Download current file", exact: true }).click(),
+          ]);
+          await assertDownloadName(view, download, expectedName);
+          const bytes = readFileSync(await download.path());
+          const expected = originals[`advanced/${expectedName}`][1];
+          assert.equal(bytes.subarray(0, 8).toString("hex"), "89504e470d0a1a0a", "Current download is PNG");
+          assert.equal(bytes.length, expected.length, `Current download length matches ${expectedName}`);
+          assert.equal(sha256Bytes(bytes), sha256Bytes(expected), `Current download SHA-256 matches ${expectedName}`);
+        };
+        const verifySequenceZip = async (expectedNames) => {
+          const [file] = await Promise.all([
+            view.waitForEvent("download"),
+            view.getByRole("button", { name: "Download sequence ZIP", exact: true }).evaluate((node) => node.click()),
+          ]);
+          const zipPath = await file.path();
+          await assertDownloadName(view, file, "turn_angle-sequence.zip");
+          const names = execFileSync("unzip", ["-Z1", zipPath], { encoding: "utf8" }).trim().split("\n");
+          assert.deepEqual(names, expectedNames);
+          for (const name of names) {
+            const extracted = execFileSync("unzip", ["-p", zipPath, name]);
+            const expected = originals[`advanced/${name}`][1];
+            assert.equal(extracted.length, expected.length);
+            assert.equal(sha256Bytes(extracted), sha256Bytes(expected));
+          }
+          return names;
+        };
+
         const rotation = view.getByRole("button", { name: /turn_angle.*4 frames/i });
         await rotation.evaluate((node) => node.click());
         await view.getByAltText("Frame 1 / 4", { exact: true }).waitFor();
+        // Current download at first frame (0°)
+        await verifyCurrentDownload("turn_angle_0.png");
+
         await view.getByRole("button", { name: "Next frame", exact: true }).click();
         await view.getByText("Frame 2 / 4 · 90°", { exact: true }).waitFor();
+        // Current download at middle frame (90°)
+        await verifyCurrentDownload("turn_angle_90.png");
+
         const slider = view.getByRole("slider", { name: "Sequence frame" });
         await slider.press("ArrowRight");
         await view.getByText("Frame 3 / 4 · 180°", { exact: true }).waitFor();
@@ -1566,17 +1657,50 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         await view.mouse.move(box.x + box.width / 2 - 31, box.y + box.height / 2);
         await view.mouse.up();
         await view.getByAltText("Frame 4 / 4", { exact: true }).waitFor();
-        const save = view.waitForEvent("download");
-        await view.getByRole("button", { name: "Download sequence ZIP", exact: true }).evaluate((node) => node.click());
-        const file = await save;
-        const path = await file.path();
-        await assertDownloadName(view, file, "turn_angle-sequence.zip");
-        const names = execFileSync("unzip", ["-Z1", path], { encoding: "utf8" }).trim().split("\n");
-        assert.deepEqual(names, [0, 90, 180, 270].map((index) => `turn_angle_${index}.png`));
-        const originals = createSequenceFixture();
-        for (const name of names)
-          assert.deepEqual(execFileSync("unzip", ["-p", path, name]), originals[`advanced/${name}`][1]);
+        // Current download at last frame (270°)
+        await verifyCurrentDownload("turn_angle_270.png");
+
+        // Expand Frames list and verify selection independence + partial ZIPs.
+        await view.locator("details > summary").click();
+        const frameCheckbox = (name) => view.getByRole("checkbox", { name: new RegExp(`\\b${name.replace(".", "\\.")}$`) });
+        await frameCheckbox("turn_angle_0.png").uncheck();
+        await frameCheckbox("turn_angle_180.png").uncheck();
+        await view.getByText("2 selected", { exact: true }).waitFor();
+        // Changing archive selection did not alter the current preview (still Frame 4 / 4).
+        await view.getByAltText("Frame 4 / 4", { exact: true }).waitFor();
+        // Changing current preview to excluded frame (Frame 1) does not alter archive selection,
+        // and Current still downloads the excluded displayed original without clearing selection.
+        await view.getByRole("button", { name: "#1 · turn_angle_0.png", exact: true }).click();
+        await view.getByAltText("Frame 1 / 4", { exact: true }).waitFor();
+        await verifyCurrentDownload("turn_angle_0.png");
+        await view.getByText("2 selected", { exact: true }).waitFor();
+
+        // Non-contiguous partial ZIP (90°, 270°)
+        await verifySequenceZip(["turn_angle_90.png", "turn_angle_270.png"]);
+
+        // Select all, then Clear -> disables ZIP action.
+        await view.getByRole("button", { name: "Select all", exact: true }).click();
+        await view.getByText("4 selected", { exact: true }).waitFor();
+        await view.getByRole("button", { name: "Clear", exact: true }).click();
+        await view.getByText("0 selected", { exact: true }).waitFor();
+        assert.equal(await view.getByRole("button", { name: "Download sequence ZIP", exact: true }).isDisabled(), true);
+
+        // Reverse checkbox selection order (270° then 90°) must still export in numeric order.
+        await frameCheckbox("turn_angle_270.png").check();
+        await frameCheckbox("turn_angle_90.png").check();
+        await verifySequenceZip(["turn_angle_90.png", "turn_angle_270.png"]);
+
+        // Single selected frame ZIP.
+        await frameCheckbox("turn_angle_90.png").check();
+        await verifySequenceZip(["turn_angle_90.png"]);
+
+        // Select all -> full 4-frame ZIP in numeric order.
+        await view.getByRole("button", { name: "Select all", exact: true }).click();
+        await view.getByText("4 selected", { exact: true }).waitFor();
+        const names = await verifySequenceZip([0, 90, 180, 270].map((index) => `turn_angle_${index}.png`));
         advancedMilestone[surface].sequenceZipEntries = names.length;
+        advancedMilestone[surface].sequenceCurrentVerified = true;
+        advancedMilestone[surface].sequencePartialZipVerified = true;
         await view.getByRole("button", { name: "Close details", exact: true }).evaluate((node) => node.click());
         await filter("Sequences").evaluate((node) => node.click());
         await view.getByRole("searchbox").fill("no matching sequence");
@@ -1606,12 +1730,14 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         assert.equal(await view.getByRole("region", { name: "Sequence frame" }).count(), 0);
       }
       await website.goto(`${primaryOrigin}/sequence-file.html`);
-      await tile(sidePanel, "ordered_6.png").waitFor();
-      await popup.getByRole("button", { name: "Images", exact: true }).and(popup.locator("button:enabled")).click();
-      for (let i = 1; i <= 6; i++) {
-        const frame = tile(popup, `ordered_${i}.png`);
-        await frame.scrollIntoViewIfNeeded();
-        await frame.locator('img[src^="blob:"]').waitFor();
+      await tile(sidePanel, "ordered_8.png").waitFor();
+      for (const view of [popup, sidePanel]) {
+        await view.getByRole("button", { name: "Images", exact: true }).and(view.locator("button:enabled")).click();
+        for (let i = 1; i <= 8; i++) {
+          const frame = tile(view, `ordered_${i}.png`);
+          await frame.scrollIntoViewIfNeeded();
+          await frame.locator('img[src^="blob:"]').waitFor();
+        }
       }
       // A visible Popup with the API exposed can still get a Chrome context
       // rejection. Use the existing forced-context handoff branch.
@@ -1625,20 +1751,34 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         // panel opening is checked independently against the production manifest.
         chrome.sidePanel.open = async () => {};
       });
+      const archiveOriginals = createSequenceArchiveFixture();
       await popup.getByRole("button", { name: "Sequences", exact: true }).click();
-      await popup.getByRole("button", { name: /ordered.*6 frames/i }).click();
-      await popup.getByRole("button", { name: "Download sequence ZIP", exact: true }).click();
-      const sequenceHandoff = popup.getByRole("dialog", { name: "Continue in Side Panel?" });
-      await sequenceHandoff.waitFor();
-      const beforeHandoff = await sidePanel.evaluate(() => window.__frillensDownloadNames.length);
-      await sequenceHandoff.getByRole("button", { name: /open side panel/i }).and(sequenceHandoff.locator("button:enabled")).evaluate((node) => node.click());
-      await sidePanel.getByText("Selection restored. Use the action below to continue.", { exact: true }).waitFor().catch(async (error) => {
-        console.error("Sequence handoff surfaces", { popup: await popup.locator("body").innerText(), sidePanel: await sidePanel.locator("body").innerText() });
-        throw error;
-      });
-      await sidePanel.getByRole("button", { name: "Download sequence ZIP", exact: true }).waitFor();
+      await popup.getByRole("button", { name: /ordered.*8 frames/i }).click();
 
-      assert.equal(await sidePanel.evaluate(() => window.__frillensDownloadNames.length), beforeHandoff);
+      // 1. Partial sequence ZIP handoff (non-contiguous 6-of-8 subset > 25 MiB: exclude ordered_3 & ordered_6).
+      const expectedPartial = [1, 2, 4, 5, 7, 8].map((i) => `ordered_${i}.png`);
+      await popup.locator("details > summary").click();
+      for (const excluded of ["ordered_3.png", "ordered_6.png"]) {
+        await popup.getByRole("checkbox", { name: new RegExp(`\\b${excluded.replace(".", "\\.")}$`) }).uncheck();
+      }
+      await popup.getByText("6 selected", { exact: true }).waitFor();
+      await popup.getByRole("button", { name: "Download sequence ZIP", exact: true }).click();
+      const partialHandoff = popup.getByRole("dialog", { name: "Continue in Side Panel?" });
+      await partialHandoff.waitFor();
+      const beforePartialHandoff = await sidePanel.evaluate(() => window.__frillensDownloadNames.length);
+      await partialHandoff.getByRole("button", { name: /open side panel/i }).and(partialHandoff.locator("button:enabled")).evaluate((node) => node.click());
+      await sidePanel.getByText("Selection restored. Use the action below to continue.", { exact: true }).waitFor();
+      await sidePanel.getByRole("button", { name: "Download sequence ZIP", exact: true }).waitFor();
+      // Confirm no export begins automatically and exactly the 6 selected members are restored.
+      assert.equal(await sidePanel.evaluate(() => window.__frillensDownloadNames.length), beforePartialHandoff);
+      await sidePanel.getByText("6 selected", { exact: true }).waitFor();
+      await sidePanel.locator("details > summary").click();
+      for (const included of expectedPartial) {
+        assert.equal(await sidePanel.getByRole("checkbox", { name: new RegExp(`\\b${included.replace(".", "\\.")}$`) }).isChecked(), true);
+      }
+      for (const excluded of ["ordered_3.png", "ordered_6.png"]) {
+        assert.equal(await sidePanel.getByRole("checkbox", { name: new RegExp(`\\b${excluded.replace(".", "\\.")}$`) }).count(), 0);
+      }
       await sidePanel.evaluate(() => Object.defineProperty(window, "showSaveFilePicker", {
         configurable: true,
         value: async ({ suggestedName }) => {
@@ -1648,21 +1788,77 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       }));
       await sidePanel.getByRole("button", { name: "Download sequence ZIP", exact: true }).click();
       await sidePanel.getByText("ZIPs: 1 · Completed: 6 · Skipped: 0", { exact: true }).waitFor();
-      const fileBackedZip = await sidePanel.evaluate(async () => {
+      const partialZip = await sidePanel.evaluate(async () => {
         const name = window.__frillensTestFileName;
         const root = await navigator.storage.getDirectory();
         const file = await (await root.getFileHandle(name)).getFile();
-        const header = new DataView(await file.slice(0, 4).arrayBuffer()).getUint32(0, true);
-        const tail = new DataView(await file.slice(-22).arrayBuffer());
-        const entries = tail.getUint16(10, true);
+        const buf = await file.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        const dv = new DataView(buf);
+        const header = dv.getUint32(0, true);
+        const decoder = new TextDecoder();
+        const hex = (ab) => Array.from(new Uint8Array(ab), (b) => b.toString(16).padStart(2, "0")).join("");
+        // Locate End of Central Directory (0x06054b50)
+        let eocd = bytes.length - 22;
+        while (eocd >= 0 && dv.getUint32(eocd, true) !== 0x06054b50) eocd--;
+        const cdCount = dv.getUint16(eocd + 10, true);
+        let cdOffset = dv.getUint32(eocd + 16, true);
+        const entries = [];
+        for (let i = 0; i < cdCount; i++) {
+          const method = dv.getUint16(cdOffset + 10, true);
+          const compSize = dv.getUint32(cdOffset + 20, true);
+          const nameLen = dv.getUint16(cdOffset + 28, true);
+          const extraLen = dv.getUint16(cdOffset + 30, true);
+          const commentLen = dv.getUint16(cdOffset + 32, true);
+          const localOffset = dv.getUint32(cdOffset + 42, true);
+          const entryName = decoder.decode(bytes.subarray(cdOffset + 46, cdOffset + 46 + nameLen));
+          const localNameLen = dv.getUint16(localOffset + 26, true);
+          const localExtraLen = dv.getUint16(localOffset + 28, true);
+          const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+          const compressed = bytes.subarray(dataStart, dataStart + compSize);
+          let payload;
+          if (method === 0) {
+            payload = compressed;
+          } else {
+            const ds = new DecompressionStream("deflate-raw");
+            const writer = ds.writable.getWriter();
+            writer.write(compressed);
+            writer.close();
+            payload = new Uint8Array(await new Response(ds.readable).arrayBuffer());
+          }
+          const sha256 = hex(await crypto.subtle.digest("SHA-256", payload));
+          entries.push({ name: entryName, length: payload.length, sha256 });
+          cdOffset += 46 + nameLen + extraLen + commentLen;
+        }
         await root.removeEntry(name);
         return { name, size: file.size, header, entries };
       });
-      assert.equal(fileBackedZip.name, "ordered-sequence.zip");
-      assert.equal(fileBackedZip.header, 0x04034b50);
-      assert.equal(fileBackedZip.entries, 6);
-      assert.ok(fileBackedZip.size > 25 * 1024 * 1024);
-      advancedMilestone.sequenceHandoff = { freshAction: true, fileBackedZip };
+      assert.equal(partialZip.name, "ordered-sequence.zip");
+      assert.equal(partialZip.header, 0x04034b50);
+      assert.ok(partialZip.size > 25 * 1024 * 1024);
+      const partialNames = partialZip.entries.map((entry) => entry.name);
+      assert.deepEqual(partialNames, expectedPartial);
+      for (const entry of partialZip.entries) {
+        const expected = archiveOriginals[`sequence-file/${entry.name}`][1];
+        assert.equal(entry.length, expected.length);
+        assert.equal(entry.sha256, sha256Bytes(expected));
+      }
+
+      // 2. Stale sequence handoff rejection after navigation.
+      await popup.getByRole("button", { name: "Select all", exact: true }).click();
+      await popup.getByText("8 selected", { exact: true }).waitFor();
+      await popup.getByRole("button", { name: "Download sequence ZIP", exact: true }).click();
+      const sequenceHandoff = popup.getByRole("dialog", { name: "Continue in Side Panel?" });
+      await sequenceHandoff.waitFor();
+      await website.goto(`${primaryOrigin}/advanced-empty.html`);
+      await sidePanel.getByRole("button", { name: "Sequences", exact: true }).and(sidePanel.locator("button:disabled")).waitFor();
+      assert.equal(await sidePanel.getByRole("button", { name: "Download sequence ZIP", exact: true }).count(), 0);
+      advancedMilestone.sequenceHandoff = {
+        freshAction: true,
+        partialEntries: partialNames,
+        staleRejected: true,
+        fileBackedZip: { name: partialZip.name, size: partialZip.size, header: partialZip.header, entries: partialNames.length },
+      };
 
       await popupSwitch.evaluate((node) => node.click());
       await popup.getByRole("searchbox").waitFor({ state: "detached" });

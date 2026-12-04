@@ -16,6 +16,76 @@ export const rasterExportFormats = {
 
 export type RasterExportFormat = keyof typeof rasterExportFormats;
 export type RasterSize = { width: number; height: number };
+export type RasterExportPhase = "idle" | "processing" | "settling";
+
+export type RasterExportHandle = {
+  readonly signal: AbortSignal;
+  readonly token: symbol;
+  cancel(): void;
+  release(): void;
+};
+
+/**
+ * Separates logical cancellation (aborting an in-flight export immediately)
+ * from physical processing completion (releasing the exclusive slot only after
+ * native decode/encode promises settle and temporary resources are freed).
+ */
+export function createRasterExportSlot(
+  onPhaseChange?: (phase: RasterExportPhase) => void,
+) {
+  let active: {
+    token: symbol;
+    controller: AbortController;
+    phase: Exclude<RasterExportPhase, "idle">;
+  } | null = null;
+
+  function notify(phase: RasterExportPhase) {
+    onPhaseChange?.(phase);
+  }
+
+  return {
+    get phase(): RasterExportPhase {
+      return active?.phase ?? "idle";
+    },
+    get busy(): boolean {
+      return active !== null;
+    },
+    acquire(): RasterExportHandle | null {
+      if (active) return null;
+      const token = Symbol("raster-export");
+      const controller = new AbortController();
+      active = { token, controller, phase: "processing" };
+      notify("processing");
+      return {
+        signal: controller.signal,
+        token,
+        cancel() {
+          if (active?.token !== token) return;
+          controller.abort();
+          if (active.phase !== "settling") {
+            active.phase = "settling";
+            notify("settling");
+          }
+        },
+        release() {
+          if (active?.token !== token) return;
+          active = null;
+          notify("idle");
+        },
+      };
+    },
+    cancelActive() {
+      if (!active) return;
+      active.controller.abort();
+      if (active.phase !== "settling") {
+        active.phase = "settling";
+        notify("settling");
+      }
+    },
+  };
+}
+
+export type RasterExportSlot = ReturnType<typeof createRasterExportSlot>;
 
 function supportedSize({ width, height }: RasterSize) {
   return (

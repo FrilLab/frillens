@@ -747,7 +747,7 @@ export function createSequenceArchiveFixture() {
     Buffer.from("fixture\0"),
     Buffer.alloc(4_500_000, 0x61),
   ]));
-  for (let i = 1; i <= 6; i++) {
+  for (let i = 1; i <= 8; i++) {
     const png = encodePngRgba(32, 32, () => [i * 25, 80, 160, 255]);
     // A valid ancillary chunk exercises the archive input budget while
     // the browser's decoded pixel cost stays small.
