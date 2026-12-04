@@ -93,8 +93,7 @@ async function rasterize(
   frame.setAttribute("sandbox", "allow-same-origin");
   frame.srcdoc = '<!doctype html><meta charset="utf-8"><body></body>';
   let disposed = false;
-  let face: FontFace | undefined;
-  let fontDocument: Document | null = null;
+  const loaded: { face?: FontFace; fonts?: FontFaceSet } = {};
   let timer: ReturnType<typeof setTimeout> | undefined;
   let abort: (() => void) | undefined;
 
@@ -118,7 +117,6 @@ async function rasterize(
       const doc = frame.contentDocument;
       const view = doc?.defaultView as (Window & typeof globalThis) | null;
       if (!doc || !view) throw new Error("font document unavailable");
-      fontDocument = doc;
       const family = `FrillensThumb-${crypto.randomUUID()}`;
       const bytes = await blob.arrayBuffer();
       if (disposed) throw new Error("font thumbnail cancelled");
@@ -127,8 +125,9 @@ async function rasterize(
       await candidate.load();
       if (disposed) throw new Error("font thumbnail cancelled");
       signal.throwIfAborted();
-      face = candidate;
-      doc.fonts.add(candidate);
+      loaded.face = candidate;
+      loaded.fonts = doc.fonts;
+      loaded.fonts.add(candidate);
       const canvas = doc.createElement("canvas");
       canvas.width = WIDTH;
       canvas.height = HEIGHT;
@@ -159,7 +158,7 @@ async function rasterize(
     disposed = true;
     if (timer !== undefined) clearTimeout(timer);
     if (abort) signal.removeEventListener("abort", abort);
-    if (face) fontDocument?.fonts.delete(face);
+    if (loaded.face) loaded.fonts?.delete(loaded.face);
     frame.remove();
   }
 }

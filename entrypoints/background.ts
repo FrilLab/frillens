@@ -6,13 +6,15 @@ import {
 } from "../lib/assets/quick-detection";
 import { clearQuickDownloads } from "../lib/assets/quick-download-state";
 import { createResourceBroker } from "../lib/runtime/bridge-broker";
+import { setQuickActionIcon } from "../lib/runtime/quick-action-icon";
 import { createQuickHandoffController } from "../lib/runtime/quick-handoff";
 import { QUICK_HANDOFF } from "../lib/runtime/quick-operation";
 import { BRIDGE_MESSAGE } from "../lib/runtime/resource-bridge";
 import { isQuickViewSender } from "../lib/runtime/tab-controls";
 
 export default defineBackground(() => {
-  const controller = createQuickDetectionController();
+  const controller = createQuickDetectionController(setQuickActionIcon);
+  void setQuickActionIcon();
   const broker = createResourceBroker();
   const handoff = createQuickHandoffController();
   chrome.runtime.onConnect.addListener(broker.connect);
