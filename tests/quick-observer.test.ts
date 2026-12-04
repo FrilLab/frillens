@@ -89,6 +89,61 @@ describe("isolated document URL observer", () => {
     vi.restoreAllMocks();
   });
 
+  it("excludes known external single pixels and does not reintroduce timing records", () => {
+    const pixel = "https://ads.test/cookie";
+    const img = document.createElement("img");
+    img.src = pixel;
+    Object.defineProperties(img, {
+      complete: { value: true },
+      naturalWidth: { value: 1 },
+      naturalHeight: { value: 1 },
+    });
+    document.body.append(img);
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([
+      {
+        name: pixel,
+        entryType: "resource",
+        initiatorType: "img",
+        decodedBodySize: 43,
+      } as PerformanceResourceTiming,
+    ]);
+    expect(quickObserver("start", origin)).toBe(true);
+    expect(quickMediaSnapshot(origin)?.urls.some((item) => item.url === pixel)).toBe(false);
+    expect(quickMediaSnapshot(origin)?.suppressedImageUrls).toEqual([pixel]);
+    vi.restoreAllMocks();
+  });
+
+  it("removes a late-loaded pixel but retains legitimate small images", () => {
+    quickObserver("start", origin);
+    const img = document.createElement("img");
+    img.src = "https://ads.test/getuid";
+    document.body.append(img);
+    img.dispatchEvent(new dom.window.Event("load"));
+    expect(quickMediaSnapshot(origin)?.urls.some((item) => item.url === img.src)).toBe(true);
+    Object.defineProperties(img, {
+      complete: { value: true },
+      naturalWidth: { value: 1 },
+      naturalHeight: { value: 1 },
+    });
+    img.dispatchEvent(new dom.window.Event("load"));
+    expect(quickMediaSnapshot(origin)?.urls.some((item) => item.url === img.src)).toBe(false);
+    const icon = document.createElement("img");
+    icon.src = "https://cdn.test/image";
+    Object.defineProperties(icon, {
+      complete: { value: true },
+      naturalWidth: { value: 16 },
+      naturalHeight: { value: 16 },
+    });
+    document.body.append(icon);
+    icon.dispatchEvent(new dom.window.Event("load"));
+    expect(quickMediaSnapshot(origin)?.urls).toContainEqual({
+      url: icon.src,
+      source: "dom",
+      observedSize: undefined,
+      dimensions: { width: 16, height: 16 },
+    });
+  });
+
   it("does not observe a different origin and expires cleanly", () => {
     expect(quickObserver("start", "https://other.test")).toBe(false);
     expect(scope.__frillensQuickObservationV1).toBeUndefined();

@@ -36,9 +36,11 @@ import {
   DOM_SCAN_LIMITS,
   type DomImage,
   type DomMedia,
+  isExternalSinglePixel,
   MAX_INLINE_TOTAL,
   parseDomImage,
   parseDomSnapshot,
+  parseSuppressedImageUrls,
 } from "./dom";
 import { exportName } from "./export";
 import { extendedFormat } from "./extended-formats";
@@ -203,6 +205,7 @@ export function createPopupSession(
   let nextId = 0;
   let documentScope: QuickDocumentScope | null = null;
   const sourceIdentities = new Map<number, string>();
+  const suppressedImages = new Set<string>();
 
   const scope = createOperationScope();
   const budget = createAssetSessionBudget();
@@ -261,6 +264,7 @@ export function createPopupSession(
     activeDocumentId = null;
     documentScope = null;
     sourceIdentities.clear();
+    suppressedImages.clear();
     budget.clear();
     assets.clear();
     readers.clear();
@@ -275,6 +279,21 @@ export function createPopupSession(
     mediaProbeTail = Promise.resolve();
     allowExternalMedia = false;
     emit({ assets: [], scanned: false, error: null });
+  }
+
+  function suppressImage(url: string, id?: number): boolean {
+    if (suppressedImages.size < 200) suppressedImages.add(url);
+    if (id === undefined || !assets.has(id)) return false;
+    assets.delete(id);
+    sourceIdentities.delete(id);
+    readers.delete(id);
+    readCache.delete(id);
+    svgPipelines.delete(id);
+    permissionOrigins.delete(id);
+    observedHttp.delete(id);
+    previewVerificationAttempts.delete(id);
+    budget.evict(`popup:${id}`);
+    return true;
   }
 
   function onTabUpdated(tabId: number, changeInfo: chrome.tabs.OnUpdatedInfo) {
@@ -381,6 +400,9 @@ export function createPopupSession(
         ? { tabId, documentIds: [documentId] }
         : { tabId };
       const snapshot = parseDomSnapshot(rawResult);
+      for (const url of parseSuppressedImageUrls(rawResult?.suppressedImageUrls, origin)) {
+        suppressImage(url);
+      }
       const timeOrigin =
         typeof rawResult?.timeOrigin === "number" &&
         Number.isFinite(rawResult.timeOrigin) &&
@@ -405,7 +427,11 @@ export function createPopupSession(
       }
       const observed = new Set(snapshot.urls.map((item) => item.url));
       for (const url of recordedUrls.keys()) {
-        if (observed.has(url) || snapshot.urls.length >= MAX_ASSETS) continue;
+        if (
+          suppressedImages.has(url) ||
+          observed.has(url) ||
+          snapshot.urls.length >= MAX_ASSETS
+        ) continue;
         const item = parseDomImage({ url, source: "dom" });
         if (item) snapshot.urls.push(item);
       }
@@ -427,6 +453,13 @@ export function createPopupSession(
             !observed.has(item.url))
         )
           return false;
+        if (!advanced) {
+          if (isExternalSinglePixel(item.url, origin, item.dimensions)) {
+            return suppressImage(item.url, urls.get(item.url));
+          }
+          if (item.dimensions) suppressedImages.delete(item.url);
+          if (suppressedImages.has(item.url)) return false;
+        }
         const observedSize = recordedUrls.get(item.url) ?? item.observedSize;
         const itemSources: AssetSource[] = observed.has(item.url)
           ? [...(item.sources ?? [item.source])]
@@ -847,6 +880,10 @@ export function createPopupSession(
           if (result.origin !== origin) return;
           let changed = false;
           const live = parseDomSnapshot(result);
+          for (const url of parseSuppressedImageUrls(result.suppressedImageUrls, origin)) {
+            observed.delete(url);
+            if (suppressImage(url, urls.get(url))) changed = true;
+          }
           for (const item of live.urls) {
             observed.add(item.url);
             if (registerImage(item)) changed = true;
@@ -1128,6 +1165,7 @@ export function createPopupSession(
         .then((result) => {
           if (
             !op.isCurrent() ||
+            readers.get(asset.id) !== reader ||
             assets.get(asset.id)?.mediaStatus === "protected"
           )
             throw new Error("unavailable");
@@ -1188,7 +1226,7 @@ export function createPopupSession(
       }
     }
     const result = await pending;
-    if (!op.isCurrent() || assets.get(asset.id)?.mediaStatus === "protected")
+    if (!op.isCurrent() || !assets.has(asset.id) || assets.get(asset.id)?.mediaStatus === "protected")
       throw new Error("unavailable");
     const { blob, svg } = result;
     if (svg) svgPipelines.set(asset.id, svg);
@@ -1202,7 +1240,7 @@ export function createPopupSession(
           classification.format,
         );
       }
-      if (!op.isCurrent()) throw new Error("unavailable");
+      if (!op.isCurrent() || !assets.has(asset.id)) throw new Error("unavailable");
       const animated = rasterInfo?.animated ?? current.animated;
       const category =
         animated === true ? "animation" : classification.category;
@@ -1325,7 +1363,6 @@ export function createPopupSession(
     if (
       !state.scanned ||
       !asset ||
-      asset.dimensions ||
       !Number.isSafeInteger(width) ||
       !Number.isSafeInteger(height) ||
       width <= 0 ||
@@ -1334,6 +1371,18 @@ export function createPopupSession(
     ) {
       return;
     }
+    const source = observedHttp.get(id)?.url;
+    if (
+      source &&
+      activeOrigin &&
+      !isAdvancedAsset(asset) &&
+      !isMediaCategory(asset.category) &&
+      isExternalSinglePixel(source, activeOrigin, { width, height })
+    ) {
+      if (suppressImage(source, id)) emit({ assets: [...assets.values()] });
+      return;
+    }
+    if (asset.dimensions) return;
     assets.set(id, { ...asset, dimensions: { width, height } });
     emit({ assets: [...assets.values()] });
   }

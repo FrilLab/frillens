@@ -225,6 +225,67 @@ describe("Quick Mode popup session", () => {
     }
   });
 
+  it("excludes external 1x1 pixels without excluding same-origin textures or extensionless images", async () => {
+    let current: PopupInspectionState | undefined;
+    executeMock.mockResolvedValueOnce([
+      {
+        result: {
+          urls: [
+            { url: "https://ads.test/cookie", source: "dom", dimensions: { width: 1, height: 1 } },
+            { url: "https://example.test/texture.png", source: "dom", dimensions: { width: 1, height: 1 } },
+            { url: "https://cdn.test/image", source: "dom", dimensions: { width: 16, height: 16 } },
+            { url: "https://cdn.test/unknown", source: "dom" },
+          ],
+        },
+      },
+    ]);
+    const session = createPopupSession((next) => { current = next; });
+    try {
+      await session.inspect(true);
+      expect(current?.assets.map((asset) => asset.name)).toEqual(["texture.png", "image", "unknown"]);
+      expect(executeMock).toHaveBeenCalledOnce();
+      const unknown = current?.assets[2];
+      if (!unknown) throw new Error("missing unknown image");
+      session.reportDimensions(unknown.id, 1, 1);
+      expect(current?.assets).toHaveLength(2);
+      expect(session.previewSource(unknown)).toBeNull();
+      expect(session.canDownloadOriginal(unknown)).toBe(false);
+      await session.verifyPreview(unknown);
+      expect(executeMock).toHaveBeenCalledOnce();
+    } finally {
+      session.dispose();
+    }
+  });
+
+  it("removes a previously discovered pixel on observer updates and does not re-add it from timing history", async () => {
+    vi.useFakeTimers();
+    let current: PopupInspectionState | undefined;
+    const url = "https://ads.test/pbs";
+    const item = { url, source: "dom" };
+    executeMock.mockResolvedValueOnce([{ result: { urls: [item] } }]);
+    const session = createPopupSession((next) => { current = next; });
+    try {
+      await session.inspect(true);
+      expect(current?.assets).toHaveLength(1);
+      executeMock.mockResolvedValueOnce([{ result: {
+        origin: "https://example.test",
+        suppressedImageUrls: [url],
+        urls: [item],
+      } }]);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(current?.assets).toHaveLength(0);
+      executeMock.mockResolvedValueOnce([{ result: {
+        origin: "https://example.test",
+        urls: [item],
+      } }]);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(current?.assets).toHaveLength(0);
+    } finally {
+      session.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it("recognizes HTTP/HTTPS pages and rejects restricted schemes", () => {
     expect(isInspectableTabUrl("https://example.test/a")).toEqual({
       supported: true,

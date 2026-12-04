@@ -9,6 +9,8 @@ export function quickObserver(
     generation: string;
     urls: Set<string>;
     sizes: Map<string, number>;
+    pixelUrls: Set<string>;
+    imageDimensions: Map<string, { width: number; height: number }>;
     media: Map<
       string,
       {
@@ -36,6 +38,8 @@ export function quickObserver(
 
   const urls = new Set<string>();
   const sizes = new Map<string, number>();
+  const pixelUrls = new Set<string>();
+  const imageDimensions = new Map<string, { width: number; height: number }>();
   const media: Observation["media"] = new Map();
   let mediaRetained = 0;
   let retained = 0;
@@ -58,7 +62,11 @@ export function quickObserver(
         return;
       }
       url.hash = "";
-      if (urls.has(url.href) || retained + url.href.length > 524288) return;
+      if (
+        pixelUrls.has(url.href) ||
+        urls.has(url.href) ||
+        retained + url.href.length > 524288
+      ) return;
       urls.add(url.href);
       retained += url.href.length;
     } catch {}
@@ -138,8 +146,26 @@ export function quickObserver(
   }
 
   function addImage(node: HTMLImageElement) {
-    add(node.currentSrc || node.src);
-    add(node.src);
+    const current = http(node.currentSrc || node.src);
+    const width = node.naturalWidth;
+    const height = node.naturalHeight;
+    if (current && node.complete && width > 0 && height > 0) {
+      if (new URL(current).origin !== expectedOrigin && width === 1 && height === 1) {
+        if (pixelUrls.size < 200) pixelUrls.add(current);
+        if (urls.delete(current)) retained -= current.length;
+        sizes.delete(current);
+        imageDimensions.delete(current);
+      } else {
+        pixelUrls.delete(current);
+        add(current);
+        if (urls.has(current)) imageDimensions.set(current, { width, height });
+      }
+    } else if (current) {
+      add(current);
+    }
+    // A srcset fallback is a separate candidate; its dimensions are unknown.
+    const fallback = http(node.src);
+    if (fallback && fallback !== current) add(fallback);
   }
 
   function scan() {
@@ -235,6 +261,8 @@ export function quickObserver(
     window.removeEventListener("pagehide", stop);
     urls.clear();
     sizes.clear();
+    pixelUrls.clear();
+    imageDimensions.clear();
     advanced.clear();
     media.clear();
     if (scope.__frillensQuickObservationV1 === observation) {
@@ -246,7 +274,7 @@ export function quickObserver(
     crypto.getRandomValues(new Uint8Array(16)),
     (byte) => byte.toString(16).padStart(2, "0"),
   ).join("");
-  const observation = { generation, urls, sizes, media, stop };
+  const observation = { generation, urls, sizes, pixelUrls, imageDimensions, media, stop };
   scope.__frillensQuickObservationV1 = observation;
   try {
     // Observe current and subsequent image URL metadata only.
@@ -290,6 +318,8 @@ export function quickMediaSnapshot(expectedOrigin: string) {
       generation?: string;
       urls?: Set<string>;
       sizes?: Map<string, number>;
+      pixelUrls?: Set<string>;
+      imageDimensions?: Map<string, { width: number; height: number }>;
       media?: Map<string, unknown>;
     };
   };
@@ -303,7 +333,13 @@ export function quickMediaSnapshot(expectedOrigin: string) {
       url,
       source: "dom",
       observedSize: observation.sizes?.get(url),
+      ...(observation.imageDimensions?.has(url)
+        ? { dimensions: observation.imageDimensions.get(url) }
+        : {}),
     })),
+    ...(observation.pixelUrls?.size
+      ? { suppressedImageUrls: [...observation.pixelUrls].slice(0, 200) }
+      : {}),
     media: [...(observation.media?.values() ?? [])].slice(0, 50),
   };
 }
