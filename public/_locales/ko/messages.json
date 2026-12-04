@@ -1044,6 +1044,7 @@
   "fontSize": { "message": "글꼴 크기" },
   "fontFamily": { "message": "글꼴 패밀리" },
   "fontFileCount": { "message": "파일 $1개" },
+  "fontSingleFile": { "message": "파일 1개" },
   "fontStyle": { "message": "스타일" },
   "fontWeight": { "message": "굵기" },
   "fontGlyphs": { "message": "글리프" },
