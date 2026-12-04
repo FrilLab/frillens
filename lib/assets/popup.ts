@@ -194,14 +194,8 @@ export function createPopupSession(
   const budget = createAssetSessionBudget();
 
   const assets = new Map<number, Asset>();
-  const readers = new Map<
-    number,
-    () => Promise<AssetReadResult>
-  >();
-  const readCache = new Map<
-    number,
-    Promise<AssetReadResult>
-  >();
+  const readers = new Map<number, () => Promise<AssetReadResult>>();
+  const readCache = new Map<number, Promise<AssetReadResult>>();
   const svgPipelines = new Map<number, SvgPipelineResult>();
   const permissionOrigins = new Map<number, string>();
   const glbSources = new Map<number, string>();
@@ -1325,9 +1319,7 @@ export function createPopupSession(
     }
   }
 
-  async function acquireEntry(
-    asset: Asset,
-  ): Promise<AssetReadResult> {
+  async function acquireEntry(asset: Asset): Promise<AssetReadResult> {
     const reader = readers.get(asset.id);
     if (!reader || !activeOrigin) throw new Error("unavailable");
     const op = scope.begin();
@@ -1499,9 +1491,7 @@ export function createPopupSession(
   }
 
   // All entry points (thumbnail, detail and batch) share status updates.
-  async function readEntry(
-    asset: Asset,
-  ): Promise<AssetReadResult> {
+  async function readEntry(asset: Asset): Promise<AssetReadResult> {
     const revision = scope.revision;
     try {
       return await acquireEntry(asset);
