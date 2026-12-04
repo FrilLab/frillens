@@ -1045,6 +1045,8 @@
   "fontFamily": { "message": "ファミリー" },
   "fontFileCount": { "message": "$1 ファイル" },
   "fontSingleFile": { "message": "1 ファイル" },
+  "downloadCurrentShort": { "message": "現在のファイル" },
+  "downloadCurrentFile": { "message": "現在のファイルをダウンロード" },
   "fontStyle": { "message": "スタイル" },
   "fontWeight": { "message": "ウェイト" },
   "fontGlyphs": { "message": "グリフ" },
