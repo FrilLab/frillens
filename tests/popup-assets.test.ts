@@ -128,7 +128,10 @@ describe("Quick Mode popup session", () => {
       expect(state?.assets).toHaveLength(0);
       executeMock.mockResolvedValueOnce(snapshot);
       await session.inspect(true);
-      expect(state?.assets.map(({ format }) => format)).toEqual(["glb", "ktx2"]);
+      expect(state?.assets.map(({ format }) => format)).toEqual([
+        "glb",
+        "ktx2",
+      ]);
       const model = state?.assets[0];
       if (!model) throw new Error("missing CDN model");
       expect(assetTrust(model)).toBe("unverified");
