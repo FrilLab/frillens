@@ -6,6 +6,7 @@ import {
   Download,
   PanelRight,
   RefreshCw,
+  ScanEye,
   Search,
 } from "lucide-react";
 import {
@@ -1951,6 +1952,22 @@ export function QuickAssetExplorer({
                       : assetMetadata(selected, dimensions)
                 }
                 onClose={resetPreview}
+                actions={
+                  textureBlob && (
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="filter"
+                      className="size-7 shrink-0"
+                      aria-label={msg("textureViewerTitle")}
+                      tooltip={msg("textureViewerTitle")}
+                      aria-pressed={inspectingTexture}
+                      onClick={() => setTextureInspectorOpen((open) => !open)}
+                    >
+                      <ScanEye size={15} aria-hidden="true" />
+                    </Button>
+                  )
+                }
               />
 
               <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-0.5">
@@ -2028,20 +2045,6 @@ export function QuickAssetExplorer({
                         </div>
                       ))}
                     </div>
-                  </div>
-                )}
-                {textureBlob && (
-                  <div className="flex shrink-0 items-center justify-end">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="filter"
-                      className="h-6 px-2 text-xs"
-                      aria-pressed={inspectingTexture}
-                      onClick={() => setTextureInspectorOpen((open) => !open)}
-                    >
-                      {msg("textureViewerTitle")}
-                    </Button>
                   </div>
                 )}
                 <div

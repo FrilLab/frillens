@@ -7,13 +7,20 @@ export function AssetDetailHeader({
   asset,
   metadata,
   onClose,
+  actions,
 }: {
   asset: Asset;
   metadata: string;
   onClose: () => void;
+  actions?: React.ReactNode;
 }) {
   return (
-    <DetailHeader name={asset.name} metadata={metadata} onClose={onClose}>
+    <DetailHeader
+      name={asset.name}
+      metadata={metadata}
+      onClose={onClose}
+      actions={actions}
+    >
       <AssetTrustLabel asset={asset} />
     </DetailHeader>
   );
@@ -24,11 +31,13 @@ export function DetailHeader({
   metadata,
   onClose,
   children,
+  actions,
 }: {
   name: string;
   metadata: string;
   onClose: () => void;
   children?: React.ReactNode;
+  actions?: React.ReactNode;
 }) {
   const closeLabel = chrome.i18n.getMessage("closeAssetDetail");
   return (
@@ -45,6 +54,7 @@ export function DetailHeader({
       >
         {metadata}
       </span>
+      {actions}
       <Button
         type="button"
         variant="ghost"
