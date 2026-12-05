@@ -974,7 +974,16 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       await view.frameLocator('iframe[title="Font preview"]').getByText("FrilLens 04", { exact: true }).waitFor();
       await close.evaluate((node) => node.click());
       await tile(view, "fixture.ktx2").evaluate((node) => node.click());
-      await view.getByRole("button", { name: "Inspect", exact: true }).first().evaluate((node) => node.click());
+      const inspectToggle = view.getByRole("button", { name: "Inspect", exact: true });
+      await inspectToggle.waitFor();
+      assert.equal(await inspectToggle.count(), 1);
+      assert.equal((await inspectToggle.innerText()).trim(), "", "Inspect is icon-only");
+      assert.equal(await inspectToggle.getAttribute("aria-pressed"), "false");
+      const [inspectBox, closeBox] = await Promise.all([inspectToggle.boundingBox(), close.boundingBox()]);
+      assert.ok(inspectBox && closeBox, "Inspect and Close are visible");
+      assert.ok(Math.abs(inspectBox.y + inspectBox.height / 2 - closeBox.y - closeBox.height / 2) <= 1,
+        "Inspect belongs in the detail header row");
+      await inspectToggle.evaluate((node) => node.click());
       const texture = view.getByRole("region", { name: "Inspector" }).locator("canvas");
       await texture.waitFor();
       const pixels = await texture.evaluate((canvas) => {
@@ -982,6 +991,10 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         return data.filter((value, index) => index % 4 === 3 && value > 0).length;
       });
       assert.ok(pixels > 0, `${name} should paint a KTX2 preview`);
+      assert.equal(await inspectToggle.getAttribute("aria-pressed"), "true");
+      await inspectToggle.evaluate((node) => node.click());
+      await texture.waitFor({ state: "detached" });
+      assert.equal(await inspectToggle.getAttribute("aria-pressed"), "false");
       await close.evaluate((node) => node.click());
       await view.locator("section canvas").waitFor({ state: "detached" });
       details[name] = { font: "isolated WOFF2", texturePixels: pixels };
