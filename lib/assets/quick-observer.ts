@@ -252,8 +252,17 @@ export function quickObserver(
         (!resource.responseStatus ||
           resource.responseStatus === 200 ||
           resource.responseStatus === 304);
+      const observedExternalAdvanced =
+        href !== undefined &&
+        new URL(href).origin !== expectedOrigin &&
+        /\.(glb|gltf|ktx2|hdr)$/i.test(new URL(href).pathname) &&
+        ["fetch", "xmlhttprequest", "link"].includes(resource.initiatorType) &&
+        (!resource.responseStatus ||
+          resource.responseStatus === 200 ||
+          resource.responseStatus === 304);
       const isAdvanced =
         observedFont ||
+        observedExternalAdvanced ||
         (resource.responseStatus === 200 &&
           href !== undefined &&
           new URL(href).origin === expectedOrigin &&

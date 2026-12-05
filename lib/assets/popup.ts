@@ -531,7 +531,9 @@ export function createPopupSession(
 
       function registerAdvancedReader(asset: Asset, url: string) {
         const id = asset.id;
-        if (asset.format === "glb") glbSources.set(id, url);
+        const sameOrigin = new URL(url).origin === origin;
+        // Large/range GLB acquisition retains its same-origin restriction.
+        if (asset.format === "glb" && sameOrigin) glbSources.set(id, url);
         const readAdvanced = async (
           limit: number,
           signal: AbortSignal,
@@ -560,16 +562,21 @@ export function createPopupSession(
             if (!op.isCurrent()) throw new Error("unavailable");
           }
           if (!body) {
-            // Network-only font candidates may use recorded bytes but must not
-            // replay their URL. Page-observed fonts use the existing CORS reader.
-            if (!observed.has(url)) throw new Error("unavailable");
+            // Never replay recorded-only URLs. External models/textures use
+            // only the explicit, bounded credentialless page CORS path.
+            if (
+              !observed.has(url) ||
+              (!sameOrigin &&
+                (!external || (automatic && asset.category !== "font")))
+            )
+              throw new Error("unavailable");
             signal.throwIfAborted();
             // The injected reader has its own network deadline. Wait for it
             // to settle even if this card is cancelled while it is running.
             const response = await chrome.scripting.executeScript({
               target,
               func: readObservedResource,
-              args: [url, limit, origin, asset.category === "font" && external],
+              args: [url, limit, origin, external],
             });
             body = response[0]?.result ?? null;
           }
@@ -624,7 +631,7 @@ export function createPopupSession(
           readAdvanced(maxBytesForFormat(asset.format), op.signal),
         );
         if (
-          observed.has(url) ||
+          (observed.has(url) && (sameOrigin || asset.category === "font")) ||
           (asset.category === "font" && hasBoundedRecordedFont(url))
         ) {
           automaticReaders.set(id, (signal) =>
@@ -655,7 +662,7 @@ export function createPopupSession(
             (font
               ? (!sameOriginCandidate && !external) ||
                 (!observed.has(item.url) && !(external && recordedFont))
-              : !sameOriginCandidate || !observed.has(item.url)))
+              : (!sameOriginCandidate && !external) || !observed.has(item.url)))
         )
           return false;
         if (!advanced) {

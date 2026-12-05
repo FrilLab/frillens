@@ -89,18 +89,26 @@ describe("isolated document URL observer", () => {
     vi.restoreAllMocks();
   });
 
-  it("discovers external fonts from observed CSS loads with withheld status", () => {
+  it("discovers observed external fonts and model/texture timing candidates", () => {
     const font = "https://cdn.test/roboto.woff2";
     const preload = "https://cdn.test/preload.woff";
     const failed = "https://cdn.test/failed.woff2";
     const model = "https://cdn.test/model.glb";
     const unrelated = "https://cdn.test/request.woff2";
+    const texture = "https://cdn.test/texture.ktx2?version=1";
+    const hdr = "https://cdn.test/lighting.hdr";
+    const rejected = "https://cdn.test/missing.gltf";
+    const partial = "https://cdn.test/partial.glb";
     vi.spyOn(performance, "getEntriesByType").mockReturnValue(
       [
         { name: font, initiatorType: "css", responseStatus: 0 },
         { name: preload, initiatorType: "link", responseStatus: 304 },
         { name: failed, initiatorType: "css", responseStatus: 404 },
         { name: model, initiatorType: "fetch", responseStatus: 200 },
+        { name: texture, initiatorType: "xmlhttprequest", responseStatus: 0 },
+        { name: hdr, initiatorType: "fetch", responseStatus: 304 },
+        { name: rejected, initiatorType: "fetch", responseStatus: 404 },
+        { name: partial, initiatorType: "fetch", responseStatus: 206 },
         { name: unrelated, initiatorType: "fetch", responseStatus: 200 },
       ].map(
         (entry) =>
@@ -112,7 +120,11 @@ describe("isolated document URL observer", () => {
     expect(urls).toContain(font);
     expect(urls).toContain(preload);
     expect(urls).not.toContain(failed);
-    expect(urls).not.toContain(model);
+    expect(urls).toContain(model);
+    expect(urls).toContain(texture);
+    expect(urls).toContain(hdr);
+    expect(urls).not.toContain(rejected);
+    expect(urls).not.toContain(partial);
     expect(urls).not.toContain(unrelated);
     vi.restoreAllMocks();
   });
