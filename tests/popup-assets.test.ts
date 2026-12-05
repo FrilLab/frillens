@@ -61,7 +61,7 @@ describe("Quick Mode popup session", () => {
     vi.unstubAllGlobals();
   });
 
-  it("registers advanced assets only for observed URLs in the same document origin without reading them", async () => {
+  it("registers observed advanced assets without reading their bodies", async () => {
     executeMock.mockResolvedValueOnce([
       {
         documentId: "advanced-fixture",
@@ -92,12 +92,63 @@ describe("Quick Mode popup session", () => {
         ["glb", "model"],
         ["woff2", "font"],
         ["ktx2", "image"],
+        ["glb", "model"],
       ]);
       expect(executeMock).toHaveBeenCalledOnce();
       const model = state?.assets[0];
       if (!model) throw new Error("Missing model");
       expect(session.previewSource(model)).toBeNull();
       expect(session.canDownloadOriginal(model)).toBe(false);
+    } finally {
+      session.dispose();
+    }
+  });
+
+  it("requires opt-in and explicit bounded CORS reads for observed external models and textures", async () => {
+    const url = "https://cdn.test/model.glb?version=1";
+    const snapshot = [
+      {
+        documentId: "cdn-fixture",
+        result: {
+          origin: "https://example.test",
+          urls: [
+            { url, source: "dom", observedSize: 4096 },
+            { url: "https://cdn.test/texture.ktx2", source: "dom" },
+          ],
+        },
+      },
+    ];
+    let state: PopupInspectionState | undefined;
+    const session = createPopupSession((next) => {
+      state = next;
+    });
+    try {
+      executeMock.mockResolvedValueOnce(snapshot);
+      await session.inspect(false);
+      expect(state?.assets).toHaveLength(0);
+      executeMock.mockResolvedValueOnce(snapshot);
+      await session.inspect(true);
+      expect(state?.assets.map(({ format }) => format)).toEqual([
+        "glb",
+        "ktx2",
+      ]);
+      const model = state?.assets[0];
+      if (!model) throw new Error("missing CDN model");
+      expect(assetTrust(model)).toBe("unverified");
+      expect(session.canDownloadOriginal(model)).toBe(false);
+      expect(executeMock).toHaveBeenCalledTimes(2);
+      await expect(session.readThumbnail(model)).rejects.toThrow();
+      expect(executeMock).toHaveBeenCalledTimes(2);
+      executeMock.mockResolvedValueOnce([
+        { result: { failed: true, reason: "resource_read_failed" } },
+      ]);
+      await expect(session.read(model)).rejects.toThrow();
+      expect(executeMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          target: { tabId: 42, documentIds: ["cdn-fixture"] },
+          args: [url, 16 * 1024 * 1024, "https://example.test", true],
+        }),
+      );
     } finally {
       session.dispose();
     }
