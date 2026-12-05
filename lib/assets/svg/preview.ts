@@ -92,12 +92,17 @@ export function prepareSvgPipelineFromContent(
 
 export async function decodeImageDimensions(
   blob: Blob,
+  signal?: AbortSignal,
 ): Promise<{ width: number; height: number }> {
+  signal?.throwIfAborted();
+  const image = new Image();
   const url = URL.createObjectURL(blob);
+  const abort = () => image.removeAttribute("src");
+  signal?.addEventListener("abort", abort, { once: true });
   try {
-    const image = new Image();
     image.src = url;
     await image.decode();
+    signal?.throwIfAborted();
     const width = image.naturalWidth;
     const height = image.naturalHeight;
     if (!width || !height || width * height > SVG_BUDGETS.maxDecodedPixels) {
@@ -118,6 +123,8 @@ export async function decodeImageDimensions(
       "browser_image_decode_failed",
     );
   } finally {
+    signal?.removeEventListener("abort", abort);
+    image.removeAttribute("src");
     URL.revokeObjectURL(url);
   }
 }

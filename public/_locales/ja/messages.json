@@ -1212,5 +1212,35 @@
   },
   "previewUnavailableOriginalAvailable": {
     "message": "プレビューは利用できませんが、元のファイルはダウンロードできます。"
+  },
+  "svgEditSource": {
+    "message": "SVGソース"
+  },
+  "svgEditResolvedSource": {
+    "message": "再構成SVG"
+  },
+  "svgEditReset": {
+    "message": "SVGの変更をリセット"
+  },
+  "svgEditModified": {
+    "message": "変更済みSVG"
+  },
+  "svgEditChecking": {
+    "message": "SVGを確認中… · 最後の有効なプレビューを表示"
+  },
+  "svgEditInvalid": {
+    "message": "無効または描画できないSVG · 最後の有効なプレビューを表示"
+  },
+  "svgEditRestricted": {
+    "message": "安全でないか未対応のSVG · 最後の有効なプレビューを表示"
+  },
+  "svgEditLimit": {
+    "message": "SVGの処理上限を超えました · 最後の有効なプレビューを表示"
+  },
+  "svgEditExport": {
+    "message": "変更したSVGをエクスポート"
+  },
+  "svgEditExportShort": {
+    "message": "エクスポート"
   }
 }
