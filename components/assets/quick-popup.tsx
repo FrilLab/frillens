@@ -2191,9 +2191,7 @@ export function QuickAssetExplorer({
                       }}
                     />
                   )}
-                  {previewSprite && (
-                    <SvgSpritePreview sprite={previewSprite} />
-                  )}
+                  {previewSprite && <SvgSpritePreview sprite={previewSprite} />}
                   {inspectingTexture && textureBlob && (
                     <Suspense
                       fallback={<p role="status">{msg("previewLoading")}</p>}
