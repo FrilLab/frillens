@@ -8,6 +8,7 @@ import {
   RefreshCw,
   ScanEye,
   Search,
+  Undo2,
 } from "lucide-react";
 import {
   lazy,
@@ -83,6 +84,7 @@ import {
 import { canReadAsset, MAX_MODEL_BYTES } from "../../lib/assets/resource";
 import { isRasterFormat } from "../../lib/assets/signatures";
 import { largeMediaRoute } from "../../lib/assets/stream-media";
+import { editedSvgFilename } from "../../lib/assets/svg/edit";
 import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import { SVG_BUDGETS, SvgStageError } from "../../lib/assets/svg/types";
 import {
@@ -144,6 +146,7 @@ import { OperationHandoff } from "./operation-handoff";
 import { RasterExport } from "./raster-export";
 import { SequenceCard, SequencePanel } from "./sequence-panel";
 import { SvgSpritePreview } from "./svg-sprite-preview";
+import { useSvgDraft } from "./use-svg-draft";
 import { VideoPreview } from "./video-preview";
 
 const TextureViewer = lazy(() => import("./texture-viewer"));
@@ -315,7 +318,10 @@ export function QuickAssetExplorer({
     null,
   );
   const [svgCode, setSvgCode] = useState("");
+  const svgDraft = useSvgDraft(svgCode);
+  const resetSvgDraft = svgDraft.reset;
   const sprite = useMemo(() => inspectSvgSprite(svgCode), [svgCode]);
+  const previewSprite = svgDraft.last ? svgDraft.last.sprite : sprite;
   const [originalOpen, setOriginalOpen] = useState(false);
   const [svgCopied, setSvgCopied] = useState(false);
   const [downloadName, setDownloadName] = useState("");
@@ -383,6 +389,7 @@ export function QuickAssetExplorer({
     setAdvancedPreview(null);
     setTextureBlob(null);
     setTextureInspectorOpen(false);
+    resetSvgDraft();
     setSvgCode("");
     setOriginalOpen(false);
     setSvgCopied(false);
@@ -455,6 +462,7 @@ export function QuickAssetExplorer({
         setAdvancedPreview(null);
         setTextureBlob(null);
         setTextureInspectorOpen(false);
+        resetSvgDraft();
         setSvgCode("");
         setOriginalOpen(false);
         setSvgCopied(false);
@@ -586,6 +594,7 @@ export function QuickAssetExplorer({
     chrome.tabs.onReplaced.addListener(replaced);
     chrome.storage.onChanged.addListener(detectionChanged);
     function pageHidden() {
+      resetSvgDraft();
       detailExport.current?.abort();
       rasterExportSlot.cancelActive();
       quickActionLock.current?.abort();
@@ -617,7 +626,7 @@ export function QuickAssetExplorer({
       timers.dispose();
       urls.dispose();
     };
-  }, [rasterExportSlot, sequenceQueue, thumbnails]);
+  }, [rasterExportSlot, resetSvgDraft, sequenceQueue, thumbnails]);
 
   useEffect(() => {
     setSharedDownloadStatus("");
@@ -1038,6 +1047,7 @@ export function QuickAssetExplorer({
     setAdvancedPreview(null);
     setTextureBlob(null);
     setTextureInspectorOpen(false);
+    resetSvgDraft();
     setSvgCode("");
     setOriginalOpen(false);
     setSvgCopied(false);
@@ -1297,26 +1307,42 @@ export function QuickAssetExplorer({
     }
   }
 
-  async function downloadSelected(representation?: "png") {
+  async function downloadSelected(representation?: "png" | "edited-svg") {
     if (
       !selected ||
       !canReadAsset(selected) ||
       downloadBusy ||
-      rasterExportBusy
+      rasterExportBusy ||
+      batchActive ||
+      familyBatchActive
     )
       return;
+    const edited = svgDraft.current;
+    if (representation === "edited-svg" && !edited) return;
     setDownloadBusy(true);
     setDownloadStatus("");
     const current = revision.current;
     const controller = new AbortController();
     detailExport.current = controller;
     try {
-      const prepared = await prepareAssetExport(
-        selected,
-        readAsset,
-        inspectSvg,
-        representation,
-      );
+      let prepared: { blob: Blob; filename: string };
+      if (representation === "edited-svg" && edited) {
+        const instance = session.current;
+        const document = instance?.documentScope();
+        if (!instance || !document) throw new Error("unavailable");
+        await instance.assertCurrentDocument(document, controller.signal);
+        prepared = {
+          blob: edited.blob,
+          filename: editedSvgFilename(selected.name),
+        };
+      } else {
+        prepared = await prepareAssetExport(
+          selected,
+          readAsset,
+          inspectSvg,
+          representation === "png" ? "png" : undefined,
+        );
+      }
       if (controller.signal.aborted || current !== revision.current) return;
       const url = URL.createObjectURL(prepared.blob);
       try {
@@ -1386,9 +1412,12 @@ export function QuickAssetExplorer({
   }
 
   async function copySvg() {
-    if (!svgCode) return;
+    const text = svgDraft.dirty ? svgDraft.current?.source : svgCode;
+    if (!text) return;
+    const current = revision.current;
     try {
-      await navigator.clipboard.writeText(svgCode);
+      await navigator.clipboard.writeText(text);
+      if (current !== revision.current) return;
       setSvgCopied(true);
       timersRef.current.set(() => setSvgCopied(false), 1500);
     } catch {}
@@ -1453,7 +1482,7 @@ export function QuickAssetExplorer({
         Boolean(previewError)))
       ? session.current?.previewSource(selected)
       : null;
-  const displayPreview = preview || nativeSource;
+  const displayPreview = svgDraft.last?.url || preview || nativeSource;
   const downloadLabel =
     msg(
       selected?.diagnostic?.stage === "sanitization"
@@ -2162,7 +2191,7 @@ export function QuickAssetExplorer({
                       }}
                     />
                   )}
-                  {sprite && <SvgSpritePreview sprite={sprite} />}
+                  {previewSprite && <SvgSpritePreview sprite={previewSprite} />}
                   {inspectingTexture && textureBlob && (
                     <Suspense
                       fallback={<p role="status">{msg("previewLoading")}</p>}
@@ -2176,7 +2205,7 @@ export function QuickAssetExplorer({
                   )}
                   {displayPreview &&
                     !inspectingTexture &&
-                    !sprite &&
+                    !previewSprite &&
                     !isMediaCategory(selected.category) && (
                       <img
                         key={displayPreview}
@@ -2185,6 +2214,8 @@ export function QuickAssetExplorer({
                         alt={msg("previewTitle")}
                         className={`w-full rounded-sm object-contain asset-preview-background ${largePreview ? (expanded ? "h-[clamp(320px,45dvh,560px)] shrink-0" : "h-80 shrink-0") : "max-h-36"}`}
                         onLoad={(event) => {
+                          // Edited dimensions belong to the draft, not the source.
+                          if (svgDraft.last) return;
                           const img = event.currentTarget;
                           if (
                             !img.naturalWidth ||
@@ -2211,6 +2242,7 @@ export function QuickAssetExplorer({
                           );
                         }}
                         onError={() => {
+                          if (svgDraft.last) return;
                           if (!preview) setNativeFailed(true);
                           else setPreviewError("statusRenderingFailed");
                         }}
@@ -2315,38 +2347,74 @@ export function QuickAssetExplorer({
                           <span className="text-[11px] text-muted">
                             {msg(
                               selected.svgOriginal
-                                ? "svgResolvedSource"
-                                : "svgSource",
+                                ? "svgEditResolvedSource"
+                                : "svgEditSource",
                             )}
                             {selected.svgAnimationReconstructed
                               ? ` · ${msg("svgAnimationReconstructedNote")}`
                               : ""}
                           </span>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            className="h-6 shrink-0 px-1.5 text-xs"
-                            onClick={() => void copySvg()}
-                          >
-                            {svgCopied ? (
-                              <Check size={12} aria-hidden="true" />
-                            ) : (
-                              <Copy size={12} aria-hidden="true" />
+                          <div className="flex shrink-0 items-center gap-1">
+                            {svgDraft.dirty && (
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                className="size-6"
+                                aria-label={msg("svgEditReset")}
+                                disabled={downloadBusy}
+                                onClick={() => {
+                                  resetSvgDraft();
+                                  setSvgCopied(false);
+                                }}
+                              >
+                                <Undo2 size={13} aria-hidden="true" />
+                              </Button>
                             )}
-                            {msg(svgCopied ? "copied" : "copyCode")}
-                          </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-6 shrink-0 px-1.5 text-xs"
+                              disabled={svgDraft.dirty && !svgDraft.current}
+                              onClick={() => void copySvg()}
+                            >
+                              {svgCopied ? (
+                                <Check size={12} aria-hidden="true" />
+                              ) : (
+                                <Copy size={12} aria-hidden="true" />
+                              )}
+                              {msg(svgCopied ? "copied" : "copyCode")}
+                            </Button>
+                          </div>
                         </div>
                         <textarea
-                          readOnly
-                          value={svgCode}
+                          value={svgDraft.text}
+                          readOnly={downloadBusy}
+                          spellCheck={false}
+                          maxLength={SVG_BUDGETS.maxNetworkBytes}
+                          onChange={(event) => {
+                            setSvgCopied(false);
+                            svgDraft.change(event.currentTarget.value);
+                          }}
                           aria-label={msg(
                             selected.svgOriginal
-                              ? "svgResolvedSource"
-                              : "svgSource",
+                              ? "svgEditResolvedSource"
+                              : "svgEditSource",
                           )}
+                          aria-invalid={Boolean(svgDraft.error)}
                           className="min-h-0 w-full flex-1 resize-none rounded-md border border-input bg-background p-1.5 font-mono text-[11px]"
                         />
+                        {svgDraft.dirty && (
+                          <p role="status" className="text-[11px] text-muted">
+                            {msg(
+                              svgDraft.error ||
+                                (svgDraft.current
+                                  ? "svgEditModified"
+                                  : "svgEditChecking"),
+                            )}
+                          </p>
+                        )}
                       </div>
                     )}
                   </div>
@@ -2395,6 +2463,27 @@ export function QuickAssetExplorer({
                           }
                         />
                       )}
+                    {svgDraft.dirty && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-auto min-h-7 min-w-0 whitespace-normal"
+                        aria-label={msg("svgEditExport")}
+                        tooltip={msg("svgEditExport")}
+                        disabled={
+                          !svgDraft.current ||
+                          !exportDocument ||
+                          downloadBusy ||
+                          rasterExportBusy ||
+                          batchActive ||
+                          familyBatchActive
+                        }
+                        onClick={() => void downloadSelected("edited-svg")}
+                      >
+                        {msg("svgEditExportShort")}
+                      </Button>
+                    )}
                     <Button
                       type="button"
                       size="sm"
@@ -2428,6 +2517,7 @@ export function QuickAssetExplorer({
                         : downloadLabel}
                     </Button>
                     {preview &&
+                      !svgDraft.dirty &&
                       !exportRestricted &&
                       selected.format === "svg" &&
                       (selected.diagnostic?.stage === "sanitization" ||

@@ -1210,5 +1210,35 @@
   },
   "previewUnavailableOriginalAvailable": {
     "message": "미리보기를 표시할 수 없지만 원본 다운로드는 가능합니다."
+  },
+  "svgEditSource": {
+    "message": "SVG 코드"
+  },
+  "svgEditResolvedSource": {
+    "message": "재구성 SVG"
+  },
+  "svgEditReset": {
+    "message": "SVG 변경 초기화"
+  },
+  "svgEditModified": {
+    "message": "수정된 SVG"
+  },
+  "svgEditChecking": {
+    "message": "SVG 확인 중… · 마지막 정상 미리보기 표시"
+  },
+  "svgEditInvalid": {
+    "message": "유효하지 않거나 렌더링할 수 없는 SVG · 마지막 정상 미리보기 표시"
+  },
+  "svgEditRestricted": {
+    "message": "안전하지 않거나 지원하지 않는 SVG · 마지막 정상 미리보기 표시"
+  },
+  "svgEditLimit": {
+    "message": "SVG 처리 제한 초과 · 마지막 정상 미리보기 표시"
+  },
+  "svgEditExport": {
+    "message": "수정된 SVG 내보내기"
+  },
+  "svgEditExportShort": {
+    "message": "내보내기"
   }
 }

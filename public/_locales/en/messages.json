@@ -1212,5 +1212,35 @@
   },
   "previewUnavailableOriginalAvailable": {
     "message": "Preview unavailable — original download available."
+  },
+  "svgEditSource": {
+    "message": "SVG source"
+  },
+  "svgEditResolvedSource": {
+    "message": "Resolved SVG"
+  },
+  "svgEditReset": {
+    "message": "Reset SVG changes"
+  },
+  "svgEditModified": {
+    "message": "Modified SVG"
+  },
+  "svgEditChecking": {
+    "message": "Checking SVG… · showing last valid preview"
+  },
+  "svgEditInvalid": {
+    "message": "Invalid or unrenderable SVG · showing last valid preview"
+  },
+  "svgEditRestricted": {
+    "message": "Unsafe or unsupported SVG · showing last valid preview"
+  },
+  "svgEditLimit": {
+    "message": "SVG exceeds processing limits · showing last valid preview"
+  },
+  "svgEditExport": {
+    "message": "Export edited SVG"
+  },
+  "svgEditExportShort": {
+    "message": "Export"
   }
 }

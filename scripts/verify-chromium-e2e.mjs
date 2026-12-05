@@ -997,7 +997,61 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       assert.equal(await inspectToggle.getAttribute("aria-pressed"), "false");
       await close.evaluate((node) => node.click());
       await view.locator("section canvas").waitFor({ state: "detached" });
-      details[name] = { font: "isolated WOFF2", texturePixels: pixels };
+      await tile(view, "fixture.svg").evaluate((node) => node.click());
+      const editor = view.getByRole("textbox", { name: "SVG source", exact: true });
+      await editor.waitFor();
+      const initialSvg = await editor.inputValue();
+      const svgPreview = view.getByRole("img", { name: "Preview", exact: true });
+      await svgPreview.waitFor();
+      const initialUrl = await svgPreview.getAttribute("src");
+      const root = '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12">';
+      const rect = '<rect width="12" height="12" fill="#1186ce"/>';
+      const circle = '<circle cx="6" cy="6" r="3" fill="#ffcd49"/>';
+      await editor.fill(root + rect + circle + "</svg>");
+      const ready = view.locator('button[aria-label="Export edited SVG"]:not([disabled])');
+      await ready.waitFor();
+      const firstEditedUrl = await svgPreview.getAttribute("src");
+      assert.notEqual(firstEditedUrl, initialUrl);
+      const editedSource = root + circle + "</svg>";
+      await editor.fill(editedSource);
+      await ready.waitFor();
+      const editedUrl = await svgPreview.getAttribute("src");
+      assert.notEqual(editedUrl, firstEditedUrl);
+      assert.equal(await svgPreview.evaluate(async (img) => {
+        await img.decode();
+        const canvas = new OffscreenCanvas(12, 12);
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        return ctx.getImageData(0, 0, 1, 1).data[3];
+      }), 0, "Deleting the rect removes its rendered pixels");
+      await editor.fill(root);
+      await view.getByText("Invalid or unrenderable SVG · showing last valid preview", { exact: true }).waitFor();
+      assert.equal(await ready.count(), 0);
+      assert.equal(await svgPreview.getAttribute("src"), editedUrl);
+      await editor.fill(root + circle + "<script>alert(1)</script></svg>");
+      await view.getByText("Unsafe or unsupported SVG · showing last valid preview", { exact: true }).waitFor();
+      assert.equal(await ready.count(), 0);
+      assert.equal(await svgPreview.getAttribute("src"), editedUrl);
+      await editor.fill(editedSource);
+      await ready.waitFor();
+      const [editedDownload] = await Promise.all([
+        view.waitForEvent("download"),
+        ready.evaluate((node) => node.click()),
+      ]);
+      await assertDownloadName(view, editedDownload, "fixture-edited.svg");
+      assert.equal(readFileSync(await editedDownload.path(), "utf8"), editedSource);
+      await view.getByText("File download completed.", { exact: true }).first().waitFor();
+      const [sourceDownload] = await Promise.all([
+        view.waitForEvent("download"),
+        view.getByRole("button", { name: "Download", exact: true }).last().evaluate((node) => node.click()),
+      ]);
+      assert.equal(sha256Bytes(readFileSync(await sourceDownload.path())), manifest.hashes["fixture.svg"]);
+      await view.getByText("File download completed.", { exact: true }).first().waitFor();
+      await view.getByRole("button", { name: "Reset SVG changes", exact: true }).evaluate((node) => node.click());
+      assert.equal(await editor.inputValue(), initialSvg);
+      assert.equal(await view.getByRole("button", { name: "Export edited SVG", exact: true }).count(), 0);
+      await close.evaluate((node) => node.click());
+      details[name] = { font: "isolated WOFF2", texturePixels: pixels, svgEdit: "verified edited and original bytes" };
     }
 
     let bridgeMessages = null;

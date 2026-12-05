@@ -1,6 +1,7 @@
 import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSvgPipeline } from "../lib/assets/content";
+import { editedSvgFilename, prepareEditedSvg } from "../lib/assets/svg/edit";
 import { evaluateSvgExportPolicy } from "../lib/assets/svg/security";
 import { SVG_BUDGETS } from "../lib/assets/svg/types";
 
@@ -18,6 +19,32 @@ describe("SVG export security policy & compatibility (real XML DOM + DOMPurify +
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("exports the exact safe edited SVG independently of the original", async () => {
+    const original =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><rect width="12" height="12"/><circle cx="6" cy="6" r="3"/></svg>';
+    const source = original.replace('<rect width="12" height="12"/>', "");
+    const draft = prepareEditedSvg(source);
+    expect(await draft.blob.text()).toBe(source);
+    expect(await draft.previewBlob.text()).toBe(source);
+    expect(draft.blob.type).toBe("image/svg+xml");
+    expect(original).toContain("<rect");
+    expect(editedSvgFilename("icon.svg")).toBe("icon-edited.svg");
+  });
+
+  it("rejects edited SVG that needs sanitization or fails validation", () => {
+    const root = '<svg xmlns="http://www.w3.org/2000/svg">';
+    const rect = '<rect width="12" height="12"/>';
+    for (const source of [
+      root,
+      `${root}${rect}<script>alert(1)</script></svg>`,
+      `${root}${rect}<image href="https://evil.test/a.png"/></svg>`,
+      `${root}<rect width="12" height="12" onclick="alert(1)"/></svg>`,
+      '<svg xmlns="http://www.w3.org/2000/svg" width="20000" height="20000"/>',
+    ]) {
+      expect(() => prepareEditedSvg(source)).toThrow();
+    }
   });
 
   it("preserves ordinary SVG graphical features cleanly without allowlist rejections", () => {
