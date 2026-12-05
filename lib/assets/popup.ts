@@ -576,7 +576,7 @@ export function createPopupSession(
             const response = await chrome.scripting.executeScript({
               target,
               func: readObservedResource,
-              args: [url, limit, origin, external],
+              args: [url, limit, origin, !sameOrigin && external],
             });
             body = response[0]?.result ?? null;
           }
