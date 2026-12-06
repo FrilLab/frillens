@@ -320,13 +320,15 @@ describe("Quick Mode popup session", () => {
       expect(child.embeddedTexture?.modelAssetId).toBe(model.id);
       const original = createFixtureAssets().models["textures/albedo.png"]?.[1];
       if (!original) throw new Error("missing texture fixture");
-      const textureWorker = vi.spyOn(assetWorker, "run").mockResolvedValue(
-        new Blob([new Uint8Array(original)], { type: "image/png" }),
-      );
+      const textureWorker = vi
+        .spyOn(assetWorker, "run")
+        .mockResolvedValue(
+          new Blob([new Uint8Array(original)], { type: "image/png" }),
+        );
       try {
-        executeMock.mockResolvedValueOnce([identity]).mockResolvedValueOnce([
-          identity,
-        ]);
+        executeMock
+          .mockResolvedValueOnce([identity])
+          .mockResolvedValueOnce([identity]);
         const extracted = await session.read(child);
         expect(new Uint8Array(await extracted.arrayBuffer())).toEqual(
           new Uint8Array(original),

@@ -9,7 +9,7 @@ const MAX_PIXELS = 2_000_000;
 
 export type TextureChannel = "rgb" | "red" | "green" | "blue" | "alpha";
 
-interface TexturePixels {
+export interface TexturePixels {
   width: number;
   height: number;
   levels: number;
