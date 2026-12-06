@@ -992,6 +992,8 @@
   "modelBufferBytes": { "message": "선언된 버퍼 크기" },
   "source_file": { "message": "로컬 파일" },
   "modelViewerTitle": { "message": "3D 보기" },
+  "modelViewerOpen": { "message": "3D 뷰 열기" },
+  "modelViewerClose": { "message": "3D 뷰 닫기" },
   "modelViewerFit": { "message": "화면에 맞추기" },
   "modelViewerWireframe": { "message": "와이어프레임" },
   "modelViewerGrid": { "message": "격자" },
