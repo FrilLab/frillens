@@ -2,27 +2,36 @@ import { useEffect, useRef, useState } from "react";
 import {
   createMaterialPreview,
   defaultMaterialMode,
+  MATERIAL_GEOMETRIES,
   MATERIAL_MODES,
+  type MaterialGeometry,
   type MaterialMode,
 } from "../../lib/rendering/material-preview";
 import type { TexturePixels } from "../../lib/rendering/texture-view";
 import type { Asset } from "../../types/asset";
+import type { SemanticClassification } from "../../types/semantic";
 
 const msg = (key: string) => chrome.i18n.getMessage(key);
 
 export default function MaterialPreview({
   texture,
   textureUsage,
+  semantic,
   beforeRender,
 }: {
   texture: TexturePixels;
   textureUsage?: Asset["textureUsage"];
+  semantic?: SemanticClassification | undefined;
   beforeRender?: (() => Promise<void>) | undefined;
 }) {
   const host = useRef<HTMLElement>(null);
   const viewer = useRef<ReturnType<typeof createMaterialPreview> | null>(null);
-  const [mode, setMode] = useState(() => defaultMaterialMode(textureUsage));
+  const [mode, setMode] = useState(() =>
+    defaultMaterialMode(textureUsage, semantic),
+  );
+  const [geometry, setGeometry] = useState<MaterialGeometry>("sphere");
   const currentMode = useRef(mode);
+  const currentGeometry = useRef(geometry);
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
   );
@@ -44,6 +53,7 @@ export default function MaterialPreview({
             viewer.current = null;
             setStatus("error");
           },
+          currentGeometry.current,
         );
         setStatus("ready");
       } catch {
@@ -62,6 +72,19 @@ export default function MaterialPreview({
       viewer.current.setMode(next);
       currentMode.current = next;
       setMode(next);
+    } catch {
+      viewer.current.dispose();
+      viewer.current = null;
+      setStatus("error");
+    }
+  }
+
+  function changeGeometry(next: MaterialGeometry) {
+    if (!viewer.current) return;
+    try {
+      viewer.current.setGeometry(next);
+      currentGeometry.current = next;
+      setGeometry(next);
     } catch {
       viewer.current.dispose();
       viewer.current = null;
@@ -91,23 +114,42 @@ export default function MaterialPreview({
           </p>
         )}
       </div>
-      <label className="flex items-center gap-2 text-xs">
-        {msg("materialPreviewMode")}
-        <select
-          value={mode}
-          disabled={status !== "ready"}
-          className="min-w-0 flex-1 rounded border border-border bg-background p-1"
-          onChange={(event) =>
-            changeMode(event.currentTarget.value as MaterialMode)
-          }
-        >
-          {MATERIAL_MODES.map((item) => (
-            <option key={item} value={item}>
-              {msg(`materialMode_${item}`)}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="flex items-center gap-1.5 text-xs">
+          {msg("materialPreviewMode")}
+          <select
+            value={mode}
+            disabled={status !== "ready"}
+            className="min-w-0 flex-1 rounded border border-border bg-background p-1"
+            onChange={(event) =>
+              changeMode(event.currentTarget.value as MaterialMode)
+            }
+          >
+            {MATERIAL_MODES.map((item) => (
+              <option key={item} value={item}>
+                {msg(`materialMode_${item}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-1.5 text-xs">
+          {msg("materialPreviewGeometry")}
+          <select
+            value={geometry}
+            disabled={status !== "ready"}
+            className="min-w-0 flex-1 rounded border border-border bg-background p-1"
+            onChange={(event) =>
+              changeGeometry(event.currentTarget.value as MaterialGeometry)
+            }
+          >
+            {MATERIAL_GEOMETRIES.map((item) => (
+              <option key={item} value={item}>
+                {msg(`materialGeometry_${item}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
       <p className="text-[11px] text-muted">{msg("materialPreviewHint")}</p>
     </div>
   );

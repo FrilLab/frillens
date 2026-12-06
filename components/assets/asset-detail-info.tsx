@@ -241,6 +241,42 @@ export function AssetDetailInfo({
           </div>
         ))}
       </dl>
+      {asset.semantic &&
+        (asset.semantic.isTexture ||
+          asset.semantic.roles.some((role) => role !== "image")) && (
+          <div className="space-y-1 border-t border-border pt-2 text-[11px]">
+            <h4 className="font-medium">{msg("semanticHeading")}</h4>
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+              {asset.semantic.textureMapType && (
+                <div className="contents">
+                  <dt className="text-muted">{msg("semanticMapType")}</dt>
+                  <dd>
+                    {msg(`textureMap_${asset.semantic.textureMapType}`) ||
+                      asset.semantic.textureMapType}
+                  </dd>
+                </div>
+              )}
+              <div className="contents">
+                <dt className="text-muted">{msg("semanticRoles")}</dt>
+                <dd>
+                  {asset.semantic.roles
+                    .map((role) => msg(`semanticRole_${role}`) || role)
+                    .join(" · ")}
+                </dd>
+              </div>
+              <div className="contents">
+                <dt className="text-muted">{msg("semanticConfidence")}</dt>
+                <dd>
+                  {msg(`semanticConfidence_${asset.semantic.confidence}`) ||
+                    asset.semantic.confidence}
+                  {asset.semantic.isPreviewVariant
+                    ? ` · ${msg("semanticPreviewVariant")}`
+                    : ""}
+                </dd>
+              </div>
+            </dl>
+          </div>
+        )}
       {!!asset.textureUsage?.length && (
         <div className="space-y-1 border-t border-border pt-2 text-[11px]">
           <h4 className="font-medium">{msg("textureUsageHeading")}</h4>
@@ -274,6 +310,7 @@ export function AssetDetailInfo({
               blob={texture}
               name={asset.name}
               textureUsage={asset.textureUsage}
+              semantic={asset.semantic}
               onClose={() => setTexture(null)}
             />
           </Suspense>
