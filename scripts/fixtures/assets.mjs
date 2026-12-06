@@ -641,6 +641,34 @@ export function createFixtureAssets() {
   quantizedGlb.writeUInt32LE(quantizedBin.length, 20 + quantizedJsonSize);
   quantizedGlb.writeUInt32LE(0x004e4942, 24 + quantizedJsonSize);
   quantizedBin.copy(quantizedGlb, 28 + quantizedJsonSize);
+  // Reproduce the optional transmission extension on a quantized, locally
+  // complete GLB without shipping any third-party model.
+  const transmission = JSON.parse(JSON.stringify(quantized));
+  transmission.extensionsUsed.push("KHR_materials_transmission");
+  transmission.materials.push({
+    name: "Glass",
+    pbrMetallicRoughness: {
+      baseColorFactor: [0.78, 0.86, 0.92, 1],
+      roughnessFactor: 0.06,
+      metallicFactor: 0,
+    },
+    extensions: { KHR_materials_transmission: { transmissionFactor: 0.6 } },
+  });
+  const glassMesh = JSON.parse(JSON.stringify(transmission.meshes[0]));
+  glassMesh.primitives[0].material = 1;
+  transmission.meshes.push(glassMesh);
+  transmission.nodes[1].mesh = 1;
+  const transmissionJson = Buffer.from(JSON.stringify(transmission));
+  const transmissionSize = Math.ceil(transmissionJson.length / 4) * 4;
+  const transmissionGlb = Buffer.alloc(28 + transmissionSize + quantizedBin.length);
+  source.copy(transmissionGlb, 0, 0, 20);
+  transmissionGlb.writeUInt32LE(transmissionGlb.length, 8);
+  transmissionGlb.writeUInt32LE(transmissionSize, 12);
+  transmissionGlb.fill(0x20, 20, 20 + transmissionSize);
+  transmissionJson.copy(transmissionGlb, 20);
+  transmissionGlb.writeUInt32LE(quantizedBin.length, 20 + transmissionSize);
+  transmissionGlb.writeUInt32LE(0x004e4942, 24 + transmissionSize);
+  quantizedBin.copy(transmissionGlb, 28 + transmissionSize);
   const ktx2Valid = buildValidKtx2(4, 4);
   const compressed = Buffer.from(ktx2Valid);
   compressed.writeUInt32LE(2, 44); // Zstandard is deliberately unsupported.
@@ -686,6 +714,7 @@ export function createFixtureAssets() {
       "textures/albedo.png": ["image/png", pngRgba],
       "fixture.glb": ["model/gltf-binary", glb],
       "cdn-quantized.glb": ["model/gltf-binary", quantizedGlb],
+      "cdn-transmission.glb": ["model/gltf-binary", transmissionGlb],
       "fixture.ktx2": ["image/ktx2", ktx2Valid],
       "compressed.ktx2": ["image/ktx2", compressed],
       "header-only.ktx2": ["image/ktx2", ktx2HeaderOnly],

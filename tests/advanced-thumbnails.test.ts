@@ -251,6 +251,58 @@ describe("automatic model render admission", () => {
     ).toEqual({ allowed: false, reason: "extensions" });
   });
 
+  it("admits validated transmission with quantized geometry", () => {
+    const bytes = fixture("cdn-transmission.glb");
+    expect(inspectModel(bytes, "glb").validationCoverage).toBe("structural");
+    for (const thumbnail of [false, true]) {
+      expect(modelRenderAdmission(bytes, "glb", thumbnail)).toEqual({
+        allowed: true,
+      });
+    }
+    const model = JSON.parse(new TextDecoder().decode(fixture("fixture.gltf")));
+    model.buffers[0].uri = `data:application/octet-stream;base64,${Buffer.from(fixture("fixture.bin")).toString("base64")}`;
+    model.images[0].uri = `data:image/png;base64,${Buffer.from(fixture("textures/albedo.png")).toString("base64")}`;
+    const extension = "KHR_materials_transmission";
+    model.extensionsUsed.push(extension);
+    model.extensionsRequired = [extension];
+    const encode = (properties: unknown) => {
+      model.materials[0].extensions = { [extension]: properties };
+      return new TextEncoder().encode(JSON.stringify(model));
+    };
+    for (const properties of [
+      {},
+      { transmissionFactor: 0 },
+      { transmissionFactor: 1, transmissionTexture: { index: 0 } },
+    ]) {
+      const source = encode(properties);
+      expect(inspectModel(source, "gltf").validationCoverage).toBe(
+        "structural",
+      );
+      expect(modelRenderAdmission(source, "gltf", true)).toEqual({
+        allowed: true,
+      });
+    }
+    for (const properties of [
+      null,
+      { transmissionFactor: -0.1 },
+      { transmissionFactor: 1.1 },
+      { transmissionFactor: "0.6" },
+      { transmissionTexture: { index: 1 } },
+      { transmissionTexture: { index: -1 } },
+      { transmissionTexture: { index: 0, texCoord: -1 } },
+    ]) {
+      expect(() => modelRenderAdmission(encode(properties), "gltf")).toThrow();
+    }
+    const declared = encode({ transmissionFactor: 0.6 });
+    expect(modelRenderAdmission(declared, "gltf").allowed).toBe(true);
+    model.extensionsUsed = model.extensionsUsed.filter(
+      (name: string) => name !== extension,
+    );
+    expect(() =>
+      modelRenderAdmission(encode({ transmissionFactor: 0.6 }), "gltf"),
+    ).toThrow();
+  });
+
   it("keeps unknown-size reads limited to observed CDN assets and fonts", () => {
     const asset: Asset = {
       id: 1,

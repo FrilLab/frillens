@@ -27,7 +27,7 @@ Record candidate SHA, package SHA-256, Chrome/OS, fixture provenance/license, UR
 | m4a | M4A | V | codec-dependent playback | — | large-file stream | NOT TESTED |
 | ogg | OGG | V | codec-dependent playback | — | ordinary container | NOT TESTED |
 | flac | FLAC | V | codec-dependent playback | — | ordinary container | NOT TESTED |
-| glb | GLB | V | admitted model | — | same-origin/CDN, Blob, Meshopt, Draco, Basis, quantization, WebP extension | NOT TESTED |
+| glb | GLB | V | admitted model | — | same-origin/CDN, Blob, Meshopt, Draco, Basis, quantization, WebP and transmission material extensions | NOT TESTED |
 | gltf | glTF | V | self-contained admitted model | — | same-origin/CDN, Blob, external dependencies refused | NOT TESTED |
 | ktx2 | KTX2 | V | supported 2D/mips | snapshot PNG | RGBA8, ETC1S, UASTC, CDN | NOT TESTED |
 | hdr | HDR | V | exposure/channel | snapshot PNG | Radiance, CDN | NOT TESTED |
