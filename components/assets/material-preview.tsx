@@ -16,22 +16,29 @@ const msg = (key: string) => chrome.i18n.getMessage(key);
 export default function MaterialPreview({
   texture,
   textureUsage,
+  textureRole,
   semantic,
+  exposure = 0,
   beforeRender,
 }: {
   texture: TexturePixels;
   textureUsage?: Asset["textureUsage"];
+  textureRole?: Asset["textureRole"];
   semantic?: SemanticClassification | undefined;
+  exposure?: number;
   beforeRender?: (() => Promise<void>) | undefined;
 }) {
   const host = useRef<HTMLElement>(null);
   const viewer = useRef<ReturnType<typeof createMaterialPreview> | null>(null);
   const [mode, setMode] = useState(() =>
-    defaultMaterialMode(textureUsage, semantic),
+    defaultMaterialMode(textureUsage, semantic, textureRole),
   );
   const [geometry, setGeometry] = useState<MaterialGeometry>("sphere");
   const currentMode = useRef(mode);
   const currentGeometry = useRef(geometry);
+  const currentExposure = useRef(exposure);
+  currentExposure.current = exposure;
+  const isHdr = texture.encoding === "hdr";
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
   );
@@ -54,6 +61,7 @@ export default function MaterialPreview({
             setStatus("error");
           },
           currentGeometry.current,
+          currentExposure.current,
         );
         setStatus("ready");
       } catch {
@@ -65,6 +73,10 @@ export default function MaterialPreview({
       viewer.current = null;
     };
   }, [texture, beforeRender]);
+
+  useEffect(() => {
+    viewer.current?.setExposure(exposure);
+  }, [exposure]);
 
   function changeMode(next: MaterialMode) {
     if (!viewer.current) return;
@@ -114,24 +126,28 @@ export default function MaterialPreview({
           </p>
         )}
       </div>
-      <div className="grid grid-cols-2 gap-2">
-        <label className="flex items-center gap-1.5 text-xs">
-          {msg("materialPreviewMode")}
-          <select
-            value={mode}
-            disabled={status !== "ready"}
-            className="min-w-0 flex-1 rounded border border-border bg-background p-1"
-            onChange={(event) =>
-              changeMode(event.currentTarget.value as MaterialMode)
-            }
-          >
-            {MATERIAL_MODES.map((item) => (
-              <option key={item} value={item}>
-                {msg(`materialMode_${item}`)}
-              </option>
-            ))}
-          </select>
-        </label>
+      <div
+        className={isHdr ? "grid grid-cols-1 gap-2" : "grid grid-cols-2 gap-2"}
+      >
+        {!isHdr && (
+          <label className="flex items-center gap-1.5 text-xs">
+            {msg("materialPreviewMode")}
+            <select
+              value={mode}
+              disabled={status !== "ready"}
+              className="min-w-0 flex-1 rounded border border-border bg-background p-1"
+              onChange={(event) =>
+                changeMode(event.currentTarget.value as MaterialMode)
+              }
+            >
+              {MATERIAL_MODES.map((item) => (
+                <option key={item} value={item}>
+                  {msg(`materialMode_${item}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label className="flex items-center gap-1.5 text-xs">
           {msg("materialPreviewGeometry")}
           <select

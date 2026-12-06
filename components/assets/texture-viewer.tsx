@@ -32,6 +32,7 @@ export default function TextureViewer({
   name,
   onClose,
   textureUsage,
+  textureRole,
   semantic,
   beforeMaterialRender,
 }: {
@@ -39,6 +40,7 @@ export default function TextureViewer({
   name: string;
   onClose?: () => void;
   textureUsage?: Asset["textureUsage"];
+  textureRole?: Asset["textureRole"];
   semantic?: SemanticClassification | undefined;
   beforeMaterialRender?: (() => Promise<void>) | undefined;
 }) {
@@ -72,10 +74,10 @@ export default function TextureViewer({
       frameCount === 1 &&
       !animationFrames &&
       !(animation?.blob === blob && animation.fallback) &&
-      texture.encoding !== "hdr" &&
-      ["image/png", "image/jpeg", "image/webp", "image/ktx2"].includes(
-        blob.type,
-      ),
+      (texture.encoding === "hdr" ||
+        ["image/png", "image/jpeg", "image/webp", "image/ktx2"].includes(
+          blob.type,
+        )),
   );
   const materialActive = materialOpen && materialAvailable;
   const [channel, setChannel] = useState<TextureChannel>("rgb");
@@ -278,9 +280,27 @@ export default function TextureViewer({
           <MaterialPreview
             texture={texture}
             textureUsage={textureUsage}
+            textureRole={textureRole}
             semantic={semantic}
+            exposure={exposure}
             beforeRender={beforeMaterialRender}
           />
+          {texture.encoding === "hdr" && (
+            <label className="flex items-center gap-1 text-xs">
+              {msg("textureViewerExposure")}
+              <input
+                type="range"
+                min={-5}
+                max={5}
+                step={0.5}
+                value={exposure}
+                onChange={(event) =>
+                  setExposure(Number(event.currentTarget.value))
+                }
+              />
+              {exposure} EV
+            </label>
+          )}
         </Suspense>
       ) : (
         <>

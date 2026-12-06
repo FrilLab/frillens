@@ -744,7 +744,7 @@ export function collectDocumentAssets(
           !["http:", "https:"].includes(url.protocol) ||
           url.username ||
           url.password ||
-          !/\.(png|jpe?g|webp)$/i.test(url.pathname)
+          !/\.(png|jpe?g|webp|ktx2)$/i.test(url.pathname)
         )
           continue;
         url.hash = "";
@@ -1111,7 +1111,9 @@ export function parseTextureCandidates(value: unknown): DomImage[] {
     const item = parseDomImage(raw);
     if (
       !item ||
-      !["png", "jpeg", "webp"].includes(item.classification?.format ?? "") ||
+      !["png", "jpeg", "webp", "ktx2"].includes(
+        item.classification?.format ?? "",
+      ) ||
       chars + item.url.length > 262144
     )
       continue;

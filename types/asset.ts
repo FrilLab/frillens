@@ -26,6 +26,17 @@ export type ModelFormat = "glb" | "gltf";
 export type AudioFormat = "mp3" | "wav" | "m4a" | "ogg" | "flac";
 export type MediaFormat = "mp4" | "webm" | "mov" | AudioFormat;
 export type MediaStatus = "protected" | "stream_manifest" | "stream_or_blob";
+export type SemanticTextureRole =
+  | "environment"
+  | "base_color"
+  | "normal"
+  | "roughness"
+  | "metalness"
+  | "ambient_occlusion"
+  | "displacement"
+  | "emissive"
+  | "packed";
+
 export type ExtendedAssetFormat =
   | "heic"
   | "heif"
@@ -38,6 +49,10 @@ export type ExtendedAssetFormat =
   | "cr3"
   | "nef"
   | "arw"
+  | "ktx"
+  | "dds"
+  | "exr"
+  | "tga"
   | "avi"
   | "wmv"
   | "mkv"
@@ -162,6 +177,8 @@ export interface Asset extends AssetClassification {
     modelAssetId: number;
     modelName: string;
   })[];
+  /** Semantic texture role derived from format, glTF material, or page context. */
+  textureRole?: SemanticTextureRole;
   embeddedTexture?: { modelAssetId: number; imageIndex: number };
   /** Compact evidence from an actual advanced inspection, not the URL. */
   advancedMetadata?:

@@ -30,6 +30,16 @@ export interface StreamHdrPreviewResult {
   width: number;
   height: number;
   pixels: Float32Array;
+  encoding?: string;
+  orientation?: string;
+}
+
+export interface StreamHdrInspectResult {
+  status: IsoStatus;
+  width: number;
+  height: number;
+  encoding: string;
+  orientation: string;
 }
 
 export interface Ktx2PrefixInfo {
@@ -119,7 +129,8 @@ export async function decodeHdrStream(
   let core: Awaited<ReturnType<typeof loadCore>>;
   try {
     core = await loadCore();
-  } catch {
+  } catch (error) {
+    console.warn("[frillens:wasm] decodeHdrStream unavailable:", error);
     return null;
   }
   signal.throwIfAborted();
@@ -141,6 +152,8 @@ export async function decodeHdrStream(
     }
     const status = statusFor(decoder.finish());
     const dims = decoder.dimensions();
+    const encoding = decoder.format();
+    const orientation = decoder.orientation();
     if (status !== "valid" || dims.length < 4) {
       return {
         status,
@@ -149,6 +162,8 @@ export async function decodeHdrStream(
         width: 0,
         height: 0,
         pixels: new Float32Array(0),
+        ...(encoding ? { encoding } : {}),
+        ...(orientation ? { orientation } : {}),
       };
     }
     const pixels = decoder.take_pixels();
@@ -159,6 +174,50 @@ export async function decodeHdrStream(
       width: dims[2] ?? 0,
       height: dims[3] ?? 0,
       pixels,
+      ...(encoding ? { encoding } : {}),
+      ...(orientation ? { orientation } : {}),
+    };
+  } finally {
+    decoder.free();
+  }
+}
+
+export async function inspectHdrStream(
+  chunks: AsyncIterable<Uint8Array>,
+  signal: AbortSignal,
+): Promise<StreamHdrInspectResult | null> {
+  let core: Awaited<ReturnType<typeof loadCore>>;
+  try {
+    core = await loadCore();
+  } catch (error) {
+    console.warn("[frillens:wasm] inspectHdrStream unavailable:", error);
+    return null;
+  }
+  signal.throwIfAborted();
+  const decoder = new core.HdrStreamDecoder(1, 1);
+  try {
+    for await (const chunk of chunks) {
+      signal.throwIfAborted();
+      const status = statusFor(decoder.push(chunk));
+      if (status !== "valid") {
+        const dims = decoder.dimensions();
+        return {
+          status,
+          width: dims[0] ?? 0,
+          height: dims[1] ?? 0,
+          encoding: decoder.format(),
+          orientation: decoder.orientation(),
+        };
+      }
+    }
+    const status = statusFor(decoder.finish());
+    const dims = decoder.dimensions();
+    return {
+      status,
+      width: dims[0] ?? 0,
+      height: dims[1] ?? 0,
+      encoding: decoder.format(),
+      orientation: decoder.orientation(),
     };
   } finally {
     decoder.free();

@@ -22,11 +22,7 @@ import { MAX_STREAM_MEDIA_BYTES, type StreamMediaFormat } from "../wasm/iso";
 import { assetWorker, ProcessingError } from "../workers/client";
 import type { ArchivePart, StreamInspection } from "../workers/protocol";
 import { isAdvancedAsset } from "./advanced-format";
-import {
-  type AdvancedPreview,
-  advancedCardMetadata,
-  inspectAdvancedAsset,
-} from "./advanced-inspection";
+import type { AdvancedPreview } from "./advanced-inspection";
 import { assetTrust, needsPreviewVerification } from "./asset-trust";
 import { base64Bytes } from "./base64";
 import { BINARY_CHUNK_BYTES, streamChunks } from "./binary-source";
@@ -70,6 +66,7 @@ import {
   requestImageDownload,
 } from "./native-download";
 import { observedResourceChunk } from "./observed-stream";
+import { processAdvancedBody } from "./popup-advanced";
 import { detectionKey } from "./quick-detection";
 import { quickDownloadKey } from "./quick-download-state";
 import { quickDocumentIdentity, quickMediaSnapshot } from "./quick-observer";
@@ -80,6 +77,7 @@ import {
   MAX_ASSET_BYTES,
   MAX_ASSETS,
   MAX_MEDIA_BYTES,
+  MAX_TEXTURE_BUFFER_BYTES,
   maxBytesForFormat,
 } from "./resource";
 import {
@@ -108,6 +106,10 @@ import {
   type SvgPipelineResult,
   SvgStageError,
 } from "./svg/types";
+import {
+  classifySemanticTextureRole,
+  roleFromModelUsage,
+} from "./texture-classification";
 import { canAutoThumbnail } from "./thumbnail-policy";
 
 // Leave four chunks of the existing 32 MiB pending budget for browser
@@ -335,7 +337,7 @@ export function createPopupSession(
       const item = assets.get(id);
       if (
         item?.category === "image" &&
-        ["png", "jpeg", "webp"].includes(item.format) &&
+        ["png", "jpeg", "webp", "ktx2"].includes(item.format) &&
         identity.startsWith("resource:")
       ) {
         const url = httpUrl(identity.slice("resource:".length));
@@ -357,9 +359,19 @@ export function createPopupSession(
     }
     for (const [id, item] of assets) {
       const usage = byAsset.get(id);
-      if (JSON.stringify(item.textureUsage) === JSON.stringify(usage)) continue;
+      const modelRole = roleFromModelUsage(usage);
+      const nextRole = modelRole ?? item.textureRole;
+      if (
+        JSON.stringify(item.textureUsage) === JSON.stringify(usage) &&
+        item.textureRole === nextRole
+      )
+        continue;
       const { textureUsage: _old, ...rest } = item;
-      assets.set(id, { ...rest, ...(usage ? { textureUsage: usage } : {}) });
+      assets.set(id, {
+        ...rest,
+        ...(usage ? { textureUsage: usage } : {}),
+        ...(nextRole ? { textureRole: nextRole } : {}),
+      });
     }
   }
 
@@ -447,11 +459,15 @@ export function createPopupSession(
     for (const texture of preview.details.embeddedTextures) {
       if (!usages.some((usage) => usage.imageIndex === texture.index)) continue;
       const classification = classifyAssetMimeType(texture.mimeType);
+      const maxEmbeddedBytes =
+        classification?.format === "ktx2"
+          ? MAX_TEXTURE_BUFFER_BYTES
+          : MAX_ASSET_BYTES;
       if (
         !classification ||
-        !["png", "jpeg", "webp"].includes(classification.format) ||
+        !["png", "jpeg", "webp", "ktx2"].includes(classification.format) ||
         texture.byteLength <= 0 ||
-        texture.byteLength > MAX_ASSET_BYTES
+        texture.byteLength > maxEmbeddedBytes
       )
         continue;
       if (assets.size >= MAX_ASSETS) {
@@ -772,8 +788,16 @@ export function createPopupSession(
             activeDocumentId !== documentId
           )
             throw new Error("unavailable");
-          let body: { body?: string; mime?: string; reason?: string } | null =
-            null;
+          let body: {
+            body?: string;
+            mime?: string;
+            reason?: string;
+            status?: number;
+            size?: number;
+            observedSize?: number;
+          } | null = null;
+          let readStrategy: AcquisitionAttempt["strategy"] = "page_cors";
+          let readPermission: AcquisitionAttempt["permission"] | undefined;
           if (
             asset.category === "font" &&
             (!automatic || hasBoundedRecordedFont(url)) &&
@@ -786,85 +810,96 @@ export function createPopupSession(
               { url, font: true },
               op.signal,
             );
+            readStrategy = "recorded_bridge";
             if (!op.isCurrent()) throw new Error("unavailable");
           }
           if (!body) {
-            // Only page-observed URLs may use bounded credentialless CORS.
+            // Only page-observed URLs may use bounded credentialless CORS or
+            // an explicitly granted optional host permission.
             // The view-owned thumbnail lane supplies its separate 5 MiB cap.
             if (!observed.has(url) || (!sameOrigin && !external))
               throw new Error("unavailable");
             signal.throwIfAborted();
-            // The injected reader has its own network deadline. Wait for it
-            // to settle even if this card is cancelled while it is running.
-            const response = await chrome.scripting.executeScript({
-              target,
-              func: readObservedResource,
-              args: [url, limit, origin, !sameOrigin && external],
-            });
-            body = response[0]?.result ?? null;
+            const permission = permissionOrigins.get(id);
+            if (
+              permission &&
+              !automatic &&
+              (await hasHostPermission(permission))
+            ) {
+              const [currentTab] = await chrome.tabs.query({
+                active: true,
+                currentWindow: true,
+              });
+              if (
+                !op.isCurrent() ||
+                currentTab?.id !== tabId ||
+                isInspectableTabUrl(currentTab.url).origin !== origin
+              ) {
+                throw new Error("unavailable");
+              }
+              body = await readObservedResource(
+                url,
+                limit,
+                location.origin,
+                true,
+                signal,
+              );
+              readStrategy = "extension_host";
+              readPermission = "granted";
+            } else {
+              // The injected reader has its own network deadline. Wait for it
+              // to settle even if this card is cancelled while it is running.
+              const response = await chrome.scripting.executeScript({
+                target,
+                func: readObservedResource,
+                args: [url, limit, origin, !sameOrigin && external],
+              });
+              body = response[0]?.result ?? null;
+              readStrategy = "page_cors";
+              if (permission) readPermission = "unavailable";
+            }
           }
           signal.throwIfAborted();
           if (!op.isCurrent()) throw new Error("unavailable");
-          if (!body?.body) return processFetchedResult(body ?? {});
-          const mime = body.mime?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
-          const known = classifyAssetMimeType(mime);
-          const format = asset.format;
-          const hdrCompatibleMime =
-            format === "hdr" &&
-            (mime === "" ||
-              mime === "image/hdr" ||
-              mime === "image/x-hdr" ||
-              mime === "text/plain");
-          if (
-            known?.format !== format &&
-            !hdrCompatibleMime &&
-            !(!known && mime === "application/octet-stream")
-          ) {
-            throw new SvgStageError(
-              "unsupported",
-              "mime_classification",
-              "export_restricted",
-              "unsupported_mime",
+          if (!body?.body) {
+            recordAttempt(
+              id,
+              describeRead(
+                readStrategy,
+                "unavailable",
+                {
+                  mime: body?.mime,
+                  status: body?.status,
+                  size: body?.observedSize ?? body?.size,
+                },
+                readPermission,
+              ),
             );
+            return processFetchedResult(body ?? {});
           }
-          if (body.body.length > Math.ceil(limit / 3) * 4)
-            throw new RangeError("body size");
-          const bytes = base64Bytes(body.body);
-          if (!bytes.length || bytes.length > limit)
-            throw new RangeError("body size");
-          const canonical =
-            format === "glb"
-              ? "model/gltf-binary"
-              : format === "gltf"
-                ? "model/gltf+json"
-                : format === "ktx2"
-                  ? "image/ktx2"
-                  : format === "hdr"
-                    ? "image/vnd.radiance"
-                    : `font/${format}`;
-          const blob = new Blob([bytes], { type: canonical });
-          const inspected = await inspectAdvancedAsset(blob, format, signal);
-          if (inspected.kind !== "font") {
-            const metadata = advancedCardMetadata(inspected);
-            return {
-              blob,
-              ...(metadata ? { advancedMetadata: metadata } : {}),
-              ...(inspected.kind === "model"
-                ? { modelPreview: inspected }
-                : {}),
-            };
-          }
-          const { family, style, weight, sampleCoverage } = inspected.details;
-          return {
-            blob,
-            fontFace: {
-              family: family.length <= 256 ? family : "",
-              style: style.slice(0, 128),
-              weight,
-              sampleCoverage: sampleCoverage.slice(0, 256),
-              origin: new URL(url).origin,
-            },
-          };
+          return processAdvancedBody({
+            body: body.body,
+            mime: body.mime,
+            format: asset.format,
+            limit,
+            url,
+            signal,
+            onRejectedMime: () =>
+              recordAttempt(
+                id,
+                describeRead(readStrategy, "rejected", body, readPermission),
+              ),
+            onAcceptedBytes: (byteLength) =>
+              recordAttempt(
+                id,
+                describeRead(
+                  readStrategy,
+                  "available",
+                  { mime: body.mime, status: body.status, size: byteLength },
+                  readPermission,
+                ),
+              ),
+          });
         };
         readers.set(id, () =>
           readAdvanced(maxBytesForFormat(asset.format), op.signal),
@@ -993,14 +1028,28 @@ export function createPopupSession(
           sameOrigin = false;
         }
         const id = ++nextId;
+        const assetFormat = classification?.format ?? "unknown";
+        const domContextText = item.domContext
+          ? [
+              item.domContext.alt,
+              item.domContext.title,
+              item.domContext.ariaLabel,
+              item.domContext.caption,
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : undefined;
+        const textureRole = classifySemanticTextureRole({
+          format: assetFormat,
+          url: item.url,
+          contextText: domContextText || undefined,
+        });
         const asset: Asset = {
           ...(classification ?? { format: "unknown", category: "image" }),
           id,
-          name: assetFilename(
-            new URL(item.url),
-            classification?.format ?? "unknown",
-          ),
+          name: assetFilename(new URL(item.url), assetFormat),
           ...(classification ? { formatConfidence: "inferred" as const } : {}),
+          ...(textureRole ? { textureRole } : {}),
           size: null,
           ...(observedSize ? { observedSize } : {}),
           ...(advanced &&
@@ -1027,14 +1076,14 @@ export function createPopupSession(
             dom: observed.has(item.url),
           });
         }
-        if (advanced) {
-          registerAdvancedReader(asset, item.url);
-          return true;
-        }
         const imageHost =
           !sameOrigin && external ? hostPermissionPattern(item.url) : null;
         if (imageHost && observed.has(item.url))
           permissionOrigins.set(id, imageHost);
+        if (advanced) {
+          registerAdvancedReader(asset, item.url);
+          return true;
+        }
         if (sameOrigin || external) {
           const targetTabId = tabId;
           const targetDocId = documentId;

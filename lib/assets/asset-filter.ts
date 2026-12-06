@@ -1,5 +1,6 @@
 import type { Asset, AssetCategory } from "../../types/asset";
 import { assetAllowedInMode } from "./batch";
+import { isSpecializedTextureFormat } from "./texture-classification";
 
 export type AssetFilter =
   | "all"
@@ -13,10 +14,10 @@ export function matchesAssetFilter(asset: Asset, filter: AssetFilter): boolean {
     filter === "all" ||
     asset.category === filter ||
     (filter === "texture" &&
-      (asset.format === "hdr" ||
-        asset.format === "ktx2" ||
+      (isSpecializedTextureFormat(asset.format) ||
         (asset.category === "image" &&
           (Boolean(asset.textureUsage?.length) ||
+            Boolean(asset.textureRole) ||
             Boolean(asset.semantic?.isTexture)))))
   );
 }
