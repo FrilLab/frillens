@@ -1286,5 +1286,81 @@
   },
   "advancedCoverageReason": {
     "message": "構造またはペイロードの一部のみ確認済みです。完全な検証はできません。"
+  },
+  "videoQuality": { "message": "画質" },
+  "videoAudioTrack": { "message": "音声" },
+  "videoAudioOriginal": { "message": "オリジナル" },
+  "videoOnlyOption": { "message": "映像のみ" },
+  "videoAudioOnlyOption": { "message": "音声のみ" },
+  "videoOutputFormat": { "message": "出力形式" },
+  "videoLiveBadge": { "message": "ライブ" },
+  "videoRecordingStart": { "message": "録画" },
+  "videoRecordingStop": { "message": "録画停止" },
+  "videoRecordingStatus": { "message": "録画中" },
+  "videoCopyFrame": { "message": "現在のフレームをコピー" },
+  "videoDownloadFrame": { "message": "現在のフレームをダウンロード" },
+  "videoGenerateStoryboard": { "message": "ストーリーボード" },
+  "videoFrameCopied": { "message": "フレームをコピーしました" },
+  "videoFrameStepBack": { "message": "前のフレーム" },
+  "videoFrameStepForward": { "message": "次のフレーム" },
+  "videoPlaybackSpeed": { "message": "再生速度" },
+  "videoStagePreparing": { "message": "準備中" },
+  "videoStageDownloading": { "message": "ダウンロード中" },
+  "videoStageProcessing": { "message": "処理中" },
+  "videoStageMuxing": { "message": "多重化中" },
+  "videoStageFinalizing": { "message": "最終処理中" },
+  "videoStageSaving": { "message": "保存中" },
+  "videoStageCompleted": { "message": "完了" },
+  "videoStageCancelled": { "message": "キャンセル済み" },
+  "videoStageInterrupted": { "message": "中断" },
+  "videoStageFailed": { "message": "失敗" },
+  "videoProtectedNotice": {
+    "message": "保護または制限されたメディアはダウンロードできません。"
+  },
+  "videoErrorNetwork": {
+    "message": "メディアの読み込み中にネットワークエラーが発生しました。"
+  },
+  "videoErrorTimeout": {
+    "message": "メディアのリクエストがタイムアウトしました。"
+  },
+  "videoErrorPermission": {
+    "message": "このメディアソースへのアクセスが拒否されました。"
+  },
+  "videoErrorExpired": { "message": "このメディアURLは期限切れです。" },
+  "videoErrorInvalidManifest": {
+    "message": "ストリーミングマニフェストを解析できませんでした。"
+  },
+  "videoErrorInvalidMedia": {
+    "message": "メディアデータが無効または不完全です。"
+  },
+  "videoErrorUnsupportedContainer": {
+    "message": "このメディアコンテナは多重化に対応していません。"
+  },
+  "videoErrorUnsupportedCodec": {
+    "message": "このコーデックの組み合わせには対応していません。"
+  },
+  "videoErrorProtectedMedia": {
+    "message": "保護されたメディアはダウンロードできません。"
+  },
+  "videoErrorStorageQuota": {
+    "message": "ローカルストレージの空き容量が不足しています。"
+  },
+  "videoErrorSegmentMissing": {
+    "message": "一部のメディアセグメントを取得できませんでした。"
+  },
+  "videoErrorMuxingFailed": {
+    "message": "メディアトラックの多重化に失敗しました。"
+  },
+  "videoErrorTimestampDiscontinuity": {
+    "message": "ストリームのタイムスタンプ不連続を補正できませんでした。"
+  },
+  "videoErrorOutputValidation": {
+    "message": "出力メディアの検証に失敗しました。"
+  },
+  "videoErrorPreviewUnsupported": {
+    "message": "このコーデックまたはコンテナはプレビューに対応していません。"
+  },
+  "videoErrorDownloadInterrupted": {
+    "message": "ダウンロードが中断されました。"
   }
 }

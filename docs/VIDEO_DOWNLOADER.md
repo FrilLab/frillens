@@ -1,0 +1,89 @@
+# FrilLens Video Downloader & Streaming Media Engine
+
+## 1. Architecture Overview
+
+The Video Downloader & Streaming Media Engine lives under `lib/video/`, `types/video.ts`, and `components/video/` so that video-specific streaming, muxing, and recording logic remains cleanly isolated from the shared Asset Processing pipeline.
+
+```text
+types/video.ts                   — VideoAsset, VideoVariant, DownloadJob, LiveRecordingState, VideoResourceBudget
+lib/video/
+  security/
+    media-policy.ts              — URL scheme/host/private-network/redirect enforcement, filename sanitization, URL redaction
+    protected-media-detector.ts  — EME, HLS #EXT-X-KEY, DASH ContentProtection, MP4 pssh/encv/enca detection
+    manifest-validation.ts       — Bounded manifest size & XXE/DOCTYPE rejection
+  protocols/
+    progressive/                 — Credentialless HEAD probe & bounded Range reader (aborts on HTTP 200)
+    hls/                         — Structural RFC 8216 master & media playlist parser
+    dash/                        — Safe, bounded, XXE-free MPD parser (SegmentTemplate, SegmentTimeline, SegmentList, SegmentBase)
+  discovery/
+    manifest-detector.ts         — HLS/DASH manifest & segment recognition (supports extensionless URLs)
+    media-grouping.ts            — Logical VideoAsset grouping & segment deduplication
+  inspection/
+    format-detector.ts           — Magic-byte + MIME + Content-Disposition + URL detection & independent MediaCapabilities
+    video-metadata.ts            — Partial Range MOOV inspection (head + tail) + existing file-type/mediainfo.js reuse
+  processing/
+    codec-compat.ts              — Codec/container compatibility matrix (never renames incompatible codecs to .mp4)
+    mp4-boxes.ts                 — ISO BMFF box parser/writer, dual-track moov merger, moof/tfdt rewriter
+    ts-demuxer.ts                — 188-byte MPEG-TS demuxer (PAT/PMT/PES, H.264 Annex-B -> AVCC, AAC ADTS -> raw + ASC)
+    fmp4-muxer.ts                — O(1)-memory incremental MPEG-TS->fMP4 transmuxer & dual-track fMP4 A/V muxer
+    segment-fetcher.ts           — Bounded-concurrency ordered segment fetcher with exponential backoff & dedupe
+    stream-pipeline.ts           — End-to-end HLS VOD & DASH VOD streaming download/muxing pipelines
+  storage/
+    temporary-media-store.ts     — OPFS-backed temporary media storage with quota checks & cleanup
+    streaming-file-writer.ts     — Incremental FileSystemFileHandle / OPFS streaming sink
+  download/
+    download-manager.ts          — Persistent view-owned download queue, native chrome.downloads tracking, restart reconciliation
+    live-recorder.ts             — User-initiated live HLS recording with sliding-window dedupe & graceful finalization
+  preview/
+    thumbnail-generator.ts       — Representative non-black frame sampling & bounded 8 MiB LRU Blob cache
+    frame-extractor.ts           — Current frame copy/download (PNG/JPEG/WebP) & explicit storyboard contact sheets
+    mse-controller.ts            — Incremental MediaSource (MSE) HLS/DASH preview playback
+  workers/
+    media-processing.worker.ts   — Dedicated Web Worker for off-main-thread parsing & muxing
+  adapters/
+    asset-bridge.ts              — Adapter bridging FrilLens Asset <-> VideoAsset
+components/
+  assets/video-preview.tsx       — Enhanced preview with frame-stepping, speed control, frame export & storyboard
+  video/video-download-panel.tsx — Quality/audio/output selection, live recording, and job progress UI
+```
+
+## 2. Format & Protocol Capability Matrix
+
+| Format / Protocol | Discovery | Metadata | Preview | Direct Download | Streaming Download | Muxing | Transcoding |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| MP4 / M4V / MOV | Yes | Yes (Range + MOOV + MediaInfo) | Yes | Yes (Native) | N/A | N/A | No |
+| WebM / WebM Audio | Yes | Yes (Header + MediaInfo) | Yes | Yes (Native) | N/A | No (remuxing planned) | No |
+| MKV / AVI / MPEG / 3GP / OGV | Yes | Yes (Signature + MediaInfo) | Container-dependent | Yes (Native) | N/A | No | No |
+| MP3 / M4A / AAC / WAV / FLAC / OGG / Opus | Yes | Yes | Yes | Yes (Native) | N/A | Audio-only M4A extraction | No |
+| HLS (MPEG-TS, H.264 + AAC) | Yes | Yes (Manifest) | Yes (MSE) | N/A | Yes | Yes (Incremental TS -> fMP4) | No |
+| HLS (fMP4 / CMAF) | Yes | Yes (Manifest) | Yes (MSE) | N/A | Yes | Yes (Init + moof/mdat, separate audio) | No |
+| DASH (fMP4 / CMAF VOD) | Yes | Yes (MPD) | Yes (MSE) | N/A | Yes | Yes (Dual-track Video + Audio fMP4) | No |
+| Live HLS (Unencrypted) | Yes | Yes (Manifest) | Yes (MSE) | N/A | Yes (User-initiated recording) | Yes (Incremental fMP4) | No |
+| Encrypted HLS / DASH DRM / EME | Detected | Limited | Blocked | Blocked | Blocked | Blocked | No |
+
+## 3. Execution & MV3 Lifecycle Boundaries
+
+In alignment with FrilLens's MV3 policy (`AGENTS.md`):
+- **No additional manifest permissions** are requested (`activeTab`, `downloads`, `scripting`, `sidePanel`, `storage` and existing `optional_host_permissions` remain unchanged).
+- **No offscreen documents, manifest content scripts, or Service Worker keep-alive loops** are introduced.
+- Streaming downloads, muxing, and live recording are **view-owned** (Popup / Side Panel / DevTools Panel) with off-main-thread Worker processing and OPFS / `FileSystemFileHandle` incremental writes.
+- Native progressive downloads are handed off to `chrome.downloads.download` and reconciled via `chrome.storage.session` metadata across restarts.
+
+## 4. Security, Privacy & Chrome Web Store Compliance
+
+- All discovered URLs, manifests, and segments are treated as untrusted.
+- Protection checks (`assertMediaDownloadAllowed`, `detectProtectedMedia`) are enforced inside the download and streaming services, not only in UI components.
+- Encrypted HLS (`#EXT-X-KEY` != `NONE`), DASH `ContentProtection`, EME `mediaKeys` / `encrypted` events, MP4 `pssh`/`encv`/`enca` boxes, and restricted platforms (including YouTube hosts) are blocked consistently.
+- XML parsing rejects `<!DOCTYPE` and `<!ENTITY` declarations and enforces nesting and segment limits.
+- Sensitive query parameters (`token`, `sig`, `auth`, `key`, `expires`, `x-amz*`, etc.) are redacted before logging.
+
+## 5. Parallel Agent Integration Point
+
+The parallel Asset Processing branch (`mors119/feat-adaptive-asset-processing`) introduces a shared `BinarySource` and orthogonal asset state model. `lib/video/adapters/asset-bridge.ts` is the designated single integration point for connecting `VideoAsset` records to `BinarySource` once that branch merges, without requiring refactoring inside `lib/video/`.
+
+## 6. Known Limitations
+
+- WebM dual-track (VP9 + Opus) muxing is not yet implemented; WebM progressive files download directly in their original `.webm` container.
+- Low-Latency HLS (LL-HLS), HEVC-in-MPEG-TS transmuxing, and client-side re-encoding/transcoding are deferred to P2.
+- Multi-period DASH manifests with mismatched codec configurations across periods are not concatenated into a single MP4.
+- Cross-origin `<video>` frame extraction and storyboards require CORS-accessible sources; canvas tainting is never bypassed.

@@ -1,0 +1,331 @@
+import {
+  Circle,
+  Download,
+  RotateCcw,
+  ShieldAlert,
+  Square,
+  X,
+} from "lucide-react";
+import { useMemo, useState } from "react";
+import { formatAssetBytes } from "../../lib/assets/metadata";
+import { evaluateCodecCompatibility } from "../../lib/video/processing/codec-compat";
+import { isProtectionBlocked } from "../../lib/video/security/media-policy";
+import type {
+  DownloadJob,
+  DownloadJobOptions,
+  LiveRecordingState,
+  OutputContainerChoice,
+  VideoAsset,
+} from "../../types/video";
+import { Button } from "../ui/button";
+
+function stageLabelKey(status: DownloadJob["status"]): string {
+  switch (status) {
+    case "preparing":
+    case "queued":
+      return "videoStagePreparing";
+    case "downloading":
+      return "videoStageDownloading";
+    case "processing":
+      return "videoStageProcessing";
+    case "muxing":
+      return "videoStageMuxing";
+    case "finalizing":
+      return "videoStageFinalizing";
+    case "saving":
+      return "videoStageSaving";
+    case "completed":
+      return "videoStageCompleted";
+    case "cancelled":
+      return "videoStageCancelled";
+    case "interrupted":
+      return "videoStageInterrupted";
+    case "failed":
+    case "paused":
+      return "videoStageFailed";
+  }
+}
+
+export function VideoDownloadPanel({
+  asset,
+  jobs,
+  liveState,
+  onStartDownload,
+  onCancelJob,
+  onRetryJob,
+  onStartLiveRecording,
+  onStopLiveRecording,
+}: {
+  asset: VideoAsset;
+  jobs: readonly DownloadJob[];
+  liveState?: LiveRecordingState;
+  onStartDownload: (options: DownloadJobOptions) => void;
+  onCancelJob: (jobId: string) => void;
+  onRetryJob: (jobId: string) => void;
+  onStartLiveRecording?: () => void;
+  onStopLiveRecording?: () => void;
+}) {
+  const msg = (key: string) => chrome.i18n.getMessage(key) || key;
+  const [selectedVariantId, setSelectedVariantId] = useState<string>(
+    asset.variants[0]?.id ?? "",
+  );
+  const [selectedAudioId, setSelectedAudioId] = useState<string>(
+    asset.audioTracks[0]?.id ?? "original",
+  );
+  const [outputFormat, setOutputFormat] =
+    useState<OutputContainerChoice>("mp4");
+
+  const blocked = isProtectionBlocked(asset.protectionStatus);
+  const selectedVariant = useMemo(
+    () =>
+      asset.variants.find((v) => v.id === selectedVariantId) ??
+      asset.variants[0],
+    [asset.variants, selectedVariantId],
+  );
+
+  const compat = useMemo(
+    () =>
+      evaluateCodecCompatibility({
+        container: asset.container,
+        videoCodec: selectedVariant?.videoCodec ?? asset.metadata.videoCodec,
+        audioCodec: selectedVariant?.audioCodec ?? asset.metadata.audioCodec,
+        audioOnly: selectedAudioId === "audio_only",
+      }),
+    [asset.container, asset.metadata, selectedVariant, selectedAudioId],
+  );
+
+  const assetJobs = useMemo(
+    () => jobs.filter((j) => j.assetId === asset.id),
+    [jobs, asset.id],
+  );
+
+  if (blocked) {
+    return (
+      <div className="flex items-center gap-2 rounded-sm border border-border bg-muted/40 px-2.5 py-2 text-xs text-muted-foreground">
+        <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
+        <span>{msg("videoProtectedNotice")}</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-2 rounded-sm border border-border p-2.5 text-xs">
+      {asset.variants.length > 1 && (
+        <label className="flex items-center justify-between gap-2">
+          <span className="text-muted-foreground">{msg("videoQuality")}</span>
+          <select
+            className="rounded-sm border border-border bg-background px-2 py-1 text-xs"
+            value={selectedVariantId}
+            onChange={(e) => setSelectedVariantId(e.target.value)}
+          >
+            {asset.variants.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.label}
+                {v.frameRate ? ` · ${Math.round(v.frameRate)}fps` : ""}
+                {v.estimatedBytes
+                  ? ` · ~${formatAssetBytes(v.estimatedBytes)}`
+                  : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      {(asset.audioTracks.length > 0 || asset.protocol !== "progressive") && (
+        <label className="flex items-center justify-between gap-2">
+          <span className="text-muted-foreground">
+            {msg("videoAudioTrack")}
+          </span>
+          <select
+            className="rounded-sm border border-border bg-background px-2 py-1 text-xs"
+            value={selectedAudioId}
+            onChange={(e) => setSelectedAudioId(e.target.value)}
+          >
+            {asset.audioTracks.length === 0 && (
+              <option value="original">{msg("videoAudioOriginal")}</option>
+            )}
+            {asset.audioTracks.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.label}
+                {t.language ? ` (${t.language})` : ""}
+              </option>
+            ))}
+            <option value="video_only">{msg("videoOnlyOption")}</option>
+            {asset.capabilities.canExtractAudio && (
+              <option value="audio_only">{msg("videoAudioOnlyOption")}</option>
+            )}
+          </select>
+        </label>
+      )}
+
+      {compat.compatibleOutputs.length > 1 && (
+        <label className="flex items-center justify-between gap-2">
+          <span className="text-muted-foreground">
+            {msg("videoOutputFormat")}
+          </span>
+          <select
+            className="rounded-sm border border-border bg-background px-2 py-1 text-xs"
+            value={
+              compat.compatibleOutputs.includes(outputFormat)
+                ? outputFormat
+                : compat.recommendedOutput
+            }
+            onChange={(e) =>
+              setOutputFormat(e.target.value as OutputContainerChoice)
+            }
+          >
+            {compat.compatibleOutputs.map((out) => (
+              <option key={out} value={out}>
+                {out.toUpperCase()}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      <div className="flex items-center gap-2 pt-1">
+        {asset.isLive && asset.capabilities.canRecordLive ? (
+          liveState?.status === "recording" ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="w-full"
+              onClick={onStopLiveRecording}
+            >
+              <Square className="size-3.5" aria-hidden="true" />
+              <span>
+                {msg("videoRecordingStop")} (
+                {Math.floor(liveState.recordedDuration)}s ·{" "}
+                {formatAssetBytes(liveState.downloadedBytes)})
+              </span>
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              className="w-full"
+              onClick={onStartLiveRecording}
+            >
+              <Circle className="size-3.5 fill-current" aria-hidden="true" />
+              <span>{msg("videoRecordingStart")}</span>
+            </Button>
+          )
+        ) : (
+          <Button
+            type="button"
+            size="sm"
+            className="w-full"
+            onClick={() =>
+              onStartDownload({
+                variantId: selectedVariant?.id,
+                audioTrackId:
+                  selectedAudioId !== "original" &&
+                  selectedAudioId !== "video_only" &&
+                  selectedAudioId !== "audio_only"
+                    ? selectedAudioId
+                    : undefined,
+                videoOnly: selectedAudioId === "video_only",
+                audioOnly: selectedAudioId === "audio_only",
+                outputFormat: compat.compatibleOutputs.includes(outputFormat)
+                  ? outputFormat
+                  : compat.recommendedOutput,
+              })
+            }
+          >
+            <Download className="size-3.5" aria-hidden="true" />
+            <span>{msg("download")}</span>
+          </Button>
+        )}
+      </div>
+
+      {assetJobs.length > 0 && (
+        <div className="flex flex-col gap-1.5 border-t border-border pt-2">
+          {assetJobs.slice(0, 3).map((job) => {
+            const hasDeterminate =
+              (job.totalSegments &&
+                job.totalSegments > 0 &&
+                job.completedSegments !== undefined) ||
+              (job.totalBytes && job.totalBytes > 0);
+            const rawPercent =
+              job.totalSegments && job.completedSegments !== undefined
+                ? Math.round((job.completedSegments / job.totalSegments) * 100)
+                : job.totalBytes
+                  ? Math.round((job.downloadedBytes / job.totalBytes) * 100)
+                  : undefined;
+            // Never report 100% before muxing/finalizing/saving finishes
+            const percent =
+              job.status === "completed"
+                ? 100
+                : rawPercent !== undefined
+                  ? Math.min(99, rawPercent)
+                  : undefined;
+
+            const isActive =
+              job.status === "queued" ||
+              job.status === "preparing" ||
+              job.status === "downloading" ||
+              job.status === "processing" ||
+              job.status === "muxing" ||
+              job.status === "finalizing" ||
+              job.status === "saving";
+
+            return (
+              <div key={job.id} className="flex flex-col gap-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-medium">{job.filename}</span>
+                  <div className="flex items-center gap-1">
+                    <span className="text-[11px] text-muted-foreground">
+                      {msg(stageLabelKey(job.status))}
+                      {percent !== undefined ? ` · ${percent}%` : ""}
+                    </span>
+                    {isActive && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => onCancelJob(job.id)}
+                        aria-label={msg("cancel")}
+                      >
+                        <X className="size-3" aria-hidden="true" />
+                      </Button>
+                    )}
+                    {(job.status === "failed" ||
+                      job.status === "interrupted") && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => onRetryJob(job.id)}
+                        aria-label={msg("retry")}
+                      >
+                        <RotateCcw className="size-3" aria-hidden="true" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                {isActive && (
+                  <div className="h-1 w-full overflow-hidden rounded-full bg-muted">
+                    <div
+                      className={`h-full bg-foreground transition-all ${hasDeterminate ? "" : "w-1/3 animate-pulse"}`}
+                      style={
+                        percent !== undefined
+                          ? { width: `${percent}%` }
+                          : undefined
+                      }
+                    />
+                  </div>
+                )}
+                {job.error && (
+                  <p className="text-[11px] text-destructive">
+                    {msg(job.error.messageKey)}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1284,5 +1284,73 @@
   },
   "advancedCoverageReason": {
     "message": "구조 또는 페이로드의 일부 정보만 확인했습니다. 전체 검증은 지원되지 않습니다."
-  }
+  },
+  "videoQuality": { "message": "화질" },
+  "videoAudioTrack": { "message": "오디오" },
+  "videoAudioOriginal": { "message": "원본" },
+  "videoOnlyOption": { "message": "비디오만" },
+  "videoAudioOnlyOption": { "message": "오디오만" },
+  "videoOutputFormat": { "message": "출력 형식" },
+  "videoLiveBadge": { "message": "라이브" },
+  "videoRecordingStart": { "message": "녹화" },
+  "videoRecordingStop": { "message": "녹화 중지" },
+  "videoRecordingStatus": { "message": "녹화 중" },
+  "videoCopyFrame": { "message": "현재 프레임 복사" },
+  "videoDownloadFrame": { "message": "현재 프레임 다운로드" },
+  "videoGenerateStoryboard": { "message": "스토리보드" },
+  "videoFrameCopied": { "message": "프레임 복사됨" },
+  "videoFrameStepBack": { "message": "이전 프레임" },
+  "videoFrameStepForward": { "message": "다음 프레임" },
+  "videoPlaybackSpeed": { "message": "재생 속도" },
+  "videoStagePreparing": { "message": "준비 중" },
+  "videoStageDownloading": { "message": "다운로드 중" },
+  "videoStageProcessing": { "message": "처리 중" },
+  "videoStageMuxing": { "message": "먹싱 중" },
+  "videoStageFinalizing": { "message": "마무리 중" },
+  "videoStageSaving": { "message": "저장 중" },
+  "videoStageCompleted": { "message": "완료" },
+  "videoStageCancelled": { "message": "취소됨" },
+  "videoStageInterrupted": { "message": "중단됨" },
+  "videoStageFailed": { "message": "실패" },
+  "videoProtectedNotice": {
+    "message": "보호되거나 제한된 미디어는 다운로드할 수 없습니다."
+  },
+  "videoErrorNetwork": {
+    "message": "미디어를 읽는 중 네트워크 오류가 발생했습니다."
+  },
+  "videoErrorTimeout": { "message": "미디어 요청 시간이 초과되었습니다." },
+  "videoErrorPermission": {
+    "message": "이 미디어 소스에 대한 접근이 거부되었습니다."
+  },
+  "videoErrorExpired": { "message": "이 미디어 URL이 만료되었습니다." },
+  "videoErrorInvalidManifest": {
+    "message": "스트리밍 매니페스트를 해석할 수 없습니다."
+  },
+  "videoErrorInvalidMedia": {
+    "message": "미디어 데이터가 잘못되었거나 불완전합니다."
+  },
+  "videoErrorUnsupportedContainer": {
+    "message": "이 미디어 컨테이너는 먹싱을 지원하지 않습니다."
+  },
+  "videoErrorUnsupportedCodec": {
+    "message": "이 코덱 조합은 지원되지 않습니다."
+  },
+  "videoErrorProtectedMedia": {
+    "message": "보호된 미디어는 다운로드할 수 없습니다."
+  },
+  "videoErrorStorageQuota": { "message": "로컬 저장 공간이 부족합니다." },
+  "videoErrorSegmentMissing": {
+    "message": "일부 미디어 세그먼트를 가져오지 못했습니다."
+  },
+  "videoErrorMuxingFailed": { "message": "미디어 트랙을 병합하지 못했습니다." },
+  "videoErrorTimestampDiscontinuity": {
+    "message": "스트림 타임스탬프 불연속을 정렬할 수 없습니다."
+  },
+  "videoErrorOutputValidation": {
+    "message": "출력 미디어 검증에 실패했습니다."
+  },
+  "videoErrorPreviewUnsupported": {
+    "message": "이 코덱 또는 컨테이너는 미리보기를 지원하지 않습니다."
+  },
+  "videoErrorDownloadInterrupted": { "message": "다운로드가 중단되었습니다." }
 }
