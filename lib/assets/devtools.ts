@@ -5,6 +5,7 @@ import type {
   AssetSource,
 } from "../../types/asset";
 import type { ModelDetails, TextureMetadata } from "../../types/model";
+import type { AssetDomContext } from "../../types/semantic";
 import {
   type BudgetSnapshot,
   createAssetSessionBudget,
@@ -86,6 +87,7 @@ import {
   readAuthorizedImage,
   readDataImage,
 } from "./resource-reader";
+import { classifyAssetsSemantically } from "./semantic-classify";
 import { isRasterFormat } from "./signatures";
 import { resolveInlineSvgs } from "./svg/resolver";
 import {
@@ -168,6 +170,7 @@ export function createInspectionSession(
   let rescanTimer: ReturnType<typeof setTimeout> | undefined;
   const pending = new Map<string, AssetSource[]>();
   const observedUrls = new Map<number, string>();
+  const domContexts = new Map<number, AssetDomContext>();
   let srcObjectId: number | undefined;
   const ambiguousNetwork = new Map<string, NetworkImage>();
   const recordedBuffers = new Map<string, NetworkBinaryBuffer>();
@@ -198,6 +201,7 @@ export function createInspectionSession(
     urls.delete(url);
     pending.delete(url);
     observedUrls.delete(id);
+    domContexts.delete(id);
     networkMeta.delete(id);
     readers.delete(id);
     localReaders.delete(id);
@@ -207,6 +211,36 @@ export function createInspectionSession(
   }
 
   function publish() {
+    if (assets.size > 0) {
+      const inputs = [...assets.values()].map((asset) => {
+        const url =
+          observedUrls.get(asset.id) ??
+          [...urls].find(([, assetId]) => assetId === asset.id)?.[0];
+        const domContext = domContexts.get(asset.id);
+        return {
+          asset,
+          ...(url ? { url } : {}),
+          ...(domContext ? { domContext } : {}),
+        };
+      });
+      const classified = classifyAssetsSemantically(inputs);
+      for (const [id, item] of assets) {
+        const semantic = classified.get(id);
+        const meaningful =
+          semantic &&
+          (semantic.isTexture ||
+            semantic.evidence.length > 0 ||
+            semantic.roles.some((r) => r !== "image"));
+        const nextSemantic = meaningful ? semantic : undefined;
+        if (JSON.stringify(item.semantic) === JSON.stringify(nextSemantic))
+          continue;
+        const { semantic: _old, ...rest } = item;
+        assets.set(id, {
+          ...rest,
+          ...(nextSemantic ? { semantic: nextSemantic } : {}),
+        });
+      }
+    }
     onAssets([...assets.values()]);
   }
 
@@ -531,6 +565,9 @@ export function createInspectionSession(
           const existing = id === undefined ? undefined : assets.get(id);
           if (existing) {
             observedUrls.set(existing.id, item.url);
+            if (item.domContext && !domContexts.has(existing.id)) {
+              domContexts.set(existing.id, item.domContext);
+            }
             assets.set(existing.id, {
               ...existing,
               ...(item.dimensions && !existing.dimensions
@@ -587,6 +624,7 @@ export function createInspectionSession(
           };
           urls.set(item.url, asset.id);
           observedUrls.set(asset.id, item.url);
+          if (item.domContext) domContexts.set(asset.id, item.domContext);
           assets.set(asset.id, asset);
         }
         for (const item of snapshot.media ?? []) {
@@ -862,6 +900,7 @@ export function createInspectionSession(
     rescanTimer = undefined;
     pending.clear();
     observedUrls.clear();
+    domContexts.clear();
     srcObjectId = undefined;
     ambiguousNetwork.clear();
     recordedBuffers.clear();
