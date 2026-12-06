@@ -108,6 +108,8 @@ export class LiveStreamRecorder {
         const resp = await fetch(policy.url.href, {
           method: "GET",
           credentials: "omit",
+          redirect: "error",
+          referrerPolicy: "no-referrer",
           cache: "no-store",
           signal: this.abortController.signal,
         });

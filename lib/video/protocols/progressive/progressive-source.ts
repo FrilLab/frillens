@@ -3,7 +3,6 @@ import {
   createVideoError,
   type UrlPolicyOptions,
   validateMediaUrl,
-  validateRedirectUrl,
 } from "../../security/media-policy";
 
 export interface ProgressiveProbeResult {
@@ -31,22 +30,10 @@ export async function probeProgressiveMedia(
   const response = await fetch(checked.url.href, {
     method: "HEAD",
     credentials: "omit",
-    redirect: "manual",
+    redirect: "error",
+    referrerPolicy: "no-referrer",
     signal: signal ?? null,
   });
-
-  if (response.status >= 300 && response.status < 400) {
-    const location = response.headers.get("location");
-    if (location) {
-      const redirectCheck = validateRedirectUrl(
-        checked.url.href,
-        new URL(location, checked.url.href).href,
-        options,
-      );
-      if (!redirectCheck.ok) throw redirectCheck.error;
-      return probeProgressiveMedia(redirectCheck.url.href, signal, options);
-    }
-  }
 
   if (!response.ok) {
     throw createVideoError(
@@ -113,6 +100,8 @@ export async function fetchBoundedMediaRange(
     const response = await fetch(checked.url.href, {
       method: "GET",
       credentials: "omit",
+      redirect: "error",
+      referrerPolicy: "no-referrer",
       headers: { Range: `bytes=${range.start}-${range.end}` },
       signal: controller.signal,
     });

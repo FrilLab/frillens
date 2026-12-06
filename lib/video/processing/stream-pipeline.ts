@@ -53,6 +53,8 @@ async function fetchManifestText(
   const response = await fetch(checked.url.href, {
     method: "GET",
     credentials: "omit",
+    redirect: "error",
+    referrerPolicy: "no-referrer",
     signal: signal ?? null,
   });
   if (!response.ok) {
