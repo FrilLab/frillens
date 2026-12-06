@@ -550,6 +550,22 @@ export function sha256(buf) {
   return createHash("sha256").update(buf).digest("hex");
 }
 
+// Valid, compact solid PNG for decoded-size budget tests. Construct only
+// on demand instead of inflating every fixture set.
+export function makeSolidFixturePng(width, height) {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", deflateSync(Buffer.alloc((width * 4 + 1) * height))),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
 export function createFixtureAssets() {
   const pngRgba = encodePngRgba(12, 8, (x, y) =>
     x < 6 ? [17, 134, 206, 255] : [255, 205, 73, y < 4 ? 255 : 128],
@@ -644,7 +660,15 @@ export function createFixtureAssets() {
   // Reproduce the optional transmission extension on a quantized, locally
   // complete GLB without shipping any third-party model.
   const transmission = JSON.parse(JSON.stringify(quantized));
-  transmission.extensionsUsed.push("KHR_materials_transmission");
+  transmission.extensionsUsed.push(
+    "KHR_materials_transmission", "KHR_materials_volume",
+    "KHR_materials_sheen", "KHR_materials_specular", "KHR_materials_anisotropy",
+  );
+  transmission.materials[0].extensions = {
+    ...transmission.materials[0].extensions,
+    KHR_materials_sheen: { sheenColorFactor: [0.3, 0.2, 0.1], sheenRoughnessFactor: 0.5 },
+    KHR_materials_anisotropy: { anisotropyStrength: 0.4, anisotropyRotation: 0.5 },
+  };
   transmission.materials.push({
     name: "Glass",
     pbrMetallicRoughness: {
@@ -652,7 +676,11 @@ export function createFixtureAssets() {
       roughnessFactor: 0.06,
       metallicFactor: 0,
     },
-    extensions: { KHR_materials_transmission: { transmissionFactor: 0.6 } },
+    extensions: {
+      KHR_materials_transmission: { transmissionFactor: 0.6 },
+      KHR_materials_volume: { thicknessFactor: 0.1, attenuationDistance: 1, attenuationColor: [0.9, 0.95, 1] },
+      KHR_materials_specular: { specularFactor: 0.8, specularColorFactor: [1.1, 1, 0.9] },
+    },
   });
   const glassMesh = JSON.parse(JSON.stringify(transmission.meshes[0]));
   glassMesh.primitives[0].material = 1;

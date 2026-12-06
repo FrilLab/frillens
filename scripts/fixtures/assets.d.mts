@@ -7,6 +7,7 @@ export function createFixtureAssets(): {
   negatives: FixtureAssets;
   models: FixtureAssets;
 };
+export function makeSolidFixturePng(width: number, height: number): Buffer;
 export function createSequenceFixture(): FixtureAssets;
 export function createSequenceArchiveFixture(): FixtureAssets;
 export function sha256(bytes: Buffer): string;

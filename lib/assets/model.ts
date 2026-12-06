@@ -41,8 +41,16 @@ const TYPE_COMPONENT_COUNTS: Record<string, number> = {
 
 const INDEX_COMPONENT_TYPES = new Set([5121, 5123, 5125]);
 
-const SUPPORTED_CORE_EXTENSIONS = new Set([
+const PHYSICAL_MATERIAL_EXTENSIONS = [
   "KHR_materials_transmission",
+  "KHR_materials_volume",
+  "KHR_materials_sheen",
+  "KHR_materials_specular",
+  "KHR_materials_anisotropy",
+] as const;
+
+const SUPPORTED_CORE_EXTENSIONS = new Set([
+  ...PHYSICAL_MATERIAL_EXTENSIONS,
   "KHR_mesh_quantization",
   "KHR_materials_unlit",
   "KHR_texture_transform",
@@ -669,36 +677,87 @@ function validateModelStructure(
   const extensionsUsed = safeIdentifierList(model.extensionsUsed);
   const extensionsRequired = safeIdentifierList(model.extensionsRequired);
 
-  // Transmission is a material property, not an external resource loader.
-  // Its optional map must refer to the same bounded texture collection.
-  const transmissionExtension = "KHR_materials_transmission";
+  // These material extensions use only numeric properties and existing
+  // local texture references. Keep admission and structural coverage aligned.
   for (const rawMaterial of materials) {
     const material = object(rawMaterial);
     if (material.extensions === undefined) continue;
     const extensions = object(material.extensions);
-    const raw = extensions[transmissionExtension];
-    if (raw === undefined) continue;
-    if (
-      !extensionsUsed.includes(transmissionExtension) ||
-      extensions.KHR_materials_unlit !== undefined ||
-      extensions.KHR_materials_pbrSpecularGlossiness !== undefined
-    )
-      throw new Error("invalid transmission extension declaration");
-    const transmission = object(raw);
-    const factor = transmission.transmissionFactor;
-    if (
-      factor !== undefined &&
-      (typeof factor !== "number" ||
-        !Number.isFinite(factor) ||
-        factor < 0 ||
-        factor > 1)
-    )
-      throw new Error("invalid transmission factor");
-    if (transmission.transmissionTexture !== undefined) {
-      const texture = object(transmission.transmissionTexture);
-      if (nonNegSafeInt(texture.index) >= textures.length)
-        throw new Error("invalid transmission texture reference");
-      if (texture.texCoord !== undefined) nonNegSafeInt(texture.texCoord);
+    for (const extension of PHYSICAL_MATERIAL_EXTENSIONS) {
+      const raw = extensions[extension];
+      if (raw === undefined) continue;
+      if (
+        !extensionsUsed.includes(extension) ||
+        extensions.KHR_materials_unlit !== undefined ||
+        extensions.KHR_materials_pbrSpecularGlossiness !== undefined
+      )
+        throw new Error("invalid physical material extension declaration");
+      const properties = object(raw);
+      const factor = (key: string, min = 0, max = 1) => {
+        const value = properties[key];
+        if (
+          value !== undefined &&
+          (typeof value !== "number" ||
+            !Number.isFinite(value) ||
+            value < min ||
+            value > max)
+        )
+          throw new Error("invalid physical material factor");
+      };
+      const color = (key: string, max = 1) => {
+        const value = properties[key];
+        if (
+          value !== undefined &&
+          (!Array.isArray(value) ||
+            value.length !== 3 ||
+            value.some(
+              (channel) =>
+                typeof channel !== "number" ||
+                !Number.isFinite(channel) ||
+                channel < 0 ||
+                channel > max,
+            ))
+        )
+          throw new Error("invalid physical material color");
+      };
+      const map = (key: string) => {
+        if (properties[key] === undefined) return;
+        const texture = object(properties[key]);
+        if (nonNegSafeInt(texture.index) >= textures.length)
+          throw new Error("invalid physical material texture reference");
+        if (texture.texCoord !== undefined) nonNegSafeInt(texture.texCoord);
+      };
+      switch (extension) {
+        case "KHR_materials_transmission":
+          factor("transmissionFactor");
+          map("transmissionTexture");
+          break;
+        case "KHR_materials_volume":
+          factor("thicknessFactor", 0, Infinity);
+          factor("attenuationDistance", 0, Infinity);
+          if (properties.attenuationDistance === 0)
+            throw new Error("invalid attenuation distance");
+          color("attenuationColor");
+          map("thicknessTexture");
+          break;
+        case "KHR_materials_sheen":
+          color("sheenColorFactor");
+          factor("sheenRoughnessFactor");
+          map("sheenColorTexture");
+          map("sheenRoughnessTexture");
+          break;
+        case "KHR_materials_specular":
+          factor("specularFactor");
+          color("specularColorFactor", Infinity);
+          map("specularTexture");
+          map("specularColorTexture");
+          break;
+        case "KHR_materials_anisotropy":
+          factor("anisotropyStrength");
+          factor("anisotropyRotation", -Infinity, Infinity);
+          map("anisotropyTexture");
+          break;
+      }
     }
   }
 
@@ -1327,7 +1386,7 @@ export type RenderAdmission =
     };
 
 const VIEWER_EXTENSIONS = new Set([
-  "KHR_materials_transmission",
+  ...PHYSICAL_MATERIAL_EXTENSIONS,
   "KHR_mesh_quantization",
   "EXT_texture_webp",
   "KHR_draco_mesh_compression",
@@ -1606,7 +1665,10 @@ export function modelRenderAdmission(
   }
   let pixels = 0;
   let basis = false;
-  const maxTexturePixels = thumbnail ? 4_000_000 : 16_000_000;
+  // Explicit raster previews may use a larger bounded allocation. Keep
+  // automatic and compressed/mixed texture budgets unchanged.
+  const maxBasisPixels = thumbnail ? 4_000_000 : 16_000_000;
+  const maxTexturePixels = thumbnail ? 4_000_000 : 24_000_000;
   for (const image of images) {
     const definition = object(parsed.images[image.index]);
     const declaredType =
@@ -1629,7 +1691,7 @@ export function modelRenderAdmission(
       try {
         const layout = basisTextureLayout(
           image.bytes,
-          maxTexturePixels - pixels,
+          maxBasisPixels - pixels,
         );
         // Include the full mip pyramid if the sampler needs generated mips.
         pixels += Math.max(
@@ -1655,7 +1717,8 @@ export function modelRenderAdmission(
   }
   if (images.length !== parsed.images.length)
     return { allowed: false, reason: "dependencies" };
-  if (pixels > maxTexturePixels) return { allowed: false, reason: "budget" };
+  if (pixels > (basis ? maxBasisPixels : maxTexturePixels))
+    return { allowed: false, reason: "budget" };
 
   const nodes = collection(model.nodes);
   const meshes = collection(model.meshes);
@@ -1783,6 +1846,6 @@ export function modelRenderAdmission(
     allowed: true,
     ...(meshoptBytes ? { meshopt: true } : {}),
     ...(draco.jobs ? { draco: draco.plans } : {}),
-    ...(basis ? { basis: { maxPixels: maxTexturePixels } } : {}),
+    ...(basis ? { basis: { maxPixels: maxBasisPixels } } : {}),
   };
 }
