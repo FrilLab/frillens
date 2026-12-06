@@ -10,10 +10,9 @@ export function canAutoThumbnail(asset: Asset): boolean {
     (asset.category === "model" ||
       asset.format === "hdr" ||
       asset.format === "ktx2") &&
-    typeof size === "number" &&
-    Number.isSafeInteger(size) &&
-    size > 0 &&
-    size <= MAX_ASSET_BYTES &&
+    (size === undefined || size === null
+      ? asset.observedCdnAdvanced === true
+      : Number.isSafeInteger(size) && size > 0 && size <= MAX_ASSET_BYTES) &&
     (asset.status === undefined ||
       asset.status === "loading" ||
       asset.status === "ready") &&

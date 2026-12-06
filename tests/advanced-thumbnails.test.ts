@@ -9,7 +9,7 @@ import {
 } from "three";
 import { describe, expect, it } from "vitest";
 import { basisTextureLayout } from "../lib/assets/basis-texture";
-import { modelRenderAdmission } from "../lib/assets/model";
+import { inspectModel, modelRenderAdmission } from "../lib/assets/model";
 import { MAX_ASSET_BYTES } from "../lib/assets/resource";
 import { canAutoThumbnail } from "../lib/assets/thumbnail-policy";
 import { modelBounds } from "../lib/rendering/model-source";
@@ -180,7 +180,73 @@ describe("automatic model render admission", () => {
     }
   });
 
-  it("keeps the font-only unknown-size exception", () => {
+  it("admits quantized geometry and validated WebP extension textures", () => {
+    const vertices = Buffer.alloc(24);
+    vertices.writeInt16LE(32767, 2);
+    vertices.writeInt16LE(-32767, 8);
+    vertices.writeInt16LE(-32767, 10);
+    vertices.writeInt16LE(32767, 16);
+    vertices.writeInt16LE(-32767, 18);
+    const webp = createFixtureAssets().images["fixture.webp"]?.[1];
+    if (!webp) throw new Error("missing WebP fixture");
+    const model = {
+      asset: { version: "2.0" },
+      extensionsUsed: ["KHR_mesh_quantization", "EXT_texture_webp"],
+      extensionsRequired: ["KHR_mesh_quantization", "EXT_texture_webp"],
+      scenes: [{ nodes: [0] }],
+      nodes: [{ mesh: 0 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+      buffers: [
+        {
+          byteLength: vertices.length,
+          uri: `data:application/octet-stream;base64,${vertices.toString("base64")}`,
+        },
+      ],
+      bufferViews: [{ buffer: 0, byteLength: 24, byteStride: 8 }],
+      accessors: [
+        {
+          bufferView: 0,
+          componentType: 5122,
+          normalized: true,
+          count: 3,
+          type: "VEC3",
+          min: [-32767, -32767, 0],
+          max: [32767, 32767, 0],
+        },
+      ],
+      images: [{ uri: `data:image/webp;base64,${webp.toString("base64")}` }],
+      textures: [{ extensions: { EXT_texture_webp: { source: 0 } } }],
+    };
+    const encode = (value: unknown) =>
+      new TextEncoder().encode(JSON.stringify(value));
+    const bytes = encode(model);
+    expect(inspectModel(bytes, "gltf").validationCoverage).toBe("structural");
+    expect(modelRenderAdmission(bytes, "gltf", true)).toEqual({
+      allowed: true,
+    });
+    expect(
+      modelRenderAdmission(
+        encode({
+          ...model,
+          textures: [{ extensions: { EXT_texture_webp: {} } }],
+        }),
+        "gltf",
+        true,
+      ),
+    ).toEqual({ allowed: false, reason: "structure" });
+    expect(
+      modelRenderAdmission(
+        encode({
+          ...model,
+          extensionsUsed: [...model.extensionsUsed, "UNKNOWN_extension"],
+        }),
+        "gltf",
+        true,
+      ),
+    ).toEqual({ allowed: false, reason: "extensions" });
+  });
+
+  it("keeps unknown-size reads limited to observed CDN assets and fonts", () => {
     const asset: Asset = {
       id: 1,
       name: "test.glb",
@@ -191,6 +257,16 @@ describe("automatic model render admission", () => {
       readable: true,
     };
     expect(canAutoThumbnail(asset)).toBe(false);
+    expect(canAutoThumbnail({ ...asset, observedCdnAdvanced: true })).toBe(
+      true,
+    );
+    expect(
+      canAutoThumbnail({
+        ...asset,
+        observedCdnAdvanced: true,
+        observedSize: MAX_ASSET_BYTES + 1,
+      }),
+    ).toBe(false);
     expect(canAutoThumbnail({ ...asset, observedSize: MAX_ASSET_BYTES })).toBe(
       true,
     );

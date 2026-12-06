@@ -562,13 +562,9 @@ export function createPopupSession(
             if (!op.isCurrent()) throw new Error("unavailable");
           }
           if (!body) {
-            // Never replay recorded-only URLs. External models/textures use
-            // only the explicit, bounded credentialless page CORS path.
-            if (
-              !observed.has(url) ||
-              (!sameOrigin &&
-                (!external || (automatic && asset.category !== "font")))
-            )
+            // Only page-observed URLs may use bounded credentialless CORS.
+            // The view-owned thumbnail lane supplies its separate 5 MiB cap.
+            if (!observed.has(url) || (!sameOrigin && !external))
               throw new Error("unavailable");
             signal.throwIfAborted();
             // The injected reader has its own network deadline. Wait for it
@@ -631,7 +627,7 @@ export function createPopupSession(
           readAdvanced(maxBytesForFormat(asset.format), op.signal),
         );
         if (
-          (observed.has(url) && (sameOrigin || asset.category === "font")) ||
+          observed.has(url) ||
           (asset.category === "font" && hasBoundedRecordedFont(url))
         ) {
           automaticReaders.set(id, (signal) =>
@@ -761,6 +757,13 @@ export function createPopupSession(
           ...(classification ? { formatConfidence: "inferred" as const } : {}),
           size: null,
           ...(observedSize ? { observedSize } : {}),
+          ...(advanced &&
+          !font &&
+          !sameOrigin &&
+          external &&
+          observed.has(item.url)
+            ? { observedCdnAdvanced: true as const }
+            : {}),
           ...(item.dimensions ? { dimensions: item.dimensions } : {}),
           readable: sameOrigin || external,
           sources: itemSources,

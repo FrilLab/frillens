@@ -104,7 +104,7 @@ describe("Quick Mode popup session", () => {
     }
   });
 
-  it("requires opt-in and explicit bounded CORS reads for observed external models and textures", async () => {
+  it("requires opt-in and bounds CORS reads for observed external models and textures", async () => {
     const url = "https://cdn.test/model.glb?version=1";
     const snapshot = [
       {
@@ -135,6 +135,8 @@ describe("Quick Mode popup session", () => {
       const model = state?.assets[0];
       if (!model) throw new Error("missing CDN model");
       expect(assetTrust(model)).toBe("unverified");
+      expect(model.observedCdnAdvanced).toBe(true);
+      expect(state?.assets[1]?.observedCdnAdvanced).toBe(true);
       expect(session.canDownloadOriginal(model)).toBe(false);
       expect(executeMock).toHaveBeenCalledTimes(2);
       await expect(session.readThumbnail(model)).rejects.toThrow();
