@@ -53,24 +53,35 @@ function parseXmlSafe(
   const len = xml.length;
 
   function decodeEntities(value: string): string {
-    return value
-      .replaceAll("&amp;", "&")
-      .replaceAll("&lt;", "<")
-      .replaceAll("&gt;", ">")
-      .replaceAll("&quot;", '"')
-      .replaceAll("&apos;", "'")
-      .replace(/&#(\d+);/g, (_, code) => {
-        const num = Number.parseInt(code, 10);
-        return Number.isSafeInteger(num) && num > 0 && num <= 0x10ffff
-          ? String.fromCodePoint(num)
-          : "";
-      })
-      .replace(/&#x([0-9a-fA-F]+);/g, (_, code) => {
-        const num = Number.parseInt(code, 16);
-        return Number.isSafeInteger(num) && num > 0 && num <= 0x10ffff
-          ? String.fromCodePoint(num)
-          : "";
-      });
+    // Decode each reference in the original input exactly once. Replacements
+    // are never scanned again, so an encoded ampersand remains literal.
+    return value.replace(
+      /&(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);/g,
+      (_, entity: string) => {
+        switch (entity) {
+          case "amp":
+            return "&";
+          case "lt":
+            return "<";
+          case "gt":
+            return ">";
+          case "quot":
+            return '"';
+          case "apos":
+            return "'";
+          default: {
+            const hex = entity.startsWith("#x");
+            const num = Number.parseInt(
+              entity.slice(hex ? 2 : 1),
+              hex ? 16 : 10,
+            );
+            return Number.isSafeInteger(num) && num > 0 && num <= 0x10ffff
+              ? String.fromCodePoint(num)
+              : "";
+          }
+        }
+      },
+    );
   }
 
   function skipWsAndComments() {

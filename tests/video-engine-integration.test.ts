@@ -1,6 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer, get, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -208,6 +214,20 @@ hls_ts_000.ts
 #EXT-X-ENDLIST\n`,
       );
 
+      // Snapshot only generated fixtures before accepting HTTP requests.
+      // Request paths are lookup keys, never filesystem paths.
+      const fixtures = new Map(
+        readdirSync(workDir, { withFileTypes: true })
+          .filter((entry) => entry.isFile())
+          .map(
+            (entry) =>
+              [
+                `/${entry.name}`,
+                readFileSync(join(workDir, entry.name)),
+              ] as const,
+          ),
+      );
+
       // Local HTTP fixture server supporting Range + simulated no-range endpoint + live HLS
       server = createServer((req, res) => {
         const reqPath = (req.url ?? "/").split("?")[0] ?? "/";
@@ -226,12 +246,14 @@ hls_ts_000.ts
         }
 
         const ignoreRange = reqPath === "/no-range.mp4";
-        const fileName = ignoreRange
-          ? "progressive.mp4"
-          : reqPath.replace(/^\/+/, "");
-        const filePath = join(workDir, fileName);
+        const fileName = ignoreRange ? "/progressive.mp4" : reqPath;
+        const data = fixtures.get(fileName);
+        if (!data) {
+          res.writeHead(404);
+          res.end("not found");
+          return;
+        }
         try {
-          const data = readFileSync(filePath);
           if (req.method === "HEAD") {
             res.writeHead(200, {
               "Content-Type": fileName.endsWith(".mp4")
@@ -287,6 +309,29 @@ hls_ts_000.ts
     afterAll(async () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       rmSync(workDir, { recursive: true, force: true });
+    });
+
+    it("serves only exact preloaded fixture routes", async () => {
+      for (const path of [
+        "/nested/../progressive.mp4",
+        "//progressive.mp4",
+        "/missing.mp4",
+      ]) {
+        const status = await new Promise<number | undefined>(
+          (resolve, reject) => {
+            get(baseUrl, { path }, (response) => {
+              response.resume();
+              response.once("end", () => resolve(response.statusCode));
+              response.once("error", reject);
+            }).once("error", reject);
+          },
+        );
+        expect(status).toBe(404);
+      }
+      const response = await fetch(`${baseUrl}/progressive.mp4`, {
+        method: "HEAD",
+      });
+      expect(response.status).toBe(200);
     });
 
     it("inspects progressive MP4 metadata via Range probes without full download", async () => {
