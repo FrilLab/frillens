@@ -241,6 +241,32 @@ export function AssetDetailInfo({
           </div>
         ))}
       </dl>
+      {!!asset.textureUsage?.length && (
+        <div className="space-y-1 border-t border-border pt-2 text-[11px]">
+          <h4 className="font-medium">{msg("textureUsageHeading")}</h4>
+          {asset.embeddedTexture && (
+            <p className="text-muted">{msg("textureEmbeddedSource")}</p>
+          )}
+          <ul className="max-h-40 space-y-1 overflow-y-auto">
+            {asset.textureUsage.map((usage) => (
+              <li
+                key={`${usage.modelAssetId}:${usage.imageIndex}:${usage.materialIndex}:${usage.role}`}
+                className="break-words"
+              >
+                <span className="font-medium">{usage.role}</span>
+                {" · "}
+                {usage.modelName}
+                {" · "}
+                {usage.materialName || `#${usage.materialIndex + 1}`}
+                <p className="text-muted">
+                  {msg("textureExpectedColorSpace")}:{" "}
+                  {usage.expectedColorSpace === "srgb" ? "sRGB" : "Linear"}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {showTextureInspector &&
         (texture ? (
           <Suspense fallback={<p role="status">{msg("previewLoading")}</p>}>

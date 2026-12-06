@@ -1,4 +1,7 @@
 {
+  "textureUsageHeading": { "message": "텍스처 용도" },
+  "textureEmbeddedSource": { "message": "모델 내장 텍스처 · 읽을 수 없으면 원본 모델을 다시 열어 주세요" },
+  "textureExpectedColorSpace": { "message": "재질의 예상 색 공간" },
   "extensionName": {
     "message": "FrilLens"
   },

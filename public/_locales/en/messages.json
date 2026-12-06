@@ -1,4 +1,7 @@
 {
+  "textureUsageHeading": { "message": "Texture usage" },
+  "textureEmbeddedSource": { "message": "Embedded model texture · reopen the model if unavailable" },
+  "textureExpectedColorSpace": { "message": "Expected color space" },
   "extensionName": {
     "message": "FrilLens"
   },
