@@ -129,6 +129,27 @@ describe("isolated document URL observer", () => {
     vi.restoreAllMocks();
   });
 
+  it("retains fetch raster candidates without admitting unrelated images", () => {
+    const texture = `${origin}/albedo.png?v=1`;
+    const rejected = `${origin}/failed.jpg`;
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue(
+      [
+        { name: texture, initiatorType: "fetch", responseStatus: 200 },
+        { name: rejected, initiatorType: "fetch", responseStatus: 404 },
+      ].map(
+        (entry) =>
+          ({ entryType: "resource", ...entry }) as PerformanceResourceTiming,
+      ),
+    );
+    expect(quickObserver("start", origin)).toBe(true);
+    const snapshot = quickMediaSnapshot(origin);
+    expect(snapshot?.urls.map((item) => item.url)).not.toContain(texture);
+    expect(snapshot?.textureCandidates).toEqual([
+      { url: texture, source: "dom", observedSize: undefined },
+    ]);
+    vi.restoreAllMocks();
+  });
+
   it("updates known CSS resource sizes without registering unrelated requests", () => {
     quickObserver("start", origin);
     const url = `${origin}/background.webp`;

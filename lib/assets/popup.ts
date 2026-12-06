@@ -44,6 +44,7 @@ import {
   parseDomImage,
   parseDomSnapshot,
   parseSuppressedImageUrls,
+  parseTextureCandidates,
 } from "./dom";
 import { exportName } from "./export";
 import { extendedFormat } from "./extended-formats";
@@ -266,6 +267,7 @@ export function createPopupSession(
   let mediaProbeTail: Promise<void> = Promise.resolve();
   let allowExternalMedia = false;
   let discoveryLimitReached = false;
+  let linkObservedModelTextures: (() => boolean) | undefined;
 
   let state: PopupInspectionState = {
     assets: [],
@@ -278,6 +280,7 @@ export function createPopupSession(
 
   function emit(next: Partial<PopupInspectionState>) {
     if (next.assets && modelTextures.size) {
+      linkObservedModelTextures?.();
       refreshTextureUsages();
       next = { ...next, assets: [...assets.values()] };
     }
@@ -484,6 +487,7 @@ export function createPopupSession(
     budget.clear();
     assets.clear();
     modelTextures.clear();
+    linkObservedModelTextures = undefined;
     readers.clear();
     automaticReaders.clear();
     sequenceEvidence.clear();
@@ -1083,6 +1087,37 @@ export function createPopupSession(
       }
       for (const item of snapshot.urls) registerImage(item);
 
+      const textureCandidates = new Map<string, DomImage>();
+      let textureCandidateChars = 0;
+      function retainTextureCandidates(value: unknown) {
+        if (!external) return;
+        for (const item of parseTextureCandidates(value)) {
+          if (!textureCandidates.has(item.url)) {
+            if (
+              textureCandidates.size >= 100 ||
+              textureCandidateChars + item.url.length > 262144
+            )
+              continue;
+            textureCandidateChars += item.url.length;
+          }
+          textureCandidates.set(item.url, item);
+        }
+      }
+      retainTextureCandidates(rawResult?.textureCandidates);
+      linkObservedModelTextures = () => {
+        if (!external || !documentScope || !op.isCurrent()) return false;
+        let changed = false;
+        for (const evidence of modelTextures.values()) {
+          for (const url of evidence.external.values()) {
+            const item = textureCandidates.get(url);
+            if (!item || suppressedImages.has(url)) continue;
+            observed.add(url);
+            if (registerImage(item)) changed = true;
+          }
+        }
+        return changed;
+      };
+
       const mediaIds = new Map<string, number>();
       function registerMedia(item: DomMedia): boolean {
         const recorded = recordedUrls.get(item.url);
@@ -1328,6 +1363,8 @@ export function createPopupSession(
               changed = true;
             }
           }
+          retainTextureCandidates(result.textureCandidates);
+          if (linkObservedModelTextures?.()) changed = true;
           if (changed) emit({ assets: [...assets.values()] });
           changed = false;
           if (recordedScope && (await refreshRecordedMetadata())) {
