@@ -216,7 +216,7 @@ hls_ts_000.ts
 
       // Snapshot only generated fixtures before accepting HTTP requests.
       // Request paths are lookup keys, never filesystem paths.
-      const fixtures = new Map(
+      const fixtures = new Map<string, Buffer>(
         readdirSync(workDir, { withFileTypes: true })
           .filter((entry) => entry.isFile())
           .map(
