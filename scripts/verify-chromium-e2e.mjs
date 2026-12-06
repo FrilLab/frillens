@@ -961,7 +961,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       // original fixtures so download digests can be compared independently.
       const help = popup.getByRole("button", { name: "Inspection help", exact: true });
       await popup.bringToFront();
-      await help.hover();
+      await help.focus();
       const tooltip = popup.getByRole("tooltip").filter({ hasText: /browser network records/i });
       await tooltip.waitFor();
       assert.doesNotMatch(await tooltip.innerText(), /open Chrome DevTools/i);
@@ -1463,22 +1463,35 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
           outcomes[file].sha256 = sha;
           await close.evaluate((node) => node.click());
         }
-        for (const file of ["corrupt-draco.glb", "oversized-draco.glb", "oversized-basis.ktx2", "truncated-basis.ktx2"]) {
+        for (const file of ["corrupt-draco.glb", "oversized-draco.glb", "oversized-basis.ktx2"]) {
           const card = tile(view, file);
           await card.evaluate((node) => node.click());
           if (file.endsWith(".glb")) {
             await view.getByRole("button", { name: "Open 3D View", exact: true }).click();
             await view.getByText(/model exceeds the rendering budget|model could not be rendered|unsupported or invalid rendering data/i).waitFor();
-          } else if (file !== "truncated-basis.ktx2") {
+          } else {
             await view.getByRole("button", { name: "Inspect", exact: true }).click();
             await view.getByText("KTX2 format or dimensions are unavailable for preview.").waitFor();
-          } else {
-            await view.getByText("Source unavailable", { exact: true }).last().waitFor();
           }
           assert.equal(await view.locator("section canvas").count(), 0, file);
           await close.evaluate((node) => node.click());
           assert.equal(await card.locator("[data-advanced-thumbnail]").count(), 0, file);
         }
+        const safe = view.getByRole("button", { name: "Safe", exact: true });
+        assert.equal(await safe.getAttribute("aria-pressed"), "true");
+        await safe.evaluate((node) => node.click());
+        // Truncated KTX2 data can already be classified as unsafe during
+        // automatic thumbnail inspection. Inspect its diagnostic with Safe off.
+        const truncated = tile(view, "truncated-basis.ktx2");
+        await truncated.evaluate((node) => node.click());
+        await view.getByText("Invalid SVG", { exact: true }).last().waitFor();
+        assert.equal(await view.locator("section canvas").count(), 0);
+        assert.equal(await view.getByRole("button", { name: "Download original (unverified)", exact: true }).count(), 0);
+        await close.evaluate((node) => node.click());
+        await truncated.locator("..").getByText("Unsafe", { exact: true }).waitFor();
+        assert.equal(await truncated.locator("[data-advanced-thumbnail]").count(), 0);
+        await safe.evaluate((node) => node.click());
+        await truncated.waitFor({ state: "detached" });
         compressedAssets[surface] = outcomes;
       }
     }

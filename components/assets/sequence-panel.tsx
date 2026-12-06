@@ -6,9 +6,11 @@ import type { PopupSession } from "../../lib/assets/popup";
 import type { PreviewBackground } from "../../lib/assets/preview-background";
 import { sanitizeLeafFilename } from "../../lib/assets/resource";
 import type { createThumbnailQueue } from "../../lib/assets/thumbnail-queue";
+import type { OperationClient } from "../../lib/runtime/operation-client";
 import type {
   QuickDocumentScope,
   QuickOperationRequest,
+  QuickSurface,
 } from "../../lib/runtime/quick-operation";
 import type { ImageSequence } from "../../types/image-sequence";
 import { Button } from "../ui/button";
@@ -114,6 +116,8 @@ export function SequencePanel(
     ) => boolean;
     filePreferred: boolean;
     onHandedOff: (ids: number[]) => void;
+    operationClient?: OperationClient | undefined;
+    surface?: QuickSurface | undefined;
   },
 ) {
   const {
@@ -126,6 +130,9 @@ export function SequencePanel(
     filePreferred,
     onHandedOff,
     session,
+    operationClient,
+    surface,
+    document,
   } = props;
   const { read, load } = useSequenceReader(props);
   const archive = useRef<AbortController | null>(null);
@@ -223,24 +230,57 @@ export function SequencePanel(
     currentOp.current = controller;
     setCurrentBusy(true);
     setCurrentStatus("sequenceCurrentDownloading");
+    const op = operationClient?.start({
+      name: currentAsset.name,
+      kind: "image-download",
+      stage: "acquiring",
+      tabId: document.tabId,
+      surface,
+      cancellable: true,
+      signal: controller.signal,
+      onCancel: () => controller.abort(),
+    });
     try {
       const blob = await read(currentFrame.assetId, controller.signal);
       controller.signal.throwIfAborted();
+      const filename = exportName(currentAsset, blob);
+      if (op) {
+        operationClient?.update(
+          op.id,
+          {
+            name: filename,
+            stage: "saving",
+            completedBytes: 0,
+            totalBytes: blob.size,
+          },
+          true,
+        );
+      }
       const url = URL.createObjectURL(blob);
       try {
         const id = await chrome.downloads.download({
           url,
-          filename: exportName(currentAsset, blob),
+          filename,
           conflictAction: "uniquify",
         });
+        if (op) void operationClient?.attachBrowserDownload(op.id, id);
         await waitForDownloadCompletion(id, controller.signal);
       } finally {
         URL.revokeObjectURL(url);
       }
+      if (op && !controller.signal.aborted) {
+        operationClient?.complete(op.id, {
+          completedBytes: blob.size,
+          totalBytes: blob.size,
+        });
+      }
       if (!controller.signal.aborted)
         setCurrentStatus("sequenceCurrentDownloaded");
     } catch {
-      if (!controller.signal.aborted) setCurrentStatus("sequenceCurrentFailed");
+      if (!controller.signal.aborted) {
+        if (op) operationClient?.fail(op.id, "sequenceCurrentFailed");
+        setCurrentStatus("sequenceCurrentFailed");
+      }
     } finally {
       if (currentOp.current === controller) {
         currentOp.current = null;
@@ -381,6 +421,9 @@ export function SequencePanel(
               }
               previewBackground={background}
               onPreviewBackgroundChange={noop}
+              operationClient={operationClient}
+              surface={surface}
+              tabId={document.tabId}
             />
           </div>
           {currentStatus && (

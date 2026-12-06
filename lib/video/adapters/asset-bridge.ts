@@ -5,6 +5,9 @@ import {
   type ObservedMediaRecord,
 } from "../discovery/media-grouping";
 
+export { waitForDownloadCompletion } from "../../assets/native-download";
+export { TransferRateTracker } from "../../runtime/operation-progress";
+
 /**
  * Adapter bridging FrilLens's existing Asset model into grouped VideoAsset entries.
  *

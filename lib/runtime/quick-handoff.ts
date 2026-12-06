@@ -8,11 +8,28 @@ import {
   handoffKey,
   type QuickDocumentScope,
   type QuickHandoff,
+  type QuickHandoffExportConfig,
+  type QuickOperation,
 } from "./quick-operation";
 
 const LIFETIME_MS = 60_000;
 const isId = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+const VALID_OPERATIONS: ReadonlySet<QuickOperation> = new Set([
+  "archive",
+  "media-save",
+  "media-inspect",
+  "video-download",
+  "hls-download",
+  "dash-download",
+  "live-recording",
+  "media-mux",
+  "raster-export",
+  "model-export",
+  "texture-process",
+  "download-handoff",
+]);
 
 function validScope(value: unknown): value is QuickDocumentScope {
   if (!value || typeof value !== "object") return false;
@@ -47,29 +64,151 @@ function validSequenceArchive(value: unknown): boolean {
   );
 }
 
+function validExportConfig(value: unknown): value is QuickHandoffExportConfig {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const cfg = value as Record<string, unknown>;
+  const allowedKeys = new Set([
+    "safeMode",
+    "verifiedOnly",
+    "format",
+    "quality",
+    "width",
+    "height",
+    "variantId",
+    "audioTrackId",
+    "outputFormat",
+    "filename",
+  ]);
+  for (const key of Object.keys(cfg)) {
+    if (!allowedKeys.has(key)) return false;
+  }
+  if (cfg.safeMode !== undefined && typeof cfg.safeMode !== "boolean")
+    return false;
+  if (cfg.verifiedOnly !== undefined && typeof cfg.verifiedOnly !== "boolean")
+    return false;
+  if (
+    cfg.format !== undefined &&
+    (typeof cfg.format !== "string" || cfg.format.length > 32)
+  )
+    return false;
+  if (
+    cfg.quality !== undefined &&
+    (typeof cfg.quality !== "number" ||
+      !Number.isFinite(cfg.quality) ||
+      cfg.quality < 0 ||
+      cfg.quality > 100)
+  )
+    return false;
+  if (
+    cfg.width !== undefined &&
+    (typeof cfg.width !== "number" ||
+      !Number.isSafeInteger(cfg.width) ||
+      cfg.width < 1 ||
+      cfg.width > 16_384)
+  )
+    return false;
+  if (
+    cfg.height !== undefined &&
+    (typeof cfg.height !== "number" ||
+      !Number.isSafeInteger(cfg.height) ||
+      cfg.height < 1 ||
+      cfg.height > 16_384)
+  )
+    return false;
+  if (
+    cfg.variantId !== undefined &&
+    (typeof cfg.variantId !== "string" || cfg.variantId.length > 128)
+  )
+    return false;
+  if (
+    cfg.audioTrackId !== undefined &&
+    (typeof cfg.audioTrackId !== "string" || cfg.audioTrackId.length > 128)
+  )
+    return false;
+  if (
+    cfg.outputFormat !== undefined &&
+    (typeof cfg.outputFormat !== "string" || cfg.outputFormat.length > 32)
+  )
+    return false;
+  if (
+    cfg.filename !== undefined &&
+    (typeof cfg.filename !== "string" ||
+      cfg.filename.length === 0 ||
+      cfg.filename.length > 200 ||
+      cfg.filename !== sanitizeLeafFilename(cfg.filename))
+  )
+    return false;
+  return true;
+}
+
 function validIntent(value: unknown): value is QuickHandoff {
   if (!value || typeof value !== "object") return false;
   const intent = value as Partial<QuickHandoff>;
-  return (
-    validScope(intent.scope) &&
-    (intent.operation === "archive" ||
-      intent.operation === "media-save" ||
-      intent.operation === "media-inspect") &&
-    typeof intent.nonce === "string" &&
-    /^[a-f0-9-]{36}$/i.test(intent.nonce) &&
-    Array.isArray(intent.sources) &&
-    intent.sources.length >= 1 &&
-    intent.sources.length <=
-      (intent.operation === "archive" ? MAX_BATCH_FILES : 1) &&
-    intent.sources.every(
+  if (
+    !validScope(intent.scope) ||
+    typeof intent.operation !== "string" ||
+    !VALID_OPERATIONS.has(intent.operation as QuickOperation) ||
+    typeof intent.nonce !== "string" ||
+    !/^[a-f0-9-]{36}$/i.test(intent.nonce) ||
+    !Array.isArray(intent.sources)
+  ) {
+    return false;
+  }
+
+  const isRunningTransfer = intent.operation === "download-handoff";
+  if (isRunningTransfer) {
+    if (
+      typeof intent.operationId !== "string" ||
+      !/^[a-z0-9_-]{1,64}$/i.test(intent.operationId)
+    ) {
+      return false;
+    }
+    if (intent.sources.length > MAX_BATCH_FILES) return false;
+  } else {
+    if (
+      intent.sources.length < 1 ||
+      intent.sources.length >
+        (intent.operation === "archive" ? MAX_BATCH_FILES : 1)
+    ) {
+      return false;
+    }
+    if (
+      intent.operationId !== undefined &&
+      (typeof intent.operationId !== "string" ||
+        !/^[a-z0-9_-]{1,64}$/i.test(intent.operationId))
+    ) {
+      return false;
+    }
+  }
+
+  if (
+    !intent.sources.every(
       (id) => typeof id === "string" && /^[a-f0-9]{64}$/.test(id),
-    ) &&
-    new Set(intent.sources).size === intent.sources.length &&
-    (intent.sequence === undefined ||
-      (intent.operation === "archive" &&
-        intent.sources.length >= 4 &&
-        validSequenceArchive(intent.sequence)))
-  );
+    ) ||
+    new Set(intent.sources).size !== intent.sources.length
+  ) {
+    return false;
+  }
+
+  if (
+    intent.sequence !== undefined &&
+    !(
+      intent.operation === "archive" &&
+      intent.sources.length >= 4 &&
+      validSequenceArchive(intent.sequence)
+    )
+  ) {
+    return false;
+  }
+
+  if (
+    intent.exportConfig !== undefined &&
+    !validExportConfig(intent.exportConfig)
+  ) {
+    return false;
+  }
+
+  return true;
 }
 
 function sameScope(a: QuickDocumentScope, b: QuickDocumentScope) {

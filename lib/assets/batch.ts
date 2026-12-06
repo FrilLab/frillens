@@ -267,6 +267,10 @@ export interface BatchExportOptions {
   signal?: AbortSignal | undefined;
   onAccepted: (ids: number[]) => void;
   progress?: Progress;
+  onStage?: (
+    stage: "validating" | "compressing" | "finalizing" | "saving",
+  ) => void;
+  onArchiveBytes?: (completedBytes: number, totalBytes: number) => void;
   prepare?: typeof prepareAssetExport;
 }
 
@@ -286,6 +290,8 @@ export async function exportReviewedBatch({
   signal,
   onAccepted,
   progress,
+  onStage,
+  onArchiveBytes,
   prepare = prepareAssetExport,
 }: BatchExportOptions) {
   const chosen = reviewed.filter(
@@ -366,8 +372,10 @@ export async function exportReviewedBatch({
     const ids = pending.map((asset) => asset.id);
     try {
       {
-        const zip = await buildZipPart(entries, signal);
+        onStage?.("compressing");
+        const zip = await buildZipPart(entries, signal, onArchiveBytes);
         if (!active()) return;
+        onStage?.("saving");
         await savePart(zip, parts + 1, ids);
       }
       parts += 1;

@@ -5,6 +5,10 @@ import type {
   VideoAsset,
   VideoDownloadError,
 } from "../../../types/video";
+import {
+  TransferRateTracker,
+  waitForDownloadCompletion,
+} from "../adapters/asset-bridge";
 import { evaluateCodecCompatibility } from "../processing/codec-compat";
 import {
   runDashVodPipeline,
@@ -422,10 +426,16 @@ export class VideoDownloadManager {
 
     this.updateJob(jobId, { browserDownloadId: downloadId });
 
-    // Monitor Chrome's native download completion without polling loops
+    // Monitor Chrome's native download with onChanged + bounded search() polling
+    const tracker = new TransferRateTracker();
     await new Promise<void>((resolve, reject) => {
       let settled = false;
+      let pollTimer: ReturnType<typeof setInterval> | null = null;
       const cleanup = () => {
+        if (pollTimer !== null) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
         chrome.downloads.onChanged.removeListener(onChanged);
         signal.removeEventListener("abort", onAbort);
       };
@@ -439,6 +449,42 @@ export class VideoDownloadManager {
       const onAbort = () => {
         void chrome.downloads.cancel(downloadId).catch(() => {});
         finish(createVideoError("DOWNLOAD_INTERRUPTED", "cancelled"));
+      };
+      const pollProgress = () => {
+        if (settled || !chrome.downloads?.search) return;
+        void chrome.downloads
+          .search({ id: downloadId })
+          .then(([item]) => {
+            if (settled || !item) return;
+            const now = Date.now();
+            if (item.bytesReceived > 0 || item.totalBytes > 0) {
+              const bytes = Math.max(0, item.bytesReceived || 0);
+              const total =
+                item.totalBytes > 0 ? item.totalBytes : job.totalBytes;
+              tracker.record(bytes, now);
+              const rate = tracker.rate();
+              const eta = tracker.etaSeconds(bytes, total);
+              this.updateJob(jobId, {
+                downloadedBytes: bytes,
+                ...(total !== undefined ? { totalBytes: total } : {}),
+                ...(rate !== undefined ? { transferRate: rate } : {}),
+                ...(eta !== undefined ? { estimatedRemainingTime: eta } : {}),
+              });
+            }
+            if (item.state === "complete") {
+              this.updateJob(jobId, { status: "completed" });
+              finish();
+            } else if (item.state === "interrupted") {
+              finish(
+                createVideoError(
+                  "DOWNLOAD_INTERRUPTED",
+                  item.error ?? "interrupted",
+                  true,
+                ),
+              );
+            }
+          })
+          .catch(() => {});
       };
       const onChanged = (delta: chrome.downloads.DownloadDelta) => {
         if (delta.id !== downloadId) return;
@@ -458,30 +504,8 @@ export class VideoDownloadManager {
 
       chrome.downloads.onChanged.addListener(onChanged);
       signal.addEventListener("abort", onAbort, { once: true });
-      void chrome.downloads
-        .search({ id: downloadId })
-        .then(([item]) => {
-          if (!item) return;
-          if (item.bytesReceived > 0 || item.totalBytes > 0) {
-            this.updateJob(jobId, {
-              downloadedBytes: item.bytesReceived,
-              ...(item.totalBytes > 0 ? { totalBytes: item.totalBytes } : {}),
-            });
-          }
-          if (item.state === "complete") {
-            this.updateJob(jobId, { status: "completed" });
-            finish();
-          } else if (item.state === "interrupted") {
-            finish(
-              createVideoError(
-                "DOWNLOAD_INTERRUPTED",
-                item.error ?? "interrupted",
-                true,
-              ),
-            );
-          }
-        })
-        .catch(() => {});
+      pollTimer = setInterval(pollProgress, 750);
+      pollProgress();
     });
   }
 
@@ -568,12 +592,24 @@ export class VideoDownloadManager {
             });
             this.updateJob(jobId, {
               browserDownloadId: dlId,
+              status: "saving",
+              downloadedBytes: result.bytesWritten,
+              totalBytes: result.bytesWritten,
+            });
+            if (
+              typeof chrome.downloads.onChanged !== "undefined" &&
+              typeof chrome.downloads.search === "function"
+            ) {
+              await waitForDownloadCompletion(dlId, signal);
+            }
+            this.updateJob(jobId, {
+              browserDownloadId: dlId,
               status: "completed",
               downloadedBytes: result.bytesWritten,
               totalBytes: result.bytesWritten,
             });
           } finally {
-            setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+            URL.revokeObjectURL(blobUrl);
           }
         }
       } else {

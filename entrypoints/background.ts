@@ -6,6 +6,10 @@ import {
   detectionOrigin,
 } from "../lib/assets/quick-detection";
 import { clearQuickDownloads } from "../lib/assets/quick-download-state";
+import {
+  createOperationCoordinator,
+  OPERATION_MESSAGE_TYPE,
+} from "../lib/runtime/operation-coordinator";
 import { setQuickActionIcon } from "../lib/runtime/quick-action-icon";
 import { createQuickHandoffController } from "../lib/runtime/quick-handoff";
 import { QUICK_HANDOFF } from "../lib/runtime/quick-operation";
@@ -16,6 +20,8 @@ export default defineBackground(() => {
   void setQuickActionIcon();
   const invalidateRecordedResources = startRecordedResourceBroker?.();
   const handoff = createQuickHandoffController();
+  const operations = createOperationCoordinator();
+  void operations.hydrateAndReconcile().catch(() => {});
 
   async function clearQuickRecords(tabId: number) {
     await Promise.all([
@@ -26,6 +32,34 @@ export default defineBackground(() => {
   }
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (isQuickViewSender(sender) && message?.type === OPERATION_MESSAGE_TYPE) {
+      const response =
+        message.action === "list"
+          ? operations.list()
+          : message.action === "upsert"
+            ? operations.upsert(message.operation)
+            : message.action === "attach-browser-download" &&
+                typeof message.operationId === "string" &&
+                typeof message.browserDownloadId === "number"
+              ? operations.attachBrowserDownload(
+                  message.operationId,
+                  message.browserDownloadId,
+                )
+              : message.action === "cancel" &&
+                  typeof message.operationId === "string"
+                ? operations.cancel(message.operationId)
+                : message.action === "open-file" &&
+                    typeof message.operationId === "string"
+                  ? operations.openFile(message.operationId)
+                  : message.action === "show-in-folder" &&
+                      typeof message.operationId === "string"
+                    ? operations.showInFolder(message.operationId)
+                    : message.action === "clear-completed"
+                      ? operations.clearCompleted()
+                      : Promise.resolve(null);
+      void response.then(sendResponse, () => sendResponse(null));
+      return true;
+    }
     if (isQuickViewSender(sender) && message?.type === QUICK_HANDOFF) {
       const panel = sender.url === chrome.runtime.getURL("sidepanel.html");
       const response =
