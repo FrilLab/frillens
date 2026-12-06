@@ -11,3 +11,6 @@ coverage/
 *.key
 /target/
 /public/wasm/
+/fuzz/artifacts/
+/fuzz/corpus/
+/fuzz/target/
