@@ -19,7 +19,7 @@ export default function MaterialPreview({
   textureUsage?: Asset["textureUsage"];
   beforeRender?: (() => Promise<void>) | undefined;
 }) {
-  const host = useRef<HTMLDivElement>(null);
+  const host = useRef<HTMLElement>(null);
   const viewer = useRef<ReturnType<typeof createMaterialPreview> | null>(null);
   const [mode, setMode] = useState(() => defaultMaterialMode(textureUsage));
   const currentMode = useRef(mode);
@@ -72,10 +72,9 @@ export default function MaterialPreview({
   return (
     <div className="space-y-2">
       <div className="relative mx-auto aspect-square w-full max-w-64 overflow-hidden rounded asset-preview-background">
-        <div
+        <section
           ref={host}
           className="absolute inset-0"
-          role="region"
           aria-label={msg("materialPreviewTitle")}
           data-material-preview=""
         />
