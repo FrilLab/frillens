@@ -777,6 +777,18 @@ Promise.all(["fixture.glb", "embedded-fixture.gltf", "fixture.gltf", "fixture.kt
 
   const secondaryServer = createServer((request, response) => {
     const path = new URL(request.url || "/", `http://127.0.0.1:${secondaryPort}`).pathname;
+    if (path === "/cdn-quantized.glb") {
+      const [type, body] = assets.models["cdn-quantized.glb"];
+      // Deliberately omit Timing-Allow-Origin: the body is CORS-readable,
+      // but its size is not exposed through Resource Timing.
+      response.writeHead(200, {
+        "Content-Type": type,
+        "Content-Length": body.length,
+        "Access-Control-Allow-Origin": "*",
+      });
+      response.end(body);
+      return;
+    }
     if (path === "/cors-ok.png") {
       const [, body] = assets.images["rgb.png"];
       response.writeHead(200, {

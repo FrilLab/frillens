@@ -104,7 +104,7 @@ describe("Quick Mode popup session", () => {
     }
   });
 
-  it("requires opt-in and explicit bounded CORS reads for observed external models and textures", async () => {
+  it("requires opt-in and bounds CORS reads for observed external models and textures", async () => {
     const url = "https://cdn.test/model.glb?version=1";
     const snapshot = [
       {
@@ -135,6 +135,8 @@ describe("Quick Mode popup session", () => {
       const model = state?.assets[0];
       if (!model) throw new Error("missing CDN model");
       expect(assetTrust(model)).toBe("unverified");
+      expect(model.observedCdnAdvanced).toBe(true);
+      expect(state?.assets[1]?.observedCdnAdvanced).toBe(true);
       expect(session.canDownloadOriginal(model)).toBe(false);
       expect(executeMock).toHaveBeenCalledTimes(2);
       await expect(session.readThumbnail(model)).rejects.toThrow();
@@ -149,6 +151,74 @@ describe("Quick Mode popup session", () => {
           args: [url, 16 * 1024 * 1024, "https://example.test", true],
         }),
       );
+    } finally {
+      session.dispose();
+    }
+  });
+
+  it("caps unknown-size CDN thumbnail reads without granting original export", async () => {
+    const origin = "https://example.test";
+    const url = "https://cdn.test/unknown.glb";
+    const generation = "c".repeat(32);
+    Object.assign(chrome, {
+      storage: {
+        session: {
+          get: vi.fn(async () => ({ [detectionKey(42)]: origin })),
+        },
+      },
+    });
+    Object.assign(chrome.tabs, {
+      query: vi.fn(async () => [{ id: 42, url: activeUrl, windowId: 7 }]),
+    });
+    const identity = {
+      frameId: 0,
+      documentId: "cdn-automatic",
+      result: { generation, href: activeUrl },
+    };
+    executeMock.mockResolvedValueOnce([
+      {
+        ...identity,
+        result: {
+          ...identity.result,
+          origin,
+          urls: [{ url, source: "dom" }],
+        },
+      },
+    ]);
+    let current: PopupInspectionState | undefined;
+    const session = createPopupSession((state) => {
+      current = state;
+    });
+    try {
+      await session.inspect(true);
+      const model = current?.assets[0];
+      if (!model) throw new Error("missing CDN fixture");
+      expect(model.observedCdnAdvanced).toBe(true);
+      expect(model.observedSize).toBeUndefined();
+      expect(executeMock).toHaveBeenCalledOnce();
+      const render = vi.fn(async () => new Blob());
+      const signal = new AbortController().signal;
+      executeMock.mockResolvedValueOnce([identity]).mockResolvedValueOnce([
+        {
+          result: {
+            body: Buffer.alloc(MAX_ASSET_BYTES + 1).toString("base64"),
+            mime: "model/gltf-binary",
+          },
+        },
+      ]);
+      await expect(
+        session.renderThumbnail(model, signal, render),
+      ).rejects.toThrow("body size");
+      expect(executeMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          target: { tabId: 42, documentIds: ["cdn-automatic"] },
+          args: [url, MAX_ASSET_BYTES, origin, true],
+        }),
+      );
+      expect(render).not.toHaveBeenCalled();
+      expect(session.budgetSnapshot?.().pendingBytes).toBe(0);
+      expect(assetTrust(model)).toBe("unverified");
+      expect(session.canDownloadOriginal(model)).toBe(false);
     } finally {
       session.dispose();
     }

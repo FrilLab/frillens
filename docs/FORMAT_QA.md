@@ -27,7 +27,7 @@ Record candidate SHA, package SHA-256, Chrome/OS, fixture provenance/license, UR
 | m4a | M4A | V | codec-dependent playback | — | large-file stream | NOT TESTED |
 | ogg | OGG | V | codec-dependent playback | — | ordinary container | NOT TESTED |
 | flac | FLAC | V | codec-dependent playback | — | ordinary container | NOT TESTED |
-| glb | GLB | V | admitted model | — | same-origin/CDN, Blob, Meshopt, Draco, Basis | NOT TESTED |
+| glb | GLB | V | admitted model | — | same-origin/CDN, Blob, Meshopt, Draco, Basis, quantization, WebP extension | NOT TESTED |
 | gltf | glTF | V | self-contained admitted model | — | same-origin/CDN, Blob, external dependencies refused | NOT TESTED |
 | ktx2 | KTX2 | V | supported 2D/mips | snapshot PNG | RGBA8, ETC1S, UASTC, CDN | NOT TESTED |
 | hdr | HDR | V | exposure/channel | snapshot PNG | Radiance, CDN | NOT TESTED |
@@ -76,10 +76,10 @@ Record candidate SHA, package SHA-256, Chrome/OS, fixture provenance/license, UR
 | Case | Expected behavior | RC result / evidence |
 |---|---|---|
 | Same-origin HTTP(S), DOM/CSS or supported observed timing | Detect; bounded eligible acquisition | NOT TESTED |
-| CDN GLB/glTF/HDR/KTX2 fetch/XHR/link, status 200/304/withheld | Unverified candidate; explicit CORS selection only; original hash on successful validation | NOT TESTED |
+| CDN GLB/glTF/HDR/KTX2 fetch/XHR/link, status 200/304/withheld | Unverified candidate; bounded visible-card CORS or explicit selection; original hash on successful validation | NOT TESTED |
 | CDN model/texture with status 404 or 206 | Do not admit from timing alone | NOT TESTED |
 | CDN model/texture CORS denied / opaque / redirect / mismatched MIME | No bypass, no Verified or unauthorized download | NOT TESTED |
-| CDN model/texture unknown or positive timing size | No automatic body read; cached validated preview may be reused | NOT TESTED |
+| CDN model/texture unknown or positive timing size | Visible-card CORS read capped at 5 MiB; oversize skipped; cached validated preview may be reused | NOT TESTED |
 | External model above complete-body budget | No cross-origin large/range fallback | NOT TESTED |
 | Late resource after ON; repeat URL and query variants | Dynamic discovery, exact URL identity, no duplicates | NOT TESTED |
 | Data URL / same-origin Blob raster and SVG; model-viewer Blob GLB/glTF | Existing bounded policy, exact original where eligible | NOT TESTED |

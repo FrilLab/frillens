@@ -42,6 +42,7 @@ const TYPE_COMPONENT_COUNTS: Record<string, number> = {
 const INDEX_COMPONENT_TYPES = new Set([5121, 5123, 5125]);
 
 const SUPPORTED_CORE_EXTENSIONS = new Set([
+  "KHR_mesh_quantization",
   "KHR_materials_unlit",
   "KHR_texture_transform",
   "KHR_materials_pbrSpecularGlossiness",
@@ -1292,6 +1293,8 @@ export type RenderAdmission =
     };
 
 const VIEWER_EXTENSIONS = new Set([
+  "KHR_mesh_quantization",
+  "EXT_texture_webp",
   "KHR_draco_mesh_compression",
   "KHR_texture_basisu",
   "KHR_materials_unlit",
@@ -1550,6 +1553,22 @@ export function modelRenderAdmission(
       return { allowed: false, reason: "budget" };
   }
   const images = extractModelTextures(parsed);
+  for (const texture of collection(model.textures)) {
+    const definition = object(texture);
+    if (definition.extensions === undefined) continue;
+    const extensions = object(definition.extensions);
+    const webp = extensions.EXT_texture_webp;
+    if (webp === undefined) continue;
+    const source = object(webp).source;
+    if (
+      ![...parsed.extensionsUsed, ...parsed.extensionsRequired].includes(
+        "EXT_texture_webp",
+      ) ||
+      typeof source !== "number" ||
+      !images.some((image) => image.index === source && image.format === "webp")
+    )
+      return { allowed: false, reason: "structure" };
+  }
   let pixels = 0;
   let basis = false;
   const maxTexturePixels = thumbnail ? 4_000_000 : 16_000_000;

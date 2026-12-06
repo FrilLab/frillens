@@ -1796,6 +1796,41 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         assert.equal(await view.getByRole("button", { name: "All", exact: true }).getAttribute("aria-pressed"), "true");
         assert.equal(await view.getByRole("region", { name: "Sequence frame" }).count(), 0);
       }
+      const cdnUrl = `${manifest.secondaryOrigin}/cdn-quantized.glb`;
+      const timing = await website.evaluate(async (url) => {
+        const response = await fetch(url);
+        await response.arrayBuffer();
+        return performance.getEntriesByName(url).at(-1)?.decodedBodySize;
+      }, cdnUrl);
+      assert.equal(timing, 0, "CDN fixture withholds timing size");
+      const cdnResults = {};
+      for (const [surface, view] of [["popup", popup], ["sidepanel", sidePanel]]) {
+        await view.bringToFront();
+        await view.getByRole("button", { name: "3D", exact: true }).and(view.locator("button:enabled")).click();
+        const card = tile(view, "cdn-quantized.glb");
+        await card.scrollIntoViewIfNeeded();
+        const thumbnail = card.locator('[data-advanced-thumbnail="glb"]');
+        await thumbnail.waitFor({ timeout: 20_000 });
+        const thumbnailPixels = await thumbnail.evaluate(async (img) => {
+          await img.decode();
+          const canvas = new OffscreenCanvas(img.naturalWidth, img.naturalHeight);
+          const context = canvas.getContext("2d");
+          context.drawImage(img, 0, 0);
+          return context.getImageData(0, 0, canvas.width, canvas.height).data
+            .filter((value, i) => i % 4 === 3 && value > 0).length;
+        });
+        assert.ok(thumbnailPixels > 100, "CDN quantized thumbnail renders");
+        const rendered = await renderModel(view, "cdn-quantized.glb");
+        await view.bringToFront();
+        const [file] = await Promise.all([
+          view.waitForEvent("download"),
+          view.getByRole("button", { name: "Download", exact: true }).last().evaluate((node) => node.click()),
+        ]);
+        assert.equal(sha256Bytes(readFileSync(await file.path())), manifest.hashes["cdn-quantized.glb"]);
+        await view.getByRole("button", { name: "Close details", exact: true }).evaluate((node) => node.click());
+        cdnResults[surface] = { thumbnailPixels, ...rendered, originalVerified: true };
+      }
+      advancedMilestone.cdnQuantized = cdnResults;
       await website.goto(`${primaryOrigin}/sequence-file.html`);
       await tile(sidePanel, "ordered_8.png").waitFor();
       for (const view of [popup, sidePanel]) {

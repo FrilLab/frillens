@@ -110,6 +110,8 @@ export interface Asset extends AssetClassification {
   size: number | null;
   /** Advisory decoded body size of an already observed resource. */
   observedSize?: number;
+  /** Opted-in page-observed CDN model/texture; permits a capped visible read. */
+  observedCdnAdvanced?: true;
   dimensions?: { width: number; height: number };
   animated?: boolean;
   mediaStatus?: MediaStatus;
