@@ -107,6 +107,8 @@ export function attachStreamingPreview(
         try {
           const resp = await fetch(policy.url.href, {
             credentials: "omit",
+            redirect: "error",
+            referrerPolicy: "no-referrer",
             signal,
           });
           if (!resp.ok) throw new Error(`manifest_http_${resp.status}`);
@@ -117,12 +119,24 @@ export function attachStreamingPreview(
             if (parsed.kind === "master") {
               const targetVariant = options?.variant ?? parsed.variants[0];
               if (!targetVariant) throw new Error("no_hls_variant");
-              const vResp = await fetch(targetVariant.url, {
+              const variantPolicy = assertMediaDownloadAllowed(
+                targetVariant.url,
+                asset.protectionStatus,
+                asset.pageUrl,
+                options?.urlPolicy,
+              );
+              if (!variantPolicy.ok) throw new Error(variantPolicy.error.code);
+              const vResp = await fetch(variantPolicy.url.href, {
                 credentials: "omit",
+                redirect: "error",
+                referrerPolicy: "no-referrer",
                 signal,
               });
               if (!vResp.ok) throw new Error(`variant_http_${vResp.status}`);
-              parsed = parseHlsManifest(await vResp.text(), targetVariant.url);
+              parsed = parseHlsManifest(
+                await vResp.text(),
+                variantPolicy.url.href,
+              );
             }
             if (parsed.kind !== "media" || parsed.encryption) {
               throw new Error(

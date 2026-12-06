@@ -58,6 +58,8 @@ export async function fetchSegmentBytes(
       const response = await fetch(checked.url.href, {
         method: "GET",
         credentials: "omit",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
         headers,
         signal: controller.signal,
       });

@@ -122,7 +122,20 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
     assert.equal(await advancedPopup(`${switchButton}.getAttribute("aria-checked")`), "false");
     await advancedPopup(`${switchButton}.click()`, true);
 
-    const filter = (label) => `[...document.querySelectorAll("button")].find((button) => button.textContent.trim() === ${JSON.stringify(label)})`;
+    // Only fixed, trusted expressions are sent to Runtime.evaluate.
+    // Labels select an expression; they are never interpolated into code.
+    const filters = new Map([
+      ["3D", '[...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "3D")'],
+      ["Textures", '[...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Textures")'],
+      ["Fonts", '[...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Fonts")'],
+      ["Images", '[...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Images")'],
+      ["Sequences", '[...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Sequences")'],
+    ]);
+    const filter = (label) => {
+      const expression = filters.get(label);
+      assert.ok(expression, "Unknown native fixture filter");
+      return expression;
+    };
     async function verifyNativeThumbnails(view) {
       for (const [category, file, format] of [
         ["3D", "fixture.glb", "glb"],

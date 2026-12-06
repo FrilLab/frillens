@@ -184,6 +184,30 @@ describe("DASH MPD Manifest Parser", () => {
     ).toThrow("xml_entity_or_doctype_forbidden");
   });
 
+  it.each([
+    ["v&amp;lt;", "v&lt;"],
+    ["v&amp;#65;", "v&#65;"],
+    ["v&#38;#x41;", "v&#x41;"],
+    ["v&lt;&gt;&quot;&apos;&amp;", "v<>\"'&"],
+    ["v&#65;&#x42;", "vAB"],
+  ])("decodes XML attribute entities once: %s", (encoded, expected) => {
+    const mpd = `<MPD><Period><AdaptationSet contentType="video">
+      <Representation id="${encoded}"><BaseURL>https://cdn.example.com/video.mp4</BaseURL></Representation>
+      </AdaptationSet></Period></MPD>`;
+    const parsed = parseDashManifest(mpd, "https://cdn.example.com/video.mpd");
+    expect(parsed.variants[0]?.representationId).toBe(expected);
+  });
+
+  it("decodes BaseURL text without rescanning generated entities", () => {
+    const mpd = `<MPD><Period><AdaptationSet contentType="video">
+      <Representation id="v"><BaseURL>https://cdn.example.com/literal-&amp;lt;.mp4</BaseURL></Representation>
+      </AdaptationSet></Period></MPD>`;
+    const parsed = parseDashManifest(mpd, "https://cdn.example.com/video.mpd");
+    expect(parsed.variants[0]?.url).toBe(
+      "https://cdn.example.com/literal-&lt;.mp4",
+    );
+  });
+
   it("parses SegmentTimeline, BaseURL inheritance, separate A/V tracks, and ContentProtection", () => {
     const mpd = `<?xml version="1.0" encoding="utf-8"?>
 <MPD type="static" mediaPresentationDuration="PT12S">
