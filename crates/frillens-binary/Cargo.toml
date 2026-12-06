@@ -10,3 +10,6 @@ miniz_oxide = "=0.8.9"
 skrifa = { version = "=0.50.0", default-features = false, features = ["std"] }
 read-fonts = { version = "=0.47.0", default-features = false }
 otf-fonts-woff = "=0.1.0"
+
+[dev-dependencies]
+proptest = { version = "1.6", default-features = false, features = ["std"] }

@@ -1,5 +1,6 @@
 [workspace]
 members = ["crates/frillens-binary", "crates/frillens-archive", "crates/frillens-wasm"]
+exclude = ["fuzz"]
 resolver = "2"
 
 [workspace.package]
