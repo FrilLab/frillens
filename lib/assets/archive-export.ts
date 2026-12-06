@@ -18,6 +18,7 @@ export async function writeAssetArchive(
   entries: ArchiveEntry[],
   output: WritableStream<Uint8Array>,
   signal?: AbortSignal,
+  onProgress?: (completed: number, total: number) => void,
 ) {
   if (
     !entries.length ||
@@ -36,12 +37,14 @@ export async function writeAssetArchive(
       output,
     },
     signal,
+    onProgress,
   );
 }
 
 export async function buildZipPart(
   entries: ArchiveEntry[],
   signal?: AbortSignal,
+  onProgress?: (completed: number, total: number) => void,
 ) {
   if (typeof Worker === "undefined") {
     // Non-extension callers retain the existing synchronous ZIP32 implementation.
@@ -67,6 +70,7 @@ export async function buildZipPart(
       },
     }),
     signal,
+    onProgress,
   );
   return new Blob(chunks, { type: "application/zip" });
 }
@@ -83,6 +87,7 @@ export async function saveArchiveToFile(
   entries: AsyncIterable<ArchivePart>,
   destination: FileSystemFileHandle,
   signal: AbortSignal,
+  onProgress?: (completed: number, total: number) => void,
 ) {
   const names = new Set<string>();
   const source = entries[Symbol.asyncIterator]();
@@ -116,6 +121,7 @@ export async function saveArchiveToFile(
           }),
         },
         signal,
+        onProgress,
       );
       if (!value) throw new Error("archive not finalized");
       return { value, commit: true };

@@ -20,6 +20,9 @@ import {
 } from "../../lib/assets/quick-actions";
 import { canReadAsset } from "../../lib/assets/resource";
 import type { SvgPipelineResult } from "../../lib/assets/svg/types";
+import type { OperationClient } from "../../lib/runtime/operation-client";
+import { assetOperationKind } from "../../lib/runtime/operation-progress";
+import type { QuickSurface } from "../../lib/runtime/quick-operation";
 import type { Asset } from "../../types/asset";
 import { Button } from "../ui/button";
 
@@ -34,6 +37,9 @@ export function AssetCardActions({
   downloadOriginal,
   onDownloaded,
   lock,
+  operationClient,
+  surface,
+  tabId,
 }: {
   asset: Asset;
   source: string | null;
@@ -43,6 +49,9 @@ export function AssetCardActions({
   downloadOriginal: (asset: Asset) => Promise<number>;
   onDownloaded: (id: number) => void;
   lock: RefObject<AbortController | null>;
+  operationClient?: OperationClient | undefined;
+  surface?: QuickSurface | undefined;
+  tabId?: number | undefined;
 }) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -92,6 +101,17 @@ export function AssetCardActions({
 
   function download() {
     void run(async (signal) => {
+      const op = operationClient?.start({
+        name: asset.name,
+        kind: assetOperationKind(asset),
+        stage: "acquiring",
+        tabId,
+        surface,
+        ...(asset.size && asset.size > 0 ? { totalBytes: asset.size } : {}),
+        cancellable: true,
+        signal,
+        onCancel: () => own.current?.abort(),
+      });
       let prepared: Awaited<ReturnType<typeof prepareAssetExport>>;
       try {
         prepared = await prepareAssetExport(asset, read, inspectSvg);
@@ -101,30 +121,57 @@ export function AssetCardActions({
           !allowQuickNativeFallback(asset, error) ||
           !canDownloadOriginal(asset)
         ) {
+          if (op) operationClient?.fail(op.id, "detailActionFailed");
           throw error;
         }
         if (
           !window.confirm(
             msg(media ? "trustMediaNativeConfirm" : "trustNativeConfirm"),
           )
-        )
+        ) {
+          if (op) void operationClient?.cancel(op.id);
           return;
+        }
+        if (op) operationClient?.update(op.id, { stage: "downloading" }, true);
         const id = await downloadOriginal(asset);
-        await waitForDownloadCompletion(
-          id,
-          signal,
-          media ? 30 * 60_000 : undefined,
-          false,
-        );
-        if (!signal.aborted) onDownloaded(asset.id);
+        if (op) void operationClient?.attachBrowserDownload(op.id, id);
+        try {
+          await waitForDownloadCompletion(
+            id,
+            signal,
+            media ? 30 * 60_000 : undefined,
+            false,
+          );
+          if (op && !signal.aborted) operationClient?.complete(op.id);
+          if (!signal.aborted) onDownloaded(asset.id);
+        } catch (dlErr) {
+          if (op && !signal.aborted) {
+            operationClient?.fail(op.id, "originalDownloadInterrupted");
+          }
+          throw dlErr;
+        }
         return;
       }
       signal.throwIfAborted();
       if (
         prepared.mode === "sanitized" &&
         !window.confirm(msg("quickSanitizedConfirm"))
-      )
+      ) {
+        if (op) void operationClient?.cancel(op.id);
         return;
+      }
+      if (op) {
+        operationClient?.update(
+          op.id,
+          {
+            name: prepared.filename,
+            stage: "saving",
+            completedBytes: 0,
+            totalBytes: prepared.blob.size,
+          },
+          true,
+        );
+      }
       const url = URL.createObjectURL(prepared.blob);
       try {
         const id = await chrome.downloads.download({
@@ -132,8 +179,20 @@ export function AssetCardActions({
           filename: prepared.filename,
           conflictAction: "uniquify",
         });
+        if (op) void operationClient?.attachBrowserDownload(op.id, id);
         await waitForDownloadCompletion(id, signal);
+        if (op && !signal.aborted) {
+          operationClient?.complete(op.id, {
+            completedBytes: prepared.blob.size,
+            totalBytes: prepared.blob.size,
+          });
+        }
         if (!signal.aborted) onDownloaded(asset.id);
+      } catch (dlErr) {
+        if (op && !signal.aborted) {
+          operationClient?.fail(op.id, "detailActionFailed");
+        }
+        throw dlErr;
       } finally {
         URL.revokeObjectURL(url);
       }

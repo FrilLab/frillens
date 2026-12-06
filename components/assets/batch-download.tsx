@@ -42,7 +42,11 @@ import {
   MAX_FILE_ARCHIVE_BYTES,
 } from "../../lib/assets/zip";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
-import type { QuickOperationRequest } from "../../lib/runtime/quick-operation";
+import type { OperationClient } from "../../lib/runtime/operation-client";
+import type {
+  QuickOperationRequest,
+  QuickSurface,
+} from "../../lib/runtime/quick-operation";
 import type { ArchivePart } from "../../lib/workers/protocol";
 import type { Asset } from "../../types/asset";
 import { Button } from "../ui/button";
@@ -80,6 +84,9 @@ interface Props {
   ) => AsyncIterable<ArchivePart>;
   previewBackground: PreviewBackground;
   onPreviewBackgroundChange: (color: PreviewBackground) => void;
+  operationClient?: OperationClient | undefined;
+  surface?: QuickSurface | undefined;
+  tabId?: number | undefined;
 }
 
 const msg = (key: string, values?: string[]) =>
@@ -109,6 +116,9 @@ export function BatchDownload({
   archiveMediaParts,
   previewBackground,
   onPreviewBackgroundChange,
+  operationClient,
+  surface,
+  tabId,
 }: Props) {
   const zipName = sequenceArchive ?? "frillens-assets.zip";
   const [busy, setBusy] = useState(false);
@@ -120,6 +130,7 @@ export function BatchDownload({
   const [failures, setFailures] = useState<BatchFailure[]>([]);
   const revision = useRef(0);
   const operation = useRef<AbortController | null>(null);
+  const activeOpId = useRef<string | null>(null);
   const runAccepted = useRef(new Set<number>());
   const urlsRef = useRef(new ObjectUrlRegistry());
   const selectionKey = selected
@@ -188,6 +199,10 @@ export function BatchDownload({
     revision.current += 1;
     operation.current?.abort();
     operation.current = null;
+    if (activeOpId.current) {
+      void operationClient?.cancel(activeOpId.current);
+      activeOpId.current = null;
+    }
     if (runAccepted.current.size) {
       applySelection(
         selected
@@ -230,6 +245,19 @@ export function BatchDownload({
     if (verifiedOnly || safeMode)
       applySelection(chosen.map((item) => item.asset.id));
     setStatus(msg("batchExportProgress", ["0", String(chosen.length)]));
+    const opId = activeOpId.current;
+    if (opId) {
+      operationClient?.update(
+        opId,
+        {
+          stage: "compressing",
+          completedUnits: 0,
+          totalUnits: chosen.length,
+          unit: sequenceArchive ? "frames" : "files",
+        },
+        true,
+      );
+    }
     try {
       const result = await exportReviewedBatch({
         reviewed: items,
@@ -253,10 +281,30 @@ export function BatchDownload({
           : undefined,
         signal,
         saveStream: destination
-          ? (entries) => saveArchiveToFile(entries, destination, signal)
+          ? (entries) =>
+              saveArchiveToFile(entries, destination, signal, (done, total) => {
+                if (opId) {
+                  operationClient?.update(opId, {
+                    stage: "saving",
+                    completedBytes: done,
+                    ...(total > 0 ? { totalBytes: total } : {}),
+                  });
+                }
+              })
           : undefined,
         savePart: async (zip, part) => {
           if (signal.aborted) throw new Error("cancelled");
+          if (opId) {
+            operationClient?.update(
+              opId,
+              {
+                stage: "saving",
+                completedBytes: 0,
+                totalBytes: zip.size,
+              },
+              true,
+            );
+          }
           const url = urlsRef.current.create(zip);
           try {
             const id = await chrome.downloads.download({
@@ -265,6 +313,9 @@ export function BatchDownload({
                 part === 1 ? zipName : `${zipName.slice(0, -4)}-${part}.zip`,
               conflictAction: "uniquify",
             });
+            if (opId) {
+              void operationClient?.attachBrowserDownload(opId, id);
+            }
             await waitForDownloadCompletion(id, signal);
           } finally {
             urlsRef.current.revoke(url);
@@ -274,10 +325,40 @@ export function BatchDownload({
           for (const id of ids) runAccepted.current.add(id);
           onHandedOff(ids);
         },
-        progress: (done, total) =>
-          setStatus(msg("batchExportProgress", [String(done), String(total)])),
+        onStage: (stage) => {
+          if (opId) operationClient?.update(opId, { stage }, true);
+        },
+        onArchiveBytes: (done, total) => {
+          if (opId) {
+            operationClient?.update(opId, {
+              completedBytes: done,
+              ...(total > 0 ? { totalBytes: total } : {}),
+            });
+          }
+        },
+        progress: (done, total) => {
+          setStatus(msg("batchExportProgress", [String(done), String(total)]));
+          if (opId) {
+            operationClient?.update(opId, {
+              completedUnits: done,
+              totalUnits: total,
+              unit: sequenceArchive ? "frames" : "files",
+            });
+          }
+        },
       });
       if (!result || current !== revision.current) return;
+      if (opId) {
+        if (result.accepted.length > 0) {
+          operationClient?.complete(opId, {
+            completedUnits: result.accepted.length,
+            totalUnits: chosen.length,
+          });
+        } else {
+          operationClient?.fail(opId, "batchDownloadFailed");
+        }
+        activeOpId.current = null;
+      }
       setFailures(result.failures);
       applySelection(
         chosen
@@ -292,14 +373,17 @@ export function BatchDownload({
         ]),
       );
     } catch (error) {
-      if (current === revision.current)
-        setStatus(
-          msg(
-            error instanceof FileDestinationError
-              ? fileDestinationMessage(error)
-              : "batchDownloadFailed",
-          ),
-        );
+      if (current === revision.current) {
+        const messageKey =
+          error instanceof FileDestinationError
+            ? fileDestinationMessage(error)
+            : "batchDownloadFailed";
+        if (opId) {
+          operationClient?.fail(opId, messageKey);
+          activeOpId.current = null;
+        }
+        setStatus(msg(messageKey));
+      }
     } finally {
       if (current === revision.current) {
         operation.current = null;
@@ -330,7 +414,13 @@ export function BatchDownload({
       operation: "archive",
       assetIds: selected.map((asset) => asset.id),
       knownBytes,
+      fileCount: selected.length,
+      requiresCompression: true,
       needsFile: useFile,
+      exportConfig: {
+        safeMode,
+        filename: zipName,
+      },
     };
     const proceed = () => void download(request, streamed);
     if (onRoute?.(request, proceed)) {
@@ -342,15 +432,30 @@ export function BatchDownload({
     if (busy || review || !selected.length) return;
     const current = ++revision.current;
     operation.current?.abort();
-    operation.current = new AbortController();
+    const controller = new AbortController();
+    operation.current = controller;
     runAccepted.current.clear();
     setBusy(true);
     setPartsAlternative(false);
     setStatus(msg("batchVerifyProgress", ["0", String(selected.length)]));
     setFailures([]);
+    const op = operationClient?.start({
+      name: zipName,
+      kind: sequenceArchive ? "sequence-export" : "zip-export",
+      stage: "validating",
+      tabId,
+      surface,
+      ...(request.knownBytes > 0 ? { totalBytes: request.knownBytes } : {}),
+      totalUnits: selected.length,
+      unit: sequenceArchive ? "frames" : "files",
+      cancellable: true,
+      signal: controller.signal,
+      onCancel: () => cancel(),
+    });
+    activeOpId.current = op?.id ?? null;
     let processingName = "";
     try {
-      const signal = operation.current.signal;
+      const signal = controller.signal;
       const destination = request.needsFile
         ? await chooseArchiveDestination(zipName)
         : null;
@@ -358,6 +463,9 @@ export function BatchDownload({
       if (request.needsFile && !destination)
         throw new FileDestinationError("context", null);
       if (streamed && destination) {
+        if (op) {
+          operationClient?.update(op.id, { stage: "compressing" }, true);
+        }
         async function* entries(): AsyncIterable<ArchivePart> {
           for (const [index, asset] of selected.entries()) {
             signal.throwIfAborted();
@@ -370,6 +478,12 @@ export function BatchDownload({
                 String(selected.length),
               ]),
             );
+            if (op) {
+              operationClient?.update(op.id, {
+                completedUnits: index + 1,
+                totalUnits: selected.length,
+              });
+            }
             if (archiveMediaParts && canStreamArchive?.(asset))
               yield* archiveMediaParts(asset, signal);
             else {
@@ -385,8 +499,28 @@ export function BatchDownload({
             }
           }
         }
-        await saveArchiveToFile(entries(), destination, signal);
+        await saveArchiveToFile(
+          entries(),
+          destination,
+          signal,
+          (done, total) => {
+            if (op) {
+              operationClient?.update(op.id, {
+                stage: "saving",
+                completedBytes: done,
+                ...(total > 0 ? { totalBytes: total } : {}),
+              });
+            }
+          },
+        );
         if (current !== revision.current || signal.aborted) return;
+        if (op) {
+          operationClient?.complete(op.id, {
+            completedUnits: selected.length,
+            totalUnits: selected.length,
+          });
+          activeOpId.current = null;
+        }
         onHandedOff(selected.map((asset) => asset.id));
         applySelection([]);
         setStatus(
@@ -401,8 +535,16 @@ export function BatchDownload({
         inspectSvg,
         canDownloadOriginal,
         undefined,
-        (done, total) =>
-          setStatus(msg("batchVerifyProgress", [String(done), String(total)])),
+        (done, total) => {
+          setStatus(msg("batchVerifyProgress", [String(done), String(total)]));
+          if (op) {
+            operationClient?.update(op.id, {
+              stage: "validating",
+              completedUnits: done,
+              totalUnits: total,
+            });
+          }
+        },
         destination ? MAX_FILE_ARCHIVE_BYTES : MAX_BATCH_BYTES,
       );
       if (!items || current !== revision.current) return;
@@ -412,10 +554,17 @@ export function BatchDownload({
       if (allowed.length !== items.length)
         applySelection(allowed.map((item) => item.asset.id));
       if (!allowed.length) {
+        if (op) {
+          operationClient?.fail(op.id, "batchDownloadFailed");
+          activeOpId.current = null;
+        }
         setStatus(msg("batchDownloadFailed"));
         return;
       }
       if (allowed.some((item) => item.trust !== "verified")) {
+        if (op) {
+          operationClient?.update(op.id, { stage: "preparing" }, true);
+        }
         setReviewDestination(destination);
         setReview(allowed);
       } else {
@@ -424,6 +573,10 @@ export function BatchDownload({
     } catch (error) {
       if (current === revision.current) {
         if (error instanceof DOMException && error.name === "AbortError") {
+          if (op) {
+            void operationClient?.cancel(op.id);
+            activeOpId.current = null;
+          }
           setStatus(msg("fileDestinationCancelled"));
           return;
         }
@@ -433,6 +586,14 @@ export function BatchDownload({
           error.stage === "context"
         ) {
           onRoute?.(request, () => {}, true);
+        }
+        const errKey =
+          error instanceof FileDestinationError
+            ? fileDestinationMessage(error)
+            : "batchDownloadFailed";
+        if (op) {
+          operationClient?.fail(op.id, errKey);
+          activeOpId.current = null;
         }
         setStatus(
           error instanceof FileDestinationError

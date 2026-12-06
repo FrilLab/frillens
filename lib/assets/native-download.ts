@@ -259,12 +259,18 @@ export function watchImageDownload(
   return stop;
 }
 
+export interface NativeDownloadProgress {
+  bytesReceived: number;
+  totalBytes?: number;
+}
+
 /** Monitor only our own requested download; never accept browser warnings. */
 export function waitForDownloadCompletion(
   id: number,
   signal: AbortSignal,
   timeoutMs = 120_000,
   cancelOnAbort = true,
+  onProgress?: (progress: NativeDownloadProgress) => void,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -272,11 +278,16 @@ export function waitForDownloadCompletion(
       if (cancelOnAbort) abort();
       else finish(new Error("download_status_timeout"));
     }, timeoutMs);
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
 
     function finish(error?: Error) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (pollTimer !== null) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
       signal.removeEventListener("abort", abort);
       chrome.downloads.onChanged.removeListener(changed);
       if (error) reject(error);
@@ -295,6 +306,23 @@ export function waitForDownloadCompletion(
       if (state === "interrupted") finish(new Error("download_interrupted"));
     }
 
+    function pollProgress() {
+      if (settled || !chrome.downloads?.search) return;
+      void chrome.downloads
+        .search({ id })
+        .then(([item]) => {
+          if (settled || !item) return;
+          if (onProgress && (item.bytesReceived > 0 || item.totalBytes > 0)) {
+            onProgress({
+              bytesReceived: Math.max(0, item.bytesReceived || 0),
+              ...(item.totalBytes > 0 ? { totalBytes: item.totalBytes } : {}),
+            });
+          }
+          settle(item.state);
+        })
+        .catch(() => {});
+    }
+
     function changed(delta: chrome.downloads.DownloadDelta) {
       if (delta.id === id) settle(delta.state?.current);
     }
@@ -305,10 +333,10 @@ export function waitForDownloadCompletion(
       abort();
       return;
     }
+    if (onProgress) {
+      pollTimer = setInterval(pollProgress, 750);
+    }
     // A local Blob can complete before the download promise returns.
-    void chrome.downloads
-      .search({ id })
-      .then(([item]) => settle(item?.state))
-      .catch(() => {});
+    pollProgress();
   });
 }

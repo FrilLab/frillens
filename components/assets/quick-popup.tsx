@@ -102,6 +102,8 @@ import {
   type RasterSize,
 } from "../../lib/rendering/raster-export";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
+import { OperationClient } from "../../lib/runtime/operation-client";
+import { assetOperationKind } from "../../lib/runtime/operation-progress";
 import {
   authorizeQuickTab,
   type QuickTabAccess,
@@ -121,6 +123,10 @@ import { openQuickSidePanel } from "../../lib/runtime/tab-controls";
 import { assetWorker } from "../../lib/workers/client";
 import type { Asset } from "../../types/asset";
 import type { ImageSequence } from "../../types/image-sequence";
+import {
+  isActiveOperationStage,
+  type OperationProgress,
+} from "../../types/operation";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
@@ -141,6 +147,7 @@ import {
 import { AssetTrustLabel } from "./asset-trust";
 import { AudioPreview } from "./audio-preview";
 import { BatchDownload } from "./batch-download";
+import { DownloadsPanel } from "./downloads-panel";
 import { MediaThumbnail } from "./media-thumbnail";
 import { OperationHandoff } from "./operation-handoff";
 import { RasterExport } from "./raster-export";
@@ -343,6 +350,24 @@ export function QuickAssetExplorer({
   const [permissionBusy, setPermissionBusy] = useState(false);
   const [permissionDenied, setPermissionDenied] = useState(false);
   const [exportRestricted, setExportRestricted] = useState(false);
+
+  const [downloadsOpen, setDownloadsOpen] = useState(false);
+  const [operationClient] = useState(() => new OperationClient());
+  const [operations, setOperations] = useState<readonly OperationProgress[]>(
+    () => operationClient.list(),
+  );
+  const activeOperationCount = useMemo(
+    () => operations.filter((op) => isActiveOperationStage(op.stage)).length,
+    [operations],
+  );
+  useEffect(() => {
+    const unsubscribe = operationClient.subscribe(setOperations);
+    void operationClient.sync();
+    return () => {
+      unsubscribe();
+      operationClient.dispose();
+    };
+  }, [operationClient]);
 
   const [thumbnails] = useState(createThumbnailStore);
   useEffect(() => {
@@ -599,6 +624,7 @@ export function QuickAssetExplorer({
       rasterExportSlot.cancelActive();
       quickActionLock.current?.abort();
       detailInspection.current?.abort();
+      operationClient.markLocalNonNativeInterrupted();
       instance.dispose();
     }
     window.addEventListener("pagehide", pageHidden);
@@ -626,7 +652,13 @@ export function QuickAssetExplorer({
       timers.dispose();
       urls.dispose();
     };
-  }, [rasterExportSlot, resetSvgDraft, sequenceQueue, thumbnails]);
+  }, [
+    operationClient,
+    rasterExportSlot,
+    resetSvgDraft,
+    sequenceQueue,
+    thumbnails,
+  ]);
 
   useEffect(() => {
     setSharedDownloadStatus("");
@@ -720,6 +752,41 @@ export function QuickAssetExplorer({
     void openQuickSidePanel(windowId).catch(() => setSidePanelError(true));
   }
 
+  function continueOperationInSidePanel(op: OperationProgress) {
+    const windowId = windowIdRef.current;
+    if (windowId === null) return;
+    const scope = session.current?.documentScope();
+    setSidePanelError(false);
+    if (scope) {
+      const intent: QuickHandoff = {
+        scope,
+        operation: "download-handoff",
+        operationId: op.id,
+        sources: [],
+        nonce: crypto.randomUUID(),
+      };
+      const offered = chrome.runtime.sendMessage({
+        type: QUICK_HANDOFF,
+        action: "offer",
+        intent,
+      });
+      void openQuickSidePanel(windowId).catch(async () => {
+        await offered.catch(() => {});
+        void chrome.runtime
+          .sendMessage({
+            type: QUICK_HANDOFF,
+            action: "cancel",
+            tabId: scope.tabId,
+            nonce: intent.nonce,
+          })
+          .catch(() => {});
+        setSidePanelError(true);
+      });
+    } else {
+      void openQuickSidePanel(windowId).catch(() => setSidePanelError(true));
+    }
+  }
+
   function closeHandoff() {
     handoffAttempt.current++;
     setHandoff(null);
@@ -782,6 +849,12 @@ export function QuickAssetExplorer({
             sources,
             operation: request.operation,
             ...(request.sequence ? { sequence: request.sequence } : {}),
+            ...(request.operationId
+              ? { operationId: request.operationId }
+              : {}),
+            ...(request.exportConfig
+              ? { exportConfig: request.exportConfig }
+              : {}),
             nonce: crypto.randomUUID(),
           },
         });
@@ -838,6 +911,16 @@ export function QuickAssetExplorer({
         scope,
       });
       if (!intent || scope !== instance.documentScope()) return;
+      if (intent.operation === "download-handoff" && intent.operationId) {
+        setDownloadsOpen(true);
+        void operationClient.sync();
+        setRestoredOperation(intent.operation);
+        setHandoffMessage("operationHandoffReady");
+        return;
+      }
+      if (intent.exportConfig?.safeMode !== undefined) {
+        setSafeMode(intent.exportConfig.safeMode);
+      }
       const wanted = new Set(intent.sources);
       const matches: Asset[] = [];
       const sequenceOrder = new Map<string, Asset>();
@@ -1066,16 +1149,38 @@ export function QuickAssetExplorer({
     async function inspectLarge() {
       if (deferLargeMedia || signal.aborted) return;
       setLargeProgress(0);
+      const op = operationClient.start({
+        name: asset.name,
+        kind: "asset-inspection",
+        stage: "acquiring",
+        tabId: tabIdRef.current ?? undefined,
+        surface,
+        ...(displayAssetSize(asset)
+          ? { totalBytes: displayAssetSize(asset) ?? undefined }
+          : {}),
+        cancellable: true,
+        signal,
+        onCancel: () => detailInspection.current?.abort(),
+      });
       const details = await instance?.inspectLargeMedia(
         asset,
         signal,
         (bytes) => {
           if (current === revision.current) setLargeProgress(bytes);
+          operationClient.update(op.id, {
+            stage: "validating",
+            completedBytes: bytes,
+          });
         },
       );
       if (current !== revision.current) return;
       setLargeProgress(null);
-      if (!signal.aborted)
+      if (!signal.aborted) {
+        if (details && details.status === "valid") {
+          operationClient.complete(op.id, { completedBytes: details.bytes });
+        } else {
+          operationClient.fail(op.id, "mediaStructureUnavailable", false);
+        }
         setBinaryDetails({
           structure: details ?? {
             scope: "container",
@@ -1083,6 +1188,7 @@ export function QuickAssetExplorer({
             bytes: 0,
           },
         });
+      }
     }
 
     const mediaRoute = largeMediaRoute(asset);
@@ -1214,19 +1320,39 @@ export function QuickAssetExplorer({
     const current = revision.current;
     setLargeProgress(0);
     setPreviewError("");
+    const total = displayAssetSize(asset) ?? undefined;
+    const op = operationClient.start({
+      name: asset.name,
+      kind: "asset-inspection",
+      stage: "acquiring",
+      tabId: tabIdRef.current ?? undefined,
+      surface,
+      ...(total ? { totalBytes: total } : {}),
+      cancellable: true,
+      signal: controller.signal,
+      onCancel: () => controller.abort(),
+    });
     try {
       const value = await instance.readObservedGlbPreview(
         asset,
         controller.signal,
         (bytes) => {
           if (current === revision.current) setLargeProgress(bytes);
+          operationClient.update(op.id, {
+            stage: "downloading",
+            completedBytes: bytes,
+          });
         },
       );
-      if (current === revision.current && !controller.signal.aborted)
+      if (current === revision.current && !controller.signal.aborted) {
+        operationClient.complete(op.id);
         setAdvancedPreview(value);
+      }
     } catch {
-      if (current === revision.current && !controller.signal.aborted)
+      if (current === revision.current && !controller.signal.aborted) {
+        operationClient.fail(op.id, "modelViewerUnavailable", false);
         setPreviewError("modelViewerUnavailable");
+      }
     } finally {
       if (current === revision.current) setLargeProgress(null);
     }
@@ -1241,6 +1367,18 @@ export function QuickAssetExplorer({
     detailInspection.current = controller;
     setLargeProgress(0);
     setDownloadStatus("");
+    const total = displayAssetSize(asset) ?? undefined;
+    const op = operationClient.start({
+      name: asset.name,
+      kind: "media-save",
+      stage: "preparing",
+      tabId: tabIdRef.current ?? undefined,
+      surface,
+      ...(total ? { totalBytes: total } : {}),
+      cancellable: true,
+      signal: controller.signal,
+      onCancel: () => controller.abort(),
+    });
     try {
       const format = asset.format;
       const accept =
@@ -1256,31 +1394,43 @@ export function QuickAssetExplorer({
       if (!destination) {
         throw new FileDestinationError("context", null);
       }
+      operationClient.update(op.id, { stage: "saving" }, true);
       const result = await instance.inspectLargeMedia(
         asset,
         controller.signal,
         (bytes) => {
           if (current === revision.current) setLargeProgress(bytes);
+          operationClient.update(op.id, {
+            stage: "saving",
+            completedBytes: bytes,
+          });
         },
         destination,
       );
-      if (current === revision.current && !controller.signal.aborted)
-        setDownloadStatus(
-          result?.status === "valid" ? "mediaFileSaved" : "mediaFileSaveFailed",
-        );
+      if (current === revision.current && !controller.signal.aborted) {
+        if (result?.status === "valid") {
+          operationClient.complete(op.id, { completedBytes: result.bytes });
+          setDownloadStatus("mediaFileSaved");
+        } else {
+          operationClient.fail(op.id, "mediaFileSaveFailed");
+          setDownloadStatus("mediaFileSaveFailed");
+        }
+      }
     } catch (error) {
       if (current !== revision.current || controller.signal.aborted) return;
       if (error instanceof DOMException && error.name === "AbortError") {
+        void operationClient.cancel(op.id);
         setDownloadStatus("fileDestinationCancelled");
         return;
       }
       if (error instanceof FileDestinationError && error.stage === "context")
         routeOperation(mediaOperation(asset, "media-save"), () => {}, true);
-      setDownloadStatus(
+      const errKey =
         error instanceof FileDestinationError
           ? fileDestinationMessage(error)
-          : "mediaFileSaveFailed",
-      );
+          : "mediaFileSaveFailed";
+      operationClient.fail(op.id, errKey);
+      setDownloadStatus(errKey);
     } finally {
       if (current === revision.current) setLargeProgress(null);
     }
@@ -1324,6 +1474,24 @@ export function QuickAssetExplorer({
     const current = revision.current;
     const controller = new AbortController();
     detailExport.current = controller;
+    const op = operationClient.start({
+      name: downloadName || selected.name,
+      kind:
+        representation === "png"
+          ? "raster-export"
+          : representation === "edited-svg"
+            ? "svg-download"
+            : assetOperationKind(selected),
+      stage: "preparing",
+      tabId: tabIdRef.current ?? undefined,
+      surface,
+      ...(selected.size && selected.size > 0
+        ? { totalBytes: selected.size }
+        : {}),
+      cancellable: true,
+      signal: controller.signal,
+      onCancel: () => controller.abort(),
+    });
     try {
       let prepared: { blob: Blob; filename: string };
       if (representation === "edited-svg" && edited) {
@@ -1336,6 +1504,7 @@ export function QuickAssetExplorer({
           filename: editedSvgFilename(selected.name),
         };
       } else {
+        operationClient.update(op.id, { stage: "validating" }, true);
         prepared = await prepareAssetExport(
           selected,
           readAsset,
@@ -1344,23 +1513,43 @@ export function QuickAssetExplorer({
         );
       }
       if (controller.signal.aborted || current !== revision.current) return;
+      const finalName = prepared.filename || downloadName || selected.name;
+      operationClient.update(
+        op.id,
+        {
+          name: finalName,
+          stage: "saving",
+          completedBytes: 0,
+          totalBytes: prepared.blob.size,
+        },
+        true,
+      );
       const url = URL.createObjectURL(prepared.blob);
       try {
         const id = await chrome.downloads.download({
           url,
-          filename: prepared.filename || downloadName || selected.name,
+          filename: finalName,
           conflictAction: "uniquify",
         });
+        void operationClient.attachBrowserDownload(op.id, id);
         if (current === revision.current)
           setDownloadStatus("exportDownloading");
         await waitForDownloadCompletion(id, controller.signal);
+        operationClient.complete(op.id, {
+          completedBytes: prepared.blob.size,
+          totalBytes: prepared.blob.size,
+        });
         if (current === revision.current) setDownloadStatus("exportDownloaded");
       } finally {
         URL.revokeObjectURL(url);
       }
     } catch (error) {
-      if (current === revision.current && !controller.signal.aborted) {
-        setDownloadStatus(previewErrorKey(error));
+      if (!controller.signal.aborted) {
+        const errKey = previewErrorKey(error);
+        operationClient.fail(op.id, errKey);
+        if (current === revision.current) {
+          setDownloadStatus(errKey);
+        }
       }
     } finally {
       if (detailExport.current === controller) {
@@ -1387,8 +1576,19 @@ export function QuickAssetExplorer({
     const current = revision.current;
     setDownloadBusy(true);
     setDownloadStatus("");
+    const total = displayAssetSize(selected) ?? undefined;
+    const op = operationClient.start({
+      name: selected.name,
+      kind: assetOperationKind(selected),
+      stage: "downloading",
+      tabId: tabIdRef.current ?? undefined,
+      surface,
+      ...(total ? { totalBytes: total } : {}),
+      cancellable: true,
+    });
     try {
       const id = await instance.downloadOriginal(selected);
+      void operationClient.attachBrowserDownload(op.id, id);
       if (current === revision.current) {
         setDownloadStatus("popupOriginalDownloadStarted");
         stopDownloadWatch.current?.();
@@ -1402,6 +1602,7 @@ export function QuickAssetExplorer({
         });
       }
     } catch {
+      operationClient.fail(op.id, "popupOriginalDownloadFailed");
       if (current === revision.current) {
         setDownloadStatus("popupOriginalDownloadFailed");
       }
@@ -1554,6 +1755,28 @@ export function QuickAssetExplorer({
             type="button"
             size="icon"
             variant="ghost"
+            className="relative size-7"
+            aria-label={msg("downloadsTitle")}
+            aria-expanded={downloadsOpen}
+            title={msg("downloadsTitle")}
+            onClick={() => {
+              setDownloadsOpen((open) => {
+                if (!open) void operationClient.sync();
+                return !open;
+              });
+            }}
+          >
+            <Download size={15} aria-hidden="true" />
+            {activeOperationCount > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-[#1186ce] px-1 text-[10px] font-semibold leading-4 text-white tabular-nums">
+                {activeOperationCount}
+              </span>
+            )}
+          </Button>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
             className="size-7"
             aria-label={msg("refreshAssets")}
             title={msg("refreshAssets")}
@@ -1606,6 +1829,28 @@ export function QuickAssetExplorer({
           />
         </div>
       </header>
+      {downloadsOpen && (
+        <DownloadsPanel
+          operations={operations}
+          surface={surface}
+          canOpenSidePanel={
+            windowIdRef.current !== null &&
+            typeof chrome.sidePanel?.open === "function"
+          }
+          canRetry={(id) => operationClient.canRetry(id)}
+          onCancel={(id) => void operationClient.cancel(id)}
+          onRetry={(id) => {
+            operationClient.retry(id);
+          }}
+          onOpenFile={(id) => void operationClient.openFile(id)}
+          onShowInFolder={(id) => void operationClient.showInFolder(id)}
+          onClearCompleted={() => void operationClient.clearCompleted()}
+          onContinueInSidePanel={
+            surface === "popup" ? continueOperationInSidePanel : undefined
+          }
+          onClose={() => setDownloadsOpen(false)}
+        />
+      )}
       {handoffMessage && (
         <p role="status" className="shrink-0 text-xs text-muted">
           {msg(handoffMessage)}
@@ -1753,6 +1998,9 @@ export function QuickAssetExplorer({
                     .set({ [PREVIEW_BACKGROUND_KEY]: color })
                     .catch(() => {});
                 }}
+                operationClient={operationClient}
+                surface={surface}
+                tabId={tabIdRef.current ?? undefined}
               />
             )}
 
@@ -1951,6 +2199,9 @@ export function QuickAssetExplorer({
                             )
                           }
                           lock={quickActionLock}
+                          operationClient={operationClient}
+                          surface={surface}
+                          tabId={tabIdRef.current ?? undefined}
                         />
                       )}
                       <AssetTrustLabel asset={asset} />
@@ -1976,6 +2227,8 @@ export function QuickAssetExplorer({
               onHandedOff={(ids) =>
                 setHandedOff((previous) => new Set([...previous, ...ids]))
               }
+              operationClient={operationClient}
+              surface={surface}
             />
           )}
           {selected && (
@@ -2036,6 +2289,9 @@ export function QuickAssetExplorer({
                       inspectSvg={inspectSvg}
                       previewBackground={previewBackground}
                       onPreviewBackgroundChange={setPreviewBackground}
+                      operationClient={operationClient}
+                      surface={surface}
+                      tabId={tabIdRef.current ?? undefined}
                     />
                     <div className="space-y-1">
                       {selectedFamily.members.map((member) => (
@@ -2472,6 +2728,9 @@ export function QuickAssetExplorer({
                               signal,
                             )
                           }
+                          operationClient={operationClient}
+                          surface={surface}
+                          tabId={tabIdRef.current ?? undefined}
                         />
                       )}
                     {svgDraft.dirty && (

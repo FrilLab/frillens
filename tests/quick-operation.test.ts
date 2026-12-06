@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { detectionKey } from "../lib/assets/quick-detection";
 import { createQuickHandoffController } from "../lib/runtime/quick-handoff";
 import {
+  DEFAULT_TRANSFER_THROUGHPUT_BPS,
+  estimateOperationDurationMs,
+  LONG_OPERATION_THRESHOLD_MS,
   type QuickDocumentScope,
   type QuickHandoff,
   routeQuickOperation,
@@ -10,14 +13,33 @@ import {
 const MiB = 1024 * 1024;
 const supported = { fileDestination: true, canOpenSidePanel: true };
 
-it("routes based on capability and known work across the two surfaces", () => {
-  for (const bytes of [0, 25, 32, 128, 192, 256]) {
-    const operation = { needsFile: true, knownBytes: bytes * MiB };
-    expect(routeQuickOperation("popup", operation, supported)).toBe("direct");
-    expect(routeQuickOperation("sidepanel", operation, supported)).toBe(
-      "direct",
-    );
-  }
+it("routes based on 10-second duration threshold, capability, and predictably long work", () => {
+  expect(LONG_OPERATION_THRESHOLD_MS).toBe(10_000);
+
+  // Below 10 seconds (e.g. 50 MiB at 10 MiB/s = 5s) -> direct in Popup
+  expect(
+    routeQuickOperation(
+      "popup",
+      { needsFile: false, knownBytes: 50 * MiB },
+      supported,
+    ),
+  ).toBe("direct");
+
+  // Exactly 10 seconds (100 MiB at 10 MiB/s = 10,000ms) -> recommended in Popup
+  expect(
+    estimateOperationDurationMs({
+      knownBytes: DEFAULT_TRANSFER_THROUGHPUT_BPS * 10,
+    }),
+  ).toBe(10_000);
+  expect(
+    routeQuickOperation(
+      "popup",
+      { needsFile: false, knownBytes: DEFAULT_TRANSFER_THROUGHPUT_BPS * 10 },
+      supported,
+    ),
+  ).toBe("recommended");
+
+  // Above 10 seconds -> recommended in Popup, direct in Side Panel
   expect(
     routeQuickOperation(
       "popup",
@@ -32,6 +54,19 @@ it("routes based on capability and known work across the two surfaces", () => {
       supported,
     ),
   ).toBe("direct");
+
+  // File destination required -> recommended on popup when supported, required when unsupported
+  expect(
+    routeQuickOperation("popup", { needsFile: true, knownBytes: 0 }, supported),
+  ).toBe("recommended");
+  expect(
+    routeQuickOperation(
+      "sidepanel",
+      { needsFile: true, knownBytes: 0 },
+      supported,
+    ),
+  ).toBe("direct");
+
   const unavailable = { ...supported, fileDestination: false };
   expect(
     routeQuickOperation(

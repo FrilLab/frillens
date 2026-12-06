@@ -11,6 +11,8 @@ import {
   rasterExportFormats,
   rasterExportSize,
 } from "../../lib/rendering/raster-export";
+import type { OperationClient } from "../../lib/runtime/operation-client";
+import type { QuickSurface } from "../../lib/runtime/quick-operation";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 
@@ -58,6 +60,9 @@ export function RasterExport({
   phase,
   beforeEncode,
   confirmCurrent,
+  operationClient,
+  surface,
+  tabId,
 }: {
   source: Blob;
   original: RasterSize;
@@ -67,6 +72,9 @@ export function RasterExport({
   phase: RasterExportPhase;
   beforeEncode?: (() => Promise<void>) | undefined;
   confirmCurrent(signal: AbortSignal): Promise<void>;
+  operationClient?: OperationClient | undefined;
+  surface?: QuickSurface | undefined;
+  tabId?: number | undefined;
 }) {
   const region = useId();
   const titleId = `${region}-title`;
@@ -137,9 +145,20 @@ export function RasterExport({
     if (!handle) return;
     operation.current = handle;
     setStatus("rasterExportProcessing");
+    const op = operationClient?.start({
+      name: filename,
+      kind: "raster-export",
+      stage: "preparing",
+      tabId,
+      surface,
+      cancellable: true,
+      signal: handle.signal,
+      onCancel: () => handle.cancel(),
+    });
     try {
       await beforeEncode?.();
       handle.signal.throwIfAborted();
+      if (op) operationClient?.update(op.id, { stage: "processing" }, true);
       const blob = await encodeRasterExport(
         source,
         original,
@@ -150,6 +169,13 @@ export function RasterExport({
       );
       await confirmCurrent(handle.signal);
       handle.signal.throwIfAborted();
+      if (op) {
+        operationClient?.update(
+          op.id,
+          { stage: "saving", completedBytes: 0, totalBytes: blob.size },
+          true,
+        );
+      }
       const url = URL.createObjectURL(blob);
       try {
         const id = await chrome.downloads.download({
@@ -157,20 +183,30 @@ export function RasterExport({
           filename,
           conflictAction: "uniquify",
         });
+        if (op) void operationClient?.attachBrowserDownload(op.id, id);
         await waitForDownloadCompletion(id, handle.signal);
       } finally {
         URL.revokeObjectURL(url);
+      }
+      if (op && !handle.signal.aborted) {
+        operationClient?.complete(op.id, {
+          completedBytes: blob.size,
+          totalBytes: blob.size,
+        });
       }
       if (mounted.current && !handle.signal.aborted) {
         setStatus("rasterExportComplete");
       }
     } catch (error) {
-      if (mounted.current && !handle.signal.aborted) {
-        setStatus(
+      if (!handle.signal.aborted) {
+        const errKey =
           error instanceof RangeError
             ? "rasterExportOutputLimit"
-            : "rasterExportFailed",
-        );
+            : "rasterExportFailed";
+        if (op) operationClient?.fail(op.id, errKey);
+        if (mounted.current) {
+          setStatus(errKey);
+        }
       }
     } finally {
       if (operation.current === handle) {

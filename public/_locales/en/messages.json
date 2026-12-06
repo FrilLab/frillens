@@ -1354,5 +1354,37 @@
   "videoErrorPreviewUnsupported": {
     "message": "Preview is not supported for this codec or container."
   },
-  "videoErrorDownloadInterrupted": { "message": "Download was interrupted." }
+  "videoErrorDownloadInterrupted": { "message": "Download was interrupted." },
+  "downloadsTitle": { "message": "Downloads" },
+  "downloadsActiveCount": { "message": "$1 active" },
+  "downloadsClearCompleted": { "message": "Clear completed" },
+  "downloadsClose": { "message": "Close downloads" },
+  "downloadsEmpty": { "message": "No downloads or active operations." },
+  "operationStageQueued": { "message": "Queued" },
+  "operationStagePreparing": { "message": "Preparing" },
+  "operationStageAcquiring": { "message": "Acquiring" },
+  "operationStageValidating": { "message": "Validating" },
+  "operationStageDownloading": { "message": "Downloading" },
+  "operationStageDecoding": { "message": "Decoding" },
+  "operationStageProcessing": { "message": "Processing" },
+  "operationStageCompressing": { "message": "Creating archive" },
+  "operationStageMuxing": { "message": "Muxing" },
+  "operationStageFinalizing": { "message": "Finalizing" },
+  "operationStageSaving": { "message": "Saving" },
+  "operationStageCompleted": { "message": "Completed" },
+  "operationStageCancelled": { "message": "Cancelled" },
+  "operationStageInterrupted": { "message": "Interrupted" },
+  "operationStageFailed": { "message": "Failed" },
+  "operationUnitFiles": { "message": "files" },
+  "operationUnitSegments": { "message": "segments" },
+  "operationUnitFrames": { "message": "frames" },
+  "operationUnitScanlines": { "message": "scanlines" },
+  "operationEtaLeft": { "message": "$1 left" },
+  "operationRetry": { "message": "Retry" },
+  "operationOpenFile": { "message": "Open file" },
+  "operationShowInFolder": { "message": "Show in folder" },
+  "operationContinueInSidePanel": { "message": "Continue in Side Panel" },
+  "operationInterruptedRestart": {
+    "message": "Operation was interrupted because the view or service worker closed."
+  }
 }
