@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
+import {
+  assetTrust,
+  needsPreviewVerification,
+} from "../lib/assets/asset-trust";
 import { parseDomImage } from "../lib/assets/dom";
 import {
   aspectRatio,
+  assetMetadata,
   displayAssetSize,
   formatAssetBytes,
   googleLensSearchUrl,
@@ -32,6 +37,86 @@ describe("asset metadata", () => {
     expect(displayAssetSize({ ...asset, size: 120, observedSize: 1024 })).toBe(
       120,
     );
+  });
+
+  it("shows model triangles, mesh fallback and known texture dimensions", () => {
+    const model: Asset = {
+      ...asset,
+      category: "model",
+      format: "glb",
+      size: 57549,
+    };
+    expect(assetMetadata(model)).toBe("GLB · 56.2 KiB");
+    expect(
+      assetMetadata({
+        ...model,
+        advancedMetadata: {
+          kind: "model",
+          triangles: 1164,
+          meshes: 2,
+          coverage: "structural",
+        },
+      }),
+    ).toBe("GLB · 1,164 tris · 56.2 KiB");
+    expect(
+      assetMetadata({
+        ...model,
+        advancedMetadata: {
+          kind: "model",
+          triangles: null,
+          meshes: 2,
+          coverage: "unsupported_extension",
+        },
+      }),
+    ).toBe("GLB · 2 meshes · 56.2 KiB");
+    expect(assetMetadata({ ...model, size: null })).toBe("GLB");
+    expect(
+      assetMetadata({
+        ...asset,
+        format: "ktx2",
+        size: 131072,
+        dimensions: { width: 1024, height: 1024 },
+      }),
+    ).toBe("KTX2 · 1024 × 1024 px · 128 KiB");
+  });
+
+  it("distinguishes partial inspection from rendering failure and pending work", () => {
+    const model: Asset = {
+      ...asset,
+      category: "model",
+      format: "glb",
+      size: 1024,
+      status: "ready",
+      formatConfidence: "confirmed",
+      advancedMetadata: {
+        kind: "model",
+        triangles: 1,
+        meshes: 1,
+        coverage: "unsupported_extension",
+      },
+    };
+    expect(assetTrust(model)).toBe("unverified");
+    expect(needsPreviewVerification(model)).toBe(false);
+    expect(
+      assetTrust({
+        ...model,
+        advancedMetadata: {
+          kind: "model",
+          triangles: 1,
+          meshes: 1,
+          coverage: "structural",
+        },
+        advancedThumbnailStatus: "rendering_failed",
+      }),
+    ).toBe("verified");
+    expect(
+      needsPreviewVerification({
+        ...asset,
+        category: "model",
+        format: "glb",
+        size: 6 * 1024 * 1024,
+      }),
+    ).toBe(false);
   });
 
   it("accepts only bounded positive resource timing sizes", () => {

@@ -1242,5 +1242,20 @@
   },
   "svgEditExportShort": {
     "message": "Export"
+  },
+  "advancedPreviewUnavailable": {
+    "message": "Preview unavailable"
+  },
+  "advancedPreviewLimit": {
+    "message": "Size limit"
+  },
+  "advancedPreviewLimitReason": {
+    "message": "Automatic preview is limited to 5 MiB. Open details to try the existing supported inspection path."
+  },
+  "advancedPreviewUnavailableReason": {
+    "message": "Automatic preview could not be created. Open details to inspect the original where supported."
+  },
+  "advancedCoverageReason": {
+    "message": "Only partial structure or payload metadata was checked. Full validation is unavailable."
   }
 }

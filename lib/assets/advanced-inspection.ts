@@ -1,4 +1,4 @@
-import type { AssetFormat, ModelFormat } from "../../types/asset";
+import type { Asset, AssetFormat, ModelFormat } from "../../types/asset";
 import type { FontDetails } from "../../types/font";
 import type { ModelDetails, TextureMetadata } from "../../types/model";
 import { assetWorker } from "../workers/client";
@@ -52,4 +52,25 @@ export async function inspectAdvancedAsset(
   signal?.throwIfAborted();
   results.set(blob, { format, value });
   return value;
+}
+
+/** Do not retain the full model description on every card. */
+export function advancedCardMetadata(
+  preview: AdvancedPreview,
+): Asset["advancedMetadata"] {
+  if (preview.kind === "model")
+    return {
+      kind: "model",
+      triangles: preview.details.geometry.triangles,
+      meshes: preview.details.meshes,
+      coverage: preview.details.validationCoverage,
+    };
+  if (preview.kind === "texture")
+    return {
+      kind: "texture",
+      width: preview.details.width,
+      height: preview.details.height,
+      coverage: preview.details.validationStatus,
+    };
+  return undefined;
 }

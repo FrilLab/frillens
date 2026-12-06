@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as advancedInspection from "../lib/assets/advanced-inspection";
 import { assetTrust } from "../lib/assets/asset-trust";
+import { inspectModel } from "../lib/assets/model";
 import {
   createPopupSession,
   isInspectableTabUrl,
@@ -11,6 +13,7 @@ import { detectionKey } from "../lib/assets/quick-detection";
 import { MAX_ASSET_BYTES } from "../lib/assets/resource";
 
 import { recordedResourceProvider } from "../lib/runtime/full-view";
+import { createFixtureAssets } from "../scripts/fixtures/assets.mjs";
 
 const PNG_1X1 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
@@ -221,6 +224,94 @@ describe("Quick Mode popup session", () => {
       expect(session.canDownloadOriginal(model)).toBe(false);
     } finally {
       session.dispose();
+    }
+  });
+
+  it("publishes inspected model metadata before rendering and reuses the original even when preview fails", async () => {
+    const origin = "https://example.test";
+    const url = "https://cdn.test/model.glb";
+    const identity = {
+      frameId: 0,
+      documentId: "cdn-metadata",
+      result: { generation: "d".repeat(32), href: activeUrl },
+    };
+    Object.assign(chrome, {
+      storage: {
+        session: {
+          get: vi.fn(async () => ({ [detectionKey(42)]: origin })),
+        },
+      },
+    });
+    Object.assign(chrome.tabs, {
+      query: vi.fn(async () => [{ id: 42, url: activeUrl, windowId: 7 }]),
+    });
+    const bytes = createFixtureAssets().models["fixture.glb"]?.[1];
+    if (!bytes) throw new Error("missing model fixture");
+    const details = inspectModel(new Uint8Array(bytes), "glb");
+    const inspect = vi
+      .spyOn(advancedInspection, "inspectAdvancedAsset")
+      .mockImplementation(async (blob) => ({
+        kind: "model",
+        details,
+        format: "glb",
+        blob,
+      }));
+    executeMock.mockResolvedValueOnce([
+      {
+        ...identity,
+        result: {
+          ...identity.result,
+          origin,
+          urls: [{ url, source: "dom" }],
+        },
+      },
+    ]);
+    let current: PopupInspectionState | undefined;
+    const session = createPopupSession((state) => {
+      current = state;
+    });
+    try {
+      await session.inspect(true);
+      const model = current?.assets[0];
+      if (!model) throw new Error("missing CDN model");
+      executeMock
+        .mockResolvedValueOnce([identity])
+        .mockResolvedValueOnce([
+          {
+            result: {
+              body: bytes.toString("base64"),
+              mime: "model/gltf-binary",
+            },
+          },
+        ])
+        .mockResolvedValueOnce([identity]);
+      const render = vi.fn(async () => {
+        expect(current?.assets[0]?.size).toBe(bytes.length);
+        expect(current?.assets[0]?.advancedMetadata).toEqual({
+          kind: "model",
+          triangles: details.geometry.triangles,
+          meshes: details.meshes,
+          coverage: details.validationCoverage,
+        });
+        throw new Error("GPU unavailable");
+      });
+      await expect(
+        session.renderThumbnail(model, new AbortController().signal, render),
+      ).rejects.toThrow("GPU unavailable");
+      const checked = current?.assets[0];
+      if (!checked) throw new Error("missing checked model");
+      expect(checked.advancedThumbnailStatus).toBe("rendering_failed");
+      expect(assetTrust(checked)).toBe("verified");
+      const read = await session.read(checked);
+      expect(new Uint8Array(await read.arrayBuffer())).toEqual(
+        new Uint8Array(bytes),
+      );
+      expect(inspect).toHaveBeenCalledOnce();
+      expect(executeMock).toHaveBeenCalledTimes(4);
+      expect(session.budgetSnapshot?.().pendingBytes).toBe(0);
+    } finally {
+      session.dispose();
+      inspect.mockRestore();
     }
   });
 

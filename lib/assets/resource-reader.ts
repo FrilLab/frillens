@@ -1,6 +1,9 @@
 import type { AcquisitionAttempt, AssetFormat } from "../../types/asset";
 import { hostPermissionPattern } from "../runtime/http-url";
-import { inspectAdvancedAsset } from "./advanced-inspection";
+import {
+  advancedCardMetadata,
+  inspectAdvancedAsset,
+} from "./advanced-inspection";
 import { base64Bytes } from "./base64";
 import { inspectExtendedBytes } from "./binary-inspection";
 import { classifyAssetMimeType } from "./classify";
@@ -483,8 +486,10 @@ export async function processObservedBlobModel(
   const blob = new Blob([bytes], {
     type: glb ? "model/gltf-binary" : "model/gltf+json",
   });
-  await inspectAdvancedAsset(blob, format, signal);
-  return { blob };
+  const metadata = advancedCardMetadata(
+    await inspectAdvancedAsset(blob, format, signal),
+  );
+  return { blob, ...(metadata ? { advancedMetadata: metadata } : {}) };
 }
 
 /** Use the existing bounded acquisition path; only extended formats need async detection. */

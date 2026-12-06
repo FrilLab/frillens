@@ -1,6 +1,7 @@
 import { CircleHelp, LoaderCircle } from "lucide-react";
 import { useId } from "react";
 import {
+  advancedPreviewIssue,
   assetTrust,
   needsPreviewVerification,
   trustReason,
@@ -12,18 +13,21 @@ export function TrustHint({
   trust,
   reason,
   pending = false,
+  labelKey,
 }: {
   trust: "unverified" | "unsafe";
   reason: string;
   pending?: boolean;
+  labelKey?: string;
 }) {
   const id = useId();
   const label = chrome.i18n.getMessage(
-    pending
-      ? "trustNotChecked"
-      : trust === "unsafe"
-        ? "trustUnsafe"
-        : "trustUnverified",
+    labelKey ??
+      (pending
+        ? "trustNotChecked"
+        : trust === "unsafe"
+          ? "trustUnsafe"
+          : "trustUnverified"),
   );
 
   return (
@@ -42,8 +46,13 @@ export function TrustHint({
 
 export function AssetTrustLabel({ asset }: { asset: Asset }) {
   const trust = assetTrust(asset);
-  if (trust === "verified") return null;
-  if (asset.status === "loading" && trust === "unverified") {
+  const issue = advancedPreviewIssue(asset);
+  if (trust === "verified" && !issue) return null;
+  if (
+    (asset.status === "loading" ||
+      asset.advancedThumbnailStatus === "checking") &&
+    trust === "unverified"
+  ) {
     return (
       <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-muted">
         <LoaderCircle size={12} className="animate-spin" aria-hidden="true" />
@@ -53,9 +62,14 @@ export function AssetTrustLabel({ asset }: { asset: Asset }) {
   }
   return (
     <TrustHint
-      trust={trust}
+      trust={trust === "verified" ? "unverified" : trust}
       reason={chrome.i18n.getMessage(trustReason(asset))}
       pending={needsPreviewVerification(asset)}
+      {...(issue &&
+      trust !== "unsafe" &&
+      (trust === "verified" || !asset.advancedMetadata)
+        ? { labelKey: issue }
+        : {})}
     />
   );
 }

@@ -1240,5 +1240,20 @@
   },
   "svgEditExportShort": {
     "message": "내보내기"
+  },
+  "advancedPreviewUnavailable": {
+    "message": "미리보기 불가"
+  },
+  "advancedPreviewLimit": {
+    "message": "크기 제한"
+  },
+  "advancedPreviewLimitReason": {
+    "message": "자동 미리보기는 5 MiB까지 지원합니다. 상세보기에서 지원되는 검사 경로를 이용하세요."
+  },
+  "advancedPreviewUnavailableReason": {
+    "message": "자동 미리보기를 생성하지 못했습니다. 상세보기에서 지원되는 원본 검사를 이용하세요."
+  },
+  "advancedCoverageReason": {
+    "message": "구조 또는 페이로드의 일부 정보만 확인했습니다. 전체 검증은 지원되지 않습니다."
   }
 }

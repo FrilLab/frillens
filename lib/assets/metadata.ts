@@ -110,8 +110,24 @@ export function assetMetadata(asset: Asset, dimensions?: string) {
       : "");
   const size = displayAssetSize(asset);
   const bytes = size === null ? "—" : formatAssetBytes(size);
+  if (asset.category === "model") {
+    const info = asset.advancedMetadata;
+    const geometry =
+      info?.kind === "model"
+        ? info.triangles === null
+          ? `${info.meshes.toLocaleString("en-US")} ${info.meshes === 1 ? "mesh" : "meshes"}`
+          : `${info.triangles.toLocaleString("en-US")} tris`
+        : "";
+    return [format, geometry, size === null ? "" : bytes]
+      .filter(Boolean)
+      .join(" · ");
+  }
   if (asset.category === "audio") {
     return `${format} · ${asset.duration ? formatMediaDuration(asset.duration) : "—"} · ${bytes}`;
   }
+  if (asset.format === "hdr" || asset.format === "ktx2")
+    return [format, pixels ? `${pixels} px` : "", size === null ? "" : bytes]
+      .filter(Boolean)
+      .join(" · ");
   return `${format} · ${pixels ? `${pixels} px` : "—"} · ${bytes}`;
 }
