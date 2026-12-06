@@ -5,6 +5,7 @@ import type {
   ModelValidationCoverage,
   TextureValidationStatus,
 } from "./model";
+import type { SemanticClassification } from "./semantic";
 
 export type ImageFormat =
   | "png"
@@ -208,5 +209,7 @@ export interface Asset extends AssetClassification {
   > & {
     origin: string;
   };
+  /** Semantic role and texture map classification, independent of file format and base category. */
+  semantic?: SemanticClassification;
   sources: AssetSource[];
 }

@@ -15,6 +15,7 @@ import {
   MAX_MEDIA_BYTES,
   MAX_MODEL_BYTES,
 } from "../assets/resource";
+import { analyzeTexturePixels } from "../assets/semantic-classify";
 import { SvgStageError } from "../assets/svg/types";
 import { inspectTexture } from "../assets/texture";
 import { MAX_BATCH_BYTES, MAX_BATCH_FILES } from "../assets/zip";
@@ -252,6 +253,24 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
             : { id, session, kind: "result", result },
         );
       }
+      return;
+    }
+    if (
+      "operation" in job &&
+      job.operation === "semantic.pixel-analyze" &&
+      "pixels" in job &&
+      job.pixels instanceof Uint8ClampedArray &&
+      "width" in job &&
+      "height" in job &&
+      typeof job.width === "number" &&
+      typeof job.height === "number"
+    ) {
+      const result = analyzeTexturePixels(job.pixels, job.width, job.height);
+      send(
+        result
+          ? { id, session, kind: "result", result }
+          : { id, session, kind: "error", code: "invalid" },
+      );
       return;
     }
     if ("operation" in job && job.operation === "model.metadata") {
