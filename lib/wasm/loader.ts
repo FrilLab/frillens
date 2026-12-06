@@ -54,6 +54,25 @@ interface CoreBindings {
     finish: () => number;
     free: () => void;
   };
+  RasterStreamValidation: new (
+    formatCode: number,
+  ) => {
+    push: (chunk: Uint8Array) => number;
+    finish: () => number;
+    meta: () => Uint32Array;
+    free: () => void;
+  };
+  HdrStreamDecoder: new (
+    targetWidth: number,
+    targetHeight: number,
+  ) => {
+    push: (chunk: Uint8Array) => number;
+    finish: () => number;
+    dimensions: () => Uint32Array;
+    take_pixels: () => Float32Array;
+    free: () => void;
+  };
+  inspect_ktx2_prefix: (bytes: Uint8Array, totalFileLen: number) => Uint32Array;
 }
 
 let core: Promise<CoreBindings> | undefined;

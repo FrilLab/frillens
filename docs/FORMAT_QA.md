@@ -27,10 +27,10 @@ Record candidate SHA, package SHA-256, Chrome/OS, fixture provenance/license, UR
 | m4a | M4A | V | codec-dependent playback | — | large-file stream | NOT TESTED |
 | ogg | OGG | V | codec-dependent playback | — | ordinary container | NOT TESTED |
 | flac | FLAC | V | codec-dependent playback | — | ordinary container | NOT TESTED |
-| glb | GLB | V | admitted model | — | same-origin/CDN, Blob, Meshopt, Draco, Basis, quantization, WebP, transmission, volume, sheen, specular, anisotropy; explicit 20–24 MP raster budget | NOT TESTED |
-| gltf | glTF | V | self-contained admitted model | — | same-origin/CDN, Blob, external dependencies refused | NOT TESTED |
-| ktx2 | KTX2 | V | supported 2D/mips | snapshot PNG | RGBA8, ETC1S, UASTC, CDN | NOT TESTED |
-| hdr | HDR | V | exposure/channel | snapshot PNG | Radiance, CDN | NOT TESTED |
+| glb | GLB | V | admitted model (adaptive render plan) | — | same-origin/CDN, Blob, Meshopt, Draco, Basis (GPU-compressed ASTC/BC7/ETC2/S3TC + RGBA fallback), quantization, WebP, transmission, volume, sheen, specular, anisotropy; AnisotropyBarnLamp GLB | NOT TESTED |
+| gltf | glTF | V | self-contained or observed-dependency model | — | same-origin/CDN, Blob, observed `.bin`/PNG/JPEG/WebP/KTX2 bundled locally; unobserved/credential/traversal refs refused; AnisotropyBarnLamp glTF+PNG+BIN & glTF+KTX2+BIN | NOT TESTED |
+| ktx2 | KTX2 | V | supported 2D/mips (GPU-compressed + RGBA fallback) | snapshot PNG | RGBA8, ETC1S, UASTC, CDN, prefix/level-index validation | NOT TESTED |
+| hdr | HDR | V | incremental scanline exposure/channel (environment) | snapshot PNG (original remains `.hdr`) | Radiance (`Cannon_Exterior.hdr` 1024×512 RLE, mixed RLE/raw, 4K downsampling, CDN, relaxed HDR MIME) | NOT TESTED |
 | ttf | TTF | V | font sample | — | family and variable axes | NOT TESTED |
 | otf | OTF | V | font sample | — | font family | NOT TESTED |
 | woff | WOFF | V | font sample | — | font family | NOT TESTED |

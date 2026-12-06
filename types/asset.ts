@@ -109,6 +109,45 @@ export interface AcquisitionAttempt {
   bytes?: number;
 }
 
+export type ValidationStage =
+  | "not_checked"
+  | "checking"
+  | "header_inspected"
+  | "container_validated"
+  | "payload_validated"
+  | "invalid"
+  | "unsupported"
+  | "source_unavailable"
+  | "budget_exceeded"
+  | "cancelled";
+
+export type PreviewUnavailableReason =
+  | "unsupported_extension"
+  | "missing_dependency"
+  | "unreadable_source"
+  | "invalid_content"
+  | "unsupported_decoder"
+  | "budget_exceeded"
+  | "cancelled";
+
+export interface PreviewState {
+  status:
+    | "ready"
+    | "reduced"
+    | "checking"
+    | "unavailable"
+    | "budget_exceeded"
+    | "cancelled";
+  reason?: PreviewUnavailableReason;
+  previewDimensions?: { width: number; height: number };
+}
+
+export type OriginalDownloadState =
+  | "verified"
+  | "unverified_allowed"
+  | "unavailable"
+  | "restricted";
+
 export interface Asset extends AssetClassification {
   id: number;
   name: string;
@@ -143,6 +182,12 @@ export interface Asset extends AssetClassification {
     | "limit"
     | "unavailable"
     | "rendering_failed";
+  /** Orthogonal validation stage independent of preview and download state. */
+  validationStage?: ValidationStage;
+  /** Orthogonal preview availability and quality state. */
+  previewState?: PreviewState;
+  /** Orthogonal original download policy state. */
+  originalDownloadState?: OriginalDownloadState;
   animated?: boolean;
   mediaStatus?: MediaStatus;
   duration?: number;

@@ -6,6 +6,11 @@ import type {
 } from "../../types/local-decoder";
 import { basisTextureLayout } from "../assets/basis-texture";
 import { MAX_ASSET_BYTES } from "../assets/resource";
+import {
+  BASIS_FORMAT_CODE,
+  type BasisTranscodeTarget,
+  expectedTranscodedByteLength,
+} from "./gpu-formats";
 
 interface DracoMesh {
   ptr: number;
@@ -258,24 +263,32 @@ function decodeBasis(
       !file.startTranscoding()
     )
       throw new Error("invalid Basis payload");
-    const rgba32 = 13; // basisu_transcoder_format::cTFRGBA32
+    const target: BasisTranscodeTarget = job.target ?? "rgba32";
+    const formatCode = BASIS_FORMAT_CODE[target] ?? BASIS_FORMAT_CODE.rgba32;
+    const startLevel =
+      job.minLevel !== undefined
+        ? Math.min(Math.max(0, job.minLevel), layout.mips.length - 1)
+        : 0;
     const mips = layout.mips.flatMap(({ width, height }, level) => {
       if (job.level !== undefined && job.level !== level) return [];
+      if (job.level === undefined && level < startLevel) return [];
       const info = file.getImageLevelInfo(level, 0, 0);
-      const size = file.getImageTranscodedSizeInBytes(level, 0, 0, rgba32);
+      const size = file.getImageTranscodedSizeInBytes(level, 0, 0, formatCode);
+      const expected = expectedTranscodedByteLength(width, height, target);
       if (
         info.origWidth !== width ||
         info.origHeight !== height ||
-        size !== width * height * 4
+        size !== expected ||
+        size <= 0
       )
         throw new Error("Basis decoded allocation mismatch");
       const pixels = new Uint8Array(size);
-      if (!file.transcodeImage(pixels, level, 0, 0, rgba32, 0, -1, -1))
+      if (!file.transcodeImage(pixels, level, 0, 0, formatCode, 0, -1, -1))
         throw new Error("Basis transcode failed");
       return [{ width, height, pixels }];
     });
     if (!mips.length) throw new Error("invalid Basis mip selection");
-    return { srgb: layout.srgb, mips };
+    return { srgb: layout.srgb, target, mips };
   } finally {
     file.close();
     file.delete();

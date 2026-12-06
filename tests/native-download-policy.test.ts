@@ -1,0 +1,147 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  canDownloadUnverifiedOriginal,
+  requestImageDownload,
+} from "../lib/assets/native-download";
+import { MAX_ASSET_BYTES, MAX_MODEL_BYTES } from "../lib/assets/resource";
+import type { Asset } from "../types/asset";
+
+function makeAsset(overrides: Partial<Asset>): Asset {
+  return {
+    id: 1,
+    name: "asset",
+    format: "png",
+    category: "image",
+    size: 1024,
+    sources: ["network"],
+    ...overrides,
+  };
+}
+
+describe("Independent original download policy", () => {
+  it("allows observed HTTP(S) large images, models, textures, and fonts with matching extensions", () => {
+    expect(
+      canDownloadUnverifiedOriginal(
+        makeAsset({
+          format: "png",
+          category: "image",
+          size: MAX_ASSET_BYTES * 3,
+          status: "size_limit_exceeded",
+        }),
+        "https://cdn.example.test/textures/hero-8k.png",
+      ),
+    ).toBe(true);
+
+    expect(
+      canDownloadUnverifiedOriginal(
+        makeAsset({
+          format: "glb",
+          category: "model",
+          size: MAX_MODEL_BYTES * 2,
+          status: "size_limit_exceeded",
+        }),
+        "https://cdn.example.test/models/AnisotropyBarnLamp.glb",
+      ),
+    ).toBe(true);
+
+    expect(
+      canDownloadUnverifiedOriginal(
+        makeAsset({
+          format: "hdr",
+          category: "image",
+          size: 1_594_958,
+          status: "source_unavailable",
+        }),
+        "https://cdn.example.test/env/Cannon_Exterior.hdr",
+      ),
+    ).toBe(true);
+
+    expect(
+      canDownloadUnverifiedOriginal(
+        makeAsset({
+          format: "ktx2",
+          category: "image",
+          size: MAX_ASSET_BYTES * 2,
+        }),
+        "https://cdn.example.test/tex/albedo.ktx2",
+      ),
+    ).toBe(true);
+
+    expect(
+      canDownloadUnverifiedOriginal(
+        makeAsset({
+          format: "woff2",
+          category: "font",
+          size: MAX_ASSET_BYTES + 100,
+        }),
+        "https://cdn.example.test/fonts/inter.woff2",
+      ),
+    ).toBe(true);
+  });
+
+  it("rejects mismatched extensions, unsafe, protected, blob, and restricted assets", () => {
+    expect(
+      canDownloadUnverifiedOriginal(
+        makeAsset({ format: "hdr", category: "image", size: 1000 }),
+        "https://cdn.example.test/env/Cannon_Exterior.exe",
+      ),
+    ).toBe(false);
+
+    expect(
+      canDownloadUnverifiedOriginal(
+        makeAsset({ format: "glb", category: "model", size: 1000 }),
+        "blob:https://example.test/abc",
+      ),
+    ).toBe(false);
+
+    expect(
+      canDownloadUnverifiedOriginal(
+        makeAsset({
+          format: "hdr",
+          category: "image",
+          diagnostic: {
+            stage: "security_validation",
+            status: "export_restricted",
+            reason: "signature_mismatch",
+          },
+        }),
+        "https://cdn.example.test/env/bad.hdr",
+      ),
+    ).toBe(false);
+
+    expect(
+      canDownloadUnverifiedOriginal(
+        makeAsset({
+          format: "mp4",
+          category: "video",
+          mediaStatus: "protected",
+        }),
+        "https://cdn.example.test/video.mp4",
+      ),
+    ).toBe(false);
+  });
+
+  it("preserves original .hdr filename without converting to .png or .download", async () => {
+    const download = vi.fn().mockResolvedValue(99);
+    vi.stubGlobal("chrome", { downloads: { download } });
+    const hdr = makeAsset({
+      name: "Cannon_Exterior.hdr",
+      format: "hdr",
+      category: "image",
+      size: 1_594_958,
+      status: "source_unavailable",
+    });
+    const id = await requestImageDownload(
+      "https://cdn.example.test/env/Cannon_Exterior.hdr",
+      hdr,
+    );
+    expect(id).toBe(99);
+    expect(download).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "https://cdn.example.test/env/Cannon_Exterior.hdr",
+        filename: "Cannon_Exterior.hdr",
+        conflictAction: "uniquify",
+      }),
+    );
+  });
+});

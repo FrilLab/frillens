@@ -26,14 +26,30 @@ export type DracoOutput = {
   }[];
 };
 
+export type BasisTranscodeTarget =
+  | "astc"
+  | "bc7"
+  | "etc2"
+  | "bc3"
+  | "bc1"
+  | "rgba32";
+
 export type BasisOutput = {
   srgb: boolean;
+  target: BasisTranscodeTarget;
   mips: { width: number; height: number; pixels: Uint8Array<ArrayBuffer> }[];
 };
 
 export type DecoderJob =
   | { kind: "draco"; bytes: ArrayBuffer; primitive: DracoPrimitive }
-  | { kind: "basis"; bytes: ArrayBuffer; maxPixels: number; level?: number };
+  | {
+      kind: "basis";
+      bytes: ArrayBuffer;
+      maxPixels: number;
+      level?: number;
+      minLevel?: number;
+      target?: BasisTranscodeTarget;
+    };
 
 export type DecoderOutput<T extends DecoderJob> = T extends { kind: "draco" }
   ? DracoOutput

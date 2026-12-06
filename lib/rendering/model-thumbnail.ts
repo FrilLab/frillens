@@ -9,6 +9,7 @@ import {
 import type { ModelFormat } from "../../types/asset";
 import { THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from "../assets/thumbnail-queue";
 import { assetWorker } from "../workers/client";
+import { detectGpuTextureCapabilities } from "./gpu-formats";
 import { loadLocalModel, modelBounds } from "./model-source";
 
 export async function renderModelThumbnail(
@@ -22,13 +23,21 @@ export async function renderModelThumbnail(
   );
   signal.throwIfAborted();
   if (!admission.allowed) throw new Error("model thumbnail admission");
-  const { model, dispose } = await loadLocalModel(blob, signal, admission);
   let renderer: WebGLRenderer | undefined;
+  let dispose: (() => void) | undefined;
   let lost = false;
   const contextLost = () => {
     lost = true;
   };
   try {
+    renderer = new WebGLRenderer({ alpha: true, antialias: true });
+    const gpuCapabilities = detectGpuTextureCapabilities(renderer.getContext());
+    const loaded = await loadLocalModel(blob, signal, admission, {
+      gpuCapabilities,
+      maxTextureDimension: 256,
+    });
+    const model = loaded.model;
+    dispose = loaded.dispose;
     signal.throwIfAborted();
     const { size, center, bounds } = modelBounds(model.scene);
     const scene = new Scene();
@@ -65,7 +74,6 @@ export async function renderModelThumbnail(
       }
     }
     camera.position.copy(center).addScaledVector(direction, distance);
-    renderer = new WebGLRenderer({ alpha: true, antialias: true });
     const canvas = renderer.domElement;
     canvas.addEventListener("webglcontextlost", contextLost);
     renderer.setPixelRatio(1);
@@ -80,7 +88,7 @@ export async function renderModelThumbnail(
     return png;
   } finally {
     try {
-      dispose();
+      dispose?.();
     } finally {
       if (renderer) {
         renderer.domElement.removeEventListener(

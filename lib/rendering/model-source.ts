@@ -2,6 +2,8 @@ import {
   Box3,
   BufferAttribute,
   BufferGeometry,
+  type CompressedPixelFormat,
+  CompressedTexture,
   DataTexture,
   Line,
   LinearSRGBColorSpace,
@@ -20,8 +22,21 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
 import type { DracoPrimitive } from "../../types/local-decoder";
 import { base64Bytes } from "../assets/base64";
+import { basisTextureLayout } from "../assets/basis-texture";
 import type { RenderAdmission } from "../assets/model";
+import {
+  compressedTextureMinFilter,
+  type GpuTextureCapabilities,
+  selectBasisTarget,
+  selectMipStartLevel,
+  THREE_COMPRESSED_FORMAT,
+} from "./gpu-formats";
 import { localDecoder } from "./local-decoder";
+
+export interface LocalModelLoadOptions {
+  gpuCapabilities?: GpuTextureCapabilities;
+  maxTextureDimension?: number;
+}
 
 function disposeModel(resources: Iterable<unknown>) {
   const geometries = new Set<BufferGeometry>();
@@ -129,6 +144,7 @@ export async function loadLocalModel(
   blob: Blob,
   signal: AbortSignal,
   admission: Extract<RenderAdmission, { allowed: true }>,
+  options?: LocalModelLoadOptions,
 ) {
   const urls = new Set<string>();
   const compressed =
@@ -196,31 +212,76 @@ export async function loadLocalModel(
         },
         parse(
           bytes: ArrayBuffer,
-          onLoad: (texture: DataTexture) => void,
+          onLoad: (texture: DataTexture | CompressedTexture) => void,
           onError: (reason: unknown) => void,
         ) {
-          void compressed
-            .run({ kind: "basis", bytes, maxPixels })
+          const target = selectBasisTarget(options?.gpuCapabilities);
+          let minLevel = 0;
+          if (options?.maxTextureDimension) {
+            try {
+              const layout = basisTextureLayout(
+                new Uint8Array(bytes),
+                maxPixels,
+              );
+              minLevel = selectMipStartLevel(
+                layout.mips,
+                options.maxTextureDimension,
+              );
+            } catch {
+              minLevel = 0;
+            }
+          }
+          const runDecode = (decodeTarget: typeof target) =>
+            compressed.run({
+              kind: "basis",
+              bytes,
+              maxPixels,
+              minLevel,
+              target: decodeTarget,
+            });
+          void runDecode(target)
+            .catch(() =>
+              target !== "rgba32"
+                ? runDecode("rgba32")
+                : Promise.reject(new Error("Basis decode failed")),
+            )
             .then((result) => {
               signal.throwIfAborted();
               const base = result.mips[0];
               if (!base) throw new Error("Empty Basis output");
-              const texture = new DataTexture(
-                base.pixels,
-                base.width,
-                base.height,
-              );
-              texture.colorSpace = result.srgb
-                ? SRGBColorSpace
-                : LinearSRGBColorSpace;
-              if (result.mips.length > 1)
-                texture.mipmaps = result.mips.map(
-                  ({ width, height, pixels }) => ({
+              const compressedFormat = THREE_COMPRESSED_FORMAT[result.target];
+              let texture: DataTexture | CompressedTexture;
+              if (
+                result.target !== "rgba32" &&
+                compressedFormat !== undefined
+              ) {
+                texture = new CompressedTexture(
+                  result.mips.map(({ width, height, pixels }) => ({
                     width,
                     height,
                     data: pixels,
-                  }),
+                  })),
+                  base.width,
+                  base.height,
+                  compressedFormat as CompressedPixelFormat,
                 );
+                texture.minFilter = compressedTextureMinFilter(
+                  result.mips.length,
+                );
+              } else {
+                texture = new DataTexture(base.pixels, base.width, base.height);
+                if (result.mips.length > 1)
+                  texture.mipmaps = result.mips.map(
+                    ({ width, height, pixels }) => ({
+                      width,
+                      height,
+                      data: pixels,
+                    }),
+                  );
+              }
+              texture.colorSpace = result.srgb
+                ? SRGBColorSpace
+                : LinearSRGBColorSpace;
               texture.needsUpdate = true;
               resources.add(texture);
               onLoad(texture);

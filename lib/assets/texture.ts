@@ -17,6 +17,7 @@ const KTX2_SUPERCOMPRESSION: Record<number, string> = {
 };
 
 const MAX_TEXTURE_PIXELS = 40_000_000;
+const MAX_TEXTURE_INSPECT_BYTES = 64 * 1024 * 1024;
 
 export function isTextureFormat(format: AssetFormat): format is TextureFormat {
   return format === "ktx2" || format === "hdr";
@@ -64,7 +65,6 @@ function validateHdrScanlines(
     throw new Error("invalid HDR dimensions");
   }
   let pos = startOffset;
-  let adaptive: boolean | undefined;
   for (let y = 0; y < height; y++) {
     if (pos + 4 > bytes.length) {
       return "truncated";
@@ -73,12 +73,10 @@ function validateHdrScanlines(
     const b1 = bytes[pos + 1] ?? 0;
     const b2 = bytes[pos + 2] ?? 0;
     const b3 = bytes[pos + 3] ?? 0;
-    // Adaptive RLE marker for scanlines 8 <= width <= 32767
+    // Adaptive RLE marker for scanlines 8 <= width <= 32767.
+    // Standard Radiance encoders may mix RLE and uncompressed scanlines.
     const rle =
       b0 === 2 && b1 === 2 && width >= 8 && width <= 32767 && (b2 & 0x80) === 0;
-    adaptive ??= rle;
-    if (complete && adaptive !== rle)
-      throw new Error("mixed HDR scanline encoding");
     if (rle) {
       const scanlineWidth = (b2 << 8) | b3;
       if (scanlineWidth !== width) {
@@ -116,15 +114,6 @@ function validateHdrScanlines(
       const needed = width * 4;
       if (pos + needed > bytes.length) {
         return "truncated";
-      }
-      if (complete) {
-        for (let offset = pos; offset < pos + needed; offset += 4)
-          if (
-            bytes[offset] === 1 &&
-            bytes[offset + 1] === 1 &&
-            bytes[offset + 2] === 1
-          )
-            throw new Error("unsupported old HDR run encoding");
       }
       pos += needed;
     }
@@ -170,7 +159,7 @@ export function inspectTexture(
   format: TextureFormat,
   complete = false,
 ): TextureMetadata {
-  if (bytes.length === 0 || bytes.length > MAX_ASSET_BYTES) {
+  if (bytes.length === 0 || bytes.length > MAX_TEXTURE_INSPECT_BYTES) {
     throw new Error("invalid texture size");
   }
   if (format === "ktx2") {
@@ -321,11 +310,9 @@ export function inspectTexture(
           : 0;
     consumedBytes = lineEnd + sepLen;
     if (i === 0) continue;
-    if (trimmed.startsWith("FORMAT=")) {
-      const val = trimmed
-        .slice(7)
-        .trim()
-        .replace(/[^a-zA-Z0-9._-]/g, "");
+    const formatMatch = /^FORMAT\s*=\s*(.+)$/.exec(trimmed);
+    if (formatMatch?.[1]) {
+      const val = formatMatch[1].trim().replace(/[^a-zA-Z0-9._-]/g, "");
       if (val) encoding = val.slice(0, 64);
       continue;
     }
