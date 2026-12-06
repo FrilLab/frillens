@@ -10,7 +10,7 @@ import {
   TransferRateTracker,
 } from "./operation-progress";
 
-export const OPERATIONS_STORAGE_KEY = "frillens-operations-v1";
+export const OPERATIONS_STORAGE_NAMESPACE = "frillens-operations-v1";
 export const OPERATION_MESSAGE_TYPE = "frillens-operations";
 
 const MAX_PERSISTED_OPERATIONS = 50;
@@ -128,7 +128,7 @@ export function createOperationCoordinator(options?: {
     if (typeof chrome === "undefined" || !chrome.storage?.session) return;
     try {
       await chrome.storage.session.set({
-        [OPERATIONS_STORAGE_KEY]: sortedSnapshot(),
+        [OPERATIONS_STORAGE_NAMESPACE]: sortedSnapshot(),
       });
     } catch {
       // Ignore transient storage errors
@@ -348,8 +348,8 @@ export function createOperationCoordinator(options?: {
     hydratePromise = (async () => {
       if (typeof chrome !== "undefined" && chrome.storage?.session) {
         try {
-          const data = await chrome.storage.session.get(OPERATIONS_STORAGE_KEY);
-          const stored = data[OPERATIONS_STORAGE_KEY];
+          const data = await chrome.storage.session.get(OPERATIONS_STORAGE_NAMESPACE);
+          const stored = data[OPERATIONS_STORAGE_NAMESPACE];
           if (Array.isArray(stored)) {
             const now = Date.now();
             for (const entry of stored) {

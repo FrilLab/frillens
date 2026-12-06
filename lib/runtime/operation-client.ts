@@ -8,7 +8,7 @@ import {
 } from "../../types/operation";
 import {
   OPERATION_MESSAGE_TYPE,
-  OPERATIONS_STORAGE_KEY,
+  OPERATIONS_STORAGE_NAMESPACE,
 } from "./operation-coordinator";
 import {
   mergeOperationUpdate,
@@ -94,7 +94,7 @@ export class OperationClient {
     if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
       this.storageListener = (changes, area) => {
         if (this.disposed || area !== "session") return;
-        const change = changes[OPERATIONS_STORAGE_KEY];
+        const change = changes[OPERATIONS_STORAGE_NAMESPACE];
         if (!change || !Array.isArray(change.newValue)) return;
         this.applySnapshot(change.newValue as OperationProgress[]);
       };

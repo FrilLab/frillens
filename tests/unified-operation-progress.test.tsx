@@ -7,7 +7,7 @@ import { detectionKey } from "../lib/assets/quick-detection";
 import { OperationClient } from "../lib/runtime/operation-client";
 import {
   createOperationCoordinator,
-  OPERATIONS_STORAGE_KEY,
+  OPERATIONS_STORAGE_NAMESPACE,
 } from "../lib/runtime/operation-coordinator";
 import {
   computeOperationPercent,
@@ -379,7 +379,7 @@ describe("OperationCoordinator native tracking, reconciliation, cancellation, an
 
   it("reconciles native downloads and marks orphaned non-native ops interrupted after SW restart", async () => {
     const now = Date.now();
-    storage.set(OPERATIONS_STORAGE_KEY, [
+    storage.set(OPERATIONS_STORAGE_NAMESPACE, [
       {
         id: "native-active",
         name: "movie.mp4",
