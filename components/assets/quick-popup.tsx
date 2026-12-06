@@ -50,6 +50,7 @@ import {
 } from "../../lib/assets/file-destination";
 import { fontFamilyCards } from "../../lib/assets/font-family";
 import { groupImageSequences } from "../../lib/assets/image-sequence";
+import { groupMaterialAssets } from "../../lib/assets/material-group";
 import { isMediaCategory } from "../../lib/assets/media";
 import {
   assetMetadata,
@@ -141,6 +142,7 @@ import {
 import { AssetTrustLabel } from "./asset-trust";
 import { AudioPreview } from "./audio-preview";
 import { BatchDownload } from "./batch-download";
+import { MaterialGroupCard, MaterialGroupPanel } from "./material-group-panel";
 import { MediaThumbnail } from "./media-thumbnail";
 import { OperationHandoff } from "./operation-handoff";
 import { RasterExport } from "./raster-export";
@@ -160,6 +162,7 @@ const filters: { key: AssetFilter; label: string }[] = [
   { key: "audio", label: "filterAudio" },
   { key: "model", label: "filterModel" },
   { key: "texture", label: "filterTexture" },
+  { key: "materials", label: "filterMaterials" },
   { key: "font", label: "filterFont" },
   { key: "sequences", label: "filterSequences" },
 ];
@@ -218,6 +221,7 @@ export function QuickAssetExplorer({
   const session = useRef<PopupSession | null>(null);
   const [sequenceQueue] = useState(createThumbnailQueue);
   const [sequenceId, setSequenceId] = useState<string | null>(null);
+  const [materialGroupId, setMaterialGroupId] = useState<string | null>(null);
   const [restoredSequence, setRestoredSequence] =
     useState<ImageSequence | null>(null);
   const instance = session.current;
@@ -253,9 +257,37 @@ export function QuickAssetExplorer({
   useEffect(() => {
     if (sequenceId && !sequence) setSequenceId(null);
   }, [sequenceId, sequence]);
+  const materialGroups = useMemo(() => {
+    const current = session.current;
+    if (!current || !enabled) return [];
+    return groupMaterialAssets(
+      state.assets.flatMap((asset) => {
+        if (!assetAllowedInMode(asset, safeMode)) return [];
+        const url = current.sourceDetails(asset)?.url;
+        const domContext = current.domContext(asset.id);
+        return [
+          {
+            asset,
+            ...(url ? { url } : {}),
+            ...(domContext ? { domContext } : {}),
+          },
+        ];
+      }),
+    );
+  }, [state.assets, enabled, safeMode]);
+  const materialGroup = materialGroups.find(({ id }) => id === materialGroupId);
+  useEffect(() => {
+    if (materialGroupId && !materialGroup) setMaterialGroupId(null);
+  }, [materialGroupId, materialGroup]);
   const availableFilters = useMemo(
-    () => availableAssetFilters(state.assets, safeMode, sequences.length > 0),
-    [state.assets, safeMode, sequences.length],
+    () =>
+      availableAssetFilters(
+        state.assets,
+        safeMode,
+        sequences.length > 0,
+        materialGroups.length > 0,
+      ),
+    [state.assets, safeMode, sequences.length, materialGroups.length],
   );
   const activeFilter = availableFilters.has(filter) ? filter : "all";
   useEffect(() => {
@@ -1434,7 +1466,12 @@ export function QuickAssetExplorer({
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   );
-  const showingDetail = Boolean(selected || sequence);
+  const visibleMaterials = materialGroups.filter((item) =>
+    `${item.name} ${item.maps.map((m) => m.mapType).join(" ")}`
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
+  );
+  const showingDetail = Boolean(selected || sequence || materialGroup);
   const visible = orderBatchAssets(
     state.assets.filter(
       (asset) =>
@@ -1712,7 +1749,9 @@ export function QuickAssetExplorer({
               <BatchDownload
                 onRoute={routeOperation}
                 onActivityChange={setBatchActive}
-                preferencesOnly={activeFilter === "sequences"}
+                preferencesOnly={
+                  activeFilter === "sequences" || activeFilter === "materials"
+                }
                 filePreferred={restoredOperation === "archive"}
                 canStreamArchive={(asset) =>
                   session.current?.canStreamArchive(asset) ?? false
@@ -1756,10 +1795,30 @@ export function QuickAssetExplorer({
               />
             )}
 
-            {activeFilter === "sequences" &&
-            document &&
+            {activeFilter === "materials" &&
             instance &&
-            visibleSequences.length > 0 ? (
+            visibleMaterials.length > 0 ? (
+              <ul
+                className={`grid auto-rows-max grid-cols-2 items-start gap-2 ${expanded ? "sm:grid-cols-3" : "max-h-72 overflow-y-auto pr-0.5"}`}
+              >
+                {!materialGroup &&
+                  visibleMaterials.map((item) => (
+                    <MaterialGroupCard
+                      key={item.id}
+                      group={item}
+                      open={() => {
+                        thumbnails.cancelJobs();
+                        setSelectedId(null);
+                        setSequenceId(null);
+                        setMaterialGroupId(item.id);
+                      }}
+                    />
+                  ))}
+              </ul>
+            ) : activeFilter === "sequences" &&
+              document &&
+              instance &&
+              visibleSequences.length > 0 ? (
               <ul
                 className={`grid auto-rows-max grid-cols-2 items-start gap-2 ${expanded ? "sm:grid-cols-3" : "max-h-72 overflow-y-auto pr-0.5"}`}
               >
@@ -1888,7 +1947,7 @@ export function QuickAssetExplorer({
                         >
                           {metadata}
                         </span>
-                        {!!asset.textureUsage?.length && (
+                        {asset.textureUsage?.length ? (
                           <span className="w-full truncate text-[11px] text-muted">
                             {[
                               ...new Set(
@@ -1896,6 +1955,15 @@ export function QuickAssetExplorer({
                               ),
                             ].join(" / ")}
                           </span>
+                        ) : (
+                          asset.semantic?.isTexture &&
+                          asset.semantic.textureMapType && (
+                            <span className="w-full truncate text-[11px] text-muted">
+                              {msg(
+                                `textureMap_${asset.semantic.textureMapType}`,
+                              ) || asset.semantic.textureMapType}
+                            </span>
+                          )
                         )}
                       </button>
                       {grouped && (
@@ -1961,6 +2029,29 @@ export function QuickAssetExplorer({
             )}
           </div>
 
+          {materialGroup && session.current && (
+            <MaterialGroupPanel
+              key={materialGroup.id}
+              group={materialGroup}
+              assets={state.assets}
+              session={session.current}
+              safeMode={safeMode}
+              background={previewBackground}
+              close={() => setMaterialGroupId(null)}
+              onInspectAsset={(assetId) => {
+                const target = state.assets.find((a) => a.id === assetId);
+                if (!target) return;
+                setMaterialGroupId(null);
+                void selectAsset(target);
+              }}
+              route={routeOperation}
+              filePreferred={restoredOperation === "archive"}
+              onHandedOff={(ids) =>
+                setHandedOff((previous) => new Set([...previous, ...ids]))
+              }
+              beforeRender={thumbnails.whenIdle}
+            />
+          )}
           {sequence && document && session.current && (
             <SequencePanel
               key={`${sequence.id}:${sequenceKey}:${safeMode}`}
@@ -2211,6 +2302,7 @@ export function QuickAssetExplorer({
                         name={selected.name}
                         textureUsage={selected.textureUsage}
                         textureRole={selected.textureRole}
+                        semantic={selected.semantic}
                         beforeMaterialRender={thumbnails.whenIdle}
                       />
                     </Suspense>

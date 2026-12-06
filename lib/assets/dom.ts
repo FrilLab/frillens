@@ -3,6 +3,7 @@ import type {
   AssetFormat,
   MediaStatus,
 } from "../../types/asset";
+import type { AssetDomContext } from "../../types/semantic";
 import { classifyAssetMimeType } from "./classify";
 import { classifyExtendedExtension } from "./extended-formats";
 import { isLocalBlobUrl, MAX_DATA_URL, MAX_LOCAL_TOTAL } from "./local";
@@ -44,7 +45,7 @@ export function collectDocumentAssets(
     observedSize?: number;
     modelReference?: true;
     dimensions?: { width: number; height: number };
-    contextText?: string;
+    domContext?: AssetDomContext;
   }[] = [];
   const media: {
     url: string;
@@ -76,6 +77,88 @@ export function collectDocumentAssets(
   let skippedCrossOriginFrames = 0;
   const skippedClosedShadow = 0;
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const containerIds = new WeakMap<Element, string>();
+  let nextContainerId = 0;
+  const cleanText = (value: string | null | undefined, max: number) => {
+    if (!value) return undefined;
+    const collapsed = value.replace(/\s+/g, " ").trim();
+    return collapsed ? collapsed.slice(0, max) : undefined;
+  };
+  const pageHeading =
+    cleanText(document.querySelector("h1")?.textContent, 120) ??
+    cleanText(document.title, 120);
+  const containerKeyFor = (el: Element): string | undefined => {
+    const anchor =
+      el.closest(
+        "section, article, ul, ol, [data-material], [data-asset-id]",
+      ) ??
+      el.parentElement?.parentElement ??
+      el.parentElement;
+    if (
+      !anchor ||
+      anchor === document.body ||
+      anchor === document.documentElement
+    )
+      return undefined;
+    let id = containerIds.get(anchor);
+    if (!id) {
+      id = `c${++nextContainerId}`;
+      containerIds.set(anchor, id);
+    }
+    return id;
+  };
+  const extractDomContext = (
+    el: Element,
+    isVideoPoster = false,
+  ): AssetDomContext | undefined => {
+    const ctx: AssetDomContext = {};
+    const alt = cleanText(el.getAttribute("alt"), 160);
+    const title = cleanText(el.getAttribute("title"), 160);
+    const ariaLabel = cleanText(el.getAttribute("aria-label"), 160);
+    if (alt) ctx.alt = alt;
+    if (title) ctx.title = title;
+    if (ariaLabel) ctx.ariaLabel = ariaLabel;
+    const figure = el.closest("figure");
+    const caption = cleanText(
+      figure?.querySelector("figcaption")?.textContent,
+      160,
+    );
+    if (caption) ctx.caption = caption;
+    const card = el.closest("figure, li, a, article") ?? el.parentElement;
+    if (card) {
+      const text = cleanText(card.textContent, 180);
+      if (text && text.length <= 160) ctx.contextText = text;
+      const headingEl =
+        card.querySelector("h1, h2, h3, h4, h5, h6") ??
+        card
+          .closest("section, article")
+          ?.querySelector("h1, h2, h3, h4, h5, h6");
+      const heading = cleanText(headingEl?.textContent, 140);
+      if (heading) ctx.heading = heading;
+    }
+    const attrs: Record<string, string> = {};
+    let attrCount = 0;
+    const attrNameRe =
+      /^data-(?:map|type|role|channel|material|texture|asset|res|resolution|size|variant|name|kind|preview|id|label|category)/i;
+    for (const sourceEl of [el, el.parentElement]) {
+      if (!sourceEl || attrCount >= 8) break;
+      for (const attr of Array.from(sourceEl.attributes)) {
+        if (attrCount >= 8) break;
+        if (!attrNameRe.test(attr.name)) continue;
+        const val = cleanText(attr.value, 80);
+        if (val && !(attr.name in attrs)) {
+          attrs[attr.name] = val;
+          attrCount += 1;
+        }
+      }
+    }
+    if (attrCount > 0) ctx.dataAttrs = attrs;
+    const cKey = containerKeyFor(el);
+    if (cKey) ctx.containerKey = cKey;
+    if (pageHeading) ctx.pageHeading = pageHeading;
+    if (isVideoPoster) ctx.isVideoPoster = true;
+    return Object.keys(ctx).length > 0 ? ctx : undefined;
+  };
 
   const add = (
     value: string,
@@ -83,12 +166,9 @@ export function collectDocumentAssets(
     baseUri: string,
     width?: number,
     height?: number,
-    contextText?: string,
+    domContext?: AssetDomContext,
   ) => {
     if (!value.trim() || value.startsWith("#") || value.length > 131072) return;
-    const cleanedContext = contextText
-      ? contextText.replace(/\s+/g, " ").trim().slice(0, 200)
-      : undefined;
     const dims =
       typeof width === "number" &&
       typeof height === "number" &&
@@ -102,8 +182,8 @@ export function collectDocumentAssets(
         const existing = urls[idx];
         if (existing) {
           if (dims && !existing.dimensions) existing.dimensions = dims;
-          if (cleanedContext && !existing.contextText)
-            existing.contextText = cleanedContext;
+          if (domContext && !existing.domContext)
+            existing.domContext = domContext;
           if (!existing.sources?.includes(source)) {
             existing.sources = [
               ...(existing.sources ?? [existing.source]),
@@ -124,7 +204,7 @@ export function collectDocumentAssets(
         source,
         sources: [source],
         ...(dims ? { dimensions: dims } : {}),
-        ...(cleanedContext ? { contextText: cleanedContext } : {}),
+        ...(domContext ? { domContext } : {}),
       });
       return;
     }
@@ -154,8 +234,8 @@ export function collectDocumentAssets(
         const existing = urls[idx];
         if (existing) {
           if (dims && !existing.dimensions) existing.dimensions = dims;
-          if (cleanedContext && !existing.contextText)
-            existing.contextText = cleanedContext;
+          if (domContext && !existing.domContext)
+            existing.domContext = domContext;
           if (!existing.sources?.includes(source)) {
             existing.sources = [
               ...(existing.sources ?? [existing.source]),
@@ -175,7 +255,7 @@ export function collectDocumentAssets(
         source,
         sources: [source],
         ...(dims ? { dimensions: dims } : {}),
-        ...(cleanedContext ? { contextText: cleanedContext } : {}),
+        ...(domContext ? { domContext } : {}),
       });
     } catch {}
   };
@@ -277,34 +357,17 @@ export function collectDocumentAssets(
         if (!candidateUrl && /^\s*[^,\s]+/.test(image.srcset)) {
           candidateUrl = image.srcset.trim().split(/\s+/)[0] ?? "";
         }
-        const caption = image
-          .closest("figure")
-          ?.querySelector("figcaption")?.textContent;
-        const imgContext = [
-          image.alt,
-          image.title,
-          image.getAttribute("aria-label"),
-          caption,
-        ]
-          .filter((part): part is string => Boolean(part?.trim()))
-          .join(" · ");
+        const domContext = extractDomContext(image);
         add(
           candidateUrl,
           "dom",
           baseUri,
           image.complete ? image.naturalWidth : 0,
           image.complete ? image.naturalHeight : 0,
-          imgContext || undefined,
+          domContext,
         );
         if (image.getAttribute("src")?.trim() && image.src !== candidateUrl)
-          add(
-            image.src,
-            "dom",
-            baseUri,
-            undefined,
-            undefined,
-            imgContext || undefined,
-          );
+          add(image.src, "dom", baseUri, undefined, undefined, domContext);
       }
       if (
         isHtml &&
@@ -320,8 +383,15 @@ export function collectDocumentAssets(
       }
       if (isHtml && (tag === "video" || tag === "audio")) {
         const video = node as HTMLMediaElement;
-        if (video instanceof HTMLVideoElement)
-          add(video.poster, "dom", baseUri);
+        if (video instanceof HTMLVideoElement && video.poster)
+          add(
+            video.poster,
+            "dom",
+            baseUri,
+            undefined,
+            undefined,
+            extractDomContext(video, true),
+          );
         const candidates = [
           { url: video.currentSrc || video.src, type: "" },
           ...Array.from(video.children)
@@ -871,7 +941,7 @@ export interface DomImage {
   name: string;
   observedSize?: number;
   dimensions?: { width: number; height: number };
-  contextText?: string;
+  domContext?: AssetDomContext;
 }
 
 const extensions: Record<string, string> = {
@@ -917,6 +987,67 @@ function parseDimensions(
   return undefined;
 }
 
+function sanitizeContextString(
+  value: unknown,
+  max: number,
+): string | undefined {
+  if (typeof value !== "string") return undefined;
+  let out = "";
+  for (let i = 0; i < value.length && out.length < max * 2; i++) {
+    const code = value.charCodeAt(i);
+    out += code < 0x20 || code === 0x7f ? " " : value[i];
+  }
+  const cleaned = out.replace(/\s+/g, " ").trim();
+  return cleaned ? cleaned.slice(0, max) : undefined;
+}
+
+export function parseDomContext(value: unknown): AssetDomContext | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const raw = value as Record<string, unknown>;
+  const ctx: AssetDomContext = {};
+  const alt = sanitizeContextString(raw.alt, 160);
+  const title = sanitizeContextString(raw.title, 160);
+  const ariaLabel = sanitizeContextString(raw.ariaLabel, 160);
+  const caption = sanitizeContextString(raw.caption, 160);
+  const heading = sanitizeContextString(raw.heading, 140);
+  const contextText = sanitizeContextString(raw.contextText, 180);
+  const pageHeading = sanitizeContextString(raw.pageHeading, 120);
+  const containerKey = sanitizeContextString(raw.containerKey, 32);
+  if (alt) ctx.alt = alt;
+  if (title) ctx.title = title;
+  if (ariaLabel) ctx.ariaLabel = ariaLabel;
+  if (caption) ctx.caption = caption;
+  if (heading) ctx.heading = heading;
+  if (contextText) ctx.contextText = contextText;
+  if (pageHeading) ctx.pageHeading = pageHeading;
+  if (containerKey && /^c\d+$/.test(containerKey))
+    ctx.containerKey = containerKey;
+  if (raw.isVideoPoster === true) ctx.isVideoPoster = true;
+  if (
+    typeof raw.dataAttrs === "object" &&
+    raw.dataAttrs !== null &&
+    !Array.isArray(raw.dataAttrs)
+  ) {
+    const attrs: Record<string, string> = {};
+    let count = 0;
+    for (const [k, v] of Object.entries(
+      raw.dataAttrs as Record<string, unknown>,
+    )) {
+      if (count >= 8) break;
+      if (!/^data-[a-z0-9_-]{1,40}$/i.test(k)) continue;
+      const val = sanitizeContextString(v, 80);
+      if (val) {
+        attrs[k.toLowerCase()] = val;
+        count += 1;
+      }
+    }
+    if (count > 0) ctx.dataAttrs = attrs;
+  }
+  return Object.keys(ctx).length > 0 ? ctx : undefined;
+}
+
 export function parseDomImage(value: unknown): DomImage | null {
   if (typeof value !== "object" || value === null) return null;
   const item = value as Record<string, unknown>;
@@ -948,16 +1079,13 @@ export function parseDomImage(value: unknown): DomImage | null {
       Object.hasOwn(extensions, extension) ? (extensions[extension] ?? "") : "",
     ) ?? (extended?.category === "image" ? extended : null);
   const dimensions = parseDimensions(item.dimensions);
+  const domContext = parseDomContext(item.domContext);
   const observedSize = item.observedSize;
   const sources = Array.isArray(item.sources)
     ? item.sources.filter(
         (s): s is "dom" | "background" => s === "dom" || s === "background",
       )
     : undefined;
-  const contextText =
-    typeof item.contextText === "string"
-      ? item.contextText.replace(/\s+/g, " ").trim().slice(0, 200)
-      : undefined;
   return {
     url: url.href,
     source: item.source,
@@ -971,7 +1099,7 @@ export function parseDomImage(value: unknown): DomImage | null {
       ? { observedSize }
       : {}),
     ...(dimensions ? { dimensions } : {}),
-    ...(contextText ? { contextText } : {}),
+    ...(domContext ? { domContext } : {}),
   };
 }
 
@@ -1145,12 +1273,13 @@ export function parseDomSnapshot(value: unknown) {
     sources?: ("dom" | "background")[];
     modelReference?: true;
     dimensions?: { width: number; height: number };
+    domContext?: AssetDomContext;
   }[] = [];
   let localBytes = 0;
   if (Array.isArray(item.urls)) {
     for (const raw of item.urls.slice(0, 200)) {
       if (typeof raw === "object" && raw !== null) {
-        const { url, source, dimensions, sources, modelReference } =
+        const { url, source, dimensions, sources, modelReference, domContext } =
           raw as Record<string, unknown>;
         if (
           typeof url === "string" &&
@@ -1160,6 +1289,7 @@ export function parseDomSnapshot(value: unknown) {
           localBytes + url.length <= MAX_LOCAL_TOTAL
         ) {
           const parsedDims = parseDimensions(dimensions);
+          const parsedCtx = parseDomContext(domContext);
           locals.push({
             url,
             source,
@@ -1174,6 +1304,7 @@ export function parseDomSnapshot(value: unknown) {
               ? { modelReference: true }
               : {}),
             ...(parsedDims ? { dimensions: parsedDims } : {}),
+            ...(parsedCtx ? { domContext: parsedCtx } : {}),
           });
           localBytes += url.length;
           continue;

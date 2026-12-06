@@ -89,9 +89,11 @@ jobs:
           name: frillens-browser-diagnostics
           path: |
             .output/e2e-artifacts/
+            .output/qa-artifacts/
             .output/chromium-evidence.json
             .output/processing-chromium.json
             .output/full/e2e-artifacts/
+            .output/full/qa-artifacts/
             .output/full/chromium-evidence.json
           if-no-files-found: ignore
           retention-days: 3
@@ -101,7 +103,9 @@ jobs:
           name: frillens-browser-qa-chrome-mv3
           path: |
             .output/chromium-evidence.json
+            .output/qa-artifacts/
             .output/full/chromium-evidence.json
+            .output/full/qa-artifacts/
             .output/processing-chromium.json
             .output/chrome-mv3/
           if-no-files-found: error

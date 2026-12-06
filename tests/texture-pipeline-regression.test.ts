@@ -235,14 +235,14 @@ describe("Semantic texture classification (textures.com and PBR maps)", () => {
     expect(matchesAssetFilter(ordinaryAsset, "image")).toBe(true);
     expect(matchesAssetFilter(ordinaryAsset, "texture")).toBe(false);
 
-    expect(defaultMaterialMode(undefined, "normal")).toBe("normal");
-    expect(defaultMaterialMode(undefined, "roughness")).toBe(
-      "metallicRoughness",
+    expect(defaultMaterialMode(undefined, undefined, "normal")).toBe("normal");
+    expect(defaultMaterialMode(undefined, undefined, "roughness")).toBe(
+      "roughness",
     );
-    expect(defaultMaterialMode(undefined, "ambient_occlusion")).toBe(
+    expect(defaultMaterialMode(undefined, undefined, "ambient_occlusion")).toBe(
       "occlusion",
     );
-    expect(defaultMaterialMode(undefined, "packed")).toBe("orm");
+    expect(defaultMaterialMode(undefined, undefined, "packed")).toBe("orm");
   });
 });
 

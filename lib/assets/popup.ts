@@ -4,6 +4,7 @@ import type {
   RecordedResourceMetadata,
   RecordedResourceProvider,
 } from "../../types/recorded-resource";
+import type { AssetDomContext } from "../../types/semantic";
 import {
   type BudgetSnapshot,
   createAssetSessionBudget,
@@ -21,11 +22,7 @@ import { MAX_STREAM_MEDIA_BYTES, type StreamMediaFormat } from "../wasm/iso";
 import { assetWorker, ProcessingError } from "../workers/client";
 import type { ArchivePart, StreamInspection } from "../workers/protocol";
 import { isAdvancedAsset } from "./advanced-format";
-import {
-  type AdvancedPreview,
-  advancedCardMetadata,
-  inspectAdvancedAsset,
-} from "./advanced-inspection";
+import type { AdvancedPreview } from "./advanced-inspection";
 import { assetTrust, needsPreviewVerification } from "./asset-trust";
 import { base64Bytes } from "./base64";
 import { BINARY_CHUNK_BYTES, streamChunks } from "./binary-source";
@@ -69,6 +66,7 @@ import {
   requestImageDownload,
 } from "./native-download";
 import { observedResourceChunk } from "./observed-stream";
+import { processAdvancedBody } from "./popup-advanced";
 import { detectionKey } from "./quick-detection";
 import { quickDownloadKey } from "./quick-download-state";
 import { quickDocumentIdentity, quickMediaSnapshot } from "./quick-observer";
@@ -93,6 +91,7 @@ import {
   readObservedMediaMetadata,
   readObservedResource,
 } from "./resource-reader";
+import { classifyAssetsSemantically } from "./semantic-classify";
 import { isRasterFormat } from "./signatures";
 import {
   inspectMediaStream,
@@ -153,6 +152,7 @@ export interface PopupSession {
   ) => Promise<Blob>;
   sequenceSource: (asset: Asset) => SequenceSource | null;
   sequenceAsset: (id: number) => Asset | undefined;
+  domContext: (id: number) => AssetDomContext | undefined;
   reportDecodedFrame: (
     asset: Asset,
     blob: Blob,
@@ -255,6 +255,7 @@ export function createPopupSession(
   >();
   const thumbnailSources = new Map<number, WeakRef<Blob>>();
   const sequenceEvidence = new Map<number, Omit<SequenceSource, "asset">>();
+  const domContexts = new Map<number, AssetDomContext>();
   const decodedFrames = new WeakMap<Blob, { width: number; height: number }>();
   const automaticReaders = new Map<
     number,
@@ -283,10 +284,46 @@ export function createPopupSession(
     discoveryLimitReached: false,
   };
 
+  function refreshSemanticClassifications() {
+    if (assets.size === 0) return;
+    const inputs = [...assets.values()].map((asset) => {
+      const identity = sourceIdentities.get(asset.id);
+      const url = identity?.startsWith("resource:")
+        ? identity.slice("resource:".length)
+        : undefined;
+      const domContext = domContexts.get(asset.id);
+      return {
+        asset,
+        ...(url ? { url } : {}),
+        ...(domContext ? { domContext } : {}),
+      };
+    });
+    const classified = classifyAssetsSemantically(inputs);
+    for (const [id, item] of assets) {
+      const semantic = classified.get(id);
+      const meaningful =
+        semantic &&
+        (semantic.isTexture ||
+          semantic.evidence.length > 0 ||
+          semantic.roles.some((r) => r !== "image"));
+      const nextSemantic = meaningful ? semantic : undefined;
+      if (JSON.stringify(item.semantic) === JSON.stringify(nextSemantic))
+        continue;
+      const { semantic: _old, ...rest } = item;
+      assets.set(id, {
+        ...rest,
+        ...(nextSemantic ? { semantic: nextSemantic } : {}),
+      });
+    }
+  }
+
   function emit(next: Partial<PopupInspectionState>) {
-    if (next.assets && modelTextures.size) {
-      linkObservedModelTextures?.();
-      refreshTextureUsages();
+    if (next.assets) {
+      if (modelTextures.size) {
+        linkObservedModelTextures?.();
+        refreshTextureUsages();
+      }
+      refreshSemanticClassifications();
       next = { ...next, assets: [...assets.values()] };
     }
     state = { ...state, ...next, discoveryLimitReached };
@@ -510,6 +547,7 @@ export function createPopupSession(
     readers.clear();
     automaticReaders.clear();
     sequenceEvidence.clear();
+    domContexts.clear();
     thumbnailSources.clear();
     readCache.clear();
     svgPipelines.clear();
@@ -533,6 +571,7 @@ export function createPopupSession(
     readers.delete(id);
     automaticReaders.delete(id);
     sequenceEvidence.delete(id);
+    domContexts.delete(id);
     thumbnailSources.delete(id);
     readCache.delete(id);
     svgPipelines.delete(id);
@@ -838,109 +877,29 @@ export function createPopupSession(
             );
             return processFetchedResult(body ?? {});
           }
-          const mime = body.mime?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
-          const known = classifyAssetMimeType(mime);
-          const format = asset.format;
-          const hdrCompatibleMime =
-            format === "hdr" &&
-            (mime === "" ||
-              mime === "image/hdr" ||
-              mime === "image/x-hdr" ||
-              mime === "text/plain");
-          if (
-            known?.format !== format &&
-            !hdrCompatibleMime &&
-            !(!known && mime === "application/octet-stream")
-          ) {
-            recordAttempt(
-              id,
-              describeRead(readStrategy, "rejected", body, readPermission),
-            );
-            throw new SvgStageError(
-              "unsupported",
-              "mime_classification",
-              "export_restricted",
-              "unsupported_mime",
-            );
-          }
-          if (body.body.length > Math.ceil(limit / 3) * 4)
-            throw new RangeError("body size");
-          const bytes = base64Bytes(body.body);
-          if (!bytes.length || bytes.length > limit)
-            throw new RangeError("body size");
-          recordAttempt(
-            id,
-            describeRead(
-              readStrategy,
-              "available",
-              { mime: body.mime, status: body.status, size: bytes.length },
-              readPermission,
-            ),
-          );
-          const canonical =
-            format === "glb"
-              ? "model/gltf-binary"
-              : format === "gltf"
-                ? "model/gltf+json"
-                : format === "ktx2"
-                  ? "image/ktx2"
-                  : format === "hdr"
-                    ? "image/vnd.radiance"
-                    : `font/${format}`;
-          const blob = new Blob([bytes], { type: canonical });
-          let inspected: AdvancedPreview;
-          try {
-            inspected = await inspectAdvancedAsset(blob, format, signal);
-          } catch (error) {
-            if (error instanceof ProcessingError) {
-              if (error.code === "invalid") {
-                throw new SvgStageError(
-                  "invalid",
-                  "security_validation",
-                  "invalid_svg",
-                  "corrupt_payload",
-                );
-              }
-              if (error.code === "limit") {
-                throw new SvgStageError(
-                  "oversize",
-                  "decoding",
-                  "size_limit_exceeded",
-                  "texture_budget_exceeded",
-                );
-              }
-              if (error.code === "unavailable") {
-                throw new SvgStageError(
-                  "unavailable",
-                  "decoding",
-                  "source_unavailable",
-                  "decoder_unavailable",
-                );
-              }
-            }
-            throw error;
-          }
-          if (inspected.kind !== "font") {
-            const metadata = advancedCardMetadata(inspected);
-            return {
-              blob,
-              ...(metadata ? { advancedMetadata: metadata } : {}),
-              ...(inspected.kind === "model"
-                ? { modelPreview: inspected }
-                : {}),
-            };
-          }
-          const { family, style, weight, sampleCoverage } = inspected.details;
-          return {
-            blob,
-            fontFace: {
-              family: family.length <= 256 ? family : "",
-              style: style.slice(0, 128),
-              weight,
-              sampleCoverage: sampleCoverage.slice(0, 256),
-              origin: new URL(url).origin,
-            },
-          };
+          return processAdvancedBody({
+            body: body.body,
+            mime: body.mime,
+            format: asset.format,
+            limit,
+            url,
+            signal,
+            onRejectedMime: () =>
+              recordAttempt(
+                id,
+                describeRead(readStrategy, "rejected", body, readPermission),
+              ),
+            onAcceptedBytes: (byteLength) =>
+              recordAttempt(
+                id,
+                describeRead(
+                  readStrategy,
+                  "available",
+                  { mime: body.mime, status: body.status, size: byteLength },
+                  readPermission,
+                ),
+              ),
+          });
         };
         readers.set(id, () =>
           readAdvanced(maxBytesForFormat(asset.format), op.signal),
@@ -1035,6 +994,9 @@ export function createPopupSession(
           }
           if (JSON.stringify(next) === JSON.stringify(existing)) return false;
           assets.set(existing.id, next);
+          if (item.domContext && !domContexts.has(next.id)) {
+            domContexts.set(next.id, item.domContext);
+          }
           if (
             font &&
             next.category === "font" &&
@@ -1067,10 +1029,20 @@ export function createPopupSession(
         }
         const id = ++nextId;
         const assetFormat = classification?.format ?? "unknown";
+        const domContextText = item.domContext
+          ? [
+              item.domContext.alt,
+              item.domContext.title,
+              item.domContext.ariaLabel,
+              item.domContext.caption,
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : undefined;
         const textureRole = classifySemanticTextureRole({
           format: assetFormat,
           url: item.url,
-          contextText: item.contextText,
+          contextText: domContextText || undefined,
         });
         const asset: Asset = {
           ...(classification ?? { format: "unknown", category: "image" }),
@@ -1093,6 +1065,7 @@ export function createPopupSession(
         };
         urls.set(item.url, id);
         sourceIdentities.set(id, `resource:${item.url}`);
+        if (item.domContext) domContexts.set(id, item.domContext);
         assets.set(id, asset);
         if (
           external &&
@@ -1543,6 +1516,9 @@ export function createPopupSession(
         const existing =
           existingId === undefined ? undefined : assets.get(existingId);
         if (existing) {
+          if (item.domContext && !domContexts.has(existing.id)) {
+            domContexts.set(existing.id, item.domContext);
+          }
           assets.set(existing.id, {
             ...existing,
             ...(item.dimensions && !existing.dimensions
@@ -1578,6 +1554,7 @@ export function createPopupSession(
               ...(svg?.diagnostic ? { diagnostic: svg.diagnostic } : {}),
               sources: ["data", ...(item.sources ?? [item.source])],
             });
+            if (item.domContext) domContexts.set(id, item.domContext);
             readers.set(id, () =>
               Promise.resolve(svg ? { blob, svg } : { blob }),
             );
@@ -3077,6 +3054,7 @@ export function createPopupSession(
     renderThumbnail,
     sequenceSource,
     sequenceAsset: (id) => assets.get(id),
+    domContext: (id) => domContexts.get(id),
     reportDecodedFrame,
     readSequenceFrame,
     retainSequencePreview,

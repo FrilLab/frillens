@@ -1,0 +1,64 @@
+[package]
+name = "frillens-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+frillens-binary = { path = "../crates/frillens-binary" }
+frillens-archive = { path = "../crates/frillens-archive" }
+
+[[bin]]
+name = "fuzz_hdr"
+path = "fuzz_targets/fuzz_hdr.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_ktx2"
+path = "fuzz_targets/fuzz_ktx2.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_iso"
+path = "fuzz_targets/fuzz_iso.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_glb"
+path = "fuzz_targets/fuzz_glb.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_font"
+path = "fuzz_targets/fuzz_font.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_raster"
+path = "fuzz_targets/fuzz_raster.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_archive"
+path = "fuzz_targets/fuzz_archive.rs"
+test = false
+doc = false
+bench = false

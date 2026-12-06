@@ -5,6 +5,7 @@ import type {
 } from "../../types/asset";
 import type { FontDetails } from "../../types/font";
 import type { ModelDetails, TextureMetadata } from "../../types/model";
+import type { PixelAnalysisResult } from "../../types/semantic";
 import type { ShaderLanguage, ShaderStage } from "../../types/shader";
 import type { BinaryDetails } from "../assets/binary-inspection";
 import type { GlbRangeSample } from "../assets/glb-range";
@@ -100,6 +101,12 @@ export type Job =
       blob: Blob;
       targetWidth: number;
       targetHeight: number;
+    }
+  | {
+      operation: "semantic.pixel-analyze";
+      pixels: Uint8ClampedArray;
+      width: number;
+      height: number;
     };
 
 export type JobResult<T extends Job> = T extends { operation: "model.texture" }
@@ -112,22 +119,24 @@ export type JobResult<T extends Job> = T extends { operation: "model.texture" }
         ? StreamRasterResult
         : T extends { operation: "hdr.preview" }
           ? StreamHdrPreviewResult
-          : T extends { operation: "font.inspect" }
-            ? FontDetails
-            : T extends { operation: "model.render-admission" }
-              ? RenderAdmission
-              : T extends {
-                    operation:
-                      | "model.inspect"
-                      | "model.metadata"
-                      | "model.metadata.ranges";
-                  }
-                ? ModelInspection
-                : T extends { operation: "texture.inspect" }
-                  ? TextureMetadata
-                  : T extends { operation: "shader.inspect" }
-                    ? ReturnType<typeof analyzeShaderMetadata>
-                    : true;
+          : T extends { operation: "semantic.pixel-analyze" }
+            ? PixelAnalysisResult
+            : T extends { operation: "font.inspect" }
+              ? FontDetails
+              : T extends { operation: "model.render-admission" }
+                ? RenderAdmission
+                : T extends {
+                      operation:
+                        | "model.inspect"
+                        | "model.metadata"
+                        | "model.metadata.ranges";
+                    }
+                  ? ModelInspection
+                  : T extends { operation: "texture.inspect" }
+                    ? TextureMetadata
+                    : T extends { operation: "shader.inspect" }
+                      ? ReturnType<typeof analyzeShaderMetadata>
+                      : true;
 
 export interface JobId {
   id: number;
@@ -244,6 +253,17 @@ export function matchesResult(job: Job, value: unknown): boolean {
         typeof value.status === "string" &&
         "pixels" in value &&
         value.pixels instanceof Float32Array
+      );
+    case "semantic.pixel-analyze":
+      return (
+        "sampleWidth" in value &&
+        typeof value.sampleWidth === "number" &&
+        "sampleHeight" in value &&
+        typeof value.sampleHeight === "number" &&
+        "grayscaleRatio" in value &&
+        typeof value.grayscaleRatio === "number" &&
+        "normalMapLikelihood" in value &&
+        typeof value.normalMapLikelihood === "number"
       );
   }
 }

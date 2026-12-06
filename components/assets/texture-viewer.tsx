@@ -20,6 +20,7 @@ import {
   textureSnapshotFilename,
 } from "../../lib/rendering/texture-view";
 import type { Asset } from "../../types/asset";
+import type { SemanticClassification } from "../../types/semantic";
 import { Button } from "../ui/button";
 
 const MaterialPreview = lazy(() => import("./material-preview"));
@@ -32,6 +33,7 @@ export default function TextureViewer({
   onClose,
   textureUsage,
   textureRole,
+  semantic,
   beforeMaterialRender,
 }: {
   blob: Blob;
@@ -39,6 +41,7 @@ export default function TextureViewer({
   onClose?: () => void;
   textureUsage?: Asset["textureUsage"];
   textureRole?: Asset["textureRole"];
+  semantic?: SemanticClassification | undefined;
   beforeMaterialRender?: (() => Promise<void>) | undefined;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -278,6 +281,7 @@ export default function TextureViewer({
             texture={texture}
             textureUsage={textureUsage}
             textureRole={textureRole}
+            semantic={semantic}
             exposure={exposure}
             beforeRender={beforeMaterialRender}
           />
