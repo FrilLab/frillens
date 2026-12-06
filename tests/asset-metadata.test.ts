@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { assetTrust, needsPreviewVerification } from "../lib/assets/asset-trust";
 import { parseDomImage } from "../lib/assets/dom";
 import {
   aspectRatio,
@@ -74,6 +75,45 @@ describe("asset metadata", () => {
         dimensions: { width: 1024, height: 1024 },
       }),
     ).toBe("KTX2 · 1024 × 1024 px · 128 KiB");
+  });
+
+  it("distinguishes partial inspection from rendering failure and pending work", () => {
+    const model: Asset = {
+      ...asset,
+      category: "model",
+      format: "glb",
+      size: 1024,
+      status: "ready",
+      formatConfidence: "confirmed",
+      advancedMetadata: {
+        kind: "model",
+        triangles: 1,
+        meshes: 1,
+        coverage: "unsupported_extension",
+      },
+    };
+    expect(assetTrust(model)).toBe("unverified");
+    expect(needsPreviewVerification(model)).toBe(false);
+    expect(
+      assetTrust({
+        ...model,
+        advancedMetadata: {
+          kind: "model",
+          triangles: 1,
+          meshes: 1,
+          coverage: "structural",
+        },
+        advancedThumbnailStatus: "rendering_failed",
+      }),
+    ).toBe("verified");
+    expect(
+      needsPreviewVerification({
+        ...asset,
+        category: "model",
+        format: "glb",
+        size: 6 * 1024 * 1024,
+      }),
+    ).toBe(false);
   });
 
   it("accepts only bounded positive resource timing sizes", () => {

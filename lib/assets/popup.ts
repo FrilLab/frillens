@@ -22,8 +22,8 @@ import { assetWorker, ProcessingError } from "../workers/client";
 import type { ArchivePart, StreamInspection } from "../workers/protocol";
 import { isAdvancedAsset } from "./advanced-format";
 import {
-  advancedCardMetadata,
   type AdvancedPreview,
+  advancedCardMetadata,
   inspectAdvancedAsset,
 } from "./advanced-inspection";
 import { assetTrust, needsPreviewVerification } from "./asset-trust";
@@ -614,7 +614,10 @@ export function createPopupSession(
           const inspected = await inspectAdvancedAsset(blob, format, signal);
           if (inspected.kind !== "font") {
             const metadata = advancedCardMetadata(inspected);
-            return { blob, ...(metadata ? { advancedMetadata: metadata } : {}) };
+            return {
+              blob,
+              ...(metadata ? { advancedMetadata: metadata } : {}),
+            };
           }
           const { family, style, weight, sampleCoverage } = inspected.details;
           return {
@@ -1623,7 +1626,9 @@ export function createPopupSession(
           : {}),
         category,
         ...(animated !== undefined ? { animated } : {}),
-        ...(dimensions ? { dimensions } : {}),
+        ...(dimensions && result.advancedMetadata?.kind !== "texture"
+          ? { dimensions }
+          : {}),
         formatConfidence: "confirmed",
         name: exportName(current, blob),
         size: blob.size,
@@ -1768,10 +1773,7 @@ export function createPopupSession(
       return item;
     }
     // Only the current source may receive an automatic inspection result.
-    function publish(
-      update: (item: Asset) => Asset,
-      allowCancelled = false,
-    ) {
+    function publish(update: (item: Asset) => Asset, allowCancelled = false) {
       if (
         !op.isCurrent() ||
         (!allowCancelled && signal.aborted) ||
@@ -1780,7 +1782,11 @@ export function createPopupSession(
       )
         return;
       const item = assets.get(asset.id);
-      if (!item || item.format !== asset.format || item.revision !== asset.revision)
+      if (
+        !item ||
+        item.format !== asset.format ||
+        item.revision !== asset.revision
+      )
         return;
       assets.set(asset.id, update(item));
       emit({ assets: [...assets.values()] });
@@ -1793,13 +1799,13 @@ export function createPopupSession(
       current();
       await assertCurrentDocument(document, signal);
       const item = current();
-      const cached = readCache.get(asset.id);
       let reservation = budget.reserveRead(
         `thumbnail:${asset.id}`,
         MAX_ASSET_BYTES,
       );
       while (!reservation && budget.snapshot().inFlightReads > 0) {
-        if (!(await sleepWithSignal(50, signal))) throw new Error("unavailable");
+        if (!(await sleepWithSignal(50, signal)))
+          throw new Error("unavailable");
         current();
         reservation = budget.reserveRead(
           `thumbnail:${asset.id}`,
@@ -1808,6 +1814,7 @@ export function createPopupSession(
       }
       if (!reservation) throw new Error("limit");
       try {
+        const cached = readCache.get(asset.id);
         if (advanced) {
           started = true;
           publish((item) => ({ ...item, advancedThumbnailStatus: "checking" }));
@@ -1827,6 +1834,8 @@ export function createPopupSession(
           const metadata = result.advancedMetadata;
           // Reuse the existing bounded original cache. Never replace a
           // concurrent explicit acquisition or retain unaccounted source bytes.
+          if (readCache.has(asset.id) && readCache.get(asset.id) !== cached)
+            throw new Error("unavailable");
           if (!readCache.has(asset.id)) {
             const entry = Promise.resolve(result);
             if (
@@ -1839,18 +1848,21 @@ export function createPopupSession(
             )
               readCache.set(asset.id, entry);
           }
-          if (cached || !readCache.has(asset.id) || assets.get(asset.id)?.status !== "loading") {
-            publish((item) => ({
-              ...item,
-              size: blob.size,
-              formatConfidence: "confirmed",
-              status: "ready",
-              advancedMetadata: metadata,
-              ...(metadata.kind === "texture"
-                ? { dimensions: { width: metadata.width, height: metadata.height } }
-                : {}),
-            }));
-          }
+          publish((item) => ({
+            ...item,
+            size: blob.size,
+            formatConfidence: "confirmed",
+            status: "ready",
+            advancedMetadata: metadata,
+            ...(metadata.kind === "texture"
+              ? {
+                  dimensions: {
+                    width: metadata.width,
+                    height: metadata.height,
+                  },
+                }
+              : {}),
+          }));
           inspected = true;
           thumbnailSources.set(asset.id, new WeakRef(blob));
         }
@@ -1873,8 +1885,11 @@ export function createPopupSession(
         publish((item) => {
           if (inspected)
             return { ...item, advancedThumbnailStatus: "rendering_failed" };
-          if (error instanceof SvgStageError && !limit &&
-            assetTrust({ ...item, diagnostic: error.diagnostic }) === "unsafe")
+          if (
+            error instanceof SvgStageError &&
+            !limit &&
+            assetTrust({ ...item, diagnostic: error.diagnostic }) === "unsafe"
+          )
             return {
               ...item,
               status: error.diagnostic.status,
@@ -1892,7 +1907,10 @@ export function createPopupSession(
       if (advanced && started) {
         const latest = assets.get(asset.id);
         if (latest?.advancedThumbnailStatus === "checking")
-          publish(({ advancedThumbnailStatus: _status, ...item }) => item, true);
+          publish(
+            ({ advancedThumbnailStatus: _status, ...item }) => item,
+            true,
+          );
       }
       op.cancel();
     }

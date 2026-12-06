@@ -65,7 +65,8 @@ export function AssetTrustLabel({ asset }: { asset: Asset }) {
       trust={trust === "verified" ? "unverified" : trust}
       reason={chrome.i18n.getMessage(trustReason(asset))}
       pending={needsPreviewVerification(asset)}
-      {...(issue && trust !== "unsafe" &&
+      {...(issue &&
+      trust !== "unsafe" &&
       (trust === "verified" || !asset.advancedMetadata)
         ? { labelKey: issue }
         : {})}

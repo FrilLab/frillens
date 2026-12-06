@@ -84,8 +84,7 @@ export function needsPreviewVerification(asset: Asset): boolean {
 export function advancedPreviewIssue(asset: Asset) {
   if (asset.advancedThumbnailStatus === "rendering_failed")
     return "advancedPreviewUnavailable";
-  if (asset.advancedThumbnailStatus === "limit")
-    return "advancedPreviewLimit";
+  if (asset.advancedThumbnailStatus === "limit") return "advancedPreviewLimit";
   if (asset.advancedThumbnailStatus === "unavailable")
     return "advancedPreviewUnavailable";
   if (
