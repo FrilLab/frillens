@@ -7,7 +7,12 @@ import type {
 import { assetTrust } from "./asset-trust";
 import { BINARY_CHUNK_BYTES } from "./binary-source";
 import { extendedFormat } from "./extended-formats";
-import { MAX_ASSET_BYTES, MAX_MEDIA_BYTES, MAX_MODEL_BYTES } from "./resource";
+import {
+  MAX_ASSET_BYTES,
+  MAX_MEDIA_BYTES,
+  MAX_MODEL_BYTES,
+  MAX_TEXTURE_BUFFER_BYTES,
+} from "./resource";
 
 /**
  * Operation-specific safety ceilings. Complete-body buffering limits choose
@@ -22,8 +27,12 @@ export const OPERATION_CEILINGS = {
   completeAssetBufferBytes: MAX_ASSET_BYTES,
   /** Maximum complete-body read for in-memory model buffers. */
   completeModelBufferBytes: MAX_MODEL_BYTES,
+  /** Maximum complete-body read for in-memory specialized texture buffers (HDR/KTX2). */
+  completeTextureBufferBytes: MAX_TEXTURE_BUFFER_BYTES,
   /** Maximum complete-body read for in-memory media buffers. */
   completeMediaBufferBytes: MAX_MEDIA_BYTES,
+  /** Maximum source bytes for streaming/worker texture inspection (HDR/KTX2). */
+  textureInspectStreamBytes: 64 * 1024 * 1024,
   /** Maximum source bytes for streaming container validation (ISO/WAV/MP3/raster). */
   streamValidationBytes: 512 * 1024 * 1024,
   /** Maximum GLB container size for bounded range/prefix metadata inspection. */

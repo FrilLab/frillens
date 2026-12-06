@@ -79,6 +79,7 @@ import {
   MAX_ASSET_BYTES,
   MAX_ASSETS,
   MAX_MEDIA_BYTES,
+  MAX_TEXTURE_BUFFER_BYTES,
   maxBytesForFormat,
 } from "./resource";
 import {
@@ -106,6 +107,10 @@ import {
   type SvgPipelineResult,
   SvgStageError,
 } from "./svg/types";
+import {
+  classifySemanticTextureRole,
+  roleFromModelUsage,
+} from "./texture-classification";
 import { canAutoThumbnail } from "./thumbnail-policy";
 
 // Leave four chunks of the existing 32 MiB pending budget for browser
@@ -295,7 +300,7 @@ export function createPopupSession(
       const item = assets.get(id);
       if (
         item?.category === "image" &&
-        ["png", "jpeg", "webp"].includes(item.format) &&
+        ["png", "jpeg", "webp", "ktx2"].includes(item.format) &&
         identity.startsWith("resource:")
       ) {
         const url = httpUrl(identity.slice("resource:".length));
@@ -317,9 +322,19 @@ export function createPopupSession(
     }
     for (const [id, item] of assets) {
       const usage = byAsset.get(id);
-      if (JSON.stringify(item.textureUsage) === JSON.stringify(usage)) continue;
+      const modelRole = roleFromModelUsage(usage);
+      const nextRole = modelRole ?? item.textureRole;
+      if (
+        JSON.stringify(item.textureUsage) === JSON.stringify(usage) &&
+        item.textureRole === nextRole
+      )
+        continue;
       const { textureUsage: _old, ...rest } = item;
-      assets.set(id, { ...rest, ...(usage ? { textureUsage: usage } : {}) });
+      assets.set(id, {
+        ...rest,
+        ...(usage ? { textureUsage: usage } : {}),
+        ...(nextRole ? { textureRole: nextRole } : {}),
+      });
     }
   }
 
@@ -407,11 +422,15 @@ export function createPopupSession(
     for (const texture of preview.details.embeddedTextures) {
       if (!usages.some((usage) => usage.imageIndex === texture.index)) continue;
       const classification = classifyAssetMimeType(texture.mimeType);
+      const maxEmbeddedBytes =
+        classification?.format === "ktx2"
+          ? MAX_TEXTURE_BUFFER_BYTES
+          : MAX_ASSET_BYTES;
       if (
         !classification ||
-        !["png", "jpeg", "webp"].includes(classification.format) ||
+        !["png", "jpeg", "webp", "ktx2"].includes(classification.format) ||
         texture.byteLength <= 0 ||
-        texture.byteLength > MAX_ASSET_BYTES
+        texture.byteLength > maxEmbeddedBytes
       )
         continue;
       if (assets.size >= MAX_ASSETS) {
@@ -730,8 +749,16 @@ export function createPopupSession(
             activeDocumentId !== documentId
           )
             throw new Error("unavailable");
-          let body: { body?: string; mime?: string; reason?: string } | null =
-            null;
+          let body: {
+            body?: string;
+            mime?: string;
+            reason?: string;
+            status?: number;
+            size?: number;
+            observedSize?: number;
+          } | null = null;
+          let readStrategy: AcquisitionAttempt["strategy"] = "page_cors";
+          let readPermission: AcquisitionAttempt["permission"] | undefined;
           if (
             asset.category === "font" &&
             (!automatic || hasBoundedRecordedFont(url)) &&
@@ -744,26 +771,73 @@ export function createPopupSession(
               { url, font: true },
               op.signal,
             );
+            readStrategy = "recorded_bridge";
             if (!op.isCurrent()) throw new Error("unavailable");
           }
           if (!body) {
-            // Only page-observed URLs may use bounded credentialless CORS.
+            // Only page-observed URLs may use bounded credentialless CORS or
+            // an explicitly granted optional host permission.
             // The view-owned thumbnail lane supplies its separate 5 MiB cap.
             if (!observed.has(url) || (!sameOrigin && !external))
               throw new Error("unavailable");
             signal.throwIfAborted();
-            // The injected reader has its own network deadline. Wait for it
-            // to settle even if this card is cancelled while it is running.
-            const response = await chrome.scripting.executeScript({
-              target,
-              func: readObservedResource,
-              args: [url, limit, origin, !sameOrigin && external],
-            });
-            body = response[0]?.result ?? null;
+            const permission = permissionOrigins.get(id);
+            if (
+              permission &&
+              !automatic &&
+              (await hasHostPermission(permission))
+            ) {
+              const [currentTab] = await chrome.tabs.query({
+                active: true,
+                currentWindow: true,
+              });
+              if (
+                !op.isCurrent() ||
+                currentTab?.id !== tabId ||
+                isInspectableTabUrl(currentTab.url).origin !== origin
+              ) {
+                throw new Error("unavailable");
+              }
+              body = await readObservedResource(
+                url,
+                limit,
+                location.origin,
+                true,
+                signal,
+              );
+              readStrategy = "extension_host";
+              readPermission = "granted";
+            } else {
+              // The injected reader has its own network deadline. Wait for it
+              // to settle even if this card is cancelled while it is running.
+              const response = await chrome.scripting.executeScript({
+                target,
+                func: readObservedResource,
+                args: [url, limit, origin, !sameOrigin && external],
+              });
+              body = response[0]?.result ?? null;
+              readStrategy = "page_cors";
+              if (permission) readPermission = "unavailable";
+            }
           }
           signal.throwIfAborted();
           if (!op.isCurrent()) throw new Error("unavailable");
-          if (!body?.body) return processFetchedResult(body ?? {});
+          if (!body?.body) {
+            recordAttempt(
+              id,
+              describeRead(
+                readStrategy,
+                "unavailable",
+                {
+                  mime: body?.mime,
+                  status: body?.status,
+                  size: body?.observedSize ?? body?.size,
+                },
+                readPermission,
+              ),
+            );
+            return processFetchedResult(body ?? {});
+          }
           const mime = body.mime?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
           const known = classifyAssetMimeType(mime);
           const format = asset.format;
@@ -778,6 +852,10 @@ export function createPopupSession(
             !hdrCompatibleMime &&
             !(!known && mime === "application/octet-stream")
           ) {
+            recordAttempt(
+              id,
+              describeRead(readStrategy, "rejected", body, readPermission),
+            );
             throw new SvgStageError(
               "unsupported",
               "mime_classification",
@@ -790,6 +868,15 @@ export function createPopupSession(
           const bytes = base64Bytes(body.body);
           if (!bytes.length || bytes.length > limit)
             throw new RangeError("body size");
+          recordAttempt(
+            id,
+            describeRead(
+              readStrategy,
+              "available",
+              { mime: body.mime, status: body.status, size: bytes.length },
+              readPermission,
+            ),
+          );
           const canonical =
             format === "glb"
               ? "model/gltf-binary"
@@ -801,7 +888,38 @@ export function createPopupSession(
                     ? "image/vnd.radiance"
                     : `font/${format}`;
           const blob = new Blob([bytes], { type: canonical });
-          const inspected = await inspectAdvancedAsset(blob, format, signal);
+          let inspected: AdvancedPreview;
+          try {
+            inspected = await inspectAdvancedAsset(blob, format, signal);
+          } catch (error) {
+            if (error instanceof ProcessingError) {
+              if (error.code === "invalid") {
+                throw new SvgStageError(
+                  "invalid",
+                  "security_validation",
+                  "invalid_svg",
+                  "corrupt_payload",
+                );
+              }
+              if (error.code === "limit") {
+                throw new SvgStageError(
+                  "oversize",
+                  "decoding",
+                  "size_limit_exceeded",
+                  "texture_budget_exceeded",
+                );
+              }
+              if (error.code === "unavailable") {
+                throw new SvgStageError(
+                  "unavailable",
+                  "decoding",
+                  "source_unavailable",
+                  "decoder_unavailable",
+                );
+              }
+            }
+            throw error;
+          }
           if (inspected.kind !== "font") {
             const metadata = advancedCardMetadata(inspected);
             return {
@@ -948,14 +1066,18 @@ export function createPopupSession(
           sameOrigin = false;
         }
         const id = ++nextId;
+        const assetFormat = classification?.format ?? "unknown";
+        const textureRole = classifySemanticTextureRole({
+          format: assetFormat,
+          url: item.url,
+          contextText: item.contextText,
+        });
         const asset: Asset = {
           ...(classification ?? { format: "unknown", category: "image" }),
           id,
-          name: assetFilename(
-            new URL(item.url),
-            classification?.format ?? "unknown",
-          ),
+          name: assetFilename(new URL(item.url), assetFormat),
           ...(classification ? { formatConfidence: "inferred" as const } : {}),
+          ...(textureRole ? { textureRole } : {}),
           size: null,
           ...(observedSize ? { observedSize } : {}),
           ...(advanced &&
@@ -981,14 +1103,14 @@ export function createPopupSession(
             dom: observed.has(item.url),
           });
         }
-        if (advanced) {
-          registerAdvancedReader(asset, item.url);
-          return true;
-        }
         const imageHost =
           !sameOrigin && external ? hostPermissionPattern(item.url) : null;
         if (imageHost && observed.has(item.url))
           permissionOrigins.set(id, imageHost);
+        if (advanced) {
+          registerAdvancedReader(asset, item.url);
+          return true;
+        }
         if (sameOrigin || external) {
           const targetTabId = tabId;
           const targetDocId = documentId;

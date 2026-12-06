@@ -197,8 +197,10 @@ export function matchesResult(job: Job, value: unknown): boolean {
       return (
         value instanceof Blob &&
         value.size > 0 &&
-        value.size <= 5 * 1024 * 1024 &&
-        ["image/png", "image/jpeg", "image/webp"].includes(value.type)
+        value.size <= 16 * 1024 * 1024 &&
+        ["image/png", "image/jpeg", "image/webp", "image/ktx2"].includes(
+          value.type,
+        )
       );
     case "model.inspect":
     case "model.metadata":

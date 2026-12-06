@@ -1,6 +1,9 @@
 import {
+  ACESFilmicToneMapping,
   DataTexture,
   DirectionalLight,
+  EquirectangularReflectionMapping,
+  FloatType,
   LinearFilter,
   LinearSRGBColorSpace,
   Mesh,
@@ -32,31 +35,48 @@ export type MaterialMode = (typeof MATERIAL_MODES)[number];
 
 export function defaultMaterialMode(
   usages: Asset["textureUsage"],
+  textureRole?: Asset["textureRole"],
 ): MaterialMode {
   const first = usages?.[0];
-  if (!first) return "baseColor";
-  if (
-    usages?.some(
-      (usage) =>
-        usage.role === "Metallic / Roughness" &&
-        usages.some(
-          (other) =>
-            other.modelAssetId === usage.modelAssetId &&
-            other.materialIndex === usage.materialIndex &&
-            other.imageIndex === usage.imageIndex &&
-            other.role === "Occlusion",
-        ),
+  if (first) {
+    if (
+      usages?.some(
+        (usage) =>
+          usage.role === "Metallic / Roughness" &&
+          usages.some(
+            (other) =>
+              other.modelAssetId === usage.modelAssetId &&
+              other.materialIndex === usage.materialIndex &&
+              other.imageIndex === usage.imageIndex &&
+              other.role === "Occlusion",
+          ),
+      )
     )
-  )
-    return "orm";
-  switch (first.role) {
-    case "Normal":
+      return "orm";
+    switch (first.role) {
+      case "Normal":
+        return "normal";
+      case "Metallic / Roughness":
+        return "metallicRoughness";
+      case "Occlusion":
+        return "occlusion";
+      case "Emissive":
+        return "emissive";
+      default:
+        return "baseColor";
+    }
+  }
+  switch (textureRole) {
+    case "normal":
       return "normal";
-    case "Metallic / Roughness":
+    case "roughness":
+    case "metalness":
       return "metallicRoughness";
-    case "Occlusion":
+    case "ambient_occlusion":
       return "occlusion";
-    case "Emissive":
+    case "packed":
+      return "orm";
+    case "emissive":
       return "emissive";
     default:
       return "baseColor";
@@ -122,21 +142,48 @@ export function createMaterialSample(
   return { map, material };
 }
 
-/** One view-owned sphere and a fixed local studio environment. No idle loop. */
+/** One view-owned sphere and studio or HDR environment. No idle loop. */
 export function createMaterialPreview(
   host: HTMLElement,
   texture: TexturePixels,
   mode: MaterialMode,
   signal: AbortSignal,
   onError: () => void,
+  exposure = 0,
 ) {
   signal.throwIfAborted();
-  let sample = createMaterialSample(texture, mode);
+  const isHdrEnv = texture.encoding === "hdr";
+  if (isHdrEnv) {
+    const { width, height, pixels } = texture;
+    if (
+      !Number.isSafeInteger(width) ||
+      !Number.isSafeInteger(height) ||
+      width < 1 ||
+      height < 1 ||
+      width > 4096 ||
+      height > 4096 ||
+      width * height > 2_000_000 ||
+      !(pixels instanceof Float32Array) ||
+      pixels.length !== width * height * 4
+    ) {
+      throw new RangeError("environment preview budget");
+    }
+  }
+  let sample = isHdrEnv
+    ? {
+        map: null as DataTexture | null,
+        material: new MeshStandardMaterial({
+          color: 0xffffff,
+          metalness: 0.9,
+          roughness: 0.12,
+        }),
+      }
+    : createMaterialSample(texture, mode);
   const geometry = new SphereGeometry(1, 48, 32);
   const scene = new Scene();
   const camera = new PerspectiveCamera(40, 1, 0.1, 20);
   camera.position.set(0, 0, 3.6);
-  const light = new DirectionalLight(0xffffff, 2);
+  const light = new DirectionalLight(0xffffff, isHdrEnv ? 0.25 : 2);
   light.position.set(3, 4, 4);
   const mesh = new Mesh(geometry, sample.material);
   scene.add(mesh, light);
@@ -189,7 +236,7 @@ export function createMaterialPreview(
     cancelAnimationFrame(frame);
     controls?.removeEventListener("change", requestFrame);
     controls?.dispose();
-    sample.map.dispose();
+    sample.map?.dispose();
     sample.material.dispose();
     geometry.dispose();
     environment?.dispose();
@@ -203,22 +250,50 @@ export function createMaterialPreview(
   }
 
   try {
-    renderer = new WebGLRenderer({ alpha: true, antialias: true });
+    renderer = new WebGLRenderer({ alpha: !isHdrEnv, antialias: true });
     renderer.setPixelRatio(1);
     renderer.setSize(320, 320, false);
+    if (isHdrEnv) {
+      renderer.toneMapping = ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 2 ** exposure;
+    }
     const canvas = renderer.domElement;
     canvas.className = "block h-full w-full touch-none";
     canvas.tabIndex = 0;
     canvas.setAttribute("aria-label", host.getAttribute("aria-label") ?? "");
     canvas.addEventListener("webglcontextlost", lost);
     const generator = new PMREMGenerator(renderer);
-    const room = new RoomEnvironment();
-    try {
-      environment = generator.fromScene(room);
-      scene.environment = environment.texture;
-    } finally {
-      room.dispose();
-      generator.dispose();
+    if (isHdrEnv) {
+      const hdrTex = new DataTexture(
+        texture.pixels as Float32Array,
+        texture.width,
+        texture.height,
+        RGBAFormat,
+        FloatType,
+      );
+      hdrTex.mapping = EquirectangularReflectionMapping;
+      hdrTex.colorSpace = LinearSRGBColorSpace;
+      hdrTex.flipY = true;
+      hdrTex.minFilter = LinearFilter;
+      hdrTex.magFilter = LinearFilter;
+      hdrTex.needsUpdate = true;
+      try {
+        environment = generator.fromEquirectangular(hdrTex);
+        scene.environment = environment.texture;
+        scene.background = environment.texture;
+      } finally {
+        hdrTex.dispose();
+        generator.dispose();
+      }
+    } else {
+      const room = new RoomEnvironment();
+      try {
+        environment = generator.fromScene(room);
+        scene.environment = environment.texture;
+      } finally {
+        room.dispose();
+        generator.dispose();
+      }
     }
     controls = new OrbitControls(camera, canvas);
     controls.enablePan = false;
@@ -238,11 +313,16 @@ export function createMaterialPreview(
     requestFrame();
     return {
       dispose,
+      setExposure(nextEv: number) {
+        if (disposed || !renderer || !isHdrEnv) return;
+        renderer.toneMappingExposure = 2 ** nextEv;
+        requestFrame();
+      },
       setMode(next: MaterialMode) {
-        if (disposed) return;
+        if (disposed || isHdrEnv) return;
         const replacement = createMaterialSample(texture, next);
         mesh.material = replacement.material;
-        sample.map.dispose();
+        sample.map?.dispose();
         sample.material.dispose();
         sample = replacement;
         requestFrame();

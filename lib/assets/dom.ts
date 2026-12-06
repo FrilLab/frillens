@@ -44,6 +44,7 @@ export function collectDocumentAssets(
     observedSize?: number;
     modelReference?: true;
     dimensions?: { width: number; height: number };
+    contextText?: string;
   }[] = [];
   const media: {
     url: string;
@@ -82,8 +83,12 @@ export function collectDocumentAssets(
     baseUri: string,
     width?: number,
     height?: number,
+    contextText?: string,
   ) => {
     if (!value.trim() || value.startsWith("#") || value.length > 131072) return;
+    const cleanedContext = contextText
+      ? contextText.replace(/\s+/g, " ").trim().slice(0, 200)
+      : undefined;
     const dims =
       typeof width === "number" &&
       typeof height === "number" &&
@@ -97,6 +102,8 @@ export function collectDocumentAssets(
         const existing = urls[idx];
         if (existing) {
           if (dims && !existing.dimensions) existing.dimensions = dims;
+          if (cleanedContext && !existing.contextText)
+            existing.contextText = cleanedContext;
           if (!existing.sources?.includes(source)) {
             existing.sources = [
               ...(existing.sources ?? [existing.source]),
@@ -112,11 +119,13 @@ export function collectDocumentAssets(
       }
       localBytes += value.length;
       urlIndex.set(value, urls.length);
-      urls.push(
-        dims
-          ? { url: value, source, sources: [source], dimensions: dims }
-          : { url: value, source, sources: [source] },
-      );
+      urls.push({
+        url: value,
+        source,
+        sources: [source],
+        ...(dims ? { dimensions: dims } : {}),
+        ...(cleanedContext ? { contextText: cleanedContext } : {}),
+      });
       return;
     }
     if (value.length > 8192) return;
@@ -145,6 +154,8 @@ export function collectDocumentAssets(
         const existing = urls[idx];
         if (existing) {
           if (dims && !existing.dimensions) existing.dimensions = dims;
+          if (cleanedContext && !existing.contextText)
+            existing.contextText = cleanedContext;
           if (!existing.sources?.includes(source)) {
             existing.sources = [
               ...(existing.sources ?? [existing.source]),
@@ -159,11 +170,13 @@ export function collectDocumentAssets(
         return;
       }
       urlIndex.set(url.href, urls.length);
-      urls.push(
-        dims
-          ? { url: url.href, source, sources: [source], dimensions: dims }
-          : { url: url.href, source, sources: [source] },
-      );
+      urls.push({
+        url: url.href,
+        source,
+        sources: [source],
+        ...(dims ? { dimensions: dims } : {}),
+        ...(cleanedContext ? { contextText: cleanedContext } : {}),
+      });
     } catch {}
   };
 
@@ -264,15 +277,34 @@ export function collectDocumentAssets(
         if (!candidateUrl && /^\s*[^,\s]+/.test(image.srcset)) {
           candidateUrl = image.srcset.trim().split(/\s+/)[0] ?? "";
         }
+        const caption = image
+          .closest("figure")
+          ?.querySelector("figcaption")?.textContent;
+        const imgContext = [
+          image.alt,
+          image.title,
+          image.getAttribute("aria-label"),
+          caption,
+        ]
+          .filter((part): part is string => Boolean(part?.trim()))
+          .join(" · ");
         add(
           candidateUrl,
           "dom",
           baseUri,
           image.complete ? image.naturalWidth : 0,
           image.complete ? image.naturalHeight : 0,
+          imgContext || undefined,
         );
         if (image.getAttribute("src")?.trim() && image.src !== candidateUrl)
-          add(image.src, "dom", baseUri);
+          add(
+            image.src,
+            "dom",
+            baseUri,
+            undefined,
+            undefined,
+            imgContext || undefined,
+          );
       }
       if (
         isHtml &&
@@ -642,7 +674,7 @@ export function collectDocumentAssets(
           !["http:", "https:"].includes(url.protocol) ||
           url.username ||
           url.password ||
-          !/\.(png|jpe?g|webp)$/i.test(url.pathname)
+          !/\.(png|jpe?g|webp|ktx2)$/i.test(url.pathname)
         )
           continue;
         url.hash = "";
@@ -839,6 +871,7 @@ export interface DomImage {
   name: string;
   observedSize?: number;
   dimensions?: { width: number; height: number };
+  contextText?: string;
 }
 
 const extensions: Record<string, string> = {
@@ -921,6 +954,10 @@ export function parseDomImage(value: unknown): DomImage | null {
         (s): s is "dom" | "background" => s === "dom" || s === "background",
       )
     : undefined;
+  const contextText =
+    typeof item.contextText === "string"
+      ? item.contextText.replace(/\s+/g, " ").trim().slice(0, 200)
+      : undefined;
   return {
     url: url.href,
     source: item.source,
@@ -934,6 +971,7 @@ export function parseDomImage(value: unknown): DomImage | null {
       ? { observedSize }
       : {}),
     ...(dimensions ? { dimensions } : {}),
+    ...(contextText ? { contextText } : {}),
   };
 }
 
@@ -945,7 +983,9 @@ export function parseTextureCandidates(value: unknown): DomImage[] {
     const item = parseDomImage(raw);
     if (
       !item ||
-      !["png", "jpeg", "webp"].includes(item.classification?.format ?? "") ||
+      !["png", "jpeg", "webp", "ktx2"].includes(
+        item.classification?.format ?? "",
+      ) ||
       chars + item.url.length > 262144
     )
       continue;

@@ -279,7 +279,7 @@ impl HdrPreviewDecoder {
                 ScanlinePhase::RleCode => {
                     let code = input[0];
                     *input = &input[1..];
-                    if code == 0 || code == 128 {
+                    if code == 0 {
                         return Err(Status::Invalid);
                     }
                     let width = self.header.as_ref().unwrap().width as usize;
@@ -292,6 +292,7 @@ impl HdrPreviewDecoder {
                         self.rle_is_run = true;
                         self.scanline_phase = ScanlinePhase::RleRunValue;
                     } else {
+                        // Radiance adaptive RLE: 1..=128 are literal runs (inclusive of 128).
                         let count = code as usize;
                         if self.written + count > width {
                             return Err(Status::Invalid);
@@ -499,6 +500,47 @@ mod tests {
             assert_eq!(pixels.len(), 192 * 112 * 4);
             assert!(pixels[1] > 0.5); // green channel non-zero
             assert_eq!(pixels[3], 1.0); // alpha = 1.0
+        }
+    }
+
+    #[test]
+    fn decodes_rle_hdr_with_128_byte_literal_packets() {
+        // Adobe Photoshop and standard Radiance encoders emit code == 128 for
+        // 128-byte non-run literal packets (e.g. Cannon_Exterior.hdr).
+        let width = 256u32;
+        let height = 4u32;
+        let mut out = Vec::new();
+        out.extend_from_slice(
+            b"#?RADIANCE\n# Made with Adobe Photoshop\nGAMMA=1\nFORMAT=32-bit_rle_rgbe\n\n",
+        );
+        out.extend_from_slice(format!("-Y {height} +X {width}\n").as_bytes());
+        for y in 0..height {
+            out.extend_from_slice(&[2, 2, (width >> 8) as u8, (width & 0xff) as u8]);
+            for ch in 0..4u8 {
+                let val = if ch == 3 {
+                    129u8
+                } else {
+                    ((y * 16 + u32::from(ch) * 32) & 0xff) as u8
+                };
+                // Emit two 128-byte literal runs (code = 128) per channel to cover width = 256.
+                for _ in 0..2 {
+                    out.push(128u8);
+                    out.extend(std::iter::repeat_n(val, 128));
+                }
+            }
+        }
+        for step in [13usize, 127, 257, out.len()] {
+            let mut dec = HdrPreviewDecoder::new(64, 4).unwrap();
+            for chunk in out.chunks(step) {
+                dec.push(chunk).unwrap();
+            }
+            assert_eq!(dec.finish(), Status::Valid);
+            let hdr = dec.header().unwrap();
+            assert_eq!(hdr.width, 256);
+            assert_eq!(hdr.height, 4);
+            let pixels = dec.take_rgba_f32();
+            assert_eq!(pixels.len(), 64 * 4 * 4);
+            assert_eq!(pixels[3], 1.0);
         }
     }
 

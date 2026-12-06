@@ -16,7 +16,7 @@ import {
   MAX_MODEL_BYTES,
 } from "../assets/resource";
 import { SvgStageError } from "../assets/svg/types";
-import { inspectTexture } from "../assets/texture";
+import { inspectTexture, MAX_TEXTURE_INSPECT_BYTES } from "../assets/texture";
 import { MAX_BATCH_BYTES, MAX_BATCH_FILES } from "../assets/zip";
 import { inspectFontCore } from "../wasm/font";
 import { glbHeaders, readGlbMetadata, verifySampledGlb } from "../wasm/glb";
@@ -27,6 +27,8 @@ import {
 } from "../wasm/iso";
 import {
   decodeHdrStream,
+  inspectHdrStream,
+  inspectKtx2PrefixWasm,
   inspectRasterStream,
   type StreamRasterFormat,
 } from "../wasm/raster";
@@ -62,7 +64,10 @@ function isArchiveEntries(entries: unknown): entries is ArchiveEntry[] {
 let active:
   | { id: number; session: number; controller: AbortController }
   | undefined;
-const send = (message: Response) => self.postMessage(message);
+const send = (message: Response, transfer?: Transferable[]) =>
+  transfer?.length
+    ? self.postMessage(message, { transfer })
+    : self.postMessage(message);
 self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
   if (!hasJobId(data)) return;
   const { id, session } = data;
@@ -245,11 +250,126 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       );
       if (!result) {
         send({ id, session, kind: "error", code: "unavailable" });
+      } else if (controller.signal.aborted) {
+        send({ id, session, kind: "cancelled" });
+      } else if (result.status === "valid") {
+        send(
+          { id, session, kind: "result", result },
+          result.pixels.byteLength > 0 ? [result.pixels.buffer] : undefined,
+        );
       } else {
+        send({
+          id,
+          session,
+          kind: "error",
+          code:
+            result.status === "limit"
+              ? "limit"
+              : result.status === "unavailable"
+                ? "unavailable"
+                : "invalid",
+        });
+      }
+      return;
+    }
+    if (
+      "operation" in job &&
+      job.operation === "texture.inspect" &&
+      "blob" in job &&
+      job.blob instanceof Blob &&
+      "format" in job &&
+      (job.format === "ktx2" || job.format === "hdr")
+    ) {
+      if (job.blob.size <= 0 || job.blob.size > MAX_TEXTURE_INSPECT_BYTES) {
+        send({ id, session, kind: "error", code: "limit" });
+        return;
+      }
+      if (job.format === "hdr") {
+        // Authoritative streaming Rust/WASM HDR validation and metadata extraction.
+        const streamed = await inspectHdrStream(
+          blobChunks(job.blob, controller.signal),
+          controller.signal,
+        );
+        if (controller.signal.aborted) {
+          send({ id, session, kind: "cancelled" });
+          return;
+        }
+        if (!streamed) {
+          send({ id, session, kind: "error", code: "unavailable" });
+          return;
+        }
+        if (streamed.status === "limit") {
+          send({ id, session, kind: "error", code: "limit" });
+          return;
+        }
+        if (
+          streamed.status === "invalid" ||
+          streamed.width <= 0 ||
+          streamed.height <= 0
+        ) {
+          send({ id, session, kind: "error", code: "invalid" });
+          return;
+        }
+        const encoding = streamed.encoding || "32-bit_rle_rgbe";
+        const validationStatus =
+          streamed.status === "valid" ? "validated_payload" : "truncated";
+        const warnings =
+          validationStatus === "truncated"
+            ? ["truncated_pixel_payload"]
+            : undefined;
+        send({
+          id,
+          session,
+          kind: "result",
+          result: {
+            format: "hdr",
+            ...(encoding === "32-bit_rle_rgbe"
+              ? {
+                  decodedBytes: streamed.width * streamed.height * 12,
+                  colorSpace: "linear" as const,
+                }
+              : {}),
+            width: streamed.width,
+            height: streamed.height,
+            depth: 1,
+            levels: 1,
+            layers: 1,
+            faces: 1,
+            encoding,
+            validationStatus,
+            ...(streamed.orientation
+              ? { orientation: streamed.orientation }
+              : {}),
+            ...(warnings ? { warnings } : {}),
+          },
+        });
+        return;
+      }
+      // KTX2: validate prefix via Rust/WASM when available, then inspect full structure.
+      try {
+        const prefixBytes = new Uint8Array(
+          await job.blob.slice(0, Math.min(job.blob.size, 4096)).arrayBuffer(),
+        );
+        controller.signal.throwIfAborted();
+        await inspectKtx2PrefixWasm(
+          prefixBytes,
+          job.blob.size,
+          controller.signal,
+        );
+        const bytes = new Uint8Array(await job.blob.arrayBuffer());
+        controller.signal.throwIfAborted();
+        const result = inspectTexture(bytes, "ktx2");
+        send({ id, session, kind: "result", result });
+      } catch (err) {
         send(
           controller.signal.aborted
             ? { id, session, kind: "cancelled" }
-            : { id, session, kind: "result", result },
+            : {
+                id,
+                session,
+                kind: "error",
+                code: err instanceof RangeError ? "limit" : "invalid",
+              },
         );
       }
       return;
@@ -339,11 +459,18 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
         !texture ||
         (texture.format !== "png" &&
           texture.format !== "jpeg" &&
-          texture.format !== "webp")
+          texture.format !== "webp" &&
+          texture.format !== "ktx2")
       )
         throw new Error("unsupported embedded texture");
       controller.signal.throwIfAborted();
-      const result = validatedImageBlob(texture.bytes, texture.format);
+      const result =
+        texture.format === "ktx2"
+          ? (() => {
+              inspectTexture(texture.bytes, "ktx2", false);
+              return new Blob([texture.bytes], { type: "image/ktx2" });
+            })()
+          : validatedImageBlob(texture.bytes, texture.format);
       send({ id, session, kind: "result", result });
       return;
     }
@@ -364,20 +491,6 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
         },
       });
       send({ id, session, kind: "result", result: { details, dependencies } });
-      return;
-    }
-    if (
-      "operation" in job &&
-      job.operation === "texture.inspect" &&
-      "format" in job &&
-      (job.format === "ktx2" || job.format === "hdr") &&
-      blob.size <= MAX_ASSET_BYTES
-    ) {
-      const result = inspectTexture(
-        new Uint8Array(await blob.arrayBuffer()),
-        job.format,
-      );
-      send({ id, session, kind: "result", result });
       return;
     }
     if ("operation" in job && job.operation === "media.inspect") {

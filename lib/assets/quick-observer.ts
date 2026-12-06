@@ -240,7 +240,7 @@ export function quickObserver(
       if (
         href &&
         ["fetch", "xmlhttprequest"].includes(resource.initiatorType) &&
-        /\.(png|jpe?g|webp)$/i.test(new URL(href).pathname) &&
+        /\.(png|jpe?g|webp|ktx2)$/i.test(new URL(href).pathname) &&
         (!resource.responseStatus ||
           resource.responseStatus === 200 ||
           resource.responseStatus === 304) &&

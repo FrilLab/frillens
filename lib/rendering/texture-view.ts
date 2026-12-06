@@ -2,8 +2,17 @@ import { basisTextureLayout } from "../assets/basis-texture";
 import { parseRasterDimensions } from "../assets/dimensions";
 import { imageFormat } from "../assets/local";
 import { sanitizeLeafFilename } from "../assets/resource";
-import { inspectTexture, textureFormat } from "../assets/texture";
-import { decodeHdrPreview, fitBoundedDimensions } from "./hdr-decode";
+import {
+  inspectTexture,
+  sniffTextureFormat,
+  textureFormat,
+} from "../assets/texture";
+import { assetWorker } from "../workers/client";
+import {
+  decodeHdrPreview,
+  fitBoundedDimensions,
+  parseRadianceHeader,
+} from "./hdr-decode";
 import { localDecoder } from "./local-decoder";
 
 const MAX_PIXELS = 2_000_000;
@@ -40,44 +49,107 @@ export async function texturePixels(
   if (blob.size <= 0 || blob.size > MAX_TEXTURE_SOURCE_BYTES)
     throw new RangeError("texture bytes");
   signal.throwIfAborted();
+  let special = textureFormat(blob.type);
+  if (
+    !special &&
+    (!blob.type ||
+      blob.type === "application/octet-stream" ||
+      blob.type === "text/plain")
+  ) {
+    const sniffBytes = new Uint8Array(
+      await blob.slice(0, Math.min(blob.size, 32)).arrayBuffer(),
+    );
+    signal.throwIfAborted();
+    special = sniffTextureFormat(sniffBytes);
+  }
+  if (special === "hdr") {
+    const thumbnail = typeof level !== "number";
+    // Read only the bounded 4 KiB header prefix to compute aspect-preserving
+    // target dimensions without buffering the entire HDR file on the UI thread.
+    const headBytes = new Uint8Array(
+      await blob.slice(0, Math.min(blob.size, 4096)).arrayBuffer(),
+    );
+    signal.throwIfAborted();
+    const header = parseRadianceHeader(headBytes);
+    if (thumbnail && (header.width > 4096 || header.height > 4096)) {
+      throw new RangeError("texture preview budget");
+    }
+    const targetBounds =
+      typeof level !== "number"
+        ? { maxWidth: level.width, maxHeight: level.height }
+        : { maxWidth: 4096, maxHeight: 4096, maxPixels: MAX_PIXELS };
+    const target = fitBoundedDimensions(
+      header.width,
+      header.height,
+      targetBounds.maxWidth,
+      targetBounds.maxHeight,
+      targetBounds.maxPixels ?? MAX_PIXELS,
+    );
+    let decoded: {
+      sourceWidth: number;
+      sourceHeight: number;
+      width: number;
+      height: number;
+      pixels: Float32Array;
+    };
+    if (typeof Worker !== "undefined") {
+      // Production extension path: authoritative streaming Rust/WASM decoder
+      // inside the dedicated AssetWorker. Never silently fall back to TS.
+      try {
+        const result = await assetWorker.run(
+          {
+            operation: "hdr.preview",
+            blob,
+            targetWidth: target.width,
+            targetHeight: target.height,
+          },
+          signal,
+        );
+        if (result.status !== "valid" || result.pixels.length === 0) {
+          throw new Error(`HDR WASM decode failed (${result.status})`);
+        }
+        decoded = result;
+      } catch (error) {
+        if (!signal.aborted) {
+          console.warn("[frillens:hdr] Rust/WASM HDR preview failed:", error);
+        }
+        throw error;
+      }
+    } else {
+      // Documented non-worker fallback for Node/jsdom unit test environments
+      // where Web Workers are unavailable.
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      signal.throwIfAborted();
+      decoded = decodeHdrPreview(bytes, targetBounds);
+    }
+    signal.throwIfAborted();
+    const downsampled =
+      decoded.width !== decoded.sourceWidth ||
+      decoded.height !== decoded.sourceHeight;
+    return {
+      width: decoded.width,
+      height: decoded.height,
+      pixels: decoded.pixels,
+      levels: 1,
+      encoding: "hdr",
+      ...(downsampled || thumbnail
+        ? {
+            sourceSize: {
+              width: decoded.sourceWidth,
+              height: decoded.sourceHeight,
+            },
+          }
+        : {}),
+    };
+  }
   const bytes = new Uint8Array(await blob.arrayBuffer());
   signal.throwIfAborted();
-  const special = textureFormat(blob.type);
   if (special) {
     const thumbnail = typeof level !== "number";
     // Decouple thumbnail mode from strict complete-payload validation.
     const texture = inspectTexture(bytes, special, false);
     if (texture.validationStatus !== "validated_payload")
       throw new Error("texture preview unavailable");
-    if (special === "hdr") {
-      if (thumbnail && (texture.width > 4096 || texture.height > 4096)) {
-        throw new RangeError("texture preview budget");
-      }
-      const targetBounds =
-        typeof level !== "number"
-          ? { maxWidth: level.width, maxHeight: level.height }
-          : { maxWidth: 4096, maxHeight: 4096, maxPixels: MAX_PIXELS };
-      const decoded = decodeHdrPreview(bytes, targetBounds);
-      signal.throwIfAborted();
-      const downsampled =
-        decoded.width !== decoded.sourceWidth ||
-        decoded.height !== decoded.sourceHeight;
-      return {
-        width: decoded.width,
-        height: decoded.height,
-        pixels: decoded.pixels,
-        levels: 1,
-        encoding: "hdr",
-        ...(downsampled || thumbnail
-          ? {
-              sourceSize: {
-                width: decoded.sourceWidth,
-                height: decoded.sourceHeight,
-              },
-            }
-          : {}),
-      };
-    }
     if (typeof level !== "number") {
       const scale = Math.min(
         1,

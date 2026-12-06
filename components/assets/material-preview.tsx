@@ -13,16 +13,25 @@ const msg = (key: string) => chrome.i18n.getMessage(key);
 export default function MaterialPreview({
   texture,
   textureUsage,
+  textureRole,
+  exposure = 0,
   beforeRender,
 }: {
   texture: TexturePixels;
   textureUsage?: Asset["textureUsage"];
+  textureRole?: Asset["textureRole"];
+  exposure?: number;
   beforeRender?: (() => Promise<void>) | undefined;
 }) {
   const host = useRef<HTMLElement>(null);
   const viewer = useRef<ReturnType<typeof createMaterialPreview> | null>(null);
-  const [mode, setMode] = useState(() => defaultMaterialMode(textureUsage));
+  const [mode, setMode] = useState(() =>
+    defaultMaterialMode(textureUsage, textureRole),
+  );
   const currentMode = useRef(mode);
+  const currentExposure = useRef(exposure);
+  currentExposure.current = exposure;
+  const isHdr = texture.encoding === "hdr";
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
   );
@@ -44,6 +53,7 @@ export default function MaterialPreview({
             viewer.current = null;
             setStatus("error");
           },
+          currentExposure.current,
         );
         setStatus("ready");
       } catch {
@@ -55,6 +65,10 @@ export default function MaterialPreview({
       viewer.current = null;
     };
   }, [texture, beforeRender]);
+
+  useEffect(() => {
+    viewer.current?.setExposure(exposure);
+  }, [exposure]);
 
   function changeMode(next: MaterialMode) {
     if (!viewer.current) return;
@@ -91,23 +105,25 @@ export default function MaterialPreview({
           </p>
         )}
       </div>
-      <label className="flex items-center gap-2 text-xs">
-        {msg("materialPreviewMode")}
-        <select
-          value={mode}
-          disabled={status !== "ready"}
-          className="min-w-0 flex-1 rounded border border-border bg-background p-1"
-          onChange={(event) =>
-            changeMode(event.currentTarget.value as MaterialMode)
-          }
-        >
-          {MATERIAL_MODES.map((item) => (
-            <option key={item} value={item}>
-              {msg(`materialMode_${item}`)}
-            </option>
-          ))}
-        </select>
-      </label>
+      {!isHdr && (
+        <label className="flex items-center gap-2 text-xs">
+          {msg("materialPreviewMode")}
+          <select
+            value={mode}
+            disabled={status !== "ready"}
+            className="min-w-0 flex-1 rounded border border-border bg-background p-1"
+            onChange={(event) =>
+              changeMode(event.currentTarget.value as MaterialMode)
+            }
+          >
+            {MATERIAL_MODES.map((item) => (
+              <option key={item} value={item}>
+                {msg(`materialMode_${item}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <p className="text-[11px] text-muted">{msg("materialPreviewHint")}</p>
     </div>
   );
