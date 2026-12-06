@@ -15,8 +15,10 @@ export const SESSION_BUDGETS = {
   maxShaderBytes: 256 * 1024,
   /** Maximum total shader source bytes retained per session. */
   maxShaderTotalBytes: 2 * 1024 * 1024,
-  /** Maximum GLB/glTF model payload bytes. */
+  /** Maximum GLB/glTF complete-buffer payload bytes. */
   maxModelBytes: 16 * 1024 * 1024,
+  /** Maximum estimated GPU texture + render-target budget per session. */
+  maxEstimatedGpuBytes: 128 * 1024 * 1024,
 } as const;
 
 export type BudgetResourceKind =
@@ -24,7 +26,14 @@ export type BudgetResourceKind =
   | "derived"
   | "shader"
   | "model"
-  | "texture";
+  | "texture"
+  | "worker_wasm"
+  | "decoder_temp"
+  | "decoded_raster"
+  | "geometry"
+  | "derived_preview";
+
+export type EstimatedGpuResourceKind = "gpu_texture" | "gpu_render_target";
 
 interface CacheRecord {
   bytes: number;
@@ -40,29 +49,46 @@ export interface BudgetReservation {
 }
 
 export interface BudgetSnapshot {
+  /** Tracked retained JS/blob/derived bytes in session cache. */
   retainedBytes: number;
+  /** Tracked in-flight read and temporary processing reservations. */
   pendingBytes: number;
   inFlightReads: number;
   entries: number;
+  /** Tracked retained bytes broken down by resource category. */
+  retainedByKind: Partial<Record<BudgetResourceKind, number>>;
+  /** Estimated GPU memory (textures & render targets), distinct from tracked JS/WASM heap. */
+  estimatedGpuTextureBytes: number;
+  estimatedGpuRenderTargetBytes: number;
 }
 
 /**
  * Enforces session-wide memory and concurrency budgets across retained cached
- * blobs, derived variants, shader sources, and in-flight read reservations.
+ * blobs, derived variants, shader sources, temporary decoder/worker buffers,
+ * in-flight read reservations, and separate estimated GPU allocations.
  */
 export class SessionResourceBudget {
   private readonly maxCacheBytes: number;
   private readonly maxPendingBytes: number;
   private readonly maxConcurrentReads: number;
+  private readonly maxEstimatedGpuBytes: number;
   private readonly cache = new Map<string, CacheRecord>();
   private readonly pending = new Map<string, number>();
+  private readonly gpuEstimates = new Map<
+    string,
+    { kind: EstimatedGpuResourceKind; bytes: number }
+  >();
+  private readonly activeWork = new Map<string, Promise<unknown>>();
   private retainedBytes = 0;
   private pendingBytes = 0;
+  private estimatedGpuTextureBytes = 0;
+  private estimatedGpuRenderTargetBytes = 0;
 
   constructor(options?: {
     maxCacheBytes?: number;
     maxPendingBytes?: number;
     maxConcurrentReads?: number;
+    maxEstimatedGpuBytes?: number;
   }) {
     this.maxCacheBytes =
       options?.maxCacheBytes ?? SESSION_BUDGETS.maxSessionCacheBytes;
@@ -70,6 +96,8 @@ export class SessionResourceBudget {
       options?.maxPendingBytes ?? SESSION_BUDGETS.maxPendingReadBytes;
     this.maxConcurrentReads =
       options?.maxConcurrentReads ?? SESSION_BUDGETS.maxConcurrentReads;
+    this.maxEstimatedGpuBytes =
+      options?.maxEstimatedGpuBytes ?? SESSION_BUDGETS.maxEstimatedGpuBytes;
   }
 
   private evictOldest(neededBytes: number, excludeKey?: string): boolean {
@@ -141,6 +169,99 @@ export class SessionResourceBudget {
   }
 
   /**
+   * Tracks estimated GPU texture or render-target memory separately from
+   * tracked JS/WASM heap budgets. These are logical estimates, not exact
+   * driver/VRAM measurements.
+   */
+  reserveGpuEstimate(
+    key: string,
+    kind: EstimatedGpuResourceKind,
+    estimatedBytes: number,
+  ): BudgetReservation | null {
+    const safeBytes = Math.max(0, Math.trunc(estimatedBytes));
+    const currentGpu =
+      this.estimatedGpuTextureBytes + this.estimatedGpuRenderTargetBytes;
+    const prev = this.gpuEstimates.get(key);
+    const nextTotal = currentGpu - (prev?.bytes ?? 0) + safeBytes;
+    if (nextTotal > this.maxEstimatedGpuBytes) {
+      return null;
+    }
+    if (prev) {
+      if (prev.kind === "gpu_texture") {
+        this.estimatedGpuTextureBytes = Math.max(
+          0,
+          this.estimatedGpuTextureBytes - prev.bytes,
+        );
+      } else {
+        this.estimatedGpuRenderTargetBytes = Math.max(
+          0,
+          this.estimatedGpuRenderTargetBytes - prev.bytes,
+        );
+      }
+    }
+    this.gpuEstimates.set(key, { kind, bytes: safeBytes });
+    if (kind === "gpu_texture") {
+      this.estimatedGpuTextureBytes += safeBytes;
+    } else {
+      this.estimatedGpuRenderTargetBytes += safeBytes;
+    }
+    let released = false;
+    return {
+      key,
+      bytes: safeBytes,
+      release: () => {
+        if (released) return;
+        released = true;
+        const held = this.gpuEstimates.get(key);
+        if (!held) return;
+        this.gpuEstimates.delete(key);
+        if (held.kind === "gpu_texture") {
+          this.estimatedGpuTextureBytes = Math.max(
+            0,
+            this.estimatedGpuTextureBytes - held.bytes,
+          );
+        } else {
+          this.estimatedGpuRenderTargetBytes = Math.max(
+            0,
+            this.estimatedGpuRenderTargetBytes - held.bytes,
+          );
+        }
+      },
+    };
+  }
+
+  /**
+   * Deduplicates concurrent operations for the same revision key (e.g.
+   * `validate:assetId:rev`). Cleans up only after the work settles.
+   */
+  deduplicateWork<T>(key: string, start: () => Promise<T>): Promise<T> {
+    const existing = this.activeWork.get(key);
+    if (existing) {
+      return existing as Promise<T>;
+    }
+    const promise = start().finally(() => {
+      if (this.activeWork.get(key) === promise) {
+        this.activeWork.delete(key);
+      }
+    });
+    this.activeWork.set(key, promise);
+    return promise;
+  }
+
+  hasActiveWork(key: string): boolean {
+    return this.activeWork.has(key);
+  }
+
+  availableGpuEstimateBytes(): number {
+    return Math.max(
+      0,
+      this.maxEstimatedGpuBytes -
+        this.estimatedGpuTextureBytes -
+        this.estimatedGpuRenderTargetBytes,
+    );
+  }
+
+  /**
    * Accounts retained bytes in LRU order, evicting oldest non-pinned entries
    * when needed. Returns false if the item alone exceeds the budget.
    */
@@ -199,16 +320,28 @@ export class SessionResourceBudget {
     }
     this.cache.clear();
     this.pending.clear();
+    this.gpuEstimates.clear();
+    this.activeWork.clear();
     this.retainedBytes = 0;
     this.pendingBytes = 0;
+    this.estimatedGpuTextureBytes = 0;
+    this.estimatedGpuRenderTargetBytes = 0;
   }
 
   snapshot(): BudgetSnapshot {
+    const retainedByKind: Partial<Record<BudgetResourceKind, number>> = {};
+    for (const entry of this.cache.values()) {
+      retainedByKind[entry.kind] =
+        (retainedByKind[entry.kind] ?? 0) + entry.bytes;
+    }
     return {
       retainedBytes: this.retainedBytes,
       pendingBytes: this.pendingBytes,
       inFlightReads: this.pending.size,
       entries: this.cache.size,
+      retainedByKind,
+      estimatedGpuTextureBytes: this.estimatedGpuTextureBytes,
+      estimatedGpuRenderTargetBytes: this.estimatedGpuRenderTargetBytes,
     };
   }
 }

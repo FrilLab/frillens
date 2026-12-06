@@ -218,7 +218,10 @@ export class AssetWorker {
         };
       }
       const request = this.current?.request;
-      if (request?.job.operation === "media.stream") {
+      if (
+        request?.job.operation === "media.stream" ||
+        request?.job.operation === "raster.stream"
+      ) {
         this.worker.postMessage(request, [request.job.stream]);
       } else if (request?.job.operation === "archive.stream") {
         this.worker.postMessage(request, [
@@ -248,6 +251,7 @@ export const assetWorker = {
   ): Promise<JobResult<T>> {
     const lane =
       job.operation === "media.stream" ||
+      job.operation === "raster.stream" ||
       job.operation === "archive.write" ||
       job.operation === "archive.stream"
         ? bulk

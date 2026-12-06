@@ -260,3 +260,124 @@ impl Mp3Validation {
             .map_or(1, |validator| validator.finish() as u8)
     }
 }
+
+#[wasm_bindgen]
+pub struct RasterStreamValidation(Option<frillens_binary::RasterStreamValidator>);
+
+#[wasm_bindgen]
+impl RasterStreamValidation {
+    #[wasm_bindgen(constructor)]
+    pub fn new(format_code: u8) -> Result<Self, JsValue> {
+        let format = frillens_binary::RasterFormat::from_code(format_code)
+            .ok_or_else(|| JsValue::from_str("unsupported raster format"))?;
+        Ok(Self(Some(frillens_binary::RasterStreamValidator::new(
+            format,
+        ))))
+    }
+
+    pub fn push(&mut self, chunk: &[u8]) -> u8 {
+        self.0.as_mut().map_or(1, |validator| {
+            validator
+                .push(chunk)
+                .map_or_else(|status| status as u8, |()| 0)
+        })
+    }
+
+    pub fn finish(&mut self) -> u8 {
+        self.0
+            .as_mut()
+            .map_or(1, |validator| validator.finish() as u8)
+    }
+
+    /// Returns `[width, height, frames, bit_depth, alpha(0/1/2), decoded_bytes_lo, decoded_bytes_hi]`.
+    pub fn meta(&self) -> Vec<u32> {
+        let Some(validator) = self.0.as_ref() else {
+            return Vec::new();
+        };
+        let m = validator.meta();
+        vec![
+            m.width,
+            m.height,
+            m.frames,
+            u32::from(m.bit_depth),
+            m.alpha.map_or(2, u32::from),
+            (m.decoded_bytes_estimate & 0xffff_ffff) as u32,
+            (m.decoded_bytes_estimate >> 32) as u32,
+        ]
+    }
+}
+
+#[wasm_bindgen]
+pub struct HdrStreamDecoder(Option<frillens_binary::HdrPreviewDecoder>);
+
+#[wasm_bindgen]
+impl HdrStreamDecoder {
+    #[wasm_bindgen(constructor)]
+    pub fn new(target_width: u32, target_height: u32) -> Result<Self, JsValue> {
+        frillens_binary::HdrPreviewDecoder::new(target_width, target_height)
+            .map(|decoder| Self(Some(decoder)))
+            .map_err(|_| JsValue::from_str("invalid HDR preview dimensions"))
+    }
+
+    pub fn push(&mut self, chunk: &[u8]) -> u8 {
+        self.0.as_mut().map_or(1, |decoder| {
+            decoder
+                .push(chunk)
+                .map_or_else(|status| status as u8, |()| 0)
+        })
+    }
+
+    pub fn finish(&mut self) -> u8 {
+        self.0.as_mut().map_or(1, |decoder| decoder.finish() as u8)
+    }
+
+    /// Returns `[source_width, source_height, output_width, output_height]`.
+    pub fn dimensions(&self) -> Vec<u32> {
+        let Some(decoder) = self.0.as_ref() else {
+            return Vec::new();
+        };
+        let Some(hdr) = decoder.header() else {
+            return Vec::new();
+        };
+        vec![
+            hdr.width,
+            hdr.height,
+            decoder.output_width(),
+            decoder.output_height(),
+        ]
+    }
+
+    pub fn take_pixels(&mut self) -> Vec<f32> {
+        self.0
+            .take()
+            .map_or_else(Vec::new, |mut decoder| decoder.take_rgba_f32())
+    }
+}
+
+/// Validates a KTX2 header and level index table from a bounded prefix.
+/// Returns `[vk_format, width, height, depth, layers, faces, levels, supercompression, compressed_lo, compressed_hi, decoded_lo, decoded_hi]`
+/// or an empty Vec if invalid/incomplete.
+#[wasm_bindgen]
+pub fn inspect_ktx2_prefix(bytes: &[u8], total_file_len: f64) -> Vec<u32> {
+    if !total_file_len.is_finite() || total_file_len < 0.0 {
+        return Vec::new();
+    }
+    let total = total_file_len as u64;
+    match frillens_binary::inspect_ktx2_header(bytes, total) {
+        Ok(info) => vec![
+            info.vk_format,
+            info.width,
+            info.height,
+            info.depth,
+            info.layers,
+            info.faces,
+            info.levels,
+            info.supercompression,
+            (info.compressed_bytes & 0xffff_ffff) as u32,
+            (info.compressed_bytes >> 32) as u32,
+            (info.decoded_rgba_estimate & 0xffff_ffff) as u32,
+            (info.decoded_rgba_estimate >> 32) as u32,
+        ],
+        Err(_) => Vec::new(),
+    }
+}

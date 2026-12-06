@@ -767,8 +767,15 @@ export function createPopupSession(
           const mime = body.mime?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
           const known = classifyAssetMimeType(mime);
           const format = asset.format;
+          const hdrCompatibleMime =
+            format === "hdr" &&
+            (mime === "" ||
+              mime === "image/hdr" ||
+              mime === "image/x-hdr" ||
+              mime === "text/plain");
           if (
             known?.format !== format &&
+            !hdrCompatibleMime &&
             !(!known && mime === "application/octet-stream")
           ) {
             throw new SvgStageError(
