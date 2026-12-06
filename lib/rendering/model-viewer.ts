@@ -277,7 +277,12 @@ export async function createModelViewer(
     },
     meshVisible(index: number, value: boolean) {
       const mesh = meshes[index];
-      if (mesh) mesh.visible = value;
+      // Use the viewer camera's default layer so hiding a parent mesh does
+      // not implicitly hide its independently selectable child meshes.
+      if (mesh) {
+        if (value) mesh.layers.enable(0);
+        else mesh.layers.disable(0);
+      }
       requestFrame();
     },
   };
