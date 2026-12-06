@@ -1,104 +1,48 @@
-import type { AssetFormat, ImageFormat, ModelFormat } from "../../types/asset";
+import type { ModelFormat } from "../../types/asset";
 import type { DracoPrimitive } from "../../types/local-decoder";
 import type {
   BufferReference,
   DependencyStatus,
   ExtractedEmbeddedTexture,
-  GeometrySummary,
   ModelDependency,
   ModelDetails,
-  ModelTextureUsage,
   ModelValidationCoverage,
   TextureReference,
 } from "../../types/model";
 import { basisTextureLayout } from "./basis-texture";
-import { parseRasterDimensions } from "./dimensions";
+import {
+  COMPONENT_BYTE_SIZES,
+  classifySafeRelativeDependencyUri,
+  collection,
+  INDEX_COMPONENT_TYPES,
+  isModelFormat,
+  modelFormat,
+  nonNegSafeInt,
+  object,
+  type ParsedModelContainer,
+  PHYSICAL_MATERIAL_EXTENSIONS,
+  parseContainer,
+  parseDataUriBytes,
+  SUPPORTED_CORE_EXTENSIONS,
+  safeIdentifierList,
+  safeReferenceName,
+  sanitizeDisplayUri,
+  sniffModelFormat,
+  TYPE_COMPONENT_COUNTS,
+} from "./model-container";
+import {
+  type ExtractedModelTextureFile,
+  extractModelTextures,
+  geometrySummary,
+  materialTextureUsages,
+} from "./model-geometry";
 import { MAX_ASSET_BYTES, MAX_MODEL_BYTES } from "./resource";
-import { matchesRasterSignature } from "./signatures";
-import { inspectTexture, sniffTextureFormat } from "./texture";
-import { validateSafeZipRelativePath } from "./zip";
+
+export type { ExtractedModelTextureFile };
+export { isModelFormat, modelFormat, sniffModelFormat };
 
 export const MAX_RENDER_GLB_BYTES = 32 * 1024 * 1024;
 const MAX_RENDER_ACCESSOR_BYTES = 48 * 1024 * 1024;
-
-const COMPONENT_BYTE_SIZES: Record<number, number> = {
-  5120: 1, // BYTE
-  5121: 1, // UNSIGNED_BYTE
-  5122: 2, // SHORT
-  5123: 2, // UNSIGNED_SHORT
-  5125: 4, // UNSIGNED_INT
-  5126: 4, // FLOAT
-};
-
-const TYPE_COMPONENT_COUNTS: Record<string, number> = {
-  SCALAR: 1,
-  VEC2: 2,
-  VEC3: 3,
-  VEC4: 4,
-  MAT2: 4,
-  MAT3: 9,
-  MAT4: 16,
-};
-
-const INDEX_COMPONENT_TYPES = new Set([5121, 5123, 5125]);
-
-const PHYSICAL_MATERIAL_EXTENSIONS = [
-  "KHR_materials_transmission",
-  "KHR_materials_volume",
-  "KHR_materials_sheen",
-  "KHR_materials_specular",
-  "KHR_materials_anisotropy",
-] as const;
-
-const SUPPORTED_CORE_EXTENSIONS = new Set([
-  ...PHYSICAL_MATERIAL_EXTENSIONS,
-  "KHR_mesh_quantization",
-  "KHR_materials_unlit",
-  "KHR_texture_transform",
-  "KHR_materials_pbrSpecularGlossiness",
-  "KHR_materials_emissive_strength",
-  "KHR_materials_ior",
-  "KHR_texture_basisu",
-  "EXT_texture_webp",
-]);
-
-const RASTER_TEXTURE_FORMATS: Array<Exclude<ImageFormat, "svg">> = [
-  "png",
-  "jpeg",
-  "webp",
-  "avif",
-  "gif",
-];
-
-const MIME_BY_IMAGE_FORMAT: Record<string, string> = {
-  png: "image/png",
-  jpeg: "image/jpeg",
-  webp: "image/webp",
-  avif: "image/avif",
-  gif: "image/gif",
-  ktx2: "image/ktx2",
-  hdr: "image/vnd.radiance",
-};
-
-const EXT_BY_IMAGE_FORMAT: Record<string, string> = {
-  png: "png",
-  jpeg: "jpg",
-  webp: "webp",
-  avif: "avif",
-  gif: "gif",
-  ktx2: "ktx2",
-  hdr: "hdr",
-};
-
-export interface ExtractedModelTextureFile {
-  index: number;
-  name: string;
-  format: AssetFormat;
-  mimeType: string;
-  bytes: Uint8Array<ArrayBuffer>;
-  width?: number;
-  height?: number;
-}
 
 export interface DependencyResolutionRequest {
   role: "buffer" | "image";
@@ -116,220 +60,6 @@ export interface DependencyResolutionResult {
 export type DependencyResolver = (
   req: DependencyResolutionRequest,
 ) => DependencyResolutionResult;
-
-interface ParsedModelContainer {
-  jsonBytes: Uint8Array;
-  binChunk: Uint8Array | null;
-  binLength?: number | null | { maxUnobservedBinBytes: number };
-}
-
-export function isModelFormat(format: AssetFormat): format is ModelFormat {
-  return format === "glb" || format === "gltf";
-}
-
-export function modelFormat(mime: string): ModelFormat | null {
-  const clean = mime.split(";", 1)[0]?.trim().toLowerCase();
-  if (clean === "model/gltf-binary") return "glb";
-  if (clean === "model/gltf+json") return "gltf";
-  return null;
-}
-
-export function sniffModelFormat(bytes: Uint8Array): ModelFormat | null {
-  if (bytes.length >= 20) {
-    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    if (
-      view.getUint32(0, true) === 0x46546c67 &&
-      view.getUint32(4, true) === 2
-    ) {
-      return "glb";
-    }
-  }
-  if (bytes.length > 0 && bytes.length <= MAX_MODEL_BYTES) {
-    try {
-      const sample = new TextDecoder("utf-8", { fatal: true }).decode(
-        bytes.subarray(0, Math.min(bytes.length, 4096)),
-      );
-      if (sample.trimStart().startsWith("{") && sample.includes('"asset"')) {
-        return "gltf";
-      }
-    } catch {}
-  }
-  return null;
-}
-
-function object(value: unknown): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error("invalid model object");
-  }
-  return value as Record<string, unknown>;
-}
-
-function collection(value: unknown): unknown[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > 10000) {
-    throw new Error("invalid model collection");
-  }
-  return value;
-}
-
-function nonNegSafeInt(value: unknown, fallback?: number): number {
-  if (value === undefined && fallback !== undefined) return fallback;
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw new Error("invalid integer value");
-  }
-  return value;
-}
-
-function parseContainer(
-  bytes: Uint8Array,
-  format: ModelFormat,
-  limit = MAX_MODEL_BYTES,
-): ParsedModelContainer {
-  if (bytes.length === 0 || bytes.length > limit) {
-    throw new Error("invalid model size");
-  }
-  if (format === "gltf") {
-    return { jsonBytes: bytes, binChunk: null };
-  }
-  if (bytes.length < 20) throw new Error("truncated GLB");
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (
-    view.getUint32(0, true) !== 0x46546c67 ||
-    view.getUint32(4, true) !== 2 ||
-    view.getUint32(8, true) !== bytes.length
-  ) {
-    throw new Error("invalid GLB header");
-  }
-  let offset = 12;
-  let jsonBytes: Uint8Array | null = null;
-  let binChunk: Uint8Array | null = null;
-  let chunks = 0;
-  while (offset < bytes.length) {
-    if (offset + 8 > bytes.length || ++chunks > 32) {
-      throw new Error("invalid GLB chunk");
-    }
-    const length = view.getUint32(offset, true);
-    const type = view.getUint32(offset + 4, true);
-    const start = offset + 8;
-    const end = start + length;
-    if (length % 4 !== 0 || end > bytes.length) {
-      throw new Error("invalid GLB chunk length");
-    }
-    if (chunks === 1) {
-      if (type !== 0x4e4f534a) throw new Error("missing JSON chunk");
-      jsonBytes = bytes.subarray(start, end);
-    } else if (type === 0x4e4f534a) {
-      throw new Error("duplicate JSON chunk");
-    } else if (type === 0x004e4942) {
-      if (binChunk !== null) throw new Error("duplicate BIN chunk");
-      binChunk = bytes.subarray(start, end);
-    }
-    offset = end;
-  }
-  if (!jsonBytes) throw new Error("missing model JSON");
-  return { jsonBytes, binChunk };
-}
-
-function safeReferenceName(value: string): string {
-  const leaf = value.split(/[?#]/, 1)[0]?.split("/").pop() ?? "";
-  return leaf.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80);
-}
-
-function sanitizeDisplayUri(value: string): string {
-  // Strip query, hash, and userinfo to prevent leaking signed URL tokens or credentials.
-  const withoutFrag = value.split("#", 1)[0] ?? value;
-  const withoutQuery = withoutFrag.split("?", 1)[0] ?? withoutFrag;
-  return withoutQuery
-    .replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^/]+/, "")
-    .replace(/^\/+/, "")
-    .slice(0, 240);
-}
-
-function parseDataUriBytes(
-  uri: string,
-  maxBytes: number,
-): { mime: string; bytes: Uint8Array<ArrayBuffer> } | null {
-  const comma = uri.indexOf(",");
-  if (comma < 5) return null;
-  const meta = uri.slice(5, comma);
-  const parts = meta.split(";");
-  const mime = (parts[0] || "application/octet-stream").trim().toLowerCase();
-  const isBase64 = parts
-    .slice(1)
-    .some((p) => p.trim().toLowerCase() === "base64");
-  const payload = uri.slice(comma + 1);
-  if (isBase64) {
-    const clean = payload.replace(/\s+/g, "");
-    if (clean.length > Math.ceil(maxBytes / 3) * 4) {
-      throw new Error("oversize embedded data");
-    }
-    const binary = atob(clean);
-    if (binary.length === 0 || binary.length > maxBytes) {
-      throw new Error("oversize embedded data");
-    }
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return { mime, bytes };
-  }
-  if (payload.length > maxBytes * 3) {
-    throw new Error("oversize embedded data");
-  }
-  const text = decodeURIComponent(payload);
-  const encoded = new TextEncoder().encode(text);
-  if (encoded.length === 0 || encoded.length > maxBytes) {
-    throw new Error("oversize embedded data");
-  }
-  const copy = new Uint8Array(encoded.length);
-  copy.set(encoded);
-  return { mime, bytes: copy };
-}
-
-function detectImagePayload(bytes: Uint8Array): {
-  format: AssetFormat;
-  mimeType: string;
-  width?: number;
-  height?: number;
-} | null {
-  for (const fmt of RASTER_TEXTURE_FORMATS) {
-    if (matchesRasterSignature(bytes, fmt)) {
-      const dims = parseRasterDimensions(bytes, fmt);
-      return {
-        format: fmt,
-        mimeType: MIME_BY_IMAGE_FORMAT[fmt] ?? "image/png",
-        ...(dims ? { width: dims.width, height: dims.height } : {}),
-      };
-    }
-  }
-  const texFmt = sniffTextureFormat(bytes);
-  if (texFmt) {
-    const meta = inspectTexture(bytes, texFmt);
-    return {
-      format: texFmt,
-      mimeType: MIME_BY_IMAGE_FORMAT[texFmt] ?? "application/octet-stream",
-      width: meta.width,
-      height: meta.height,
-    };
-  }
-  return null;
-}
-
-function safeIdentifierList(value: unknown): string[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > 100) {
-    throw new Error("invalid extension list");
-  }
-  const result: string[] = [];
-  for (const item of value) {
-    if (typeof item !== "string" || item.length === 0 || item.length > 80) {
-      throw new Error("invalid extension name");
-    }
-    const safe = item.replace(/[^a-zA-Z0-9._-]/g, "_");
-    if (!result.includes(safe)) result.push(safe);
-  }
-  return result;
-}
 
 function validateModelStructure(
   bytes: Uint8Array,
@@ -790,191 +520,7 @@ export function extractEmbeddedModelTextures(
   );
 }
 
-function extractModelTextures(
-  parsed: ParsedModel,
-  imageIndex?: number,
-): ExtractedModelTextureFile[] {
-  const results: ExtractedModelTextureFile[] = [];
-  for (let i = 0; i < Math.min(parsed.images.length, 64); i++) {
-    if (imageIndex !== undefined && i !== imageIndex) continue;
-    const image = object(parsed.images[i]);
-    let slice: Uint8Array<ArrayBuffer> | null = null;
-    if (image.bufferView !== undefined) {
-      if (
-        typeof image.bufferView !== "number" ||
-        !Number.isInteger(image.bufferView) ||
-        image.bufferView < 0 ||
-        image.bufferView >= parsed.views.length
-      ) {
-        throw new Error("invalid image buffer reference");
-      }
-      const bv = parsed.views[image.bufferView];
-      const backing = bv ? parsed.bufferBytesByIndex[bv.buffer] : null;
-      if (bv && backing) {
-        if (bv.byteOffset + bv.byteLength > backing.length) {
-          throw new Error("image bufferView out of range");
-        }
-        if (bv.byteLength > 0 && bv.byteLength <= MAX_ASSET_BYTES) {
-          const copy = new Uint8Array(bv.byteLength);
-          copy.set(
-            backing.subarray(bv.byteOffset, bv.byteOffset + bv.byteLength),
-          );
-          slice = copy;
-        }
-      }
-    } else if (typeof image.uri === "string" && image.uri.startsWith("data:")) {
-      const parsedUri = parseDataUriBytes(image.uri, MAX_ASSET_BYTES);
-      if (parsedUri) {
-        slice = parsedUri.bytes;
-      }
-    }
-    if (!slice) continue;
-    const detected = detectImagePayload(slice);
-    if (!detected) continue;
-    const rawName =
-      typeof image.name === "string" && image.name.trim()
-        ? safeReferenceName(image.name.trim())
-        : `embedded-texture-${i + 1}`;
-    const ext = EXT_BY_IMAGE_FORMAT[detected.format] ?? "bin";
-    const finalName = rawName.toLowerCase().endsWith(`.${ext}`)
-      ? rawName
-      : `${rawName}.${ext}`;
-    results.push({
-      index: i,
-      name: finalName,
-      format: detected.format,
-      mimeType: detected.mimeType,
-      bytes: slice,
-      ...(detected.width !== undefined ? { width: detected.width } : {}),
-      ...(detected.height !== undefined ? { height: detected.height } : {}),
-    });
-  }
-  return results;
-}
-
-function classifySafeRelativeDependencyUri(rawUri: string): string | null {
-  if (!rawUri || rawUri.length > 8192) return null;
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rawUri)) return null;
-  const clean = rawUri.split("#", 1)[0]?.split("?", 1)[0] ?? "";
-  return validateSafeZipRelativePath(clean);
-}
-
 type ParsedModel = ReturnType<typeof validateModelStructure>;
-
-function vertexBounds(value: unknown): number[] | null {
-  if (
-    !Array.isArray(value) ||
-    value.length !== 3 ||
-    !value.every(
-      (component) =>
-        typeof component === "number" && Number.isFinite(component),
-    )
-  )
-    return null;
-  return value;
-}
-
-function geometrySummary(parsed: ParsedModel): GeometrySummary {
-  let primitives = 0;
-  let vertices = 0;
-  let triangles = 0;
-  let incompleteVertices = false;
-  let incompleteTriangles = false;
-  let incompleteBounds = false;
-  const modes = new Set<number>();
-  const indexTypes = new Set<string>();
-  const bounds = {
-    min: [Infinity, Infinity, Infinity],
-    max: [-Infinity, -Infinity, -Infinity],
-  };
-  const meshopt = parsed.extensionsUsed.includes("EXT_meshopt_compression");
-  for (const item of collection(parsed.model.meshes)) {
-    for (const raw of collection(object(item).primitives)) {
-      primitives += 1;
-      const primitive = object(raw);
-      const mode = primitive.mode ?? 4;
-      if (
-        typeof mode === "number" &&
-        Number.isInteger(mode) &&
-        mode >= 0 &&
-        mode <= 6
-      )
-        modes.add(mode);
-      else incompleteTriangles = true;
-      const attrs =
-        primitive.attributes === undefined ? {} : object(primitive.attributes);
-      const position = Number.isInteger(attrs.POSITION)
-        ? object(parsed.accessors[attrs.POSITION as number])
-        : {};
-      const indexed = typeof primitive.indices === "number";
-      const index = indexed
-        ? object(parsed.accessors[primitive.indices as number])
-        : null;
-      if (index?.componentType === 5121) indexTypes.add("UNSIGNED_BYTE");
-      if (index?.componentType === 5123) indexTypes.add("UNSIGNED_SHORT");
-      if (index?.componentType === 5125) indexTypes.add("UNSIGNED_INT");
-      const compressed =
-        meshopt ||
-        (primitive.extensions !== undefined &&
-          Object.hasOwn(
-            object(primitive.extensions),
-            "KHR_draco_mesh_compression",
-          ));
-      const count =
-        position.type === "VEC3" && typeof position.count === "number"
-          ? position.count
-          : null;
-      if (compressed || count === null || count < 1) incompleteVertices = true;
-      else vertices += count;
-      if (mode === 4 || mode === 5 || mode === 6) {
-        const elements = indexed ? index?.count : count;
-        if (
-          compressed ||
-          typeof elements !== "number" ||
-          elements < 3 ||
-          (mode === 4 && elements % 3 !== 0)
-        )
-          incompleteTriangles = true;
-        else triangles += mode === 4 ? elements / 3 : elements - 2;
-      }
-      const min = vertexBounds(position.min);
-      const max = vertexBounds(position.max);
-      if (
-        compressed ||
-        !min ||
-        !max ||
-        min.some((value, axis) => value > (max[axis] ?? -Infinity))
-      )
-        incompleteBounds = true;
-      else
-        for (const axis of [0, 1, 2]) {
-          bounds.min[axis] = Math.min(
-            bounds.min[axis] ?? Infinity,
-            min[axis] ?? Infinity,
-          );
-          bounds.max[axis] = Math.max(
-            bounds.max[axis] ?? -Infinity,
-            max[axis] ?? -Infinity,
-          );
-        }
-    }
-  }
-  return {
-    primitives,
-    vertices:
-      !incompleteVertices && Number.isSafeInteger(vertices) ? vertices : null,
-    triangles:
-      !incompleteTriangles && Number.isSafeInteger(triangles)
-        ? triangles
-        : null,
-    modes: [...modes].sort((a, b) => a - b),
-    indexTypes: [...indexTypes].sort(),
-    sparse: parsed.accessors.some(
-      (accessor) => object(accessor).sparse !== undefined,
-    ),
-    bounds: primitives > 0 && !incompleteBounds ? bounds : null,
-  };
-}
 
 function modelCoverage(
   dependencies: ModelDependency[],
@@ -1042,98 +588,6 @@ export function resolveInspectedModel(
     dependencies,
     ...modelCoverage(dependencies, details.extensionsRequired),
   };
-}
-
-// Only primitive-assigned material slots are evidence. Keep the metadata bounded.
-function materialTextureUsages(parsed: ParsedModel): ModelTextureUsage[] {
-  const results: ModelTextureUsage[] = [];
-  const used = new Set<number>();
-  for (const mesh of collection(parsed.model.meshes)) {
-    for (const primitive of collection(object(mesh).primitives)) {
-      const index = object(primitive).material;
-      if (typeof index === "number") used.add(index);
-    }
-  }
-  const materials = collection(parsed.model.materials);
-  const record = (value: unknown): Record<string, unknown> =>
-    value && typeof value === "object" && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : {};
-  const extensionSlots = {
-    KHR_materials_clearcoat: [
-      ["clearcoatTexture", "Clearcoat", "linear"],
-      ["clearcoatRoughnessTexture", "Clearcoat Roughness", "linear"],
-      ["clearcoatNormalTexture", "Clearcoat Normal", "linear"],
-    ],
-    KHR_materials_transmission: [
-      ["transmissionTexture", "Transmission", "linear"],
-    ],
-    KHR_materials_volume: [["thicknessTexture", "Thickness", "linear"]],
-    KHR_materials_sheen: [
-      ["sheenColorTexture", "Sheen Color", "srgb"],
-      ["sheenRoughnessTexture", "Sheen Roughness", "linear"],
-    ],
-    KHR_materials_specular: [
-      ["specularTexture", "Specular", "linear"],
-      ["specularColorTexture", "Specular Color", "srgb"],
-    ],
-    KHR_materials_anisotropy: [["anisotropyTexture", "Anisotropy", "linear"]],
-    KHR_materials_pbrSpecularGlossiness: [
-      ["diffuseTexture", "Diffuse", "srgb"],
-      ["specularGlossinessTexture", "Specular / Glossiness", "srgb"],
-    ],
-  } as const;
-  for (const materialIndex of used) {
-    const material = record(materials[materialIndex]);
-    const pbr = record(material.pbrMetallicRoughness);
-    const extensions = record(material.extensions);
-    const slots: [unknown, string, "srgb" | "linear"][] = [
-      [pbr.baseColorTexture, "Base Color", "srgb"],
-      [pbr.metallicRoughnessTexture, "Metallic / Roughness", "linear"],
-      [material.normalTexture, "Normal", "linear"],
-      [material.occlusionTexture, "Occlusion", "linear"],
-      [material.emissiveTexture, "Emissive", "srgb"],
-    ];
-    for (const [extension, mappings] of Object.entries(extensionSlots)) {
-      if (!parsed.extensionsUsed.includes(extension)) continue;
-      for (const [slot, role, space] of mappings)
-        slots.push([record(extensions[extension])[slot], role, space]);
-    }
-    for (const [slot, role, expectedColorSpace] of slots) {
-      const index = record(slot).index;
-      if (
-        typeof index !== "number" ||
-        !Number.isSafeInteger(index) ||
-        index < 0
-      )
-        continue;
-      const texture = record(parsed.textures[index]);
-      const texExtensions = record(texture.extensions);
-      const sources = new Set([texture.source]);
-      for (const extension of ["EXT_texture_webp", "KHR_texture_basisu"])
-        if (parsed.extensionsUsed.includes(extension))
-          sources.add(record(texExtensions[extension]).source);
-      for (const imageIndex of sources) {
-        if (
-          typeof imageIndex !== "number" ||
-          !Number.isSafeInteger(imageIndex) ||
-          imageIndex < 0 ||
-          imageIndex >= Math.min(parsed.images.length, 100)
-        )
-          continue;
-        results.push({
-          imageIndex,
-          materialIndex,
-          materialName:
-            typeof material.name === "string" ? material.name.slice(0, 80) : "",
-          role,
-          expectedColorSpace,
-        });
-        if (results.length >= 128) return results;
-      }
-    }
-  }
-  return results;
 }
 
 export function inspectModel(
