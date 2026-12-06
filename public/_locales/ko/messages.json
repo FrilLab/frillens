@@ -1004,6 +1004,14 @@
   "modelViewerTimeline": { "message": "애니메이션 타임라인" },
   "modelViewerScene": { "message": "장면 메시" },
   "modelViewerVisible": { "message": "표시" },
+  "modelViewerMeshCount": { "message": "$1/$2 표시" },
+  "modelViewerHiddenCount": { "message": "$1개 숨김" },
+  "modelViewerShowAll": { "message": "모두 표시" },
+  "modelViewerHideAll": { "message": "모두 숨김" },
+  "modelViewerSelectMesh": { "message": "메시 $1 선택: $2" },
+  "modelViewerMeshVisibility": { "message": "메시 $1 표시 상태: $2" },
+  "modelViewerShowMesh": { "message": "메시 표시" },
+  "modelViewerHideMesh": { "message": "메시 숨김" },
   "modelViewer_budget": { "message": "모델이 렌더링 한도를 초과했습니다." },
   "modelViewer_dependencies": {
     "message": "3D 보기에는 지원되는 텍스처를 내장한 모델이 필요합니다."
