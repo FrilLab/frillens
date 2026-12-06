@@ -1554,7 +1554,9 @@ export function modelRenderAdmission(
   }
   const images = extractModelTextures(parsed);
   for (const texture of collection(model.textures)) {
-    const extensions = object(object(texture).extensions);
+    const definition = object(texture);
+    if (definition.extensions === undefined) continue;
+    const extensions = object(definition.extensions);
     const webp = extensions.EXT_texture_webp;
     if (webp === undefined) continue;
     const source = object(webp).source;
