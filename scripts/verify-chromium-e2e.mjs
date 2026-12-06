@@ -33,6 +33,64 @@ async function assertDownloadName(view, download, name) {
   assert.equal(requested, name);
 }
 
+// Exercise actual mesh visibility rather than only the control's label.
+async function verifyMeshVisibility(view) {
+  const summary = view.locator("summary").filter({ hasText: "Scene meshes" });
+  await summary.getByText("2/2 visible", { exact: true }).waitFor();
+  const list = view.getByRole("list", { name: "Meshes", exact: true });
+  assert.equal(await list.isVisible(), false);
+  await summary.click();
+  const toggles = list.getByRole("button", { name: /^Mesh \d+ visibility:/ });
+  assert.equal(await toggles.count(), 2);
+  const first = toggles.nth(0);
+  const second = toggles.nth(1);
+  assert.equal(await first.getAttribute("aria-pressed"), "true");
+  assert.equal(await second.getAttribute("aria-pressed"), "true");
+  await first.click();
+  await summary.getByText("1/2 visible", { exact: true }).waitFor();
+  assert.equal(await first.getAttribute("aria-pressed"), "false");
+  assert.equal(await second.getAttribute("aria-pressed"), "true");
+  await list.getByRole("button", { name: /^Select mesh 2:/ }).click();
+  assert.equal(await second.getAttribute("aria-pressed"), "true", "Selecting materials does not toggle visibility");
+  await summary.click();
+  assert.equal(await list.isVisible(), false);
+  await summary.getByText("1/2 visible", { exact: true }).waitFor();
+  await summary.click();
+  assert.equal(await first.getAttribute("aria-pressed"), "false");
+  const showAll = view.getByRole("button", { name: "Show all", exact: true });
+  const hideAll = view.getByRole("button", { name: "Hide all", exact: true });
+  await hideAll.click();
+  await summary.getByText("0/2 visible", { exact: true }).waitFor();
+  assert.equal(await first.getAttribute("aria-pressed"), "false");
+  assert.equal(await second.getAttribute("aria-pressed"), "false");
+  assert.equal(await hideAll.isDisabled(), true);
+
+  const canvas = view.getByRole("region", { name: "3D view", exact: true }).locator("canvas");
+  async function countPixels() {
+    await canvas.scrollIntoViewIfNeeded();
+    // Allow the existing IntersectionObserver to resume the render lane.
+    await canvas.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    return view.getByRole("button", { name: "Fit view", exact: true }).evaluate((node) => new Promise((resolve) => {
+      node.click();
+      requestAnimationFrame(() => {
+        const canvas = node.closest(".space-y-2").querySelector("canvas");
+        const gl = canvas.getContext("webgl2");
+        const pixels = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
+        gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        resolve(pixels.filter((value, i) => i % 4 === 3 && value > 0).length);
+      });
+    }));
+  }
+  assert.equal(await countPixels(), 0, "Hide all clears rendered mesh pixels");
+  await showAll.click();
+  await summary.getByText("2/2 visible", { exact: true }).waitFor();
+  assert.equal(await first.getAttribute("aria-pressed"), "true");
+  assert.equal(await second.getAttribute("aria-pressed"), "true");
+  assert.equal(await showAll.isDisabled(), true);
+  assert.ok(await countPixels() > 100, "Show all restores rendered mesh pixels");
+  await summary.click();
+}
+
 async function verifyDirectBrowserFixtures(browser, primaryOrigin, manifest) {
   let trapHits = 0;
   const trapServer = createServer((_req, res) => {
@@ -408,9 +466,7 @@ async function verifyExtensionRuntime(primaryOrigin, manifest) {
       const wireframe = panelFrame.getByRole("button", { name: "Wireframe" });
       await wireframe.evaluate((el) => el.click());
       assert.equal(await wireframe.getAttribute("aria-pressed"), "true");
-      await panelFrame.getByText("Scene meshes", { exact: true }).evaluate((el) => el.click());
-      assert.equal(await panelFrame.getByRole("combobox", { name: "Meshes", exact: true }).locator("option").count(), 2);
-      await panelFrame.getByRole("checkbox", { name: "Visible", exact: true }).evaluate((el) => el.click());
+      await verifyMeshVisibility(panelFrame);
       await modelCanvas.evaluate((canvas) => {
         const extension = canvas.getContext("webgl2").getExtension("WEBGL_lose_context");
         extension.loseContext();
@@ -953,6 +1009,8 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
     for (const [name, view] of [["popup", popup], ["sidepanel", sidePanel]]) {
       viewers[name] = await renderModel(view, "fixture.glb");
       await view.getByRole("slider", { name: "Animation timeline" }).waitFor();
+      await view.bringToFront();
+      await verifyMeshVisibility(view);
       await view.getByRole("button", { name: "Close 3D View", exact: true }).click();
       await view.getByRole("region", { name: "3D view", exact: true }).waitFor({ state: "detached" });
       const reopen = view.getByRole("button", { name: "Open 3D View", exact: true });

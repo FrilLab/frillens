@@ -1004,6 +1004,14 @@
   "modelViewerTimeline": { "message": "Animation timeline" },
   "modelViewerScene": { "message": "Scene meshes" },
   "modelViewerVisible": { "message": "Visible" },
+  "modelViewerMeshCount": { "message": "$1/$2 visible" },
+  "modelViewerHiddenCount": { "message": "$1 hidden" },
+  "modelViewerShowAll": { "message": "Show all" },
+  "modelViewerHideAll": { "message": "Hide all" },
+  "modelViewerSelectMesh": { "message": "Select mesh $1: $2" },
+  "modelViewerMeshVisibility": { "message": "Mesh $1 visibility: $2" },
+  "modelViewerShowMesh": { "message": "Show mesh" },
+  "modelViewerHideMesh": { "message": "Hide mesh" },
   "modelViewer_budget": {
     "message": "The model exceeds the rendering budget."
   },

@@ -1004,6 +1004,14 @@
   "modelViewerTimeline": { "message": "アニメーションタイムライン" },
   "modelViewerScene": { "message": "シーンのメッシュ" },
   "modelViewerVisible": { "message": "表示" },
+  "modelViewerMeshCount": { "message": "$1/$2 表示中" },
+  "modelViewerHiddenCount": { "message": "$1件非表示" },
+  "modelViewerShowAll": { "message": "すべて表示" },
+  "modelViewerHideAll": { "message": "すべて非表示" },
+  "modelViewerSelectMesh": { "message": "メッシュ $1 を選択: $2" },
+  "modelViewerMeshVisibility": { "message": "メッシュ $1 の表示状態: $2" },
+  "modelViewerShowMesh": { "message": "メッシュを表示" },
+  "modelViewerHideMesh": { "message": "メッシュを非表示" },
   "modelViewer_budget": { "message": "モデルが描画の上限を超えています。" },
   "modelViewer_dependencies": {
     "message": "3Dビューには対応テクスチャを内蔵したモデルが必要です。"
