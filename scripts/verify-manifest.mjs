@@ -106,7 +106,7 @@ for (const pattern of [
   /^chunks\/texture-viewer-.*\.js$/,
   /^chunks\/font-preview-.*\.js$/,
   /^chunks\/three\.module-.*\.js$/,
-  /^chunks\/HDRLoader-.*\.js$/,
+  /^chunks\/texture-view-.*\.js$/,
   /^chunks\/meshopt_decoder\.module-.*\.js$/,
 ]) {
   assert.ok(files.some((file) => pattern.test(file)), `Missing local executable asset: ${pattern}`);

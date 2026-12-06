@@ -1389,7 +1389,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         assert.equal(names.length, 15, "Foreign-origin Blob models are omitted");
         assert.equal(names.filter((name) => /^blob-\d+$/.test(name)).length, 10,
           "Blob thumbnails must leave sources unread before selection");
-        staleName = names[14];
+        if (surface === "popup") staleName = names[14];
         const expected = ["fixture.png", "fixture.jpg", "fixture.gif", "fixture.webp", "fixture.svg"];
         const outputs = {};
         const downloadOriginal = async (name, fixture) => {

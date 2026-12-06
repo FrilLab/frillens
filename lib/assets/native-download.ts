@@ -149,7 +149,8 @@ export function canDownloadUnverifiedOriginal(
     return true;
   }
   // Allow explicit, labeled original URL download for observed HTTP(S)
-  // large images, models (glb/gltf), textures (hdr/ktx2), and fonts with
+  // larger images, models (glb/gltf), textures (hdr/ktx2), and fonts that
+  // exceed complete-body buffering limits (or CORS-unavailable HDR) with
   // matching filename extensions when not blocked by security/policy.
   const url = httpUrl(source);
   if (!url || isDownloadBlockedByPolicy(asset)) return false;
@@ -161,12 +162,21 @@ export function canDownloadUnverifiedOriginal(
   ) {
     return false;
   }
+  const exceedsBufferLimit =
+    asset.status === "size_limit_exceeded" ||
+    (asset.size !== null && asset.size > maxBytesForFormat(asset.format));
   if (
-    asset.category === "model" ||
-    asset.category === "font" ||
-    asset.format === "hdr" ||
-    asset.format === "ktx2" ||
-    ["image", "animation", "vector"].includes(asset.category)
+    (asset.category === "model" ||
+      asset.category === "font" ||
+      asset.format === "ktx2" ||
+      ["image", "animation", "vector"].includes(asset.category)) &&
+    exceedsBufferLimit
+  ) {
+    return hasMatchingOriginalExtension(url, asset.format);
+  }
+  if (
+    asset.format === "hdr" &&
+    (exceedsBufferLimit || asset.status === "source_unavailable")
   ) {
     return hasMatchingOriginalExtension(url, asset.format);
   }

@@ -129,6 +129,7 @@ describe("Independent original download policy", () => {
       format: "hdr",
       category: "image",
       size: 1_594_958,
+      status: "source_unavailable",
     });
     const id = await requestImageDownload(
       "https://cdn.example.test/env/Cannon_Exterior.hdr",
