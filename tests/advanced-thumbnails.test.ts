@@ -20,6 +20,7 @@ import {
   type MeshoptFixtureEncoder,
   makeLargeFixtureGlb,
   makeMeshoptFixtureGlb,
+  makeSolidFixturePng,
 } from "../scripts/fixtures/assets.mjs";
 import type { Asset } from "../types/asset";
 
@@ -301,6 +302,101 @@ describe("automatic model render admission", () => {
     expect(() =>
       modelRenderAdmission(encode({ transmissionFactor: 0.6 }), "gltf"),
     ).toThrow();
+  });
+
+  it("checks physical material factors and existing texture references", () => {
+    const model = JSON.parse(new TextDecoder().decode(fixture("fixture.gltf")));
+    model.buffers[0].uri = `data:application/octet-stream;base64,${Buffer.from(fixture("fixture.bin")).toString("base64")}`;
+    model.images[0].uri = `data:image/png;base64,${Buffer.from(fixture("textures/albedo.png")).toString("base64")}`;
+    const cases = [
+      {
+        name: "KHR_materials_volume",
+        good: {
+          thicknessFactor: 0.1,
+          attenuationDistance: 2,
+          attenuationColor: [1, 0.5, 0.2],
+          thicknessTexture: { index: 0 },
+        },
+        bad: [
+          { thicknessFactor: -1 },
+          { attenuationDistance: 0 },
+          { attenuationColor: [1, 2, 0] },
+          { thicknessTexture: { index: 1 } },
+        ],
+      },
+      {
+        name: "KHR_materials_sheen",
+        good: { sheenColorFactor: [0.3, 0.2, 0.1], sheenRoughnessFactor: 0.5 },
+        bad: [
+          { sheenColorFactor: [0, 1] },
+          { sheenRoughnessFactor: 2 },
+          { sheenColorTexture: { index: -1 } },
+        ],
+      },
+      {
+        name: "KHR_materials_specular",
+        good: { specularColorFactor: [2, 1, 0.5], specularFactor: 0.8 },
+        bad: [
+          { specularFactor: -1 },
+          { specularColorFactor: [1, -1, 1] },
+          { specularTexture: { index: 1 } },
+        ],
+      },
+      {
+        name: "KHR_materials_anisotropy",
+        good: { anisotropyStrength: 0.5, anisotropyRotation: -2 },
+        bad: [
+          { anisotropyStrength: 1.1 },
+          { anisotropyRotation: "0.5" },
+          { anisotropyTexture: { index: 0, texCoord: -1 } },
+        ],
+      },
+    ];
+    for (const { name, good, bad } of cases) {
+      model.extensionsUsed = [name, "KHR_materials_transmission"];
+      model.extensionsRequired = [name];
+      const encode = (properties: unknown) => {
+        model.materials[0].extensions = {
+          KHR_materials_transmission: { transmissionFactor: 0.5 },
+          [name]: properties,
+        };
+        return new TextEncoder().encode(JSON.stringify(model));
+      };
+      const source = encode(good);
+      expect(inspectModel(source, "gltf").validationCoverage).toBe(
+        "structural",
+      );
+      expect(modelRenderAdmission(source, "gltf", true).allowed).toBe(true);
+      expect(modelRenderAdmission(source, "gltf").allowed).toBe(true);
+      for (const properties of bad)
+        expect(() =>
+          modelRenderAdmission(encode(properties), "gltf"),
+        ).toThrow();
+      model.extensionsUsed = ["KHR_materials_transmission"];
+      expect(() => modelRenderAdmission(encode(good), "gltf")).toThrow();
+    }
+  });
+
+  it("allows a bounded larger raster allocation only in explicit model views", () => {
+    const png = makeSolidFixturePng(2048, 2048);
+    const uri = `data:image/png;base64,${png.toString("base64")}`;
+    const model = {
+      asset: { version: "2.0" },
+      scenes: [{ nodes: [0] }],
+      nodes: [{}],
+      images: Array.from({ length: 5 }, () => ({ uri })),
+    };
+    const encode = () => new TextEncoder().encode(JSON.stringify(model));
+    expect(modelRenderAdmission(encode(), "gltf")).toEqual({ allowed: true });
+    expect(modelRenderAdmission(encode(), "gltf", true)).toEqual({
+      allowed: false,
+      reason: "budget",
+    });
+    model.images.push({ uri });
+    expect(modelRenderAdmission(encode(), "gltf")).toEqual({
+      allowed: false,
+      reason: "budget",
+    });
   });
 
   it("keeps unknown-size reads limited to observed CDN assets and fonts", () => {
