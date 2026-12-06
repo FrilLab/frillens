@@ -1689,10 +1689,7 @@ export function modelRenderAdmission(
       )
         return { allowed: false, reason: "structure" };
       try {
-        const layout = basisTextureLayout(
-          image.bytes,
-          maxBasisPixels - pixels,
-        );
+        const layout = basisTextureLayout(image.bytes, maxBasisPixels - pixels);
         // Include the full mip pyramid if the sampler needs generated mips.
         pixels += Math.max(
           layout.pixels,

@@ -369,7 +369,9 @@ describe("automatic model render admission", () => {
       expect(modelRenderAdmission(source, "gltf", true).allowed).toBe(true);
       expect(modelRenderAdmission(source, "gltf").allowed).toBe(true);
       for (const properties of bad)
-        expect(() => modelRenderAdmission(encode(properties), "gltf")).toThrow();
+        expect(() =>
+          modelRenderAdmission(encode(properties), "gltf"),
+        ).toThrow();
       model.extensionsUsed = ["KHR_materials_transmission"];
       expect(() => modelRenderAdmission(encode(good), "gltf")).toThrow();
     }
