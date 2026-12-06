@@ -600,7 +600,18 @@ export function collectDocumentAssets(
         url.origin === location.origin &&
         /\.(glb|gltf|ktx2|hdr|ttf|otf|woff2?)$/i.test(url.pathname) &&
         resource.responseStatus === 200;
-      if (!observedFont && !sameOriginAdvanced) continue;
+      // Cross-origin timing can hide status/size without implying failure.
+      // These are candidates, not validated resources.
+      const observedExternalAdvanced =
+        includeAdvancedHistory &&
+        url.origin !== location.origin &&
+        /\.(glb|gltf|ktx2|hdr)$/i.test(url.pathname) &&
+        ["fetch", "xmlhttprequest", "link"].includes(resource.initiatorType) &&
+        (!resource.responseStatus ||
+          resource.responseStatus === 200 ||
+          resource.responseStatus === 304);
+      if (!observedFont && !sameOriginAdvanced && !observedExternalAdvanced)
+        continue;
       add(url.href, "dom", document.baseURI);
       advanced += 1;
     } catch {}
