@@ -16,6 +16,7 @@ import {
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { RenderAdmission } from "../assets/model";
+import { detectGpuTextureCapabilities } from "./gpu-formats";
 import { loadLocalModel, modelBounds } from "./model-source";
 
 export interface ViewerMesh {
@@ -34,19 +35,23 @@ export async function createModelViewer(
   contextLost: () => void,
   admission: Extract<RenderAdmission, { allowed: true }>,
 ) {
-  const { model, dispose: disposeSource } = await loadLocalModel(
-    blob,
-    signal,
-    admission,
-  );
-  let renderer: WebGLRenderer;
+  signal.throwIfAborted();
+  const renderer = new WebGLRenderer({ alpha: true, antialias: true });
+  const gpuCapabilities = detectGpuTextureCapabilities(renderer.getContext());
+  let model: Awaited<ReturnType<typeof loadLocalModel>>["model"];
+  let disposeSource: () => void;
   let framing: ReturnType<typeof modelBounds>;
   try {
+    const loaded = await loadLocalModel(blob, signal, admission, {
+      gpuCapabilities,
+    });
+    model = loaded.model;
+    disposeSource = loaded.dispose;
     signal.throwIfAborted();
     framing = modelBounds(model.scene);
-    renderer = new WebGLRenderer({ alpha: true, antialias: true });
   } catch (error) {
-    disposeSource();
+    renderer.dispose();
+    renderer.forceContextLoss();
     throw error;
   }
   const { bounds, size, center } = framing;
