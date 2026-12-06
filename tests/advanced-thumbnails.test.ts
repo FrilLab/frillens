@@ -220,6 +220,11 @@ describe("automatic model render admission", () => {
     const encode = (value: unknown) =>
       new TextEncoder().encode(JSON.stringify(value));
     const bytes = encode(model);
+    const glb = fixture("cdn-quantized.glb");
+    expect(inspectModel(glb, "glb").validationCoverage).toBe("structural");
+    expect(modelRenderAdmission(glb, "glb", true)).toEqual({
+      allowed: true,
+    });
     expect(inspectModel(bytes, "gltf").validationCoverage).toBe("structural");
     expect(modelRenderAdmission(bytes, "gltf", true)).toEqual({
       allowed: true,

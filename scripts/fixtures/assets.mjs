@@ -612,6 +612,35 @@ export function createFixtureAssets() {
   const ico = Buffer.concat([iconDirectory, pngRgba]);
 
   const { gltfJson, bin, glb } = buildValidGltfAndBin(pngRgba);
+  const source = buildValidGltfAndBin(webpLossy).glb;
+  const sourceJsonSize = source.readUInt32LE(12);
+  const quantized = JSON.parse(source.subarray(20, 20 + sourceJsonSize).toString());
+  const quantizedBin = Buffer.from(source.subarray(28 + sourceJsonSize));
+  quantizedBin.fill(0, 0, 36);
+  for (const [index, position] of [[0, [0, 32767, 0]], [1, [-32767, -32767, 0]], [2, [32767, -32767, 0]]]) {
+    position.forEach((axis, i) => quantizedBin.writeInt16LE(axis, index * 8 + i * 2));
+  }
+  Object.assign(quantized.bufferViews[0], { byteLength: 24, byteStride: 8 });
+  Object.assign(quantized.accessors[0], {
+    componentType: 5122, normalized: true,
+    min: [-32767, -32767, 0], max: [32767, 32767, 0],
+  });
+  quantized.images[0].mimeType = "image/webp";
+  quantized.textures[0].extensions = { EXT_texture_webp: { source: 0 } };
+  delete quantized.textures[0].source;
+  quantized.extensionsRequired = ["KHR_mesh_quantization", "EXT_texture_webp"];
+  quantized.extensionsUsed.push(...quantized.extensionsRequired);
+  const quantizedJson = Buffer.from(JSON.stringify(quantized));
+  const quantizedJsonSize = Math.ceil(quantizedJson.length / 4) * 4;
+  const quantizedGlb = Buffer.alloc(28 + quantizedJsonSize + quantizedBin.length);
+  source.copy(quantizedGlb, 0, 0, 20);
+  quantizedGlb.writeUInt32LE(quantizedGlb.length, 8);
+  quantizedGlb.writeUInt32LE(quantizedJsonSize, 12);
+  quantizedGlb.fill(0x20, 20, 20 + quantizedJsonSize);
+  quantizedJson.copy(quantizedGlb, 20);
+  quantizedGlb.writeUInt32LE(quantizedBin.length, 20 + quantizedJsonSize);
+  quantizedGlb.writeUInt32LE(0x004e4942, 24 + quantizedJsonSize);
+  quantizedBin.copy(quantizedGlb, 28 + quantizedJsonSize);
   const ktx2Valid = buildValidKtx2(4, 4);
   const compressed = Buffer.from(ktx2Valid);
   compressed.writeUInt32LE(2, 44); // Zstandard is deliberately unsupported.
@@ -656,6 +685,7 @@ export function createFixtureAssets() {
       "fixture.bin": ["application/octet-stream", bin],
       "textures/albedo.png": ["image/png", pngRgba],
       "fixture.glb": ["model/gltf-binary", glb],
+      "cdn-quantized.glb": ["model/gltf-binary", quantizedGlb],
       "fixture.ktx2": ["image/ktx2", ktx2Valid],
       "compressed.ktx2": ["image/ktx2", compressed],
       "header-only.ktx2": ["image/ktx2", ktx2HeaderOnly],

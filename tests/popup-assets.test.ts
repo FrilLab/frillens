@@ -198,16 +198,14 @@ describe("Quick Mode popup session", () => {
       expect(executeMock).toHaveBeenCalledOnce();
       const render = vi.fn(async () => new Blob());
       const signal = new AbortController().signal;
-      executeMock
-        .mockResolvedValueOnce([identity])
-        .mockResolvedValueOnce([
-          {
-            result: {
-              body: Buffer.alloc(MAX_ASSET_BYTES + 1).toString("base64"),
-              mime: "model/gltf-binary",
-            },
+      executeMock.mockResolvedValueOnce([identity]).mockResolvedValueOnce([
+        {
+          result: {
+            body: Buffer.alloc(MAX_ASSET_BYTES + 1).toString("base64"),
+            mime: "model/gltf-binary",
           },
-        ]);
+        },
+      ]);
       await expect(
         session.renderThumbnail(model, signal, render),
       ).rejects.toThrow("body size");
