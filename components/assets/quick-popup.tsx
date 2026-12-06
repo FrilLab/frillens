@@ -2209,6 +2209,8 @@ export function QuickAssetExplorer({
                         key={selected.id}
                         blob={textureBlob}
                         name={selected.name}
+                        textureUsage={selected.textureUsage}
+                        beforeMaterialRender={thumbnails.whenIdle}
                       />
                     </Suspense>
                   )}

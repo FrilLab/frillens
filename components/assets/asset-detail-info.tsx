@@ -273,6 +273,7 @@ export function AssetDetailInfo({
             <TextureViewer
               blob={texture}
               name={asset.name}
+              textureUsage={asset.textureUsage}
               onClose={() => setTexture(null)}
             />
           </Suspense>

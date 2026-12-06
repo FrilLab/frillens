@@ -131,14 +131,15 @@ export function createMaterialPreview(
   onError: () => void,
 ) {
   signal.throwIfAborted();
-  const { map, material } = createMaterialSample(texture, mode);
+  let sample = createMaterialSample(texture, mode);
   const geometry = new SphereGeometry(1, 48, 32);
   const scene = new Scene();
   const camera = new PerspectiveCamera(40, 1, 0.1, 20);
   camera.position.set(0, 0, 3.6);
   const light = new DirectionalLight(0xffffff, 2);
   light.position.set(3, 4, 4);
-  scene.add(new Mesh(geometry, material), light);
+  const mesh = new Mesh(geometry, sample.material);
+  scene.add(mesh, light);
   let renderer: WebGLRenderer | undefined;
   let controls: OrbitControls | undefined;
   let environment: ReturnType<PMREMGenerator["fromScene"]> | undefined;
@@ -188,8 +189,8 @@ export function createMaterialPreview(
     cancelAnimationFrame(frame);
     controls?.removeEventListener("change", requestFrame);
     controls?.dispose();
-    map.dispose();
-    material.dispose();
+    sample.map.dispose();
+    sample.material.dispose();
     geometry.dispose();
     environment?.dispose();
     if (renderer) {
@@ -235,7 +236,18 @@ export function createMaterialPreview(
     document.addEventListener("visibilitychange", visibility);
     signal.throwIfAborted();
     requestFrame();
-    return dispose;
+    return {
+      dispose,
+      setMode(next: MaterialMode) {
+        if (disposed) return;
+        const replacement = createMaterialSample(texture, next);
+        mesh.material = replacement.material;
+        sample.map.dispose();
+        sample.material.dispose();
+        sample = replacement;
+        requestFrame();
+      },
+    };
   } catch (error) {
     dispose();
     throw error;
