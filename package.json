@@ -21,6 +21,7 @@
     "typecheck": "wxt prepare && tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "verify:architecture": "node scripts/verify-architecture.mjs",
     "verify:manifest": "node scripts/verify-manifest.mjs",
     "verify:manifest:full": "node scripts/verify-manifest.mjs full",
     "fixture": "node scripts/asset-fixture.mjs",
