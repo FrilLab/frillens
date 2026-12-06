@@ -777,8 +777,8 @@ Promise.all(["fixture.glb", "embedded-fixture.gltf", "fixture.gltf", "fixture.kt
 
   const secondaryServer = createServer((request, response) => {
     const path = new URL(request.url || "/", `http://127.0.0.1:${secondaryPort}`).pathname;
-    if (path === "/cdn-quantized.glb") {
-      const [type, body] = assets.models["cdn-quantized.glb"];
+    if (path === "/cdn-quantized.glb" || path === "/cdn-transmission.glb") {
+      const [type, body] = assets.models[path.slice(1)];
       // Deliberately omit Timing-Allow-Origin: the body is CORS-readable,
       // but its size is not exposed through Resource Timing.
       response.writeHead(200, {

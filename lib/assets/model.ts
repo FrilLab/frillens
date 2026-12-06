@@ -42,6 +42,7 @@ const TYPE_COMPONENT_COUNTS: Record<string, number> = {
 const INDEX_COMPONENT_TYPES = new Set([5121, 5123, 5125]);
 
 const SUPPORTED_CORE_EXTENSIONS = new Set([
+  "KHR_materials_transmission",
   "KHR_mesh_quantization",
   "KHR_materials_unlit",
   "KHR_texture_transform",
@@ -668,6 +669,39 @@ function validateModelStructure(
   const extensionsUsed = safeIdentifierList(model.extensionsUsed);
   const extensionsRequired = safeIdentifierList(model.extensionsRequired);
 
+  // Transmission is a material property, not an external resource loader.
+  // Its optional map must refer to the same bounded texture collection.
+  const transmissionExtension = "KHR_materials_transmission";
+  for (const rawMaterial of materials) {
+    const material = object(rawMaterial);
+    if (material.extensions === undefined) continue;
+    const extensions = object(material.extensions);
+    const raw = extensions[transmissionExtension];
+    if (raw === undefined) continue;
+    if (
+      !extensionsUsed.includes(transmissionExtension) ||
+      extensions.KHR_materials_unlit !== undefined ||
+      extensions.KHR_materials_pbrSpecularGlossiness !== undefined
+    )
+      throw new Error("invalid transmission extension declaration");
+    const transmission = object(raw);
+    const factor = transmission.transmissionFactor;
+    if (
+      factor !== undefined &&
+      (typeof factor !== "number" ||
+        !Number.isFinite(factor) ||
+        factor < 0 ||
+        factor > 1)
+    )
+      throw new Error("invalid transmission factor");
+    if (transmission.transmissionTexture !== undefined) {
+      const texture = object(transmission.transmissionTexture);
+      if (nonNegSafeInt(texture.index) >= textures.length)
+        throw new Error("invalid transmission texture reference");
+      if (texture.texCoord !== undefined) nonNegSafeInt(texture.texCoord);
+    }
+  }
+
   return {
     model,
     assetInfo,
@@ -1293,6 +1327,7 @@ export type RenderAdmission =
     };
 
 const VIEWER_EXTENSIONS = new Set([
+  "KHR_materials_transmission",
   "KHR_mesh_quantization",
   "EXT_texture_webp",
   "KHR_draco_mesh_compression",
