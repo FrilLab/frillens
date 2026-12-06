@@ -348,7 +348,9 @@ export function createOperationCoordinator(options?: {
     hydratePromise = (async () => {
       if (typeof chrome !== "undefined" && chrome.storage?.session) {
         try {
-          const data = await chrome.storage.session.get(OPERATIONS_STORAGE_NAMESPACE);
+          const data = await chrome.storage.session.get(
+            OPERATIONS_STORAGE_NAMESPACE,
+          );
           const stored = data[OPERATIONS_STORAGE_NAMESPACE];
           if (Array.isArray(stored)) {
             const now = Date.now();
