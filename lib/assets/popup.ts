@@ -4,6 +4,7 @@ import type {
   RecordedResourceMetadata,
   RecordedResourceProvider,
 } from "../../types/recorded-resource";
+import type { AssetDomContext } from "../../types/semantic";
 import {
   type BudgetSnapshot,
   createAssetSessionBudget,
@@ -92,6 +93,7 @@ import {
   readObservedMediaMetadata,
   readObservedResource,
 } from "./resource-reader";
+import { classifyAssetsSemantically } from "./semantic-classify";
 import { isRasterFormat } from "./signatures";
 import {
   inspectMediaStream,
@@ -148,6 +150,7 @@ export interface PopupSession {
   ) => Promise<Blob>;
   sequenceSource: (asset: Asset) => SequenceSource | null;
   sequenceAsset: (id: number) => Asset | undefined;
+  domContext: (id: number) => AssetDomContext | undefined;
   reportDecodedFrame: (
     asset: Asset,
     blob: Blob,
@@ -250,6 +253,7 @@ export function createPopupSession(
   >();
   const thumbnailSources = new Map<number, WeakRef<Blob>>();
   const sequenceEvidence = new Map<number, Omit<SequenceSource, "asset">>();
+  const domContexts = new Map<number, AssetDomContext>();
   const decodedFrames = new WeakMap<Blob, { width: number; height: number }>();
   const automaticReaders = new Map<
     number,
@@ -278,10 +282,46 @@ export function createPopupSession(
     discoveryLimitReached: false,
   };
 
+  function refreshSemanticClassifications() {
+    if (assets.size === 0) return;
+    const inputs = [...assets.values()].map((asset) => {
+      const identity = sourceIdentities.get(asset.id);
+      const url = identity?.startsWith("resource:")
+        ? identity.slice("resource:".length)
+        : undefined;
+      const domContext = domContexts.get(asset.id);
+      return {
+        asset,
+        ...(url ? { url } : {}),
+        ...(domContext ? { domContext } : {}),
+      };
+    });
+    const classified = classifyAssetsSemantically(inputs);
+    for (const [id, item] of assets) {
+      const semantic = classified.get(id);
+      const meaningful =
+        semantic &&
+        (semantic.isTexture ||
+          semantic.evidence.length > 0 ||
+          semantic.roles.some((r) => r !== "image"));
+      const nextSemantic = meaningful ? semantic : undefined;
+      if (JSON.stringify(item.semantic) === JSON.stringify(nextSemantic))
+        continue;
+      const { semantic: _old, ...rest } = item;
+      assets.set(id, {
+        ...rest,
+        ...(nextSemantic ? { semantic: nextSemantic } : {}),
+      });
+    }
+  }
+
   function emit(next: Partial<PopupInspectionState>) {
-    if (next.assets && modelTextures.size) {
-      linkObservedModelTextures?.();
-      refreshTextureUsages();
+    if (next.assets) {
+      if (modelTextures.size) {
+        linkObservedModelTextures?.();
+        refreshTextureUsages();
+      }
+      refreshSemanticClassifications();
       next = { ...next, assets: [...assets.values()] };
     }
     state = { ...state, ...next, discoveryLimitReached };
@@ -491,6 +531,7 @@ export function createPopupSession(
     readers.clear();
     automaticReaders.clear();
     sequenceEvidence.clear();
+    domContexts.clear();
     thumbnailSources.clear();
     readCache.clear();
     svgPipelines.clear();
@@ -514,6 +555,7 @@ export function createPopupSession(
     readers.delete(id);
     automaticReaders.delete(id);
     sequenceEvidence.delete(id);
+    domContexts.delete(id);
     thumbnailSources.delete(id);
     readCache.delete(id);
     svgPipelines.delete(id);
@@ -917,6 +959,9 @@ export function createPopupSession(
           }
           if (JSON.stringify(next) === JSON.stringify(existing)) return false;
           assets.set(existing.id, next);
+          if (item.domContext && !domContexts.has(next.id)) {
+            domContexts.set(next.id, item.domContext);
+          }
           if (
             font &&
             next.category === "font" &&
@@ -971,6 +1016,7 @@ export function createPopupSession(
         };
         urls.set(item.url, id);
         sourceIdentities.set(id, `resource:${item.url}`);
+        if (item.domContext) domContexts.set(id, item.domContext);
         assets.set(id, asset);
         if (
           external &&
@@ -1421,6 +1467,9 @@ export function createPopupSession(
         const existing =
           existingId === undefined ? undefined : assets.get(existingId);
         if (existing) {
+          if (item.domContext && !domContexts.has(existing.id)) {
+            domContexts.set(existing.id, item.domContext);
+          }
           assets.set(existing.id, {
             ...existing,
             ...(item.dimensions && !existing.dimensions
@@ -1456,6 +1505,7 @@ export function createPopupSession(
               ...(svg?.diagnostic ? { diagnostic: svg.diagnostic } : {}),
               sources: ["data", ...(item.sources ?? [item.source])],
             });
+            if (item.domContext) domContexts.set(id, item.domContext);
             readers.set(id, () =>
               Promise.resolve(svg ? { blob, svg } : { blob }),
             );
@@ -2955,6 +3005,7 @@ export function createPopupSession(
     renderThumbnail,
     sequenceSource,
     sequenceAsset: (id) => assets.get(id),
+    domContext: (id) => domContexts.get(id),
     reportDecodedFrame,
     readSequenceFrame,
     retainSequencePreview,
