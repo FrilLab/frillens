@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { assetTrust, needsPreviewVerification } from "../lib/assets/asset-trust";
+import {
+  assetTrust,
+  needsPreviewVerification,
+} from "../lib/assets/asset-trust";
 import { parseDomImage } from "../lib/assets/dom";
 import {
   aspectRatio,
