@@ -1,6 +1,10 @@
 import type { SvgDiagnostic, SvgStatus } from "../lib/assets/svg/types";
 import type { FontDetails } from "./font";
-import type { ModelValidationCoverage, TextureValidationStatus } from "./model";
+import type {
+  ModelTextureUsage,
+  ModelValidationCoverage,
+  TextureValidationStatus,
+} from "./model";
 
 export type ImageFormat =
   | "png"
@@ -114,6 +118,11 @@ export interface Asset extends AssetClassification {
   /** Opted-in page-observed CDN model/texture; permits a capped visible read. */
   observedCdnAdvanced?: true;
   dimensions?: { width: number; height: number };
+  textureUsage?: (ModelTextureUsage & {
+    modelAssetId: number;
+    modelName: string;
+  })[];
+  embeddedTexture?: { modelAssetId: number; imageIndex: number };
   /** Compact evidence from an actual advanced inspection, not the URL. */
   advancedMetadata?:
     | {

@@ -44,6 +44,7 @@ import {
   parseDomImage,
   parseDomSnapshot,
   parseSuppressedImageUrls,
+  parseTextureCandidates,
 } from "./dom";
 import { exportName } from "./export";
 import { extendedFormat } from "./extended-formats";
@@ -116,6 +117,7 @@ type AssetReadResult = {
   svg?: SvgPipelineResult;
   fontFace?: Asset["fontFace"];
   advancedMetadata?: Asset["advancedMetadata"];
+  modelPreview?: Extract<AdvancedPreview, { kind: "model" }>;
 };
 
 export interface PopupInspectionState {
@@ -236,6 +238,16 @@ export function createPopupSession(
 
   const assets = new Map<number, Asset>();
   const readers = new Map<number, () => Promise<AssetReadResult>>();
+  // Keep relationship metadata separate from the accounted source byte cache.
+  const modelTextures = new Map<
+    number,
+    {
+      source: WeakRef<Blob>;
+      usages: NonNullable<Asset["textureUsage"]>;
+      external: Map<number, string>;
+      children: Map<number, number>;
+    }
+  >();
   const thumbnailSources = new Map<number, WeakRef<Blob>>();
   const sequenceEvidence = new Map<number, Omit<SequenceSource, "asset">>();
   const decodedFrames = new WeakMap<Blob, { width: number; height: number }>();
@@ -255,6 +267,7 @@ export function createPopupSession(
   let mediaProbeTail: Promise<void> = Promise.resolve();
   let allowExternalMedia = false;
   let discoveryLimitReached = false;
+  let linkObservedModelTextures: (() => boolean) | undefined;
 
   let state: PopupInspectionState = {
     assets: [],
@@ -266,8 +279,176 @@ export function createPopupSession(
   };
 
   function emit(next: Partial<PopupInspectionState>) {
+    if (next.assets && modelTextures.size) {
+      linkObservedModelTextures?.();
+      refreshTextureUsages();
+      next = { ...next, assets: [...assets.values()] };
+    }
     state = { ...state, ...next, discoveryLimitReached };
     onChange(state);
+  }
+
+  function refreshTextureUsages() {
+    const byAsset = new Map<number, NonNullable<Asset["textureUsage"]>>();
+    const byUrl = new Map<string, number>();
+    for (const [id, identity] of sourceIdentities) {
+      const item = assets.get(id);
+      if (
+        item?.category === "image" &&
+        ["png", "jpeg", "webp"].includes(item.format) &&
+        identity.startsWith("resource:")
+      ) {
+        const url = httpUrl(identity.slice("resource:".length));
+        if (url) byUrl.set(url.href, id);
+      }
+    }
+    for (const [modelId, evidence] of modelTextures) {
+      if (!assets.has(modelId)) continue;
+      for (const usage of evidence.usages) {
+        const external = evidence.external.get(usage.imageIndex);
+        const id =
+          evidence.children.get(usage.imageIndex) ??
+          (external ? byUrl.get(external) : undefined);
+        if (id === undefined || !assets.has(id)) continue;
+        const list = byAsset.get(id) ?? [];
+        if (list.length < 128) list.push(usage);
+        byAsset.set(id, list);
+      }
+    }
+    for (const [id, item] of assets) {
+      const usage = byAsset.get(id);
+      if (JSON.stringify(item.textureUsage) === JSON.stringify(usage)) continue;
+      const { textureUsage: _old, ...rest } = item;
+      assets.set(id, { ...rest, ...(usage ? { textureUsage: usage } : {}) });
+    }
+  }
+
+  function embeddedReader(
+    modelId: number,
+    id: number,
+    imageIndex: number,
+    source: WeakRef<Blob>,
+    format: "glb" | "gltf",
+    mimeType: string,
+    byteLength: number,
+  ) {
+    return async (): Promise<AssetReadResult> => {
+      const op = scope.begin();
+      try {
+        const document = documentScope;
+        if (!document) throw new Error("unavailable");
+        await assertCurrentDocument(document, op.signal);
+        const cached = readCache.get(modelId);
+        const parent = cached ? await cached : undefined;
+        if (
+          !parent ||
+          parent.blob !== source.deref() ||
+          modelTextures.get(modelId)?.source !== source
+        )
+          throw new Error("unavailable");
+        const blob = await assetWorker.run(
+          {
+            operation: "model.texture",
+            blob: parent.blob,
+            format,
+            imageIndex,
+          },
+          op.signal,
+        );
+        await assertCurrentDocument(document, op.signal);
+        if (
+          !assets.has(id) ||
+          modelTextures.get(modelId)?.source !== source ||
+          blob.type !== mimeType ||
+          blob.size !== byteLength
+        )
+          throw new Error("unavailable");
+        return { blob };
+      } finally {
+        op.cancel();
+      }
+    };
+  }
+
+  function registerModelTextures(asset: Asset, result: AssetReadResult) {
+    const preview = result.modelPreview;
+    if (!preview) return;
+    const previous = modelTextures.get(asset.id);
+    if (previous?.source.deref() === result.blob) return;
+    if (previous) {
+      for (const id of previous.children.values()) suppressImage("", id, false);
+    }
+    const usages = (preview.details.textureUsages ?? []).map((usage) => ({
+      ...usage,
+      modelAssetId: asset.id,
+      modelName: asset.name,
+    }));
+    const external = new Map<number, string>();
+    const identity = sourceIdentities.get(asset.id);
+    const base = identity?.startsWith("resource:")
+      ? httpUrl(identity.slice("resource:".length))
+      : null;
+    for (const dependency of preview.dependencies ?? []) {
+      if (
+        !base ||
+        dependency.role !== "image" ||
+        !usages.some((usage) => usage.imageIndex === dependency.index)
+      )
+        continue;
+      try {
+        const url = httpUrl(new URL(dependency.uri, base).href);
+        if (url) external.set(dependency.index, url.href);
+      } catch {}
+    }
+    const children = new Map<number, number>();
+    const source = new WeakRef(result.blob);
+    modelTextures.set(asset.id, { source, usages, external, children });
+    if (!readCache.has(asset.id)) return;
+    for (const texture of preview.details.embeddedTextures) {
+      if (!usages.some((usage) => usage.imageIndex === texture.index)) continue;
+      const classification = classifyAssetMimeType(texture.mimeType);
+      if (
+        !classification ||
+        !["png", "jpeg", "webp"].includes(classification.format) ||
+        texture.byteLength <= 0 ||
+        texture.byteLength > MAX_ASSET_BYTES
+      )
+        continue;
+      if (assets.size >= MAX_ASSETS) {
+        discoveryLimitReached = true;
+        break;
+      }
+      const id = ++nextId;
+      const imageIndex = texture.index;
+      const child: Asset = {
+        ...classification,
+        id,
+        name: texture.name,
+        size: texture.byteLength,
+        ...(texture.width && texture.height
+          ? { dimensions: { width: texture.width, height: texture.height } }
+          : {}),
+        readable: true,
+        formatConfidence: "inferred",
+        sources: ["file"],
+        embeddedTexture: { modelAssetId: asset.id, imageIndex },
+      };
+      children.set(imageIndex, id);
+      assets.set(id, child);
+      sourceIdentities.set(id, `embedded:${asset.id}:${imageIndex}`);
+      readers.set(
+        id,
+        embeddedReader(
+          asset.id,
+          id,
+          imageIndex,
+          source,
+          preview.format,
+          texture.mimeType,
+          texture.byteLength,
+        ),
+      );
+    }
   }
 
   function recordAttempt(id: number, attempt: AcquisitionAttempt) {
@@ -305,6 +486,8 @@ export function createPopupSession(
     suppressedImages.clear();
     budget.clear();
     assets.clear();
+    modelTextures.clear();
+    linkObservedModelTextures = undefined;
     readers.clear();
     automaticReaders.clear();
     sequenceEvidence.clear();
@@ -617,6 +800,9 @@ export function createPopupSession(
             return {
               blob,
               ...(metadata ? { advancedMetadata: metadata } : {}),
+              ...(inspected.kind === "model"
+                ? { modelPreview: inspected }
+                : {}),
             };
           }
           const { family, style, weight, sampleCoverage } = inspected.details;
@@ -901,6 +1087,37 @@ export function createPopupSession(
       }
       for (const item of snapshot.urls) registerImage(item);
 
+      const textureCandidates = new Map<string, DomImage>();
+      let textureCandidateChars = 0;
+      function retainTextureCandidates(value: unknown) {
+        if (!external) return;
+        for (const item of parseTextureCandidates(value)) {
+          if (!textureCandidates.has(item.url)) {
+            if (
+              textureCandidates.size >= 100 ||
+              textureCandidateChars + item.url.length > 262144
+            )
+              continue;
+            textureCandidateChars += item.url.length;
+          }
+          textureCandidates.set(item.url, item);
+        }
+      }
+      retainTextureCandidates(rawResult?.textureCandidates);
+      linkObservedModelTextures = () => {
+        if (!external || !documentScope || !op.isCurrent()) return false;
+        let changed = false;
+        for (const evidence of modelTextures.values()) {
+          for (const url of evidence.external.values()) {
+            const item = textureCandidates.get(url);
+            if (!item || suppressedImages.has(url)) continue;
+            observed.add(url);
+            if (registerImage(item)) changed = true;
+          }
+        }
+        return changed;
+      };
+
       const mediaIds = new Map<string, number>();
       function registerMedia(item: DomMedia): boolean {
         const recorded = recordedUrls.get(item.url);
@@ -1146,6 +1363,8 @@ export function createPopupSession(
               changed = true;
             }
           }
+          retainTextureCandidates(result.textureCandidates);
+          if (linkObservedModelTextures?.()) changed = true;
           if (changed) emit({ assets: [...assets.values()] });
           changed = false;
           if (recordedScope && (await refreshRecordedMetadata())) {
@@ -1651,6 +1870,10 @@ export function createPopupSession(
         current.dimensions?.height !== updated.dimensions?.height
       ) {
         assets.set(asset.id, updated);
+        registerModelTextures(updated, result);
+        emit({ assets: [...assets.values()] });
+      } else if (result.modelPreview) {
+        registerModelTextures(updated, result);
         emit({ assets: [...assets.values()] });
       }
     }
@@ -1848,6 +2071,7 @@ export function createPopupSession(
             )
               readCache.set(asset.id, entry);
           }
+          registerModelTextures(item, result);
           publish((item) => ({
             ...item,
             size: blob.size,

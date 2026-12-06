@@ -1888,6 +1888,15 @@ export function QuickAssetExplorer({
                         >
                           {metadata}
                         </span>
+                        {!!asset.textureUsage?.length && (
+                          <span className="w-full truncate text-[11px] text-muted">
+                            {[
+                              ...new Set(
+                                asset.textureUsage.map((usage) => usage.role),
+                              ),
+                            ].join(" / ")}
+                          </span>
+                        )}
                       </button>
                       {grouped && (
                         <div className="absolute top-2 right-2 z-10 flex items-center gap-0.5 rounded-sm border border-border bg-background/95 p-0.5 shadow-sm">
@@ -2200,6 +2209,8 @@ export function QuickAssetExplorer({
                         key={selected.id}
                         blob={textureBlob}
                         name={selected.name}
+                        textureUsage={selected.textureUsage}
+                        beforeMaterialRender={thumbnails.whenIdle}
                       />
                     </Suspense>
                   )}

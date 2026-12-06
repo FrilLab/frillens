@@ -36,6 +36,15 @@ export interface ExtractedEmbeddedTexture {
   height?: number;
 }
 
+/** Declared material usage, not a filename heuristic. */
+export interface ModelTextureUsage {
+  imageIndex: number;
+  materialIndex: number;
+  materialName: string;
+  role: string;
+  expectedColorSpace: "srgb" | "linear";
+}
+
 export interface TextureReference {
   index: number;
   kind: "embedded" | "external" | "unknown";
@@ -87,6 +96,7 @@ export interface ModelDetails {
   checksPerformed: string[];
   dependencies: ModelDependency[];
   embeddedTextures: ExtractedEmbeddedTexture[];
+  textureUsages?: ModelTextureUsage[];
   packageReady: boolean;
 }
 

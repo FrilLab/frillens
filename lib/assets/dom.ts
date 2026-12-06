@@ -622,6 +622,47 @@ export function collectDocumentAssets(
     }
   }
 
+  // Keep fetch/XHR raster candidates separate from the image catalog until
+  // an inspected model provides an exact material reference.
+  const textureCandidates = new Map<string, number | undefined>();
+  let candidateChars = 0;
+  if (includeAdvancedHistory) {
+    for (const entry of resourceEntries) {
+      const resource = entry as PerformanceResourceTiming;
+      if (
+        !["fetch", "xmlhttprequest"].includes(resource.initiatorType) ||
+        (resource.responseStatus &&
+          resource.responseStatus !== 200 &&
+          resource.responseStatus !== 304)
+      )
+        continue;
+      try {
+        const url = new URL(entry.name);
+        if (
+          !["http:", "https:"].includes(url.protocol) ||
+          url.username ||
+          url.password ||
+          !/\.(png|jpe?g|webp)$/i.test(url.pathname)
+        )
+          continue;
+        url.hash = "";
+        if (
+          url.href.length > 8192 ||
+          textureCandidates.has(url.href) ||
+          textureCandidates.size >= 100 ||
+          candidateChars + url.href.length > 262144
+        )
+          continue;
+        candidateChars += url.href.length;
+        const size = resource.decodedBodySize;
+        textureCandidates.set(
+          url.href,
+          Number.isSafeInteger(size) && size > 0 ? size : undefined,
+        );
+      } catch {}
+    }
+  }
+
   let generation: string | undefined;
   if (includeAdvancedHistory) {
     let remainingFontRules = 800;
@@ -757,6 +798,11 @@ export function collectDocumentAssets(
       (item) => !pixelUrls.has(item.url) && !documentUrls.has(item.url),
     ),
     ...(pixelUrls.size ? { suppressedImageUrls: [...pixelUrls] } : {}),
+    textureCandidates: [...textureCandidates].map(([url, observedSize]) => ({
+      url,
+      source: "dom",
+      observedSize,
+    })),
     media,
     svgs,
     svgHints,
@@ -889,6 +935,24 @@ export function parseDomImage(value: unknown): DomImage | null {
       : {}),
     ...(dimensions ? { dimensions } : {}),
   };
+}
+
+export function parseTextureCandidates(value: unknown): DomImage[] {
+  if (!Array.isArray(value)) return [];
+  const result: DomImage[] = [];
+  let chars = 0;
+  for (const raw of value.slice(0, 100)) {
+    const item = parseDomImage(raw);
+    if (
+      !item ||
+      !["png", "jpeg", "webp"].includes(item.classification?.format ?? "") ||
+      chars + item.url.length > 262144
+    )
+      continue;
+    chars += item.url.length;
+    result.push(item);
+  }
+  return result;
 }
 
 function parseCoverage(value: unknown): DomCoverage | undefined {

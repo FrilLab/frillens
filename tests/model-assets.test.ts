@@ -42,6 +42,42 @@ describe("glTF and texture metadata", () => {
     expect(details.notes.length).toBeGreaterThan(0);
   });
 
+  it("derives roles only from material slots used by model primitives", () => {
+    const source = {
+      ...model,
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
+      images: [{ uri: "a.png" }, { uri: "normal.png" }],
+      textures: [{ source: 0 }, { source: 1 }],
+      materials: [
+        {
+          name: "Plastic",
+          pbrMetallicRoughness: {
+            baseColorTexture: { index: 0 },
+            metallicRoughnessTexture: { index: 0 },
+          },
+          occlusionTexture: { index: 0 },
+        },
+        { normalTexture: { index: 1 } },
+      ],
+    };
+    const usages = inspectModel(encode(source), "gltf").textureUsages;
+    expect(
+      usages?.map(({ imageIndex, role, expectedColorSpace }) => ({
+        imageIndex,
+        role,
+        expectedColorSpace,
+      })),
+    ).toEqual([
+      { imageIndex: 0, role: "Base Color", expectedColorSpace: "srgb" },
+      {
+        imageIndex: 0,
+        role: "Metallic / Roughness",
+        expectedColorSpace: "linear",
+      },
+      { imageIndex: 0, role: "Occlusion", expectedColorSpace: "linear" },
+    ]);
+  });
+
   it("rejects wrong versions and out-of-range indices", () => {
     expect(() =>
       inspectModel(encode({ asset: { version: "1.0" } }), "gltf"),

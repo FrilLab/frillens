@@ -3,7 +3,10 @@ import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as advancedInspection from "../lib/assets/advanced-inspection";
 import { assetTrust } from "../lib/assets/asset-trust";
-import { inspectModel } from "../lib/assets/model";
+import {
+  type DependencyResolutionRequest,
+  inspectModel,
+} from "../lib/assets/model";
 import {
   createPopupSession,
   isInspectableTabUrl,
@@ -13,6 +16,7 @@ import { detectionKey } from "../lib/assets/quick-detection";
 import { MAX_ASSET_BYTES } from "../lib/assets/resource";
 
 import { recordedResourceProvider } from "../lib/runtime/full-view";
+import { assetWorker } from "../lib/workers/client";
 import { createFixtureAssets } from "../scripts/fixtures/assets.mjs";
 
 const PNG_1X1 =
@@ -308,7 +312,137 @@ describe("Quick Mode popup session", () => {
       );
       expect(inspect).toHaveBeenCalledOnce();
       expect(executeMock).toHaveBeenCalledTimes(4);
-      expect(session.budgetSnapshot?.().pendingBytes).toBe(0);
+      const child = current?.assets.find((asset) => asset.embeddedTexture);
+      if (!child) throw new Error("missing embedded texture");
+      expect(child.textureUsage?.map((usage) => usage.role)).toContain(
+        "Base Color",
+      );
+      expect(child.embeddedTexture?.modelAssetId).toBe(model.id);
+      const original = createFixtureAssets().models["textures/albedo.png"]?.[1];
+      if (!original) throw new Error("missing texture fixture");
+      const textureWorker = vi
+        .spyOn(assetWorker, "run")
+        .mockResolvedValue(
+          new Blob([new Uint8Array(original)], { type: "image/png" }),
+        );
+      try {
+        executeMock
+          .mockResolvedValueOnce([identity])
+          .mockResolvedValueOnce([identity]);
+        const extracted = await session.read(child);
+        expect(new Uint8Array(await extracted.arrayBuffer())).toEqual(
+          new Uint8Array(original),
+        );
+        expect(textureWorker).toHaveBeenCalledWith(
+          expect.objectContaining({
+            operation: "model.texture",
+            imageIndex: child.embeddedTexture?.imageIndex,
+            format: "glb",
+          }),
+          expect.any(AbortSignal),
+        );
+        expect(
+          current?.assets.filter((asset) => asset.embeddedTexture),
+        ).toHaveLength(1);
+        expect(executeMock).toHaveBeenCalledTimes(6);
+        expect(session.budgetSnapshot?.().pendingBytes).toBe(0);
+        session.clear();
+        await expect(session.read(child)).rejects.toThrow();
+        expect(current?.assets).toHaveLength(0);
+      } finally {
+        textureWorker.mockRestore();
+      }
+    } finally {
+      session.dispose();
+      inspect.mockRestore();
+    }
+  });
+
+  it("links only an exact observed raster dependency to its model", async () => {
+    const origin = "https://example.test";
+    const url = "https://cdn.test/models/fixture.gltf";
+    const texture = "https://cdn.test/models/textures/albedo.png";
+    const other = `${texture}?version=2`;
+    const unrelated = "https://cdn.test/models/unrelated.jpg";
+    const identity = {
+      frameId: 0,
+      documentId: "texture-doc",
+      result: { generation: "c".repeat(32), href: activeUrl },
+    };
+    Object.assign(chrome, {
+      storage: {
+        session: {
+          get: vi.fn(async () => ({ [detectionKey(42)]: origin })),
+        },
+      },
+    });
+    Object.assign(chrome.tabs, {
+      query: vi.fn(async () => [{ id: 42, url: activeUrl, windowId: 7 }]),
+    });
+    const bytes = createFixtureAssets().models["fixture.gltf"]?.[1];
+    if (!bytes) throw new Error("missing model fixture");
+    const dependencies: DependencyResolutionRequest[] = [];
+    const details = inspectModel(new Uint8Array(bytes), "gltf", {
+      resolveDependency: (dependency) => {
+        dependencies.push(dependency);
+        return { status: "missing", matchedAsset: null };
+      },
+    });
+    const inspect = vi
+      .spyOn(advancedInspection, "inspectAdvancedAsset")
+      .mockImplementation(async (blob) => ({
+        kind: "model",
+        details,
+        dependencies,
+        format: "gltf",
+        blob,
+      }));
+    executeMock.mockResolvedValueOnce([
+      {
+        ...identity,
+        result: {
+          ...identity.result,
+          origin,
+          urls: [
+            { url, source: "dom" },
+            { url: other, source: "dom" },
+          ],
+          textureCandidates: [
+            { url: texture, source: "dom" },
+            { url: unrelated, source: "dom" },
+          ],
+        },
+      },
+    ]);
+    let current: PopupInspectionState | undefined;
+    const session = createPopupSession((state) => {
+      current = state;
+    });
+    try {
+      await session.inspect(true);
+      const model = current?.assets.find((asset) => asset.category === "model");
+      if (!model) throw new Error("missing model");
+      expect(current?.assets).toHaveLength(2);
+      executeMock.mockResolvedValueOnce([
+        {
+          result: {
+            body: bytes.toString("base64"),
+            mime: "model/gltf+json",
+          },
+        },
+      ]);
+      await session.read(model);
+      const linked = current?.assets.filter((asset) => asset.textureUsage);
+      expect(linked).toHaveLength(1);
+      expect(linked?.[0]?.textureUsage?.[0]).toMatchObject({
+        modelAssetId: model.id,
+        role: "Base Color",
+      });
+      expect(current?.assets).toHaveLength(3);
+      expect(executeMock).toHaveBeenCalledTimes(2);
+      await session.read(model);
+      expect(current?.assets).toHaveLength(3);
+      expect(executeMock).toHaveBeenCalledTimes(2);
     } finally {
       session.dispose();
       inspect.mockRestore();

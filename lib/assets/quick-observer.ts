@@ -9,6 +9,7 @@ export function quickObserver(
     generation: string;
     urls: Set<string>;
     sizes: Map<string, number>;
+    textureCandidates: Map<string, number | undefined>;
     pixelUrls: Set<string>;
     imageDimensions: Map<string, { width: number; height: number }>;
     media: Map<
@@ -38,6 +39,8 @@ export function quickObserver(
 
   const urls = new Set<string>();
   const sizes = new Map<string, number>();
+  const textureCandidates = new Map<string, number | undefined>();
+  let textureCandidateChars = 0;
   const pixelUrls = new Set<string>();
   const imageDimensions = new Map<string, { width: number; height: number }>();
   const media: Observation["media"] = new Map();
@@ -234,6 +237,24 @@ export function quickObserver(
       if (entry.entryType !== "resource") continue;
       const resource = entry as PerformanceResourceTiming;
       const href = http(resource.name);
+      if (
+        href &&
+        ["fetch", "xmlhttprequest"].includes(resource.initiatorType) &&
+        /\.(png|jpe?g|webp)$/i.test(new URL(href).pathname) &&
+        (!resource.responseStatus ||
+          resource.responseStatus === 200 ||
+          resource.responseStatus === 304) &&
+        (textureCandidates.has(href) ||
+          (textureCandidates.size < 100 &&
+            textureCandidateChars + href.length <= 262144))
+      ) {
+        if (!textureCandidates.has(href)) textureCandidateChars += href.length;
+        const size = resource.decodedBodySize;
+        textureCandidates.set(
+          href,
+          Number.isSafeInteger(size) && size > 0 ? size : undefined,
+        );
+      }
       const item = href ? media.get(href) : undefined;
       // Only a complete 200 response can give an advisory total. Partial
       // media transfers and TAO-withheld sizes are not full file sizes.
@@ -305,6 +326,7 @@ export function quickObserver(
     window.removeEventListener("pagehide", stop);
     urls.clear();
     sizes.clear();
+    textureCandidates.clear();
     pixelUrls.clear();
     imageDimensions.clear();
     advanced.clear();
@@ -322,6 +344,7 @@ export function quickObserver(
     generation,
     urls,
     sizes,
+    textureCandidates,
     pixelUrls,
     imageDimensions,
     media,
@@ -373,6 +396,7 @@ export function quickMediaSnapshot(
       generation?: string;
       urls?: Set<string>;
       sizes?: Map<string, number>;
+      textureCandidates?: Map<string, number | undefined>;
       pixelUrls?: Set<string>;
       imageDimensions?: Map<string, { width: number; height: number }>;
       media?: Map<string, unknown>;
@@ -402,6 +426,9 @@ export function quickMediaSnapshot(
     origin: location.origin,
     href: location.href,
     generation: observation.generation,
+    textureCandidates: [...(observation.textureCandidates ?? [])].map(
+      ([url, observedSize]) => ({ url, source: "dom", observedSize }),
+    ),
     sizeUpdates: [...sizeUpdates].map(([url, observedSize]) => ({
       url,
       observedSize,

@@ -53,6 +53,12 @@ export type Job =
   | { operation: "model.metadata"; blob: Blob }
   | { operation: "model.metadata.ranges"; sample: GlbRangeSample }
   | { operation: "model.inspect"; blob: Blob; format: ModelFormat }
+  | {
+      operation: "model.texture";
+      blob: Blob;
+      format: ModelFormat;
+      imageIndex: number;
+    }
   | { operation: "texture.inspect"; blob: Blob; format: TextureFormat }
   | {
       operation: "shader.inspect";
@@ -79,26 +85,28 @@ export type Job =
       size: number | null;
     };
 
-export type JobResult<T extends Job> = T extends { operation: "media.inspect" }
-  ? BinaryDetails
-  : T extends { operation: "media.stream" }
-    ? StreamInspection
-    : T extends { operation: "font.inspect" }
-      ? FontDetails
-      : T extends { operation: "model.render-admission" }
-        ? RenderAdmission
-        : T extends {
-              operation:
-                | "model.inspect"
-                | "model.metadata"
-                | "model.metadata.ranges";
-            }
-          ? ModelInspection
-          : T extends { operation: "texture.inspect" }
-            ? TextureMetadata
-            : T extends { operation: "shader.inspect" }
-              ? ReturnType<typeof analyzeShaderMetadata>
-              : true;
+export type JobResult<T extends Job> = T extends { operation: "model.texture" }
+  ? Blob
+  : T extends { operation: "media.inspect" }
+    ? BinaryDetails
+    : T extends { operation: "media.stream" }
+      ? StreamInspection
+      : T extends { operation: "font.inspect" }
+        ? FontDetails
+        : T extends { operation: "model.render-admission" }
+          ? RenderAdmission
+          : T extends {
+                operation:
+                  | "model.inspect"
+                  | "model.metadata"
+                  | "model.metadata.ranges";
+              }
+            ? ModelInspection
+            : T extends { operation: "texture.inspect" }
+              ? TextureMetadata
+              : T extends { operation: "shader.inspect" }
+                ? ReturnType<typeof analyzeShaderMetadata>
+                : true;
 
 export interface JobId {
   id: number;
@@ -164,6 +172,13 @@ export function matchesResult(job: Job, value: unknown): boolean {
       );
     case "model.render-admission":
       return "allowed" in value && typeof value.allowed === "boolean";
+    case "model.texture":
+      return (
+        value instanceof Blob &&
+        value.size > 0 &&
+        value.size <= 5 * 1024 * 1024 &&
+        ["image/png", "image/jpeg", "image/webp"].includes(value.type)
+      );
     case "model.inspect":
     case "model.metadata":
     case "model.metadata.ranges":

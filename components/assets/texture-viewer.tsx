@@ -1,5 +1,12 @@
 import { Download, LoaderCircle, Pause, Play } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { waitForDownloadCompletion } from "../../lib/assets/native-download";
 import {
   type AnimationFrames,
@@ -12,8 +19,10 @@ import {
   texturePixels,
   textureSnapshotFilename,
 } from "../../lib/rendering/texture-view";
+import type { Asset } from "../../types/asset";
 import { Button } from "../ui/button";
 
+const MaterialPreview = lazy(() => import("./material-preview"));
 const msg = (key: string) => chrome.i18n.getMessage(key);
 const channels: TextureChannel[] = ["rgb", "red", "green", "blue", "alpha"];
 
@@ -21,10 +30,14 @@ export default function TextureViewer({
   blob,
   name,
   onClose,
+  textureUsage,
+  beforeMaterialRender,
 }: {
   blob: Blob;
   name: string;
   onClose?: () => void;
+  textureUsage?: Asset["textureUsage"];
+  beforeMaterialRender?: (() => Promise<void>) | undefined;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [level, setLevel] = useState(0);
@@ -49,6 +62,19 @@ export default function TextureViewer({
   const texture =
     decoded?.blob === blob && decoded.level === level ? decoded.texture : null;
   const frameReady = Boolean(texture && decoded?.frame === frame);
+  const [materialOpen, setMaterialOpen] = useState(false);
+  const materialAvailable = Boolean(
+    texture &&
+      frameReady &&
+      frameCount === 1 &&
+      !animationFrames &&
+      !(animation?.blob === blob && animation.fallback) &&
+      texture.encoding !== "hdr" &&
+      ["image/png", "image/jpeg", "image/webp", "image/ktx2"].includes(
+        blob.type,
+      ),
+  );
+  const materialActive = materialOpen && materialAvailable;
   const [channel, setChannel] = useState<TextureChannel>("rgb");
   const [exposure, setExposure] = useState(0);
   const [zoom, setZoom] = useState(0);
@@ -116,6 +142,7 @@ export default function TextureViewer({
   useEffect(() => {
     setPlaying(false);
     setFrame(0);
+    setMaterialOpen(false);
     if (!isAnimationCandidate(blob.type)) return;
     const controller = new AbortController();
     let opened: AnimationFrames | null = null;
@@ -189,7 +216,7 @@ export default function TextureViewer({
 
   useLayoutEffect(() => {
     const element = canvas.current;
-    if (!texture || !element) return;
+    if (!texture || !element || materialActive) return;
     element.width = texture.width;
     element.height = texture.height;
     element
@@ -207,7 +234,7 @@ export default function TextureViewer({
       element.width = 0;
       element.height = 0;
     };
-  }, [texture, channel, exposure]);
+  }, [texture, channel, exposure, materialActive]);
 
   return (
     <section
@@ -224,10 +251,33 @@ export default function TextureViewer({
           </Button>
         </div>
       )}
+      {materialAvailable && (
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            size="sm"
+            variant="filter"
+            className="h-6 px-2 text-[11px]"
+            aria-pressed={materialActive}
+            disabled={saving}
+            onClick={() => setMaterialOpen((open) => !open)}
+          >
+            {msg("materialPreviewTitle")}
+          </Button>
+        </div>
+      )}
       {!texture ? (
         <p role="status" className="text-xs text-muted">
           {msg(error || "previewLoading")}
         </p>
+      ) : materialActive ? (
+        <Suspense fallback={<p role="status">{msg("previewLoading")}</p>}>
+          <MaterialPreview
+            texture={texture}
+            textureUsage={textureUsage}
+            beforeRender={beforeMaterialRender}
+          />
+        </Suspense>
       ) : (
         <>
           <div className="max-h-80 overflow-auto rounded asset-preview-background">

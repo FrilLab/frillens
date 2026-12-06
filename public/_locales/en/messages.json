@@ -1,4 +1,23 @@
 {
+  "materialPreviewTitle": { "message": "Material Preview" },
+  "materialPreviewMode": { "message": "Preview mode" },
+  "materialMode_baseColor": { "message": "Base Color" },
+  "materialMode_normal": { "message": "Normal" },
+  "materialMode_metallicRoughness": { "message": "Metallic / Roughness" },
+  "materialMode_occlusion": { "message": "Occlusion" },
+  "materialMode_orm": { "message": "ORM" },
+  "materialMode_emissive": { "message": "Emissive" },
+  "materialPreviewHint": {
+    "message": "Single-map sample under fixed lighting; not the original material."
+  },
+  "materialPreviewUnavailable": {
+    "message": "Material preview unavailable. Return to the 2D inspector."
+  },
+  "textureUsageHeading": { "message": "Texture usage" },
+  "textureEmbeddedSource": {
+    "message": "Embedded model texture · reopen the model if unavailable"
+  },
+  "textureExpectedColorSpace": { "message": "Expected color space" },
   "extensionName": {
     "message": "FrilLens"
   },

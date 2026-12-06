@@ -1,4 +1,23 @@
 {
+  "materialPreviewTitle": { "message": "マテリアルプレビュー" },
+  "materialPreviewMode": { "message": "プレビューモード" },
+  "materialMode_baseColor": { "message": "ベースカラー" },
+  "materialMode_normal": { "message": "法線" },
+  "materialMode_metallicRoughness": { "message": "メタリック / ラフネス" },
+  "materialMode_occlusion": { "message": "オクルージョン" },
+  "materialMode_orm": { "message": "ORM" },
+  "materialMode_emissive": { "message": "発光" },
+  "materialPreviewHint": {
+    "message": "固定照明での単一マップの例です。元のマテリアルとは異なります。"
+  },
+  "materialPreviewUnavailable": {
+    "message": "マテリアルを表示できません。2D インスペクターに戻ってください。"
+  },
+  "textureUsageHeading": { "message": "テクスチャの用途" },
+  "textureEmbeddedSource": {
+    "message": "モデル内蔵テクスチャ · 読み込めない場合はモデルを開き直してください"
+  },
+  "textureExpectedColorSpace": { "message": "想定カラースペース" },
   "extensionName": {
     "message": "FrilLens"
   },

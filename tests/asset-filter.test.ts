@@ -39,6 +39,31 @@ describe("asset category filters", () => {
     expect(matchesAssetFilter(image, "texture")).toBe(false);
   });
 
+  it("keeps model-referenced images in both filters without duplicate IDs", () => {
+    const texture: Asset = {
+      ...image,
+      textureUsage: [
+        {
+          modelAssetId: 4,
+          modelName: "scene.glb",
+          imageIndex: 0,
+          materialIndex: 0,
+          materialName: "Plastic",
+          role: "Base Color",
+          expectedColorSpace: "srgb",
+        },
+      ],
+    };
+    expect(matchesAssetFilter(texture, "texture")).toBe(true);
+    expect(matchesAssetFilter(texture, "image")).toBe(true);
+    expect(
+      matchesAssetFilter({ ...image, name: "normal.png" }, "texture"),
+    ).toBe(false);
+    expect([texture].filter((item) => matchesAssetFilter(item, "all"))).toEqual(
+      [texture],
+    );
+  });
+
   it("uses the same Safe policy as the displayed asset list", () => {
     const unsafe: Asset = {
       ...image,

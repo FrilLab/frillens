@@ -486,10 +486,13 @@ export async function processObservedBlobModel(
   const blob = new Blob([bytes], {
     type: glb ? "model/gltf-binary" : "model/gltf+json",
   });
-  const metadata = advancedCardMetadata(
-    await inspectAdvancedAsset(blob, format, signal),
-  );
-  return { blob, ...(metadata ? { advancedMetadata: metadata } : {}) };
+  const inspected = await inspectAdvancedAsset(blob, format, signal);
+  const metadata = advancedCardMetadata(inspected);
+  return {
+    blob,
+    ...(metadata ? { advancedMetadata: metadata } : {}),
+    ...(inspected.kind === "model" ? { modelPreview: inspected } : {}),
+  };
 }
 
 /** Use the existing bounded acquisition path; only extended formats need async detection. */
