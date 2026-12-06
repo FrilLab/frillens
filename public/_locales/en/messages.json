@@ -992,6 +992,8 @@
   "modelBufferBytes": { "message": "Declared buffer bytes" },
   "source_file": { "message": "Local file" },
   "modelViewerTitle": { "message": "3D view" },
+  "modelViewerOpen": { "message": "Open 3D View" },
+  "modelViewerClose": { "message": "Close 3D View" },
   "modelViewerFit": { "message": "Fit view" },
   "modelViewerWireframe": { "message": "Wireframe" },
   "modelViewerGrid": { "message": "Grid" },

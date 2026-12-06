@@ -1,3 +1,4 @@
+import { Box, ChevronDown, ChevronUp, LoaderCircle } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import type { AdvancedPreview } from "../../lib/assets/advanced-inspection";
 import { Button } from "../ui/button";
@@ -23,6 +24,7 @@ export function AdvancedAssetPreview({
   showTextureInspector?: boolean;
 }) {
   const [show, setShow] = useState(false);
+  const modelOpen = value.kind === "model" && show && Boolean(value.blob);
   const msg = chrome.i18n.getMessage;
   return (
     <Suspense fallback={<p role="status">{msg("previewLoading")}</p>}>
@@ -31,9 +33,11 @@ export function AdvancedAssetPreview({
         <>
           {(value.blob || loadModel) && (
             <Button
-              size="sm"
+              type="button"
               variant="outline"
-              aria-pressed={show && Boolean(value.blob)}
+              className="relative h-9 w-full shrink-0 border-[#1186ce] bg-[#1186ce]/10 px-8 text-foreground hover:bg-[#1186ce]/20 hover:text-foreground"
+              aria-expanded={modelOpen}
+              aria-busy={loadingModel}
               disabled={loadingModel}
               onClick={() => {
                 if (!value.blob) {
@@ -42,7 +46,39 @@ export function AdvancedAssetPreview({
                 } else setShow(!show);
               }}
             >
-              {msg("modelViewerTitle")}
+              {loadingModel ? (
+                <LoaderCircle
+                  size={16}
+                  className="shrink-0 animate-spin"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Box
+                  size={16}
+                  className="shrink-0 text-[#856000] dark:text-[#ffcd49]"
+                  aria-hidden="true"
+                />
+              )}
+              {msg(
+                loadingModel
+                  ? "previewLoading"
+                  : modelOpen
+                    ? "modelViewerClose"
+                    : "modelViewerOpen",
+              )}
+              {modelOpen ? (
+                <ChevronUp
+                  size={14}
+                  className="absolute right-2"
+                  aria-hidden="true"
+                />
+              ) : (
+                <ChevronDown
+                  size={14}
+                  className="absolute right-2"
+                  aria-hidden="true"
+                />
+              )}
             </Button>
           )}
           {value.blob && show && (

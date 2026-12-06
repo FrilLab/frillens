@@ -992,6 +992,8 @@
   "modelBufferBytes": { "message": "宣言されたバッファサイズ" },
   "source_file": { "message": "ローカルファイル" },
   "modelViewerTitle": { "message": "3Dビュー" },
+  "modelViewerOpen": { "message": "3Dビューを開く" },
+  "modelViewerClose": { "message": "3Dビューを閉じる" },
   "modelViewerFit": { "message": "表示に合わせる" },
   "modelViewerWireframe": { "message": "ワイヤーフレーム" },
   "modelViewerGrid": { "message": "グリッド" },

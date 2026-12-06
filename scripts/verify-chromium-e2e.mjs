@@ -921,7 +921,14 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
     async function renderModel(view, file) {
       await tile(view, file).evaluate((node) => node.click());
       const start = performance.now();
-      await view.getByRole("button", { name: "3D view", exact: true }).evaluate((node) => node.click());
+      const open = view.getByRole("button", { name: "Open 3D View", exact: true });
+      await open.waitFor();
+      assert.equal(await open.getAttribute("aria-expanded"), "false");
+      assert.ok(await open.evaluate((node) => Math.abs(node.getBoundingClientRect().width - node.parentElement.clientWidth) <= 1), "3D action spans the detail content width");
+      await open.evaluate((node) => node.click());
+      const close = view.getByRole("button", { name: "Close 3D View", exact: true });
+      await close.waitFor();
+      assert.equal(await close.getAttribute("aria-expanded"), "true");
       const fit = view.getByRole("button", { name: "Fit view", exact: true });
       await fit.waitFor({ timeout: 20_000 });
       await view.bringToFront();
@@ -946,6 +953,12 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
     for (const [name, view] of [["popup", popup], ["sidepanel", sidePanel]]) {
       viewers[name] = await renderModel(view, "fixture.glb");
       await view.getByRole("slider", { name: "Animation timeline" }).waitFor();
+      await view.getByRole("button", { name: "Close 3D View", exact: true }).click();
+      await view.getByRole("region", { name: "3D view", exact: true }).waitFor({ state: "detached" });
+      const reopen = view.getByRole("button", { name: "Open 3D View", exact: true });
+      assert.equal(await reopen.getAttribute("aria-expanded"), "false");
+      await reopen.click();
+      await view.getByRole("button", { name: "Fit view", exact: true }).waitFor({ timeout: 20_000 });
     }
     await popup.getByRole("button", { name: "Close details", exact: true }).evaluate((node) => node.click());
     assert.equal(await sidePanel.locator("section canvas").count(), 1, "Closing the popup viewer preserves the side panel viewer");
@@ -1318,7 +1331,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
           await tile(view, name).evaluate((node) => node.click());
           await view.getByText(/^(Source unavailable|Export restricted)$/i).last().waitFor();
           assert.equal(await view.getByRole("img", { name: "Preview", exact: true }).count(), 0);
-          assert.equal(await view.getByRole("button", { name: "3D view", exact: true }).count(), 0);
+          assert.equal(await view.getByRole("button", { name: /^(Open|Close) 3D View$/ }).count(), 0);
           await close.evaluate((node) => node.click());
         }
         await view.getByRole("button", { name: "Safe", exact: true }).evaluate((node) => node.click());
@@ -1567,7 +1580,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
           const card = tile(view, file);
           await card.evaluate((node) => node.click());
           if (file.endsWith(".glb")) {
-            await view.getByRole("button", { name: "3D view", exact: true }).click();
+            await view.getByRole("button", { name: "Open 3D View", exact: true }).click();
             await view.getByText(/model exceeds the rendering budget|model could not be rendered|unsupported or invalid rendering data/i).waitFor();
           } else if (file !== "truncated-basis.ktx2") {
             await view.getByRole("button", { name: "Inspect", exact: true }).click();
