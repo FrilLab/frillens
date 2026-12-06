@@ -1,4 +1,4 @@
-import type { Asset } from "../../types/asset";
+import type { Asset, AssetFormat } from "../../types/asset";
 import { httpUrl } from "../runtime/http-url";
 import { assetTrust } from "./asset-trust";
 import { extendedFormat } from "./extended-formats";
@@ -9,6 +9,58 @@ import {
   sanitizeLeafFilename,
 } from "./resource";
 import { SvgStageError } from "./svg/types";
+
+const BLOCKED_DOWNLOAD_REASON =
+  /^(?:http_status_|redirect_requires|permission_revoked|origin_not_allowed|document_changed)/;
+
+const ORIGINAL_FORMAT_EXTENSIONS: Partial<Record<AssetFormat, string[]>> = {
+  png: ["png", "apng"],
+  jpeg: ["jpg", "jpeg", "jpe"],
+  webp: ["webp"],
+  avif: ["avif"],
+  gif: ["gif"],
+  svg: ["svg"],
+  bmp: ["bmp"],
+  ico: ["ico"],
+  glb: ["glb"],
+  gltf: ["gltf"],
+  hdr: ["hdr", "rgbe"],
+  ktx2: ["ktx2"],
+  ttf: ["ttf"],
+  otf: ["otf"],
+  woff: ["woff"],
+  woff2: ["woff2"],
+};
+
+function hasMatchingOriginalExtension(url: URL, format: AssetFormat): boolean {
+  const ext = url.pathname.split(".").pop()?.toLowerCase();
+  if (!ext) return false;
+  const allowed = ORIGINAL_FORMAT_EXTENSIONS[format];
+  if (allowed) return allowed.includes(ext);
+  return ext === format || (format === "ogg" && ext === "opus");
+}
+
+function isDownloadBlockedByPolicy(asset: Asset): boolean {
+  if (asset.mediaStatus || assetTrust(asset) === "unsafe") return true;
+  if (
+    ["invalid_svg", "export_restricted"].includes(asset.status ?? "") ||
+    ["invalid_svg", "export_restricted"].includes(
+      asset.diagnostic?.status ?? "",
+    )
+  ) {
+    return true;
+  }
+  if (
+    asset.diagnostic?.stage === "sanitization" ||
+    asset.diagnostic?.reason.startsWith("sanitized:")
+  ) {
+    return true;
+  }
+  if (BLOCKED_DOWNLOAD_REASON.test(asset.diagnostic?.reason ?? "")) {
+    return true;
+  }
+  return false;
+}
 
 export function canPreviewNative(asset: Asset): boolean {
   if (
@@ -65,17 +117,20 @@ export function canDownloadUnverifiedMedia(
   )
     return false;
   const reason = asset.diagnostic?.reason ?? "";
-  if (
-    /^(?:http_status_|redirect_requires|permission_revoked|origin_not_allowed|document_changed)/.test(
-      reason,
-    )
-  )
-    return false;
+  if (BLOCKED_DOWNLOAD_REASON.test(reason)) return false;
   const ext = url.pathname.split(".").pop()?.toLowerCase();
   return ext === asset.format || (asset.format === "ogg" && ext === "opus");
 }
 
-export function canDownloadUnverifiedOriginal(asset: Asset, source: unknown) {
+/**
+ * Browser-native original URL downloads for observed HTTP(S) assets do not
+ * require thumbnail generation, decoding, or extension-memory buffering.
+ * Unverified downloads never claim Verified status.
+ */
+export function canDownloadUnverifiedOriginal(
+  asset: Asset,
+  source: unknown,
+): boolean {
   const definition = extendedFormat(asset.format);
   if (definition) {
     const url = httpUrl(source);
@@ -84,20 +139,38 @@ export function canDownloadUnverifiedOriginal(asset: Asset, source: unknown) {
       url &&
         ext &&
         definition.extensions.includes(ext) &&
-        !asset.mediaStatus &&
-        assetTrust(asset) !== "unsafe" &&
-        !["invalid_svg", "export_restricted"].includes(asset.status ?? "") &&
-        !["invalid_svg", "export_restricted"].includes(
-          asset.diagnostic?.status ?? "",
-        ) &&
-        !/^(?:http_status_|redirect_requires|permission_revoked|origin_not_allowed|document_changed)/.test(
-          asset.diagnostic?.reason ?? "",
-        ),
+        !isDownloadBlockedByPolicy(asset),
     );
   }
-  return isMediaCategory(asset.category)
-    ? canDownloadUnverifiedMedia(asset, source)
-    : canDownloadUnverifiedImage(asset);
+  if (isMediaCategory(asset.category)) {
+    return canDownloadUnverifiedMedia(asset, source);
+  }
+  if (canDownloadUnverifiedImage(asset)) {
+    return true;
+  }
+  // Allow explicit, labeled original URL download for observed HTTP(S)
+  // large images, models (glb/gltf), textures (hdr/ktx2), and fonts with
+  // matching filename extensions when not blocked by security/policy.
+  const url = httpUrl(source);
+  if (!url || isDownloadBlockedByPolicy(asset)) return false;
+  if (
+    asset.status &&
+    !["ready", "loading", "source_unavailable", "size_limit_exceeded"].includes(
+      asset.status,
+    )
+  ) {
+    return false;
+  }
+  if (
+    asset.category === "model" ||
+    asset.category === "font" ||
+    asset.format === "hdr" ||
+    asset.format === "ktx2" ||
+    ["image", "animation", "vector"].includes(asset.category)
+  ) {
+    return hasMatchingOriginalExtension(url, asset.format);
+  }
+  return false;
 }
 
 export async function requestImageDownload(
@@ -109,9 +182,15 @@ export async function requestImageDownload(
   const filename = sanitizeLeafFilename(url.pathname.split("/").pop() ?? "");
   const media = asset && isMediaCategory(asset.category);
   const extended = asset && extendedFormat(asset.format);
+  const advancedOrLarge =
+    asset &&
+    (asset.category === "model" ||
+      asset.category === "font" ||
+      asset.format === "hdr" ||
+      asset.format === "ktx2");
   if (
     asset &&
-    (media || extended) &&
+    (media || extended || advancedOrLarge) &&
     !canDownloadUnverifiedOriginal(asset, url.href)
   )
     throw new Error("unavailable");
@@ -119,7 +198,7 @@ export async function requestImageDownload(
     return await chrome.downloads.download({
       url: url.href,
       filename:
-        (media || extended) && asset
+        (media || extended || advancedOrLarge) && asset
           ? assetFilename(url, asset.format)
           : /\.(?:png|apng|jpe?g|webp|avif|gif|svg|bmp|ico)$/i.test(filename)
             ? filename

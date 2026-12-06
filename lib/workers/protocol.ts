@@ -14,6 +14,11 @@ import type {
 } from "../assets/model";
 import type { analyzeShaderMetadata } from "../shaders/analyze";
 import type { IsoStatus, StreamMediaFormat } from "../wasm/iso";
+import type {
+  StreamHdrPreviewResult,
+  StreamRasterFormat,
+  StreamRasterResult,
+} from "../wasm/raster";
 
 export interface StreamInspection {
   scope: "container";
@@ -83,6 +88,18 @@ export type Job =
       stream: ReadableStream<Uint8Array>;
       format: StreamMediaFormat;
       size: number | null;
+    }
+  | {
+      operation: "raster.stream";
+      stream: ReadableStream<Uint8Array>;
+      format: StreamRasterFormat;
+      size: number | null;
+    }
+  | {
+      operation: "hdr.preview";
+      blob: Blob;
+      targetWidth: number;
+      targetHeight: number;
     };
 
 export type JobResult<T extends Job> = T extends { operation: "model.texture" }
@@ -91,22 +108,26 @@ export type JobResult<T extends Job> = T extends { operation: "model.texture" }
     ? BinaryDetails
     : T extends { operation: "media.stream" }
       ? StreamInspection
-      : T extends { operation: "font.inspect" }
-        ? FontDetails
-        : T extends { operation: "model.render-admission" }
-          ? RenderAdmission
-          : T extends {
-                operation:
-                  | "model.inspect"
-                  | "model.metadata"
-                  | "model.metadata.ranges";
-              }
-            ? ModelInspection
-            : T extends { operation: "texture.inspect" }
-              ? TextureMetadata
-              : T extends { operation: "shader.inspect" }
-                ? ReturnType<typeof analyzeShaderMetadata>
-                : true;
+      : T extends { operation: "raster.stream" }
+        ? StreamRasterResult
+        : T extends { operation: "hdr.preview" }
+          ? StreamHdrPreviewResult
+          : T extends { operation: "font.inspect" }
+            ? FontDetails
+            : T extends { operation: "model.render-admission" }
+              ? RenderAdmission
+              : T extends {
+                    operation:
+                      | "model.inspect"
+                      | "model.metadata"
+                      | "model.metadata.ranges";
+                  }
+                ? ModelInspection
+                : T extends { operation: "texture.inspect" }
+                  ? TextureMetadata
+                  : T extends { operation: "shader.inspect" }
+                    ? ReturnType<typeof analyzeShaderMetadata>
+                    : true;
 
 export interface JobId {
   id: number;
@@ -206,5 +227,21 @@ export function matchesResult(job: Job, value: unknown): boolean {
       );
     case "media.inspect":
       return !Array.isArray(value);
+    case "raster.stream":
+      return (
+        "status" in value &&
+        typeof value.status === "string" &&
+        "width" in value &&
+        typeof value.width === "number" &&
+        "height" in value &&
+        typeof value.height === "number"
+      );
+    case "hdr.preview":
+      return (
+        "status" in value &&
+        typeof value.status === "string" &&
+        "pixels" in value &&
+        value.pixels instanceof Float32Array
+      );
   }
 }

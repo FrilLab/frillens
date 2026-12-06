@@ -25,6 +25,11 @@ import {
   inspectMediaContainer,
   MAX_STREAM_MEDIA_BYTES,
 } from "../wasm/iso";
+import {
+  decodeHdrStream,
+  inspectRasterStream,
+  type StreamRasterFormat,
+} from "../wasm/raster";
 import { writeArchive } from "./archive";
 import {
   type ArchiveEntry,
@@ -198,6 +203,55 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
         kind: "result",
         result: { details, dependencies: [] },
       });
+      return;
+    }
+    if (
+      "operation" in job &&
+      job.operation === "raster.stream" &&
+      "stream" in job &&
+      job.stream instanceof ReadableStream &&
+      "format" in job &&
+      ["png", "jpeg", "webp", "gif", "avif"].includes(String(job.format))
+    ) {
+      const result = await inspectRasterStream(
+        streamChunks(job.stream, controller.signal),
+        job.format as StreamRasterFormat,
+        controller.signal,
+      );
+      send(
+        controller.signal.aborted
+          ? { id, session, kind: "cancelled" }
+          : { id, session, kind: "result", result },
+      );
+      return;
+    }
+    if (
+      "operation" in job &&
+      job.operation === "hdr.preview" &&
+      "blob" in job &&
+      job.blob instanceof Blob &&
+      "targetWidth" in job &&
+      "targetHeight" in job &&
+      typeof job.targetWidth === "number" &&
+      typeof job.targetHeight === "number" &&
+      job.blob.size > 0 &&
+      job.blob.size <= MAX_STREAM_MEDIA_BYTES
+    ) {
+      const result = await decodeHdrStream(
+        blobChunks(job.blob, controller.signal),
+        job.targetWidth,
+        job.targetHeight,
+        controller.signal,
+      );
+      if (!result) {
+        send({ id, session, kind: "error", code: "unavailable" });
+      } else {
+        send(
+          controller.signal.aborted
+            ? { id, session, kind: "cancelled" }
+            : { id, session, kind: "result", result },
+        );
+      }
       return;
     }
     if ("operation" in job && job.operation === "model.metadata") {
