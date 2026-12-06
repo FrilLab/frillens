@@ -3,7 +3,7 @@ import type {
   TextureMetadata,
   TextureValidationStatus,
 } from "../../types/model";
-import { MAX_ASSET_BYTES } from "./resource";
+import { MAX_TEXTURE_BUFFER_BYTES } from "./resource";
 
 const KTX2_MAGIC = [
   0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a,
@@ -17,7 +17,7 @@ const KTX2_SUPERCOMPRESSION: Record<number, string> = {
 };
 
 const MAX_TEXTURE_PIXELS = 40_000_000;
-const MAX_TEXTURE_INSPECT_BYTES = 64 * 1024 * 1024;
+export const MAX_TEXTURE_INSPECT_BYTES = 64 * 1024 * 1024;
 
 export function isTextureFormat(format: AssetFormat): format is TextureFormat {
   return format === "ktx2" || format === "hdr";
@@ -88,7 +88,7 @@ function validateHdrScanlines(
         while (written < width) {
           if (pos >= bytes.length) return "truncated";
           const code = bytes[pos++] ?? 0;
-          if (code === 0 || code === 128) {
+          if (code === 0) {
             throw new Error("invalid HDR RLE packet");
           }
           if (code > 128) {
@@ -387,11 +387,11 @@ export function createTextureBlob(
   if (encoding !== "base64") {
     throw new Error("unsupported encoding");
   }
-  if (content.length > Math.ceil(MAX_ASSET_BYTES / 3) * 4) {
+  if (content.length > Math.ceil(MAX_TEXTURE_BUFFER_BYTES / 3) * 4) {
     throw new Error("oversize");
   }
   const binary = atob(content);
-  if (binary.length === 0 || binary.length > MAX_ASSET_BYTES) {
+  if (binary.length === 0 || binary.length > MAX_TEXTURE_BUFFER_BYTES) {
     throw new Error("oversize");
   }
   const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));

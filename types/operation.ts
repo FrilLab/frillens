@@ -1,4 +1,4 @@
-import type { QuickSurface } from "../lib/runtime/quick-operation";
+export type QuickSurface = "popup" | "sidepanel";
 
 export type OperationStage =
   | "queued"

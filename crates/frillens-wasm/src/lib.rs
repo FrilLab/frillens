@@ -347,6 +347,24 @@ impl HdrStreamDecoder {
         ]
     }
 
+    pub fn format(&self) -> String {
+        self.0
+            .as_ref()
+            .and_then(|decoder| decoder.header())
+            .map_or_else(String::new, |hdr| hdr.format.clone())
+    }
+
+    pub fn orientation(&self) -> String {
+        self.0
+            .as_ref()
+            .and_then(|decoder| decoder.header())
+            .map_or_else(String::new, |hdr| {
+                let y = if hdr.orientation.flip_y { "+Y" } else { "-Y" };
+                let x = if hdr.orientation.flip_x { "-X" } else { "+X" };
+                format!("{y} {x}")
+            })
+    }
+
     pub fn take_pixels(&mut self) -> Vec<f32> {
         self.0
             .take()

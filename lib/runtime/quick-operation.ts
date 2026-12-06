@@ -1,6 +1,8 @@
 import type { SequenceFormat } from "../../types/image-sequence";
 
-export type QuickSurface = "popup" | "sidepanel";
+import type { QuickSurface } from "../../types/operation";
+
+export type { QuickSurface } from "../../types/operation";
 export type QuickOperation =
   | "archive"
   | "media-save"

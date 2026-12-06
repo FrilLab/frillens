@@ -5,8 +5,10 @@ import type {
   VideoAsset,
   VideoDownloadError,
 } from "../../../types/video";
-import { waitForDownloadCompletion } from "../../assets/native-download";
-import { TransferRateTracker } from "../../runtime/operation-progress";
+import {
+  TransferRateTracker,
+  waitForDownloadCompletion,
+} from "../adapters/asset-bridge";
 import { evaluateCodecCompatibility } from "../processing/codec-compat";
 import {
   runDashVodPipeline,

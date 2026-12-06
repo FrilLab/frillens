@@ -174,7 +174,7 @@ export function decodeHdrPreview(
             throw new Error("truncated HDR RLE packet");
           }
           const code = bytes[pos++] ?? 0;
-          if (code === 0 || code === 128) {
+          if (code === 0) {
             throw new Error("invalid HDR RLE packet");
           }
           if (code > 128) {

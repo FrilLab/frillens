@@ -69,6 +69,8 @@ interface CoreBindings {
     push: (chunk: Uint8Array) => number;
     finish: () => number;
     dimensions: () => Uint32Array;
+    format: () => string;
+    orientation: () => string;
     take_pixels: () => Float32Array;
     free: () => void;
   };
@@ -88,6 +90,7 @@ export function loadCore() {
     return bindings;
   })().catch((error: unknown) => {
     core = undefined;
+    console.warn("[frillens:wasm] Failed to initialize Rust/WASM core:", error);
     throw error;
   });
   return core;

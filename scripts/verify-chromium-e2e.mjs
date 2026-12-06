@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { buildProfile } from "../config/build-profile.ts";
 import { startFixtureServers } from "./asset-fixture.mjs";
+import { QaEvidenceRecorder } from "./e2e/evidence.mjs";
+import { assertDownloadName, runScenario, sha256Bytes, verifyMeshVisibility } from "./e2e/harness.mjs";
+import { verifyDirectBrowserFixtures } from "./e2e/scenarios/direct-fixtures.mjs";
 import { verifyNativeQuickViews } from "./verify-quick-native.mjs";
 import { createFixtureAssets, createSequenceArchiveFixture, createSequenceFixture, makeLargeFixtureGlb, makeMeshoptFixtureGlb } from "./fixtures/assets.mjs";
 
@@ -19,216 +20,10 @@ const full = profile.name === "full";
 const EXTENSION_DIR = resolve(profile.outDir, "chrome-mv3");
 const EVIDENCE_PATH = resolve(profile.outDir, "chromium-evidence.json");
 const ARTIFACT_DIR = resolve(profile.outDir, "e2e-artifacts");
+const QA_ARTIFACTS_DIR = process.env.QA_ARTIFACTS_DIR
+  ? resolve(process.env.QA_ARTIFACTS_DIR)
+  : resolve(profile.outDir, "qa-artifacts");
 mkdirSync(ARTIFACT_DIR, { recursive: true });
-
-function sha256Bytes(buf) {
-  return createHash("sha256").update(buf).digest("hex");
-}
-
-// Some Chromium versions report the Blob URL basename when Playwright owns
-// the final path. Inspect the actual Chrome API request and the resulting bytes.
-async function assertDownloadName(view, download, name) {
-  if (download.suggestedFilename() === name) return;
-  const requested = await view.evaluate(() => window.__frillensDownloadNames.at(-1));
-  assert.equal(requested, name);
-}
-
-// Exercise actual mesh visibility rather than only the control's label.
-async function verifyMeshVisibility(view) {
-  const summary = view.locator("summary").filter({ hasText: "Scene meshes" });
-  await summary.getByText("2/2 visible", { exact: true }).waitFor();
-  const list = view.getByRole("list", { name: "Meshes", exact: true });
-  assert.equal(await list.isVisible(), false);
-  await summary.click();
-  const toggles = list.getByRole("button", { name: /^Mesh \d+ visibility:/ });
-  assert.equal(await toggles.count(), 2);
-  const first = toggles.nth(0);
-  const second = toggles.nth(1);
-  assert.equal(await first.getAttribute("aria-pressed"), "true");
-  assert.equal(await second.getAttribute("aria-pressed"), "true");
-  await first.click();
-  await summary.getByText("1/2 visible", { exact: true }).waitFor();
-  assert.equal(await first.getAttribute("aria-pressed"), "false");
-  assert.equal(await second.getAttribute("aria-pressed"), "true");
-  await list.getByRole("button", { name: /^Select mesh 2:/ }).click();
-  assert.equal(await second.getAttribute("aria-pressed"), "true", "Selecting materials does not toggle visibility");
-  await summary.click();
-  assert.equal(await list.isVisible(), false);
-  await summary.getByText("1/2 visible", { exact: true }).waitFor();
-  await summary.click();
-  assert.equal(await first.getAttribute("aria-pressed"), "false");
-  const showAll = view.getByRole("button", { name: "Show all", exact: true });
-  const hideAll = view.getByRole("button", { name: "Hide all", exact: true });
-  await hideAll.click();
-  await summary.getByText("0/2 visible", { exact: true }).waitFor();
-  assert.equal(await first.getAttribute("aria-pressed"), "false");
-  assert.equal(await second.getAttribute("aria-pressed"), "false");
-  assert.equal(await hideAll.isDisabled(), true);
-
-  const canvas = view.getByRole("region", { name: "3D view", exact: true }).locator("canvas");
-  async function countPixels() {
-    await canvas.scrollIntoViewIfNeeded();
-    // Allow the existing IntersectionObserver to resume the render lane.
-    await canvas.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    return view.getByRole("button", { name: "Fit view", exact: true }).evaluate((node) => new Promise((resolve) => {
-      node.click();
-      requestAnimationFrame(() => {
-        const canvas = node.closest(".space-y-2").querySelector("canvas");
-        const gl = canvas.getContext("webgl2");
-        const pixels = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
-        gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-        resolve(pixels.filter((value, i) => i % 4 === 3 && value > 0).length);
-      });
-    }));
-  }
-  assert.equal(await countPixels(), 0, "Hide all clears rendered mesh pixels");
-  await showAll.click();
-  await summary.getByText("2/2 visible", { exact: true }).waitFor();
-  assert.equal(await first.getAttribute("aria-pressed"), "true");
-  assert.equal(await second.getAttribute("aria-pressed"), "true");
-  assert.equal(await showAll.isDisabled(), true);
-  assert.ok(await countPixels() > 100, "Show all restores rendered mesh pixels");
-  await summary.click();
-}
-
-async function verifyDirectBrowserFixtures(browser, primaryOrigin, manifest) {
-  let trapHits = 0;
-  const trapServer = createServer((_req, res) => {
-    trapHits += 1;
-    res.writeHead(200, { "Content-Type": "image/png" });
-    res.end();
-  });
-  await new Promise((r) => trapServer.listen(0, "127.0.0.1", r));
-  const trapPort = trapServer.address().port;
-
-  const page = await browser.newPage();
-  const unexpectedErrors = [];
-  page.on("pageerror", (err) => unexpectedErrors.push(err.message));
-
-  await page.goto(`${primaryOrigin}/`);
-  await page.waitForTimeout(400);
-
-  // Verify all positive raster and SVG fixtures render non-empty pixels in Chromium
-  const decodeChecks = await page.evaluate(async (positiveNames) => {
-    const out = [];
-    for (const name of positiveNames) {
-      const img = new Image();
-      img.src = `/${name}`;
-      try {
-        await img.decode();
-        const c = document.createElement("canvas");
-        const w = Math.max(1, Math.min(64, img.naturalWidth));
-        const h = Math.max(1, Math.min(64, img.naturalHeight));
-        c.width = w;
-        c.height = h;
-        const ctx = c.getContext("2d");
-        ctx.drawImage(img, 0, 0, w, h);
-        const data = ctx.getImageData(0, 0, w, h).data;
-        let nonZero = 0;
-        for (let i = 0; i < data.length; i += 4) {
-          if (data[i + 3] > 0) nonZero += 1;
-        }
-        out.push({ name, ok: nonZero > 0, w: img.naturalWidth, h: img.naturalHeight, nonZero });
-      } catch (e) {
-        out.push({ name, ok: false, error: String(e) });
-      }
-    }
-    return out;
-  }, manifest.expected.positiveImages);
-
-  for (const item of decodeChecks) {
-    assert.ok(item.ok, `Positive fixture failed Chromium decode: ${JSON.stringify(item)}`);
-  }
-
-  // Verify native animated tracks and composited pixel output.
-  const animatedChecks = await page.evaluate(async () => {
-    const targets = [
-      ["/animated.apng", "image/png"],
-      ["/animated.webp", "image/webp"],
-      ["/fixture.gif", "image/gif"],
-      ["/animated.avif", "image/avif"],
-    ];
-    const results = [];
-    for (const [url, type] of targets) {
-      const buf = await (await fetch(url)).arrayBuffer();
-      if (!await ImageDecoder.isTypeSupported(type)) {
-        results.push({ url, supported: false });
-        continue;
-      }
-      const dec = new ImageDecoder({ data: buf, type, preferAnimation: true });
-      await dec.tracks.ready;
-      const track = dec.tracks.selectedTrack;
-      if (!track?.animated) {
-        results.push({ url, supported: false });
-        dec.close();
-        continue;
-      }
-      const f0 = await dec.decode({ frameIndex: 0 });
-      const f1 = track.frameCount > 1 ? await dec.decode({ frameIndex: track.frameCount - 1 }) : null;
-      const sample = (vf) => {
-        const c = document.createElement("canvas");
-        c.width = 4;
-        c.height = 4;
-        c.getContext("2d").drawImage(vf.image, 0, 0, 4, 4);
-        const px = Array.from(c.getContext("2d").getImageData(0, 0, 1, 1).data);
-        vf.image.close();
-        return px;
-      };
-      results.push({
-        url,
-        supported: true,
-        durationUs: f0.image.duration,
-        animated: track.animated,
-        frameCount: track.frameCount,
-        p0: sample(f0),
-        p1: f1 ? sample(f1) : null,
-      });
-      dec.close();
-    }
-    return results;
-  });
-  for (const item of animatedChecks) {
-    if (!item.supported && item.url === "/animated.avif") continue;
-    assert.equal(item.animated, true, `${item.url} not detected as animated`);
-    assert.equal(item.frameCount, item.url === "/animated.avif" ? 4 : 2);
-    assert.ok(item.durationUs > 0, `${item.url} frame timing unavailable`);
-    assert.notDeepEqual(item.p0, item.p1, `${item.url} frames identical`);
-  }
-
-  // Verify WebGL1 / WebGL2 / WebGPU checks on /graphics.html
-  await page.goto(`${primaryOrigin}/graphics.html`);
-  const gfx = await page.evaluate(() => window.__runGraphicsChecks());
-  assert.equal(gfx.webgl1?.ok, true, `WebGL1 failed: ${JSON.stringify(gfx.webgl1)}`);
-  assert.equal(gfx.webgl1?.draws, 1);
-  assert.ok(gfx.webgl1?.center[3] > 0, "WebGL1 center pixel is transparent");
-  assert.equal(gfx.webgl2?.ok, true, `WebGL2 failed: ${JSON.stringify(gfx.webgl2)}`);
-  assert.ok(gfx.webgl2?.center[3] > 0, "WebGL2 center pixel is transparent");
-  assert.ok(
-    typeof gfx.webgpu?.supported === "boolean",
-    "WebGPU feature detection must report explicit boolean",
-  );
-
-  // Adversarial SVG isolation inside <img>
-  const xssResult = await page.evaluate(async (port) => {
-    window.__xssTriggered = false;
-    const malicious = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" onload="window.__xssTriggered=true"><script>window.__xssTriggered=true</script><image href="http://127.0.0.1:${port}/trap.png"/><rect width="32" height="32" fill="#1186ce"/></svg>`;
-    const url = URL.createObjectURL(new Blob([malicious], { type: "image/svg+xml" }));
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    URL.revokeObjectURL(url);
-    return { xss: window.__xssTriggered, w: img.naturalWidth, h: img.naturalHeight };
-  }, trapPort);
-  await page.waitForTimeout(150);
-  assert.equal(xssResult.xss, false, "Malicious SVG script executed in <img>");
-  assert.equal(trapHits, 0, "Malicious SVG leaked external request");
-
-  await page.close();
-  trapServer.close();
-  assert.equal(unexpectedErrors.length, 0, `Unexpected page errors: ${unexpectedErrors.join("; ")}`);
-
-  return { decodeChecks, animatedChecks, gfx };
-}
 
 async function verifyExtensionRuntime(primaryOrigin, manifest) {
   const userDataDir = mkdtempSync(resolve(tmpdir(), "frillens-e2e-"));
@@ -2088,28 +1883,63 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
 async function main() {
   const packagedManifest = JSON.parse(readFileSync(resolve(EXTENSION_DIR, "manifest.json"), "utf8"));
   assert.equal(packagedManifest.devtools_page, full ? "devtools.html" : undefined);
+  const recorder = new QaEvidenceRecorder({
+    rootDir: QA_ARTIFACTS_DIR,
+    profile: profile.name,
+  });
   const servers = await startFixtureServers({ primaryPort: 4188, secondaryPort: 4189 });
   try {
     const browser = await chromium.launch({ headless: true });
+    recorder.setBrowserVersion(browser.version());
     let directReport;
     try {
-      directReport = await verifyDirectBrowserFixtures(
-        browser,
-        servers.primaryOrigin,
-        servers.manifest,
+      directReport = await runScenario(
+        recorder,
+        {
+          group: "security-and-decode",
+          name: "direct-browser-fixtures",
+          expected: "Positive raster/SVG decode, animated tracks, WebGL1/2, and SVG XSS isolation pass.",
+          summarize: (r) => `${r.decodeChecks.length} raster/SVG decodes, ${r.animatedChecks.length} animated tracks, WebGL1/2 OK`,
+        },
+        () => verifyDirectBrowserFixtures(browser, servers.primaryOrigin, servers.manifest),
       );
     } finally {
       await browser.close();
     }
 
     const extensionReport = full
-      ? await verifyExtensionRuntime(servers.primaryOrigin, servers.manifest)
+      ? await runScenario(
+          recorder,
+          {
+            group: "devtools-runtime",
+            name: "full-profile-extension-runtime",
+            expected: "DevTools panel, recorded resources, model/texture/font/SVG/ZIP workflows pass.",
+          },
+          () => verifyExtensionRuntime(servers.primaryOrigin, servers.manifest),
+        )
       : null;
 
-    const nativeQuick = full ? null : await verifyNativeQuickViews(
-      EXTENSION_DIR, servers.primaryOrigin, servers.secondaryOrigin,
+    const nativeQuick = full
+      ? null
+      : await runScenario(
+          recorder,
+          {
+            group: "lifecycle",
+            name: "native-popup-and-sidepanel",
+            expected: "Real toolbar Popup and docked Side Panel lifecycle, tab switch, and handoff pass.",
+          },
+          () => verifyNativeQuickViews(EXTENSION_DIR, servers.primaryOrigin, servers.secondaryOrigin),
+        );
+
+    const quickViews = await runScenario(
+      recorder,
+      {
+        group: "quick-views",
+        name: "quick-mode-workflows",
+        expected: "Discovery, previews, SVG edits, sequences, textures, 3D models, downloads, and ZIP export pass.",
+      },
+      () => verifyQuickViews(servers.primaryOrigin, servers.manifest, directReport),
     );
-    const quickViews = await verifyQuickViews(servers.primaryOrigin, servers.manifest, directReport);
 
     const evidence = {
       profile: profile.name,
@@ -2122,7 +1952,11 @@ async function main() {
       note: "Detailed asset tests use detached extension pages. Native surface checks use a real toolbar Popup and docked Side Panel. OS prompts and pickers require manual acceptance.",
     };
     writeFileSync(EVIDENCE_PATH, JSON.stringify(evidence, null, 2));
-    console.log("CHROMIUM E2E VERIFICATION PASSED:", EVIDENCE_PATH);
+    const report = recorder.finalize();
+    console.log("CHROMIUM E2E VERIFICATION PASSED:", EVIDENCE_PATH, "QA REPORT:", report.summaryPath);
+  } catch (err) {
+    recorder.finalize();
+    throw err;
   } finally {
     await servers.close();
   }
