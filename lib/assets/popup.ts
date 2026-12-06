@@ -18,10 +18,11 @@ import {
 } from "../runtime/session";
 import { MAX_GLB_INSPECTION_BYTES, MAX_GLB_JSON_BYTES } from "../wasm/glb";
 import { MAX_STREAM_MEDIA_BYTES, type StreamMediaFormat } from "../wasm/iso";
-import { assetWorker } from "../workers/client";
+import { assetWorker, ProcessingError } from "../workers/client";
 import type { ArchivePart, StreamInspection } from "../workers/protocol";
 import { isAdvancedAsset } from "./advanced-format";
 import {
+  advancedCardMetadata,
   type AdvancedPreview,
   inspectAdvancedAsset,
 } from "./advanced-inspection";
@@ -114,6 +115,7 @@ type AssetReadResult = {
   blob: Blob;
   svg?: SvgPipelineResult;
   fontFace?: Asset["fontFace"];
+  advancedMetadata?: Asset["advancedMetadata"];
 };
 
 export interface PopupInspectionState {
@@ -610,7 +612,10 @@ export function createPopupSession(
                     : `font/${format}`;
           const blob = new Blob([bytes], { type: canonical });
           const inspected = await inspectAdvancedAsset(blob, format, signal);
-          if (inspected.kind !== "font") return { blob };
+          if (inspected.kind !== "font") {
+            const metadata = advancedCardMetadata(inspected);
+            return { blob, ...(metadata ? { advancedMetadata: metadata } : {}) };
+          }
           const { family, style, weight, sampleCoverage } = inspected.details;
           return {
             blob,
@@ -1584,6 +1589,8 @@ export function createPopupSession(
         diagnostic: _oldDiagnostic,
         mediaStatus,
         fontFace: _oldFontFace,
+        advancedMetadata: _oldAdvancedMetadata,
+        advancedThumbnailStatus: previousThumbnailStatus,
         ...base
       } = current;
       const previousThumbnail = thumbnailSources.get(asset.id);
@@ -1595,6 +1602,22 @@ export function createPopupSession(
         ...(changedThumbnail ? { revision: (current.revision ?? 0) + 1 } : {}),
         ...classification,
         ...(result.fontFace ? { fontFace: result.fontFace } : {}),
+        ...(result.advancedMetadata
+          ? {
+              advancedMetadata: result.advancedMetadata,
+              ...(result.advancedMetadata.kind === "texture"
+                ? {
+                    dimensions: {
+                      width: result.advancedMetadata.width,
+                      height: result.advancedMetadata.height,
+                    },
+                  }
+                : {}),
+            }
+          : {}),
+        ...(previousThumbnailStatus === "rendering_failed" && !changedThumbnail
+          ? { advancedThumbnailStatus: previousThumbnailStatus }
+          : {}),
         ...(!isMediaCategory(classification.category) && mediaStatus
           ? { mediaStatus }
           : {}),
@@ -1615,6 +1638,9 @@ export function createPopupSession(
         current.size !== updated.size ||
         current.status !== updated.status ||
         JSON.stringify(current.fontFace) !== JSON.stringify(updated.fontFace) ||
+        JSON.stringify(current.advancedMetadata) !==
+          JSON.stringify(updated.advancedMetadata) ||
+        current.advancedThumbnailStatus !== updated.advancedThumbnailStatus ||
         current.animated !== updated.animated ||
         current.dimensions?.width !== updated.dimensions?.width ||
         current.dimensions?.height !== updated.dimensions?.height
@@ -1741,31 +1767,93 @@ export function createPopupSession(
         throw new Error("unavailable");
       return item;
     }
+    // Only the current source may receive an automatic inspection result.
+    function publish(
+      update: (item: Asset) => Asset,
+      allowCancelled = false,
+    ) {
+      if (
+        !op.isCurrent() ||
+        (!allowCancelled && signal.aborted) ||
+        document !== documentScope ||
+        identity !== sourceIdentities.get(asset.id)
+      )
+        return;
+      const item = assets.get(asset.id);
+      if (!item || item.format !== asset.format || item.revision !== asset.revision)
+        return;
+      assets.set(asset.id, update(item));
+      emit({ assets: [...assets.values()] });
+    }
+    const advanced = asset.category !== "font";
+    let started = false;
+    let inspected = false;
     try {
       if (!document) throw new Error("unavailable");
       current();
       await assertCurrentDocument(document, signal);
       const item = current();
-      const cached =
-        item.status === "ready" ? readCache.get(asset.id) : undefined;
-      const reservation = budget.reserveRead(
+      const cached = readCache.get(asset.id);
+      let reservation = budget.reserveRead(
         `thumbnail:${asset.id}`,
         MAX_ASSET_BYTES,
       );
+      while (!reservation && budget.snapshot().inFlightReads > 0) {
+        if (!(await sleepWithSignal(50, signal))) throw new Error("unavailable");
+        current();
+        reservation = budget.reserveRead(
+          `thumbnail:${asset.id}`,
+          MAX_ASSET_BYTES,
+        );
+      }
       if (!reservation) throw new Error("limit");
       try {
-        // Already validated sources keep their exact Blob identity. Automatic
-        // model and texture reads have a separate cap. Fonts use the existing
-        // verification status path with a bounded page or known recorded read.
-        const blob = cached
-          ? (await cached).blob
+        if (advanced) {
+          started = true;
+          publish((item) => ({ ...item, advancedThumbnailStatus: "checking" }));
+        }
+        const result = cached
+          ? await cached
           : item.category === "font" && automatic
-            ? (await readEntry(item, () => automatic(op.signal))).blob
-            : (await automatic?.(signal))?.blob;
-        if (!blob?.size || blob.size > MAX_ASSET_BYTES)
+            ? await readEntry(item, () => automatic(op.signal))
+            : await automatic?.(signal);
+        const blob = result?.blob;
+        if (!result || !blob?.size || blob.size > MAX_ASSET_BYTES)
           throw new Error("limit");
         await assertCurrentDocument(document, signal);
         current();
+        signal.throwIfAborted();
+        if (advanced && result.advancedMetadata) {
+          const metadata = result.advancedMetadata;
+          // Reuse the existing bounded original cache. Never replace a
+          // concurrent explicit acquisition or retain unaccounted source bytes.
+          if (!readCache.has(asset.id)) {
+            const entry = Promise.resolve(result);
+            if (
+              budget.commit(`popup:${asset.id}`, blob.size, "original", {
+                onEvict: () => {
+                  if (readCache.get(asset.id) === entry)
+                    readCache.delete(asset.id);
+                },
+              })
+            )
+              readCache.set(asset.id, entry);
+          }
+          if (cached || !readCache.has(asset.id) || assets.get(asset.id)?.status !== "loading") {
+            publish((item) => ({
+              ...item,
+              size: blob.size,
+              formatConfidence: "confirmed",
+              status: "ready",
+              advancedMetadata: metadata,
+              ...(metadata.kind === "texture"
+                ? { dimensions: { width: metadata.width, height: metadata.height } }
+                : {}),
+            }));
+          }
+          inspected = true;
+          thumbnailSources.set(asset.id, new WeakRef(blob));
+        }
         const png = await render(blob, signal);
         current();
         signal.throwIfAborted();
@@ -1774,7 +1862,38 @@ export function createPopupSession(
       } finally {
         reservation.release();
       }
+    } catch (error) {
+      if (advanced && started && !signal.aborted) {
+        const limit =
+          error instanceof RangeError ||
+          (error instanceof ProcessingError && error.code === "limit") ||
+          (error instanceof SvgStageError &&
+            error.diagnostic.status === "size_limit_exceeded") ||
+          (error instanceof Error && error.message === "limit");
+        publish((item) => {
+          if (inspected)
+            return { ...item, advancedThumbnailStatus: "rendering_failed" };
+          if (error instanceof SvgStageError && !limit &&
+            assetTrust({ ...item, diagnostic: error.diagnostic }) === "unsafe")
+            return {
+              ...item,
+              status: error.diagnostic.status,
+              diagnostic: error.diagnostic,
+              advancedThumbnailStatus: "unavailable",
+            };
+          return {
+            ...item,
+            advancedThumbnailStatus: limit ? "limit" : "unavailable",
+          };
+        });
+      }
+      throw error;
     } finally {
+      if (advanced && started) {
+        const latest = assets.get(asset.id);
+        if (latest?.advancedThumbnailStatus === "checking")
+          publish(({ advancedThumbnailStatus: _status, ...item }) => item, true);
+      }
       op.cancel();
     }
   }
