@@ -796,7 +796,9 @@ export function createPopupSession(
             return {
               blob,
               ...(metadata ? { advancedMetadata: metadata } : {}),
-              ...(inspected.kind === "model" ? { modelPreview: inspected } : {}),
+              ...(inspected.kind === "model"
+                ? { modelPreview: inspected }
+                : {}),
             };
           }
           const { family, style, weight, sampleCoverage } = inspected.details;

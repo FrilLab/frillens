@@ -784,7 +784,10 @@ export function extractEmbeddedModelTextures(
   format: ModelFormat,
   imageIndex?: number,
 ): ExtractedModelTextureFile[] {
-  return extractModelTextures(validateModelStructure(bytes, format), imageIndex);
+  return extractModelTextures(
+    validateModelStructure(bytes, format),
+    imageIndex,
+  );
 }
 
 function extractModelTextures(
@@ -1074,9 +1077,7 @@ function materialTextureUsages(parsed: ParsedModel): ModelTextureUsage[] {
       ["specularTexture", "Specular", "linear"],
       ["specularColorTexture", "Specular Color", "srgb"],
     ],
-    KHR_materials_anisotropy: [
-      ["anisotropyTexture", "Anisotropy", "linear"],
-    ],
+    KHR_materials_anisotropy: [["anisotropyTexture", "Anisotropy", "linear"]],
     KHR_materials_pbrSpecularGlossiness: [
       ["diffuseTexture", "Diffuse", "srgb"],
       ["specularGlossinessTexture", "Specular / Glossiness", "srgb"],
@@ -1100,7 +1101,11 @@ function materialTextureUsages(parsed: ParsedModel): ModelTextureUsage[] {
     }
     for (const [slot, role, expectedColorSpace] of slots) {
       const index = record(slot).index;
-      if (typeof index !== "number" || !Number.isSafeInteger(index) || index < 0)
+      if (
+        typeof index !== "number" ||
+        !Number.isSafeInteger(index) ||
+        index < 0
+      )
         continue;
       const texture = record(parsed.textures[index]);
       const texExtensions = record(texture.extensions);
@@ -1120,9 +1125,7 @@ function materialTextureUsages(parsed: ParsedModel): ModelTextureUsage[] {
           imageIndex,
           materialIndex,
           materialName:
-            typeof material.name === "string"
-              ? material.name.slice(0, 80)
-              : "",
+            typeof material.name === "string" ? material.name.slice(0, 80) : "",
           role,
           expectedColorSpace,
         });

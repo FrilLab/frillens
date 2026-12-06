@@ -2,8 +2,8 @@ import type { Asset, AssetFormat, ModelFormat } from "../../types/asset";
 import type { FontDetails } from "../../types/font";
 import type { ModelDetails, TextureMetadata } from "../../types/model";
 import { assetWorker } from "../workers/client";
-import type { DependencyResolutionRequest } from "./model";
 import { inspectFontBlob, isFontFormat } from "./font";
+import type { DependencyResolutionRequest } from "./model";
 
 export type AdvancedPreview =
   | {

@@ -69,7 +69,11 @@ describe("glTF and texture metadata", () => {
       })),
     ).toEqual([
       { imageIndex: 0, role: "Base Color", expectedColorSpace: "srgb" },
-      { imageIndex: 0, role: "Metallic / Roughness", expectedColorSpace: "linear" },
+      {
+        imageIndex: 0,
+        role: "Metallic / Roughness",
+        expectedColorSpace: "linear",
+      },
       { imageIndex: 0, role: "Occlusion", expectedColorSpace: "linear" },
     ]);
   });

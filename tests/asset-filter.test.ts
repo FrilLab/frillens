@@ -59,9 +59,9 @@ describe("asset category filters", () => {
     expect(
       matchesAssetFilter({ ...image, name: "normal.png" }, "texture"),
     ).toBe(false);
-    expect(
-      [texture].filter((item) => matchesAssetFilter(item, "all")),
-    ).toEqual([texture]);
+    expect([texture].filter((item) => matchesAssetFilter(item, "all"))).toEqual(
+      [texture],
+    );
   });
 
   it("uses the same Safe policy as the displayed asset list", () => {

@@ -1891,7 +1891,9 @@ export function QuickAssetExplorer({
                         {!!asset.textureUsage?.length && (
                           <span className="w-full truncate text-[11px] text-muted">
                             {[
-                              ...new Set(asset.textureUsage.map((usage) => usage.role)),
+                              ...new Set(
+                                asset.textureUsage.map((usage) => usage.role),
+                              ),
                             ].join(" / ")}
                           </span>
                         )}
