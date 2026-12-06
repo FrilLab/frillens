@@ -545,7 +545,11 @@ export function AssetExplorer() {
         assetAllowedInMode(asset, safeMode) &&
         (filter === "all" ||
           asset.category === filter ||
-          (filter === "texture" && ["hdr", "ktx2"].includes(asset.format))) &&
+          (filter === "texture" &&
+            (["hdr", "ktx2"].includes(asset.format) ||
+              (asset.category === "image" &&
+                (Boolean(asset.textureUsage?.length) ||
+                  Boolean(asset.semantic?.isTexture)))))) &&
         `${asset.name} ${asset.format}`
           .toLowerCase()
           .includes(query.trim().toLowerCase()),
