@@ -2,6 +2,7 @@ import type { Asset, AssetFormat, ModelFormat } from "../../types/asset";
 import type { FontDetails } from "../../types/font";
 import type { ModelDetails, TextureMetadata } from "../../types/model";
 import { assetWorker } from "../workers/client";
+import type { DependencyResolutionRequest } from "./model";
 import { inspectFontBlob, isFontFormat } from "./font";
 
 export type AdvancedPreview =
@@ -11,6 +12,7 @@ export type AdvancedPreview =
       blob?: Blob;
       format: ModelFormat;
       sourceBytes?: number;
+      dependencies?: DependencyResolutionRequest[];
     }
   | { kind: "font"; details: FontDetails; blob: Blob }
   | { kind: "texture"; details: TextureMetadata; blob: Blob };
@@ -31,11 +33,11 @@ export async function inspectAdvancedAsset(
 
   let value: AdvancedPreview;
   if (format === "glb" || format === "gltf") {
-    const { details } = await assetWorker.run(
+    const { details, dependencies } = await assetWorker.run(
       { operation: "model.inspect", blob, format },
       signal,
     );
-    value = { kind: "model", details, blob, format };
+    value = { kind: "model", details, blob, format, dependencies };
   } else if (format === "ktx2" || format === "hdr") {
     const details = await assetWorker.run(
       { operation: "texture.inspect", blob, format },

@@ -1,9 +1,11 @@
 import { inspectShaderJob } from "#profile-shader";
 import { inspectBinaryDetails } from "../assets/binary-inspection";
 import { readStream, streamChunks } from "../assets/binary-source";
+import { validatedImageBlob } from "../assets/content";
 import { assertMediaStructure, isMediaFile } from "../assets/media";
 import {
   type DependencyResolutionRequest,
+  extractEmbeddedModelTextures,
   inspectModel,
   MAX_RENDER_GLB_BYTES,
   modelRenderAdmission,
@@ -262,6 +264,35 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       return;
     }
 
+    if (
+      "operation" in job &&
+      job.operation === "model.texture" &&
+      "format" in job &&
+      "imageIndex" in job &&
+      blob.size <= MAX_MODEL_BYTES &&
+      (job.format === "glb" || job.format === "gltf") &&
+      typeof job.imageIndex === "number" &&
+      Number.isSafeInteger(job.imageIndex) &&
+      job.imageIndex >= 0 &&
+      job.imageIndex < 64
+    ) {
+      const [texture] = extractEmbeddedModelTextures(
+        new Uint8Array(await blob.arrayBuffer()),
+        job.format,
+        job.imageIndex,
+      );
+      if (
+        !texture ||
+        (texture.format !== "png" &&
+          texture.format !== "jpeg" &&
+          texture.format !== "webp")
+      )
+        throw new Error("unsupported embedded texture");
+      controller.signal.throwIfAborted();
+      const result = validatedImageBlob(texture.bytes, texture.format);
+      send({ id, session, kind: "result", result });
+      return;
+    }
     if (
       "operation" in job &&
       job.operation === "model.inspect" &&

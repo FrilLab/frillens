@@ -7,6 +7,7 @@ import type {
   GeometrySummary,
   ModelDependency,
   ModelDetails,
+  ModelTextureUsage,
   ModelValidationCoverage,
   TextureReference,
 } from "../../types/model";
@@ -781,15 +782,18 @@ function validateModelStructure(
 export function extractEmbeddedModelTextures(
   bytes: Uint8Array,
   format: ModelFormat,
+  imageIndex?: number,
 ): ExtractedModelTextureFile[] {
-  return extractModelTextures(validateModelStructure(bytes, format));
+  return extractModelTextures(validateModelStructure(bytes, format), imageIndex);
 }
 
 function extractModelTextures(
   parsed: ParsedModel,
+  imageIndex?: number,
 ): ExtractedModelTextureFile[] {
   const results: ExtractedModelTextureFile[] = [];
   for (let i = 0; i < Math.min(parsed.images.length, 64); i++) {
+    if (imageIndex !== undefined && i !== imageIndex) continue;
     const image = object(parsed.images[i]);
     let slice: Uint8Array<ArrayBuffer> | null = null;
     if (image.bufferView !== undefined) {
@@ -1035,6 +1039,98 @@ export function resolveInspectedModel(
     dependencies,
     ...modelCoverage(dependencies, details.extensionsRequired),
   };
+}
+
+// Only primitive-assigned material slots are evidence. Keep the metadata bounded.
+function materialTextureUsages(parsed: ParsedModel): ModelTextureUsage[] {
+  const results: ModelTextureUsage[] = [];
+  const used = new Set<number>();
+  for (const mesh of collection(parsed.model.meshes)) {
+    for (const primitive of collection(object(mesh).primitives)) {
+      const index = object(primitive).material;
+      if (typeof index === "number") used.add(index);
+    }
+  }
+  const materials = collection(parsed.model.materials);
+  const record = (value: unknown): Record<string, unknown> =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  const extensionSlots = {
+    KHR_materials_clearcoat: [
+      ["clearcoatTexture", "Clearcoat", "linear"],
+      ["clearcoatRoughnessTexture", "Clearcoat Roughness", "linear"],
+      ["clearcoatNormalTexture", "Clearcoat Normal", "linear"],
+    ],
+    KHR_materials_transmission: [
+      ["transmissionTexture", "Transmission", "linear"],
+    ],
+    KHR_materials_volume: [["thicknessTexture", "Thickness", "linear"]],
+    KHR_materials_sheen: [
+      ["sheenColorTexture", "Sheen Color", "srgb"],
+      ["sheenRoughnessTexture", "Sheen Roughness", "linear"],
+    ],
+    KHR_materials_specular: [
+      ["specularTexture", "Specular", "linear"],
+      ["specularColorTexture", "Specular Color", "srgb"],
+    ],
+    KHR_materials_anisotropy: [
+      ["anisotropyTexture", "Anisotropy", "linear"],
+    ],
+    KHR_materials_pbrSpecularGlossiness: [
+      ["diffuseTexture", "Diffuse", "srgb"],
+      ["specularGlossinessTexture", "Specular / Glossiness", "srgb"],
+    ],
+  } as const;
+  for (const materialIndex of used) {
+    const material = record(materials[materialIndex]);
+    const pbr = record(material.pbrMetallicRoughness);
+    const extensions = record(material.extensions);
+    const slots: [unknown, string, "srgb" | "linear"][] = [
+      [pbr.baseColorTexture, "Base Color", "srgb"],
+      [pbr.metallicRoughnessTexture, "Metallic / Roughness", "linear"],
+      [material.normalTexture, "Normal", "linear"],
+      [material.occlusionTexture, "Occlusion", "linear"],
+      [material.emissiveTexture, "Emissive", "srgb"],
+    ];
+    for (const [extension, mappings] of Object.entries(extensionSlots)) {
+      if (!parsed.extensionsUsed.includes(extension)) continue;
+      for (const [slot, role, space] of mappings)
+        slots.push([record(extensions[extension])[slot], role, space]);
+    }
+    for (const [slot, role, expectedColorSpace] of slots) {
+      const index = record(slot).index;
+      if (typeof index !== "number" || !Number.isSafeInteger(index) || index < 0)
+        continue;
+      const texture = record(parsed.textures[index]);
+      const texExtensions = record(texture.extensions);
+      const sources = new Set([texture.source]);
+      for (const extension of ["EXT_texture_webp", "KHR_texture_basisu"])
+        if (parsed.extensionsUsed.includes(extension))
+          sources.add(record(texExtensions[extension]).source);
+      for (const imageIndex of sources) {
+        if (
+          typeof imageIndex !== "number" ||
+          !Number.isSafeInteger(imageIndex) ||
+          imageIndex < 0 ||
+          imageIndex >= Math.min(parsed.images.length, 100)
+        )
+          continue;
+        results.push({
+          imageIndex,
+          materialIndex,
+          materialName:
+            typeof material.name === "string"
+              ? material.name.slice(0, 80)
+              : "",
+          role,
+          expectedColorSpace,
+        });
+        if (results.length >= 128) return results;
+      }
+    }
+  }
+  return results;
 }
 
 export function inspectModel(
@@ -1337,6 +1433,7 @@ export function inspectModel(
     checksPerformed,
     dependencies,
     embeddedTextures,
+    textureUsages: materialTextureUsages(parsed),
   };
 }
 
