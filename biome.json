@@ -3,7 +3,94 @@
   "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2 },
   "css": { "parser": { "tailwindDirectives": true } },
   "assist": { "actions": { "source": { "organizeImports": "on" } } },
-  "linter": { "enabled": true, "rules": { "preset": "recommended" } },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "security": {
+        "noDangerouslySetInnerHtml": "error",
+        "noDangerouslySetInnerHtmlWithChildren": "error",
+        "noGlobalEval": "error"
+      },
+      "suspicious": {
+        "noConsole": {
+          "level": "error",
+          "options": { "allow": ["warn", "error"] }
+        },
+        "noDebugger": "error",
+        "noDocumentCookie": "error",
+        "noDoubleEquals": "error",
+        "noEvolvingTypes": "error",
+        "noExplicitAny": "error",
+        "noImplicitAnyLet": "error",
+        "noTsIgnore": "error",
+        "noVar": "error",
+        "useErrorMessage": "error"
+      },
+      "correctness": {
+        "noInnerDeclarations": "error",
+        "noUnusedImports": "error",
+        "noUnusedVariables": "error",
+        "useExhaustiveDependencies": "warn",
+        "useHookAtTopLevel": "error"
+      },
+      "a11y": {
+        "noAccessKey": "error",
+        "noAutofocus": "warn",
+        "useButtonType": "error",
+        "useKeyWithClickEvents": "error"
+      },
+      "style": {
+        "noNonNullAssertion": "warn",
+        "noRestrictedGlobals": {
+          "level": "error",
+          "options": {
+            "deniedGlobals": {
+              "eval": "Dynamic code execution is prohibited by FrilLens security policy."
+            }
+          }
+        },
+        "useThrowOnlyError": "error"
+      },
+      "nursery": {
+        "noFloatingPromises": "warn"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["lib/**/*.ts", "lib/**/*.tsx", "types/**/*.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "react": "Domain and type modules must not depend on React.",
+                  "react-dom": "Domain and type modules must not depend on React DOM.",
+                  "lucide-react": "Domain and type modules must not depend on UI icon libraries."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["tests/**/*.ts", "tests/**/*.tsx"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noConsole": "off"
+          },
+          "style": {
+            "noNonNullAssertion": "off"
+          }
+        }
+      }
+    }
+  ],
   "files": {
     "includes": [
       "**/*.ts",
