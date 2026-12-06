@@ -341,8 +341,12 @@ export default function TextureViewer({
             </p>
           )}
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span>
-              {texture.width} × {texture.height}
+            <span className="tabular-nums">
+              {texture.sourceSize &&
+              (texture.sourceSize.width !== texture.width ||
+                texture.sourceSize.height !== texture.height)
+                ? `${texture.sourceSize.width} × ${texture.sourceSize.height} → ${texture.width} × ${texture.height}`
+                : `${texture.width} × ${texture.height}`}
             </span>
             <select
               aria-label={msg("textureViewerChannel")}

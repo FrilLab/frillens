@@ -1,11 +1,14 @@
 import { basisTextureLayout } from "../assets/basis-texture";
 import { parseRasterDimensions } from "../assets/dimensions";
 import { imageFormat } from "../assets/local";
-import { MAX_ASSET_BYTES, sanitizeLeafFilename } from "../assets/resource";
+import { sanitizeLeafFilename } from "../assets/resource";
 import { inspectTexture, textureFormat } from "../assets/texture";
+import { decodeHdrPreview, fitBoundedDimensions } from "./hdr-decode";
 import { localDecoder } from "./local-decoder";
 
 const MAX_PIXELS = 2_000_000;
+const MAX_SOURCE_RASTER_PIXELS = 40_000_000;
+const MAX_TEXTURE_SOURCE_BYTES = 64 * 1024 * 1024;
 
 export type TextureChannel = "rgb" | "red" | "green" | "blue" | "alpha";
 
@@ -34,40 +37,45 @@ export async function texturePixels(
   level: number | { width: number; height: number },
   signal: AbortSignal,
 ): Promise<TexturePixels> {
-  if (blob.size > MAX_ASSET_BYTES) throw new RangeError("texture bytes");
+  if (blob.size <= 0 || blob.size > MAX_TEXTURE_SOURCE_BYTES)
+    throw new RangeError("texture bytes");
   signal.throwIfAborted();
   const bytes = new Uint8Array(await blob.arrayBuffer());
   signal.throwIfAborted();
   const special = textureFormat(blob.type);
   if (special) {
     const thumbnail = typeof level !== "number";
-    const texture = inspectTexture(bytes, special, thumbnail);
+    // Decouple thumbnail mode from strict complete-payload validation.
+    const texture = inspectTexture(bytes, special, false);
     if (texture.validationStatus !== "validated_payload")
       throw new Error("texture preview unavailable");
     if (special === "hdr") {
-      checkPixels(texture.width, texture.height);
-      const [{ HDRLoader }, { FloatType }] = await Promise.all([
-        import("three/addons/loaders/HDRLoader.js"),
-        import("three"),
-      ]);
+      if (thumbnail && (texture.width > 4096 || texture.height > 4096)) {
+        throw new RangeError("texture preview budget");
+      }
+      const targetBounds =
+        typeof level !== "number"
+          ? { maxWidth: level.width, maxHeight: level.height }
+          : { maxWidth: 4096, maxHeight: 4096, maxPixels: MAX_PIXELS };
+      const decoded = decodeHdrPreview(bytes, targetBounds);
       signal.throwIfAborted();
-      const decoded = new HDRLoader()
-        .setDataType(FloatType)
-        .parse(bytes.buffer);
-      if (
-        !decoded ||
-        !(decoded.data instanceof Float32Array) ||
-        decoded.width !== texture.width ||
-        decoded.height !== texture.height ||
-        decoded.data.length !== texture.width * texture.height * 4
-      )
-        throw new Error("invalid HDR pixels");
+      const downsampled =
+        decoded.width !== decoded.sourceWidth ||
+        decoded.height !== decoded.sourceHeight;
       return {
         width: decoded.width,
         height: decoded.height,
-        pixels: decoded.data,
+        pixels: decoded.pixels,
         levels: 1,
         encoding: "hdr",
+        ...(downsampled || thumbnail
+          ? {
+              sourceSize: {
+                width: decoded.sourceWidth,
+                height: decoded.sourceHeight,
+              },
+            }
+          : {}),
       };
     }
     if (typeof level !== "number") {
@@ -198,22 +206,63 @@ export async function texturePixels(
   const dimensions =
     format && format !== "svg" ? parseRasterDimensions(bytes, format) : null;
   if (!dimensions) throw new Error("texture dimensions unavailable");
-  checkPixels(dimensions.width, dimensions.height);
+  if (
+    dimensions.width < 1 ||
+    dimensions.height < 1 ||
+    dimensions.width > 16_384 ||
+    dimensions.height > 16_384 ||
+    dimensions.width * dimensions.height > MAX_SOURCE_RASTER_PIXELS
+  ) {
+    throw new RangeError("texture preview budget");
+  }
+  const target =
+    typeof level === "number"
+      ? fitBoundedDimensions(
+          dimensions.width,
+          dimensions.height,
+          4096,
+          4096,
+          MAX_PIXELS,
+        )
+      : fitBoundedDimensions(
+          dimensions.width,
+          dimensions.height,
+          level.width,
+          level.height,
+          MAX_PIXELS,
+        );
+  const downsampled =
+    target.width !== dimensions.width || target.height !== dimensions.height;
   const image = await createImageBitmap(blob);
   try {
     signal.throwIfAborted();
-    const { width, height } = image;
-    checkPixels(width, height);
-    const canvas = new OffscreenCanvas(width, height);
+    if (
+      image.width < 1 ||
+      image.height < 1 ||
+      image.width * image.height > MAX_SOURCE_RASTER_PIXELS
+    ) {
+      throw new RangeError("texture preview budget");
+    }
+    const canvas = new OffscreenCanvas(target.width, target.height);
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("canvas unavailable");
-    ctx.drawImage(image, 0, 0);
+    ctx.drawImage(image, 0, 0, target.width, target.height);
     return {
-      width,
-      height,
+      width: target.width,
+      height: target.height,
       levels: 1,
       encoding: "srgb",
-      pixels: new Uint8ClampedArray(ctx.getImageData(0, 0, width, height).data),
+      pixels: new Uint8ClampedArray(
+        ctx.getImageData(0, 0, target.width, target.height).data,
+      ),
+      ...(downsampled
+        ? {
+            sourceSize: {
+              width: dimensions.width,
+              height: dimensions.height,
+            },
+          }
+        : {}),
     };
   } finally {
     image.close();
