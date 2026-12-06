@@ -1286,5 +1286,73 @@
   },
   "advancedCoverageReason": {
     "message": "Only partial structure or payload metadata was checked. Full validation is unavailable."
-  }
+  },
+  "videoQuality": { "message": "Quality" },
+  "videoAudioTrack": { "message": "Audio" },
+  "videoAudioOriginal": { "message": "Original" },
+  "videoOnlyOption": { "message": "Video only" },
+  "videoAudioOnlyOption": { "message": "Audio only" },
+  "videoOutputFormat": { "message": "Output" },
+  "videoLiveBadge": { "message": "Live" },
+  "videoRecordingStart": { "message": "Record" },
+  "videoRecordingStop": { "message": "Stop recording" },
+  "videoRecordingStatus": { "message": "Recording" },
+  "videoCopyFrame": { "message": "Copy current frame" },
+  "videoDownloadFrame": { "message": "Download current frame" },
+  "videoGenerateStoryboard": { "message": "Storyboard" },
+  "videoFrameCopied": { "message": "Frame copied" },
+  "videoFrameStepBack": { "message": "Previous frame" },
+  "videoFrameStepForward": { "message": "Next frame" },
+  "videoPlaybackSpeed": { "message": "Playback speed" },
+  "videoStagePreparing": { "message": "Preparing" },
+  "videoStageDownloading": { "message": "Downloading" },
+  "videoStageProcessing": { "message": "Processing" },
+  "videoStageMuxing": { "message": "Muxing" },
+  "videoStageFinalizing": { "message": "Finalizing" },
+  "videoStageSaving": { "message": "Saving" },
+  "videoStageCompleted": { "message": "Completed" },
+  "videoStageCancelled": { "message": "Cancelled" },
+  "videoStageInterrupted": { "message": "Interrupted" },
+  "videoStageFailed": { "message": "Failed" },
+  "videoProtectedNotice": {
+    "message": "Protected or restricted media cannot be downloaded."
+  },
+  "videoErrorNetwork": { "message": "Network error while reading media." },
+  "videoErrorTimeout": { "message": "Media request timed out." },
+  "videoErrorPermission": {
+    "message": "Access to this media source was denied."
+  },
+  "videoErrorExpired": { "message": "This media URL has expired." },
+  "videoErrorInvalidManifest": {
+    "message": "The streaming manifest could not be parsed."
+  },
+  "videoErrorInvalidMedia": {
+    "message": "The media data is invalid or incomplete."
+  },
+  "videoErrorUnsupportedContainer": {
+    "message": "This media container is not supported for muxing."
+  },
+  "videoErrorUnsupportedCodec": {
+    "message": "This codec combination is not supported."
+  },
+  "videoErrorProtectedMedia": {
+    "message": "Protected media cannot be downloaded."
+  },
+  "videoErrorStorageQuota": {
+    "message": "Not enough local storage available."
+  },
+  "videoErrorSegmentMissing": {
+    "message": "One or more media segments could not be fetched."
+  },
+  "videoErrorMuxingFailed": { "message": "Could not mux the media tracks." },
+  "videoErrorTimestampDiscontinuity": {
+    "message": "Stream timestamp discontinuity could not be aligned."
+  },
+  "videoErrorOutputValidation": {
+    "message": "The output media failed validation."
+  },
+  "videoErrorPreviewUnsupported": {
+    "message": "Preview is not supported for this codec or container."
+  },
+  "videoErrorDownloadInterrupted": { "message": "Download was interrupted." }
 }

@@ -256,6 +256,30 @@ export function quickObserver(
         );
       }
       const item = href ? media.get(href) : undefined;
+      // Record observed HLS/DASH manifest URLs without fetching response bodies.
+      if (
+        !item &&
+        href &&
+        /\.(m3u8|mpd)$/i.test(new URL(href).pathname) &&
+        ["fetch", "xmlhttprequest", "video", "audio", "other"].includes(
+          resource.initiatorType,
+        ) &&
+        (!resource.responseStatus ||
+          resource.responseStatus === 200 ||
+          resource.responseStatus === 304) &&
+        media.size < 50 &&
+        mediaRetained + href.length <= 131072
+      ) {
+        mediaRetained += href.length;
+        const isDash = /\.mpd$/i.test(new URL(href).pathname);
+        media.set(href, {
+          url: href,
+          category: "video",
+          type: isDash
+            ? "application/dash+xml"
+            : "application/vnd.apple.mpegurl",
+        });
+      }
       // Only a complete 200 response can give an advisory total. Partial
       // media transfers and TAO-withheld sizes are not full file sizes.
       if (
