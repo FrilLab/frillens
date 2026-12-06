@@ -37,7 +37,7 @@ describe("material sphere preview", () => {
       expect(material.aoMap).toBe(map);
       expect(material.roughness).toBe(1);
       expect(material.metalness).toBe(1);
-      expect([...map.image.data]).toEqual([200, 80, 30, 255]);
+      expect(Array.from(map.image.data ?? [])).toEqual([200, 80, 30, 255]);
     } finally {
       map.dispose();
       material.dispose();

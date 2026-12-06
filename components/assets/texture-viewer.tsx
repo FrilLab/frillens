@@ -1,5 +1,12 @@
 import { Download, LoaderCircle, Pause, Play } from "lucide-react";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { waitForDownloadCompletion } from "../../lib/assets/native-download";
 import {
   type AnimationFrames,
@@ -61,7 +68,7 @@ export default function TextureViewer({
       frameReady &&
       frameCount === 1 &&
       !animationFrames &&
-      !animation?.fallback &&
+      !(animation?.blob === blob && animation.fallback) &&
       texture.encoding !== "hdr" &&
       ["image/png", "image/jpeg", "image/webp", "image/ktx2"].includes(
         blob.type,
@@ -209,7 +216,7 @@ export default function TextureViewer({
 
   useLayoutEffect(() => {
     const element = canvas.current;
-    if (!texture || !element) return;
+    if (!texture || !element || materialActive) return;
     element.width = texture.width;
     element.height = texture.height;
     element

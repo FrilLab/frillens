@@ -75,6 +75,7 @@ export default function MaterialPreview({
         <div
           ref={host}
           className="absolute inset-0"
+          role="region"
           aria-label={msg("materialPreviewTitle")}
           data-material-preview=""
         />
@@ -84,7 +85,9 @@ export default function MaterialPreview({
             className="absolute inset-x-2 top-2 rounded bg-background p-2 text-xs"
           >
             {msg(
-              status === "error" ? "materialPreviewUnavailable" : "previewLoading",
+              status === "error"
+                ? "materialPreviewUnavailable"
+                : "previewLoading",
             )}
           </p>
         )}
