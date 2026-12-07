@@ -1,16 +1,11 @@
-# Embedded-frame diagnostic scope (issue #163, first step)
+# Embedded-frame diagnostic scope & session registry (issue #163)
 
-This draft introduces a tested, bounded identity and cancellation primitive for future view-owned frame diagnostics. It is deliberately not wired into Chrome or the download pipeline. No permissions, observation range, data collection, injection, media extraction, or store behavior change.
+`lib/runtime/frame-diagnostic-scope.ts` provides the bounded identity and cancellation primitive (`createFrameDiagnosticScope`), and `lib/runtime/frame-session-registry.ts` integrates it into the view-owned observation lifecycle (`createFrameSessionRegistry`, wired into `createPopupSession`).
 
-The diagnostic identity includes tab ID, window ID, frame ID, document ID, canonical HTTP(S) origin, and observation generation. The registry is memory-only, bound to one view, and limited to eight frame identities. Replacing a document or observation generation cancels prior work; disposing a view aborts all tracked work. A registry is not proof that a browser granted access or that the user authorized use of a resource. Its caller must provide independently verified identity; untrusted page data is not proof.
+## Design invariants
 
-## Remaining implementation gates
-
-- Define a browser adapter and consent design using owned synthetic fixtures; verify native Chrome behavior before expanding inspection.
-- Bind each view to the parent document identity and dispose on parent navigation, OFF, tab changes, or permission loss.
-- Verify child identity changes and removal with native Browser QA.
-- Only expose metadata-only diagnostic states for unresolved or protected media. Do not add media extraction from peer traffic, denied responses, protected content or unauthorized sources.
-- Keep diagnostics free of full resource URLs, credentials and signed query strings.
-- Review any changes to permissions, privacy disclosures and the Chrome Web Store listing separately.
-
-The production Quick and Full profiles remain unchanged. This draft does not resolve #163 or establish cross-origin video support.
+- **Independent identity:** Every tracked child frame (`frameId > 0`) carries `{ tabId, windowId, frameId, documentId, origin, generation }`. Untrusted page data is never accepted as proof of identity or authority.
+- **Lifecycle & cancellation:** Bound to the active parent `QuickDocumentScope`. Parent navigation, tab switch, OFF, disposal, child frame navigation (new `documentId`/`origin`/`generation`), origin permission revocation, or 30-minute observation expiry immediately aborts tracked work and discards stale child diagnostics.
+- **Shared tab-level budgets:** Enforces shared limits across all frames in a tab (`maxFrames: 8`, `maxDiagnostics: 64`, `maxMetadataBytes: 16 KiB`, `maxConcurrentTasks: 2`). Budgets are never multiplied by frame count.
+- **Metadata-only & least-privilege:** Diagnostics store only opaque frame-local IDs and orthogonal awareness states — never raw URLs, signed query parameters, credentials, headers, or acquisition handles. No automatic permission prompts, no global injection into unapproved cross-origin frames, and no flattening of child media URLs into parent download authority.
+- **Permission gate:** `hasExplicitOriginPermission(origin)` checks `chrome.permissions.contains` only and never invokes `chrome.permissions.request`. Any future expansion of production permissions requires separate maintainer security review and Chrome Web Store disclosure updates.

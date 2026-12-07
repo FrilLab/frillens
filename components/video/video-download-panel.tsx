@@ -228,6 +228,19 @@ export function VideoDownloadPanel({
         </div>
       )}
 
+      {asset.evidence && (
+        <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+          <span>
+            {msg("mediaPlaybackLabel")}:{" "}
+            {msg(`mediaPlayback_${asset.evidence.playback.kind}`)}
+          </span>
+          <span>
+            {msg("mediaTransportLabel")}:{" "}
+            {msg(`mediaTransport_${asset.evidence.transport.kind}`)}
+          </span>
+        </div>
+      )}
+
       <div className="flex items-center gap-2 pt-1">
         {asset.isLive && asset.capabilities.canRecordLive ? (
           liveState?.status === "recording" ? (

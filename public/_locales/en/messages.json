@@ -1450,5 +1450,29 @@
   "textureMap_environment": { "message": "Environment" },
   "textureMap_orm": { "message": "ORM (Packed)" },
   "textureMap_packed": { "message": "Packed Map" },
-  "textureMap_unknown_texture": { "message": "Unknown Texture" }
+  "textureMap_unknown_texture": { "message": "Unknown Texture" },
+  "mediaTransportLabel": { "message": "Transport" },
+  "mediaPlaybackLabel": { "message": "Playback" },
+  "mediaTransport_http": { "message": "HTTP" },
+  "mediaTransport_webrtc": { "message": "WebRTC" },
+  "mediaTransport_hybrid": { "message": "Hybrid (HTTP + Peer)" },
+  "mediaTransport_unknown": { "message": "Unknown" },
+  "mediaPlayback_native": { "message": "Native media" },
+  "mediaPlayback_ordinary_blob": { "message": "Blob" },
+  "mediaPlayback_potential_mse": { "message": "Potential MSE" },
+  "mediaPlayback_confirmed_mse": { "message": "MSE" },
+  "mediaPlayback_media_stream": { "message": "MediaStream" },
+  "mediaPlayback_unknown": { "message": "Unknown" },
+  "mediaState_source_available": { "message": "Source available" },
+  "mediaState_manifest_detected": { "message": "Manifest detected" },
+  "mediaState_streaming_unresolved": {
+    "message": "Streaming source unresolved"
+  },
+  "mediaState_frame_not_inspected": {
+    "message": "Embedded frame not inspected"
+  },
+  "mediaState_permission_required": { "message": "Permission required" },
+  "mediaState_protected_media": { "message": "Protected media" },
+  "mediaState_access_denied": { "message": "Access denied" },
+  "mediaState_unsupported_source": { "message": "Unsupported source" }
 }

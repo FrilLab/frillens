@@ -1,3 +1,5 @@
+import type { MediaEvidence } from "./media-evidence";
+
 export type VideoProtocol =
   | "progressive"
   | "hls"
@@ -212,6 +214,8 @@ export interface VideoAsset {
   validationStatus: VideoValidationStatus;
   thumbnailStatus: ThumbnailStatus;
   capabilities: MediaCapabilities;
+  /** Orthogonal media intelligence evidence (transport, playback, provenance, confidence). */
+  evidence?: MediaEvidence | undefined;
   /** References to underlying FrilLens Asset IDs when linked. */
   linkedAssetIds: number[];
   /** Observed segment count (grouped, never exposed as separate cards). */

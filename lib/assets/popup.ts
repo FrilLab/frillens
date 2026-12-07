@@ -9,6 +9,10 @@ import {
   type BudgetSnapshot,
   createAssetSessionBudget,
 } from "../runtime/budget";
+import {
+  createFrameSessionRegistry,
+  type FrameSessionSnapshot,
+} from "../runtime/frame-session-registry";
 import { hostPermissionPattern, httpUrl } from "../runtime/http-url";
 import type { QuickDocumentScope } from "../runtime/quick-operation";
 import { parseResourceMetadataList } from "../runtime/resource-metadata";
@@ -139,6 +143,7 @@ export interface PopupInspectionState {
 
 export interface PopupSession {
   documentScope: () => QuickDocumentScope | null;
+  frameSessionSnapshot: () => FrameSessionSnapshot | null;
   assertCurrentDocument: (
     document: QuickDocumentScope,
     signal: AbortSignal,
@@ -245,6 +250,7 @@ export function createPopupSession(
 
   const scope = createOperationScope();
   const budget = createAssetSessionBudget();
+  const frameSession = createFrameSessionRegistry();
 
   const assets = new Map<number, Asset>();
   const readers = new Map<number, () => Promise<AssetReadResult>>();
@@ -541,6 +547,7 @@ export function createPopupSession(
 
   function clear() {
     scope.invalidate();
+    frameSession.dispose();
     activeDocumentId = null;
     documentScope = null;
     sourceIdentities.clear();
@@ -691,6 +698,7 @@ export function createPopupSession(
           href: rawResult.href,
           generation: rawResult.generation,
         };
+        frameSession.reconcileParent(documentScope);
       }
       const target = documentId
         ? { tabId, documentIds: [documentId] }
@@ -3027,6 +3035,7 @@ export function createPopupSession(
 
   return {
     documentScope: () => documentScope,
+    frameSessionSnapshot: () => frameSession.snapshot(),
     assertCurrentDocument,
     sourceIdentity: (id) => sourceIdentities.get(id),
     inspect,

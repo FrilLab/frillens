@@ -1,6 +1,9 @@
 import type { Asset } from "../../../types/asset";
+import type { MediaEvidence } from "../../../types/media-evidence";
 import type { VideoAsset } from "../../../types/video";
+import { mergeMediaEvidence } from "../discovery/evidence-merge";
 import { detectManifestKind } from "../discovery/manifest-detector";
+import { buildMediaEvidence } from "../discovery/media-evidence";
 import { resolveObservedCandidatePrefix } from "../discovery/source-resolution";
 import { computeMediaCapabilities } from "../inspection/format-detector";
 import { containerFileExtension } from "../processing/codec-compat";
@@ -78,6 +81,15 @@ export function buildBaseVideoAsset(params: {
   return single[0] ?? null;
 }
 
+function refineAssetEvidence(
+  asset: VideoAsset,
+  update: Parameters<typeof buildMediaEvidence>[0],
+): MediaEvidence {
+  const incoming = buildMediaEvidence(update);
+  if (!asset.evidence) return incoming;
+  return mergeMediaEvidence(asset.evidence, incoming).merged;
+}
+
 export async function inspectVideoAssetManifest(
   base: VideoAsset,
   options: {
@@ -115,6 +127,23 @@ export async function inspectVideoAssetManifest(
         protectionStatus: probed.resolution.protection.status,
         protectionReason: probed.resolution.protection.reason,
         validationStatus: "blocked",
+        evidence: refineAssetEvidence(targetBase, {
+          identity: targetBase.evidence?.identity ?? {
+            tabId: targetBase.tabId,
+            frameId: targetBase.frameId ?? 0,
+            origin: targetBase.origin,
+            sourceKey: manifestUrl,
+          },
+          source: {
+            url: manifestUrl,
+            pageUrl: targetBase.pageUrl,
+            contentType: probed.contentType,
+          },
+          resolution: probed.resolution,
+          provenance: ["header_prefix"],
+          httpFetchConfirmed: true,
+          validationStatus: "blocked",
+        }),
         capabilities: {
           ...targetBase.capabilities,
           canStreamDownload: false,
@@ -183,6 +212,24 @@ export async function inspectVideoAssetManifest(
           validationScope: "partial",
         },
         validationStatus: "partially_validated",
+        evidence: refineAssetEvidence(targetBase, {
+          identity: targetBase.evidence?.identity ?? {
+            tabId: targetBase.tabId,
+            frameId: targetBase.frameId ?? 0,
+            origin: targetBase.origin,
+            sourceKey: manifestUrl,
+          },
+          source: {
+            url: manifestUrl,
+            pageUrl: targetBase.pageUrl,
+            contentType: probed.contentType,
+          },
+          resolution: probed.resolution,
+          provenance: ["header_prefix"],
+          httpFetchConfirmed: true,
+          observedBytes: probed.totalLength ?? targetBase.fileSize,
+          validationStatus: "partially_validated",
+        }),
         capabilities,
       };
     } else {
@@ -219,6 +266,22 @@ export async function inspectVideoAssetManifest(
             protectionStatus: assessment.status,
             protectionReason: assessment.reason,
             validationStatus: "blocked",
+            evidence: refineAssetEvidence(targetBase, {
+              identity: targetBase.evidence?.identity ?? {
+                tabId: targetBase.tabId,
+                frameId: targetBase.frameId ?? 0,
+                origin: targetBase.origin,
+                sourceKey: manifestUrl,
+              },
+              source: {
+                url: manifestUrl,
+                pageUrl: targetBase.pageUrl,
+                hlsEncryptionMethod: parsed.encryption.method,
+              },
+              provenance: ["manifest"],
+              httpFetchConfirmed: true,
+              validationStatus: "blocked",
+            }),
             capabilities: {
               ...targetBase.capabilities,
               canStreamDownload: false,
@@ -283,6 +346,24 @@ export async function inspectVideoAssetManifest(
           audioTracks: parsed.audioTracks,
           isLive,
           validationStatus: "validated",
+          evidence: refineAssetEvidence(targetBase, {
+            identity: targetBase.evidence?.identity ?? {
+              tabId: targetBase.tabId,
+              frameId: targetBase.frameId ?? 0,
+              origin: targetBase.origin,
+              sourceKey: manifestUrl,
+            },
+            source: {
+              url: manifestUrl,
+              pageUrl: targetBase.pageUrl,
+              bodyPrefix: text.slice(0, 512),
+            },
+            provenance: ["manifest"],
+            httpFetchConfirmed: true,
+            duration,
+            isLive,
+            validationStatus: "validated",
+          }),
           metadata: {
             ...targetBase.metadata,
             container: "hls",
@@ -311,6 +392,24 @@ export async function inspectVideoAssetManifest(
         manifestUrl,
         isLive,
         validationStatus: "validated",
+        evidence: refineAssetEvidence(targetBase, {
+          identity: targetBase.evidence?.identity ?? {
+            tabId: targetBase.tabId,
+            frameId: targetBase.frameId ?? 0,
+            origin: targetBase.origin,
+            sourceKey: manifestUrl,
+          },
+          source: {
+            url: manifestUrl,
+            pageUrl: targetBase.pageUrl,
+            bodyPrefix: text.slice(0, 512),
+          },
+          provenance: ["manifest"],
+          httpFetchConfirmed: true,
+          duration,
+          isLive,
+          validationStatus: "validated",
+        }),
         metadata: {
           ...targetBase.metadata,
           validationScope: "manifest",
@@ -340,6 +439,22 @@ export async function inspectVideoAssetManifest(
           protectionStatus: assessment.status,
           protectionReason: assessment.reason,
           validationStatus: "blocked",
+          evidence: refineAssetEvidence(targetBase, {
+            identity: targetBase.evidence?.identity ?? {
+              tabId: targetBase.tabId,
+              frameId: targetBase.frameId ?? 0,
+              origin: targetBase.origin,
+              sourceKey: manifestUrl,
+            },
+            source: {
+              url: manifestUrl,
+              pageUrl: targetBase.pageUrl,
+              dashContentProtectionSchemes: parsed.contentProtectionSchemes,
+            },
+            provenance: ["manifest"],
+            httpFetchConfirmed: true,
+            validationStatus: "blocked",
+          }),
           capabilities: {
             ...targetBase.capabilities,
             canStreamDownload: false,
@@ -364,6 +479,24 @@ export async function inspectVideoAssetManifest(
       variants: parsed.variants,
       audioTracks: parsed.audioTracks,
       validationStatus: "validated",
+      evidence: refineAssetEvidence(targetBase, {
+        identity: targetBase.evidence?.identity ?? {
+          tabId: targetBase.tabId,
+          frameId: targetBase.frameId ?? 0,
+          origin: targetBase.origin,
+          sourceKey: manifestUrl,
+        },
+        source: {
+          url: manifestUrl,
+          pageUrl: targetBase.pageUrl,
+          bodyPrefix: text.slice(0, 512),
+        },
+        provenance: ["manifest"],
+        httpFetchConfirmed: true,
+        duration: parsed.duration,
+        isLive,
+        validationStatus: "validated",
+      }),
       metadata: {
         ...targetBase.metadata,
         container: "dash",

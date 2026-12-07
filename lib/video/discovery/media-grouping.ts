@@ -1,4 +1,8 @@
 import type {
+  CooperativeTransportStats,
+  EvidenceProvenance,
+} from "../../../types/media-evidence";
+import type {
   AudioTrack,
   SubtitleTrack,
   VideoAsset,
@@ -10,12 +14,17 @@ import { computeMediaCapabilities } from "../inspection/format-detector";
 import { computeAspectRatio } from "../inspection/video-metadata";
 import { containerFileExtension } from "../processing/codec-compat";
 import { sanitizeVideoFilename } from "../security/media-policy";
+import { mergeMediaEvidence } from "./evidence-merge";
+import { buildMediaEvidence } from "./media-evidence";
 import { classifyMediaSourceEvidence } from "./source-resolution";
 
 export interface ObservedMediaRecord {
   url: string;
   tabId: number;
+  windowId?: number | undefined;
   frameId?: number | undefined;
+  documentId?: string | undefined;
+  generation?: string | undefined;
   pageUrl?: string | undefined;
   origin?: string | undefined;
   title?: string | undefined;
@@ -40,6 +49,13 @@ export interface ObservedMediaRecord {
   isLive?: boolean | undefined;
   hlsEncryptionMethod?: string | undefined;
   dashContentProtectionSchemes?: string[] | undefined;
+  isSrcObject?: boolean | undefined;
+  isMediaStream?: boolean | undefined;
+  fromMediaElement?: boolean | undefined;
+  httpResponseObserved?: boolean | undefined;
+  httpStatus?: number | undefined;
+  cooperativeStats?: CooperativeTransportStats | undefined;
+  provenance?: readonly EvidenceProvenance[] | undefined;
   mediaStatus?:
     | "protected"
     | "stream_manifest"
@@ -110,7 +126,7 @@ export function groupObservedMedia(
   // Pass 1: Process manifests and standalone progressive/blob/mse videos first
   // using classifyMediaSourceEvidence() as the single authoritative classifier.
   for (const record of records) {
-    const resolution = classifyMediaSourceEvidence({
+    const sourceEvidence = {
       url: record.url,
       pageUrl: record.pageUrl,
       contentType: record.contentType,
@@ -122,7 +138,10 @@ export function groupObservedMedia(
       encryptedEventSeen: record.encryptedEventSeen,
       hlsEncryptionMethod: record.hlsEncryptionMethod,
       dashContentProtectionSchemes: record.dashContentProtectionSchemes,
-    });
+      isSrcObject: record.isSrcObject,
+      isLiveDuration: record.isLive,
+    };
+    const resolution = classifyMediaSourceEvidence(sourceEvidence);
 
     if (resolution.isSegment) {
       pendingSegments.push(record);
@@ -136,11 +155,53 @@ export function groupObservedMedia(
 
     // Grouping key: exact manifestUrl or exact source URL + tab/frame scope.
     // Query parameters are preserved so distinct signed/ID URLs never collide.
-    const identityUrl = record.manifestUrl || record.url;
+    const identityUrl =
+      record.manifestUrl ||
+      record.url ||
+      (record.domElementId ? `element:${record.domElementId}` : "");
     const groupKey = `${record.tabId}:${record.frameId ?? 0}:${identityUrl}`;
+
+    const recordEvidence = buildMediaEvidence({
+      identity: {
+        tabId: record.tabId,
+        windowId: record.windowId,
+        frameId: record.frameId ?? 0,
+        documentId: record.documentId,
+        origin: record.origin,
+        generation: record.generation,
+        sourceKey: identityUrl,
+        elementId: record.domElementId,
+      },
+      source: sourceEvidence,
+      resolution,
+      provenance: record.provenance,
+      fromMediaElement: record.fromMediaElement ?? Boolean(record.domElementId),
+      isMediaStream: record.isMediaStream,
+      cooperativeStats: record.cooperativeStats,
+      httpResponseObserved:
+        record.httpResponseObserved ??
+        Boolean(
+          record.contentType || record.contentLength || record.httpStatus,
+        ),
+      httpStatus: record.httpStatus,
+      duration: record.duration,
+      dimensions: record.dimensions,
+      observedBytes: record.contentLength,
+      isLive: record.isLive,
+      now,
+    });
 
     const existing = groups.get(groupKey);
     if (existing) {
+      if (existing.evidence) {
+        const merged = mergeMediaEvidence(existing.evidence, recordEvidence);
+        if (!merged.accepted) {
+          continue;
+        }
+        existing.evidence = merged.merged;
+      } else {
+        existing.evidence = recordEvidence;
+      }
       if (record.posterUrl && !existing.posterUrl) {
         existing.posterUrl = record.posterUrl;
         existing.thumbnailStatus = "poster";
@@ -314,6 +375,7 @@ export function groupObservedMedia(
       validationStatus: protection.blocked ? "blocked" : "unknown",
       thumbnailStatus: record.posterUrl ? "poster" : "idle",
       capabilities,
+      evidence: recordEvidence,
       linkedAssetIds:
         record.linkedAssetId !== undefined ? [record.linkedAssetId] : [],
       observedSegmentCount: 0,

@@ -1,0 +1,322 @@
+import { execFileSync } from "node:child_process";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+/**
+ * Deterministic local Media Test Lab for FrilLens.
+ *
+ * Generates synthetic FFmpeg media assets and serves them over dual loopback
+ * HTTP origins (primary + cross-origin) to validate progressive media,
+ * HLS/DASH adaptive streaming, playback environments (Native, Blob, MSE,
+ * MediaStream, cooperative Hybrid), embedded frames, and negative security
+ * scenarios without any external network traffic or unauthorized media.
+ */
+
+export function hasFfmpegToolchain() {
+  try {
+    execFileSync("ffmpeg", ["-version"], { stdio: "ignore" });
+    execFileSync("ffprobe", ["-version"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function ffprobeFile(filePath) {
+  execFileSync(
+    "ffmpeg",
+    ["-v", "error", "-xerror", "-i", filePath, "-f", "null", "-"],
+    { stdio: "pipe" },
+  );
+  const raw = execFileSync(
+    "ffprobe",
+    [
+      "-v",
+      "error",
+      "-show_entries",
+      "format=format_name,duration:stream=codec_type,codec_name,width,height",
+      "-of",
+      "json",
+      filePath,
+    ],
+    { encoding: "utf8" },
+  );
+  const parsed = JSON.parse(raw);
+  return {
+    formatName: parsed.format?.format_name ?? "",
+    duration: Number.parseFloat(parsed.format?.duration ?? "0"),
+    streams: (parsed.streams ?? []).map((s) => ({
+      codecType: s.codec_type ?? "",
+      codecName: s.codec_name ?? "",
+      ...(s.width ? { width: s.width } : {}),
+      ...(s.height ? { height: s.height } : {}),
+    })),
+  };
+}
+
+function runFfmpeg(args) {
+  execFileSync("ffmpeg", ["-y", ...args], { stdio: "pipe" });
+}
+
+export function buildMediaLabFixtures() {
+  const workDir = mkdtempSync(join(tmpdir(), "frillens-media-lab-"));
+  const hlsLowDir = join(workDir, "hls-low");
+  const hlsHighDir = join(workDir, "hls-high");
+  const dashDir = join(workDir, "dash");
+  execFileSync("mkdir", ["-p", hlsLowDir, hlsHighDir, dashDir]);
+
+  const mp4Path = join(workDir, "progressive.mp4");
+  const videoOnlyPath = join(workDir, "video-only.mp4");
+  const audioOnlyPath = join(workDir, "audio-only.m4a");
+  const wavPath = join(workDir, "audio-only.wav");
+
+  // 1. Progressive MP4 (H.264 + AAC)
+  runFfmpeg([
+    "-f", "lavfi", "-i", "testsrc=duration=2:size=320x240:rate=25",
+    "-f", "lavfi", "-i", "sine=frequency=440:duration=2:sample_rate=44100",
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-profile:v", "baseline", "-g", "25",
+    "-c:a", "aac", "-b:a", "64k",
+    "-movflags", "+faststart",
+    mp4Path,
+  ]);
+
+  // 2. Video-only MP4
+  runFfmpeg([
+    "-f", "lavfi", "-i", "testsrc=duration=1:size=160x120:rate=25",
+    "-an",
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-profile:v", "baseline", "-g", "25",
+    "-movflags", "+faststart",
+    videoOnlyPath,
+  ]);
+
+  // 3. Audio-only M4A & WAV
+  runFfmpeg([
+    "-f", "lavfi", "-i", "sine=frequency=520:duration=2:sample_rate=44100",
+    "-c:a", "aac", "-b:a", "64k",
+    audioOnlyPath,
+  ]);
+  runFfmpeg([
+    "-f", "lavfi", "-i", "sine=frequency=440:duration=1:sample_rate=22050",
+    "-c:a", "pcm_s16le",
+    wavPath,
+  ]);
+
+  // 4. HLS VOD (2 variants)
+  runFfmpeg([
+    "-f", "lavfi", "-i", "testsrc=duration=2:size=160x120:rate=25",
+    "-f", "lavfi", "-i", "sine=frequency=440:duration=2:sample_rate=44100",
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-profile:v", "baseline", "-g", "25",
+    "-c:a", "aac", "-b:a", "64k",
+    "-hls_time", "1", "-hls_list_size", "0",
+    "-hls_segment_filename", join(hlsLowDir, "seg_%03d.ts"),
+    join(hlsLowDir, "index.m3u8"),
+  ]);
+  runFfmpeg([
+    "-f", "lavfi", "-i", "testsrc=duration=2:size=320x240:rate=25",
+    "-f", "lavfi", "-i", "sine=frequency=660:duration=2:sample_rate=44100",
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-profile:v", "baseline", "-g", "25",
+    "-c:a", "aac", "-b:a", "96k",
+    "-hls_time", "1", "-hls_list_size", "0",
+    "-hls_segment_filename", join(hlsHighDir, "seg_%03d.ts"),
+    join(hlsHighDir, "index.m3u8"),
+  ]);
+
+  // 5. DASH fMP4 VOD (separate video + audio)
+  runFfmpeg([
+    "-f", "lavfi", "-i", "testsrc=duration=2:size=320x240:rate=25",
+    "-f", "lavfi", "-i", "sine=frequency=520:duration=2:sample_rate=44100",
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-profile:v", "baseline", "-g", "25",
+    "-c:a", "aac", "-b:a", "64k",
+    "-f", "dash", "-seg_duration", "1", "-use_template", "1", "-use_timeline", "0",
+    "-init_seg_name", "init-$RepresentationID$.m4s",
+    "-media_seg_name", "chunk-$RepresentationID$-$Number%05d$.m4s",
+    join(dashDir, "manifest.mpd"),
+  ]);
+
+  const mp4Bytes = readFileSync(mp4Path);
+  const videoOnlyBytes = readFileSync(videoOnlyPath);
+  const audioOnlyBytes = readFileSync(audioOnlyPath);
+  const wavBytes = readFileSync(wavPath);
+  const webmBytes = readFileSync(join(process.cwd(), "scripts/fixtures/fixture.webm"));
+
+  const routes = new Map();
+  const addDir = (dir, prefix) => {
+    for (const file of readdirSync(dir)) {
+      const content = readFileSync(join(dir, file));
+      const mime = file.endsWith(".m3u8")
+        ? "application/vnd.apple.mpegurl"
+        : file.endsWith(".mpd")
+          ? "application/dash+xml"
+          : file.endsWith(".ts")
+            ? "video/mp2t"
+            : "video/mp4";
+      routes.set(`${prefix}/${file}`, { status: 200, content, mime });
+    }
+  };
+  addDir(hlsLowDir, "/hls/low");
+  addDir(hlsHighDir, "/hls/high");
+  addDir(dashDir, "/dash");
+
+  // Progressive routes
+  routes.set("/media/progressive.mp4", { status: 200, content: mp4Bytes, mime: "video/mp4" });
+  routes.set("/media/progressive.webm", { status: 200, content: webmBytes, mime: "video/webm" });
+  routes.set("/media/video-only.mp4", { status: 200, content: videoOnlyBytes, mime: "video/mp4" });
+  routes.set("/media/audio-only.m4a", { status: 200, content: audioOnlyBytes, mime: "audio/mp4" });
+  routes.set("/media/audio-only.wav", { status: 200, content: wavBytes, mime: "audio/wav" });
+  routes.set("/media/extensionless-mp4", { status: 200, content: mp4Bytes, mime: "video/mp4" });
+  routes.set("/media/opaque-mp4", { status: 200, content: mp4Bytes, mime: "application/octet-stream" });
+
+  // Adaptive manifests (standard + extensionless)
+  const masterPlaylist = [
+    "#EXTM3U",
+    "#EXT-X-VERSION:3",
+    '#EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=160x120,CODECS="avc1.42e01e,mp4a.40.2"',
+    "/hls/low/index.m3u8",
+    '#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=320x240,CODECS="avc1.42e01e,mp4a.40.2"',
+    "/hls/high/index.m3u8",
+  ].join("\n");
+  routes.set("/hls/master.m3u8", { status: 200, content: Buffer.from(masterPlaylist), mime: "application/vnd.apple.mpegurl" });
+  routes.set("/hls/opaque-master", { status: 200, content: Buffer.from(masterPlaylist), mime: "application/vnd.apple.mpegurl" });
+
+  const livePlaylist = [
+    "#EXTM3U",
+    "#EXT-X-VERSION:3",
+    "#EXT-X-TARGETDURATION:1",
+    "#EXT-X-MEDIA-SEQUENCE:0",
+    "#EXTINF:1.0,",
+    "/hls/low/seg_000.ts",
+    "#EXTINF:1.0,",
+    "/hls/low/seg_001.ts",
+  ].join("\n");
+  routes.set("/hls/live.m3u8", { status: 200, content: Buffer.from(livePlaylist), mime: "application/vnd.apple.mpegurl" });
+
+  const dashManifest = routes.get("/dash/manifest.mpd");
+  routes.set("/dash/opaque-manifest", { status: 200, content: dashManifest.content, mime: "application/dash+xml" });
+  routes.set("/dash/minimized-xml-manifest", { status: 200, content: dashManifest.content, mime: "application/xml" });
+
+  // Negative scenarios
+  const encryptedHls = [
+    "#EXTM3U",
+    "#EXT-X-VERSION:3",
+    "#EXT-X-TARGETDURATION:2",
+    '#EXT-X-KEY:METHOD=AES-128,URI="/hls/key.bin"',
+    "#EXTINF:1.0,",
+    "/hls/low/seg_000.ts",
+    "#EXT-X-ENDLIST",
+  ].join("\n");
+  routes.set("/neg/encrypted.m3u8", { status: 200, content: Buffer.from(encryptedHls), mime: "application/vnd.apple.mpegurl" });
+
+  const protectedDash = `<?xml version="1.0" encoding="UTF-8"?>
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT2S">
+  <Period>
+    <AdaptationSet mimeType="video/mp4">
+      <ContentProtection schemeIdUri="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"/>
+      <Representation id="1" bandwidth="500000"/>
+    </AdaptationSet>
+  </Period>
+</MPD>`;
+  routes.set("/neg/protected.mpd", { status: 200, content: Buffer.from(protectedDash), mime: "application/dash+xml" });
+
+  const xxeManifest = `<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><MPD>&xxe;</MPD>`;
+  routes.set("/neg/xxe.mpd", { status: 200, content: Buffer.from(xxeManifest), mime: "application/dash+xml" });
+
+  routes.set("/neg/http-401.mp4", { status: 401, content: Buffer.from("Unauthorized"), mime: "text/plain" });
+  routes.set("/neg/http-403.mp4", { status: 403, content: Buffer.from("Forbidden"), mime: "text/plain" });
+  routes.set("/neg/misleading.mp4", { status: 200, content: Buffer.from('{"not":"media"}'), mime: "application/json" });
+  routes.set("/neg/malformed.mp4", { status: 200, content: Buffer.from("NOT_A_VALID_MP4_HEADER_BYTES"), mime: "video/mp4" });
+
+  return {
+    workDir,
+    routes,
+    buffers: { mp4Bytes, videoOnlyBytes, audioOnlyBytes, wavBytes, webmBytes },
+    cleanup() {
+      rmSync(workDir, { recursive: true, force: true });
+    },
+  };
+}
+
+function createLabHttpServer(routes, { corsAllowed = true } = {}) {
+  return createServer((req, res) => {
+    const pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+    const entry = routes.get(pathname);
+    if (!entry) {
+      res.writeHead(404);
+      res.end("Not found");
+      return;
+    }
+
+    const headers = {
+      "Content-Type": entry.mime,
+      "Accept-Ranges": "bytes",
+      ...(corsAllowed ? { "Access-Control-Allow-Origin": "*" } : {}),
+    };
+
+    if (entry.status !== 200) {
+      res.writeHead(entry.status, headers);
+      res.end(entry.content);
+      return;
+    }
+
+    const range = req.headers.range;
+    if (range) {
+      const match = /^bytes=(\d+)-(\d*)$/.exec(range);
+      if (match) {
+        const start = Number(match[1]);
+        const end = match[2]
+          ? Math.min(Number(match[2]), entry.content.length - 1)
+          : entry.content.length - 1;
+        if (start >= 0 && start <= end && end < entry.content.length) {
+          const slice = entry.content.subarray(start, end + 1);
+          res.writeHead(206, {
+            ...headers,
+            "Content-Range": `bytes ${start}-${end}/${entry.content.length}`,
+            "Content-Length": String(slice.length),
+          });
+          res.end(slice);
+          return;
+        }
+      }
+    }
+
+    res.writeHead(200, {
+      ...headers,
+      "Content-Length": String(entry.content.length),
+    });
+    res.end(entry.content);
+  });
+}
+
+export async function startMediaTestLab() {
+  const fixtures = buildMediaLabFixtures();
+  const primaryServer = createLabHttpServer(fixtures.routes, { corsAllowed: true });
+  const crossOriginServer = createLabHttpServer(fixtures.routes, { corsAllowed: false });
+
+  await new Promise((resolve) => primaryServer.listen(0, "127.0.0.1", resolve));
+  await new Promise((resolve) => crossOriginServer.listen(0, "127.0.0.1", resolve));
+
+  const primaryPort = primaryServer.address().port;
+  const crossOriginPort = crossOriginServer.address().port;
+  const primaryOrigin = `http://127.0.0.1:${primaryPort}`;
+  const crossOrigin = `http://127.0.0.1:${crossOriginPort}`;
+
+  return {
+    primaryOrigin,
+    crossOrigin,
+    routes: fixtures.routes,
+    buffers: fixtures.buffers,
+    async close() {
+      await Promise.all([
+        new Promise((resolve) => primaryServer.close(resolve)),
+        new Promise((resolve) => crossOriginServer.close(resolve)),
+      ]);
+      fixtures.cleanup();
+    },
+  };
+}

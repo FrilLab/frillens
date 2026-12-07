@@ -16,9 +16,15 @@ lib/video/
     hls/                         — Structural RFC 8216 master & media playlist parser
     dash/                        — Safe, bounded, XXE-free MPD parser (SegmentTemplate, SegmentTimeline, SegmentList, SegmentBase)
   discovery/
+    media-evidence.ts            — Unified orthogonal MediaEvidence builder (playback, transport, protocol, container, protection, access, validation)
+    evidence-merge.ts            — Deterministic monotonic evidence merger with provenance tracking & stale-generation rejection
     manifest-detector.ts         — HLS/DASH manifest & segment recognition (supports extensionless URLs)
     media-grouping.ts            — Logical VideoAsset grouping, ambiguous-directory guard & segment deduplication
-    source-resolution.ts         — Bounded source-resolution layer distinguishing progressive, HLS, DASH, Blob, MSE, unresolved & protected media
+    source-resolution.ts         — Bounded source-resolution layer with contradictory MIME/extension detection
+  awareness/
+    playback-detector.ts         — Independent playback mechanism classification (native, ordinary_blob, potential_mse, confirmed_mse, media_stream, unknown)
+    transport-evidence.ts        — Independent transport classification (http, webrtc, hybrid, unknown) via HTTP evidence & cooperative stats only
+    media-state.ts               — Orthogonal access state & honest user-facing diagnostic state mapping
   inspection/
     format-detector.ts           — Magic-byte + MIME + Content-Disposition + URL detection & independent MediaCapabilities
     video-metadata.ts            — Partial Range MOOV inspection (head + tail) + existing file-type/mediainfo.js reuse
