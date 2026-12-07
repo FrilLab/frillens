@@ -1,7 +1,6 @@
 import type { AssetFormat, FontFormat } from "../../types/asset";
 import type { FontDetails } from "../../types/font";
 import { assetWorker, ProcessingError } from "../workers/client";
-import { MAX_ASSET_BYTES } from "./resource";
 import { SvgStageError } from "./svg/types";
 
 export function isFontFormat(format: AssetFormat): format is FontFormat {
@@ -20,12 +19,12 @@ export async function inspectFontBlob(
   format: FontFormat,
   signal?: AbortSignal,
 ) {
-  if (blob.size > MAX_ASSET_BYTES)
+  if (blob.size <= 0)
     throw new SvgStageError(
-      "oversize",
+      "unavailable",
       "decoding",
-      "size_limit_exceeded",
-      "font_bytes_exceeded",
+      "source_unavailable",
+      "missing_response_body",
     );
   signal?.throwIfAborted();
   const cached = details.get(blob);

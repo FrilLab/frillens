@@ -7,7 +7,7 @@ import type {
 import { assetTrust } from "./asset-trust";
 import { isWithinRasterBounds, parseRasterDimensions } from "./dimensions";
 import { imageFormat } from "./local";
-import { MAX_ASSET_BYTES, sanitizeLeafFilename } from "./resource";
+import { sanitizeLeafFilename } from "./resource";
 import { matchesRasterSignature } from "./signatures";
 
 export function isSequenceFormat(
@@ -54,12 +54,7 @@ function staticContainer(bytes: Uint8Array, format: SequenceFormat) {
 }
 
 export async function sequenceDimensions(blob: Blob, format: SequenceFormat) {
-  if (
-    imageFormat(blob.type) !== format ||
-    !blob.size ||
-    blob.size > MAX_ASSET_BYTES
-  )
-    return null;
+  if (imageFormat(blob.type) !== format || !blob.size) return null;
   const bytes = new Uint8Array(await blob.arrayBuffer());
   const dimensions = parseRasterDimensions(bytes, format);
   return dimensions &&

@@ -17,7 +17,6 @@ const KTX2_SUPERCOMPRESSION: Record<number, string> = {
 };
 
 const MAX_TEXTURE_PIXELS = 40_000_000;
-export const MAX_TEXTURE_INSPECT_BYTES = 64 * 1024 * 1024;
 
 export function isTextureFormat(format: AssetFormat): format is TextureFormat {
   return format === "ktx2" || format === "hdr";
@@ -159,7 +158,7 @@ export function inspectTexture(
   format: TextureFormat,
   complete = false,
 ): TextureMetadata {
-  if (bytes.length === 0 || bytes.length > MAX_TEXTURE_INSPECT_BYTES) {
+  if (bytes.length === 0) {
     throw new Error("invalid texture size");
   }
   if (format === "ktx2") {

@@ -8,7 +8,7 @@ import {
   parseDataUriBytes,
   safeReferenceName,
 } from "./model-container";
-import { MAX_ASSET_BYTES } from "./resource";
+import { MAX_TEXTURE_BUFFER_BYTES } from "./resource";
 
 export interface ExtractedModelTextureFile {
   index: number;
@@ -54,7 +54,7 @@ export function extractModelTextures(
         if (bv.byteOffset + bv.byteLength > backing.length) {
           throw new Error("image bufferView out of range");
         }
-        if (bv.byteLength > 0 && bv.byteLength <= MAX_ASSET_BYTES) {
+        if (bv.byteLength > 0 && bv.byteLength <= MAX_TEXTURE_BUFFER_BYTES) {
           const copy = new Uint8Array(bv.byteLength);
           copy.set(
             backing.subarray(bv.byteOffset, bv.byteOffset + bv.byteLength),
@@ -63,7 +63,7 @@ export function extractModelTextures(
         }
       }
     } else if (typeof image.uri === "string" && image.uri.startsWith("data:")) {
-      const parsedUri = parseDataUriBytes(image.uri, MAX_ASSET_BYTES);
+      const parsedUri = parseDataUriBytes(image.uri, MAX_TEXTURE_BUFFER_BYTES);
       if (parsedUri) {
         slice = parsedUri.bytes;
       }

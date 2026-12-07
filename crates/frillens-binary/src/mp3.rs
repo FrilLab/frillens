@@ -1,6 +1,5 @@
 use crate::Status;
 
-const MAX_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_FRAMES: u32 = 2_000_000;
 
 #[derive(Default)]
@@ -31,7 +30,6 @@ impl Mp3Validator {
         self.received = self
             .received
             .checked_add(input.len() as u64)
-            .filter(|total| *total <= MAX_BYTES)
             .ok_or(Status::Limit)?;
         while !input.is_empty() {
             let skip = self.remaining.min(input.len());

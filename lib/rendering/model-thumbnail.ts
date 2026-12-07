@@ -35,6 +35,7 @@ export async function renderModelThumbnail(
     const loaded = await loadLocalModel(blob, signal, admission, {
       gpuCapabilities,
       maxTextureDimension: 256,
+      ...(admission.geometryOnly ? { geometryOnly: true } : {}),
     });
     const model = loaded.model;
     dispose = loaded.dispose;

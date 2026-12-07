@@ -4,7 +4,6 @@ import {
   canAutoVerifyFont,
   createFontThumbnailQueue,
   fontThumbnailSample,
-  MAX_AUTO_FONT_THUMBNAIL_BYTES,
 } from "../lib/assets/font-thumbnail";
 import type { Asset } from "../types/asset";
 
@@ -20,11 +19,9 @@ const asset: Asset = {
 };
 
 describe("font thumbnail admission", () => {
-  it("only automatically reads small, known-size eligible fonts", () => {
+  it("admits eligible known-size fonts without an arbitrary 5 MiB gate", () => {
     expect(canAutoPreviewFont(asset)).toBe(true);
-    expect(
-      canAutoPreviewFont({ ...asset, size: MAX_AUTO_FONT_THUMBNAIL_BYTES + 1 }),
-    ).toBe(false);
+    expect(canAutoPreviewFont({ ...asset, size: 6 * 1024 * 1024 })).toBe(true);
     expect(canAutoPreviewFont({ ...asset, observedSize: 0 })).toBe(false);
     expect(canAutoPreviewFont({ ...asset, readable: false })).toBe(false);
     expect(canAutoPreviewFont({ ...asset, status: "source_unavailable" })).toBe(
@@ -33,14 +30,15 @@ describe("font thumbnail admission", () => {
     expect(canAutoPreviewFont({ ...asset, category: "image" })).toBe(false);
   });
 
-  it("renders larger verified fonts within the existing 5 MiB cap", () => {
+  it("admits larger CJK/variable fonts when readable and safe", () => {
     const larger = {
       ...asset,
       observedSize: 2 * 1024 * 1024,
     };
     expect(canAutoVerifyFont(larger)).toBe(true);
     expect(canAutoPreviewFont(larger)).toBe(true);
-    expect(canAutoVerifyFont({ ...larger, size: 6 * 1024 * 1024 })).toBe(false);
+    expect(canAutoVerifyFont({ ...larger, size: 6 * 1024 * 1024 })).toBe(true);
+    expect(canAutoVerifyFont({ ...larger, size: 0 })).toBe(false);
   });
 
   it("permits unknown size only for bounded observed page reads", () => {

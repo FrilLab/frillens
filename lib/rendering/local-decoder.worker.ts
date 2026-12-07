@@ -5,7 +5,7 @@ import type {
   DracoPrimitive,
 } from "../../types/local-decoder";
 import { basisTextureLayout } from "../assets/basis-texture";
-import { MAX_ASSET_BYTES, MAX_TEXTURE_BUFFER_BYTES } from "../assets/resource";
+import { MAX_MODEL_BYTES, MAX_TEXTURE_BUFFER_BYTES } from "../assets/resource";
 import {
   BASIS_FORMAT_CODE,
   type BasisTranscodeTarget,
@@ -310,7 +310,7 @@ decoderScope.addEventListener(
       const { id, job } = event.data;
       try {
         const maxBytes =
-          job.kind === "basis" ? MAX_TEXTURE_BUFFER_BYTES : MAX_ASSET_BYTES;
+          job.kind === "basis" ? MAX_TEXTURE_BUFFER_BYTES : MAX_MODEL_BYTES;
         if (!job.bytes.byteLength || job.bytes.byteLength > maxBytes)
           throw new Error("decoder source limit");
         if (job.kind === "draco") {

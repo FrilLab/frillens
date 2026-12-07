@@ -38,7 +38,6 @@ import { extendedFormat } from "../../lib/assets/extended-formats";
 import { inspectFontBlob, isFontFormat } from "../../lib/assets/font";
 import { isMediaCategory } from "../../lib/assets/media";
 import { assetMetadata } from "../../lib/assets/metadata";
-import { MAX_RENDER_GLB_BYTES } from "../../lib/assets/model";
 import { watchImageDownload } from "../../lib/assets/native-download";
 import type { PreviewBackground } from "../../lib/assets/preview-background";
 import {
@@ -322,10 +321,7 @@ export function AssetExplorer() {
       );
       if (current !== revision.current) return;
       setModel(result.details);
-      if (
-        file.size <= (format === "glb" ? MAX_RENDER_GLB_BYTES : MAX_MODEL_BYTES)
-      )
-        setModelBlob(file);
+      setModelBlob(file);
       setExportRestricted(true);
     } catch {
       if (current === revision.current) setError("modelLocalUnavailable");

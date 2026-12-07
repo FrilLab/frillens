@@ -70,7 +70,7 @@ export async function inspectRasterStream(
   chunks: AsyncIterable<Uint8Array>,
   format: StreamRasterFormat,
   signal: AbortSignal,
-  maxBytes = 512 * BINARY_CHUNK_BYTES,
+  maxBytes?: number,
 ): Promise<StreamRasterResult> {
   const empty: StreamRasterResult = {
     status: "unavailable",
@@ -95,7 +95,10 @@ export async function inspectRasterStream(
     for await (const chunk of chunks) {
       signal.throwIfAborted();
       bytes += chunk.byteLength;
-      if (chunk.byteLength > BINARY_CHUNK_BYTES || bytes > maxBytes) {
+      if (
+        chunk.byteLength > BINARY_CHUNK_BYTES ||
+        (maxBytes !== undefined && bytes > maxBytes)
+      ) {
         return { ...empty, status: "limit", bytes };
       }
       const status = statusFor(validator.push(chunk));

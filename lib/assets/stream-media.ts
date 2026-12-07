@@ -1,5 +1,5 @@
 import type { Asset } from "../../types/asset";
-import { MAX_STREAM_MEDIA_BYTES, type StreamMediaFormat } from "../wasm/iso";
+import type { StreamMediaFormat } from "../wasm/iso";
 import { assetWorker } from "../workers/client";
 import { BINARY_CHUNK_BYTES, streamChunks } from "./binary-source";
 import { withFileDestination } from "./file-destination";
@@ -21,7 +21,6 @@ export function streamMediaFormat(
 export function largeMediaRoute(asset: Asset): "body" | "stream" | "original" {
   const size = asset.size ?? asset.observedSize ?? null;
   if (asset.category !== "video" && asset.category !== "audio") return "body";
-  if (size !== null && size > MAX_STREAM_MEDIA_BYTES) return "original";
   if (
     (size !== null && size > MAX_MEDIA_BYTES) ||
     asset.status === "size_limit_exceeded"
@@ -61,10 +60,7 @@ export function inspectMediaStream(
             return;
           }
           bytes += chunk.value.byteLength;
-          if (
-            chunk.value.byteLength > BINARY_CHUNK_BYTES ||
-            bytes > MAX_STREAM_MEDIA_BYTES
-          )
+          if (chunk.value.byteLength > BINARY_CHUNK_BYTES)
             throw new RangeError("media bytes");
           // The same immutable byte sequence goes to the temporary destination and validator.
           await write(chunk.value as Uint8Array<ArrayBuffer>);

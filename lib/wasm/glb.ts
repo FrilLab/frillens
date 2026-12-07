@@ -2,11 +2,12 @@ import { BINARY_CHUNK_BYTES, blobSource } from "../assets/binary-source";
 import type { GlbRangeSample } from "../assets/glb-range";
 import { loadCore } from "./loader";
 
-export const MAX_GLB_INSPECTION_BYTES = 256 * 1024 * 1024;
+/** GLB 2.0 header totalLength is an unsigned 32-bit integer (max ~4 GiB). */
+export const MAX_GLB_CONTAINER_BYTES = 0xffffffff;
 export const MAX_GLB_JSON_BYTES = 2 * BINARY_CHUNK_BYTES;
 
 export async function glbHeaders(blob: Blob, signal: AbortSignal) {
-  if (blob.size > MAX_GLB_INSPECTION_BYTES) throw new RangeError("GLB size");
+  if (blob.size > MAX_GLB_CONTAINER_BYTES) throw new RangeError("GLB size");
   const core = await loadCore();
   const source = blobSource(blob);
   const layout = new core.GlbHeaders(
@@ -58,7 +59,7 @@ export async function verifySampledGlb(
   const { size, prefix, headers, json, prefixOnly } = sample;
   if (
     !Number.isSafeInteger(size) ||
-    size > MAX_GLB_INSPECTION_BYTES ||
+    size > MAX_GLB_CONTAINER_BYTES ||
     !(prefix instanceof Uint8Array) ||
     prefix.length !== 12 ||
     !Array.isArray(headers) ||

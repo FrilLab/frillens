@@ -14,6 +14,7 @@ export function AdvancedAssetPreview({
   loadModel,
   loadingModel,
   beforeModelRender,
+  onModelSnapshot,
   showTextureInspector = true,
 }: {
   value: AdvancedPreview;
@@ -21,6 +22,7 @@ export function AdvancedAssetPreview({
   loadModel?: (() => void) | undefined;
   loadingModel: boolean;
   beforeModelRender?: (() => Promise<void>) | undefined;
+  onModelSnapshot?: ((png: Blob) => void) | undefined;
   showTextureInspector?: boolean;
 }) {
   const [show, setShow] = useState(false);
@@ -86,6 +88,7 @@ export function AdvancedAssetPreview({
               blob={value.blob}
               format={value.format}
               beforeRender={beforeModelRender}
+              onSnapshot={onModelSnapshot}
             />
           )}
           <ModelDetails details={value.details} />

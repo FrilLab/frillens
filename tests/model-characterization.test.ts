@@ -5,7 +5,6 @@ import {
   extractEmbeddedModelTextures,
   inspectModel,
   isModelFormat,
-  MAX_RENDER_GLB_BYTES,
   modelFormat,
   modelRenderAdmission,
   sniffModelFormat,
@@ -142,7 +141,6 @@ describe("lib/assets/model characterization", () => {
   });
 
   it("admits valid GLB for rendering and rejects unsupported required extensions or external deps", () => {
-    expect(MAX_RENDER_GLB_BYTES).toBe(32 * 1024 * 1024);
     expect(DRACO_ATTRIBUTES.POSITION).toBe("position");
 
     const glb = buildMinimalTriangleGlb();

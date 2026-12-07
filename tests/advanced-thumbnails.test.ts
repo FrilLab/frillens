@@ -132,7 +132,7 @@ describe("automatic model render admission", () => {
     expect(() => basisTextureLayout(overlap, 2_000_000)).toThrow();
   });
 
-  it("rejects external dependencies and malformed or oversized input", () => {
+  it("admits >5 MiB GLBs for thumbnails when geometry budgets permit, while rejecting external dependencies and malformed input", () => {
     expect(
       modelRenderAdmission(fixture("fixture.gltf"), "gltf", true),
     ).toMatchObject({ allowed: false });
@@ -144,8 +144,7 @@ describe("automatic model render admission", () => {
       MAX_ASSET_BYTES + 1024,
     );
     expect(modelRenderAdmission(large, "glb", true)).toEqual({
-      allowed: false,
-      reason: "budget",
+      allowed: true,
     });
     expect(modelRenderAdmission(large, "glb").allowed).toBe(true);
   });
@@ -377,7 +376,7 @@ describe("automatic model render admission", () => {
     }
   });
 
-  it("allows a bounded larger raster allocation only in explicit model views", () => {
+  it("falls back to geometry-only snapshots when thumbnail textures exceed pixel budgets", () => {
     const png = makeSolidFixturePng(2048, 2048);
     const uri = `data:image/png;base64,${png.toString("base64")}`;
     const model = {
@@ -389,17 +388,21 @@ describe("automatic model render admission", () => {
     const encode = () => new TextEncoder().encode(JSON.stringify(model));
     expect(modelRenderAdmission(encode(), "gltf")).toEqual({ allowed: true });
     expect(modelRenderAdmission(encode(), "gltf", true)).toEqual({
-      allowed: false,
-      reason: "budget",
+      allowed: true,
+      geometryOnly: true,
     });
     model.images.push({ uri });
     expect(modelRenderAdmission(encode(), "gltf")).toEqual({
       allowed: false,
       reason: "budget",
     });
+    expect(modelRenderAdmission(encode(), "gltf", true)).toEqual({
+      allowed: true,
+      geometryOnly: true,
+    });
   });
 
-  it("keeps unknown-size reads limited to observed CDN assets and fonts", () => {
+  it("admits observed advanced assets without arbitrary 5 MiB size gates", () => {
     const asset: Asset = {
       id: 1,
       name: "test.glb",
@@ -409,23 +412,30 @@ describe("automatic model render admission", () => {
       sources: ["dom"],
       readable: true,
     };
-    expect(canAutoThumbnail(asset)).toBe(false);
-    expect(canAutoThumbnail({ ...asset, observedCdnAdvanced: true })).toBe(
-      true,
-    );
+    expect(canAutoThumbnail(asset)).toBe(true);
+    expect(canAutoThumbnail({ ...asset, sources: ["network"] })).toBe(false);
+    expect(
+      canAutoThumbnail({
+        ...asset,
+        sources: ["network"],
+        observedCdnAdvanced: true,
+      }),
+    ).toBe(true);
     expect(
       canAutoThumbnail({
         ...asset,
         observedCdnAdvanced: true,
         observedSize: MAX_ASSET_BYTES + 1,
       }),
-    ).toBe(false);
+    ).toBe(true);
     expect(canAutoThumbnail({ ...asset, observedSize: MAX_ASSET_BYTES })).toBe(
       true,
     );
     expect(
       canAutoThumbnail({ ...asset, observedSize: MAX_ASSET_BYTES + 1 }),
-    ).toBe(false);
+    ).toBe(true);
+    expect(canAutoThumbnail({ ...asset, observedSize: 0 })).toBe(false);
+    expect(canAutoThumbnail({ ...asset, readable: false })).toBe(false);
     expect(
       canAutoThumbnail({ ...asset, category: "font", format: "woff2" }),
     ).toBe(true);

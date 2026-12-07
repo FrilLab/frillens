@@ -13,7 +13,7 @@ import {
   type PopupInspectionState,
 } from "../lib/assets/popup";
 import { detectionKey } from "../lib/assets/quick-detection";
-import { MAX_ASSET_BYTES } from "../lib/assets/resource";
+import { MAX_ASSET_BYTES, MAX_MODEL_BYTES } from "../lib/assets/resource";
 
 import { recordedResourceProvider } from "../lib/runtime/full-view";
 import { assetWorker } from "../lib/workers/client";
@@ -208,7 +208,7 @@ describe("Quick Mode popup session", () => {
       executeMock.mockResolvedValueOnce([identity]).mockResolvedValueOnce([
         {
           result: {
-            body: Buffer.alloc(MAX_ASSET_BYTES + 1).toString("base64"),
+            body: Buffer.alloc(MAX_MODEL_BYTES + 1).toString("base64"),
             mime: "model/gltf-binary",
           },
         },
@@ -219,7 +219,7 @@ describe("Quick Mode popup session", () => {
       expect(executeMock).toHaveBeenLastCalledWith(
         expect.objectContaining({
           target: { tabId: 42, documentIds: ["cdn-automatic"] },
-          args: [url, MAX_ASSET_BYTES, origin, true],
+          args: [url, MAX_MODEL_BYTES, origin, true],
         }),
       );
       expect(render).not.toHaveBeenCalled();
@@ -499,13 +499,6 @@ describe("Quick Mode popup session", () => {
       if (!model || !unknown || !large) throw new Error("missing fixtures");
       const render = vi.fn(async () => new Blob());
       const signal = new AbortController().signal;
-      await expect(
-        session.renderThumbnail(unknown, signal, render),
-      ).rejects.toThrow();
-      await expect(
-        session.renderThumbnail(large, signal, render),
-      ).rejects.toThrow();
-      expect(executeMock).toHaveBeenCalledOnce();
       allowed = false;
       await expect(
         session.renderThumbnail(model, signal, render),
@@ -527,7 +520,7 @@ describe("Quick Mode popup session", () => {
         .mockResolvedValueOnce([
           {
             result: {
-              body: Buffer.alloc(MAX_ASSET_BYTES + 1).toString("base64"),
+              body: Buffer.alloc(MAX_MODEL_BYTES + 1).toString("base64"),
               mime: "model/gltf-binary",
             },
           },
@@ -538,7 +531,7 @@ describe("Quick Mode popup session", () => {
       expect(executeMock).toHaveBeenLastCalledWith(
         expect.objectContaining({
           target: { tabId: 42, documentIds: ["advanced-doc"] },
-          args: [bodyUrl, MAX_ASSET_BYTES, origin, false],
+          args: [bodyUrl, MAX_MODEL_BYTES, origin, false],
         }),
       );
       expect(session.budgetSnapshot?.().pendingBytes).toBe(0);

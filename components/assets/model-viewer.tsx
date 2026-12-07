@@ -13,10 +13,12 @@ export default function ModelViewer({
   blob,
   format,
   beforeRender,
+  onSnapshot,
 }: {
   blob: Blob;
   format: ModelFormat;
   beforeRender?: (() => Promise<void>) | undefined;
+  onSnapshot?: ((png: Blob) => void) | undefined;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [viewer, setViewer] = useState<Viewer | null>(null);
@@ -68,13 +70,21 @@ export default function ModelViewer({
           setMesh(0);
           setHidden(new Set());
           setViewer(instance);
+          if (onSnapshot) {
+            void instance
+              .captureSnapshot()
+              .then((png) => {
+                if (png && !signal.aborted) onSnapshot(png);
+              })
+              .catch(() => {});
+          }
         }
       } catch {
         if (!signal.aborted) setError("modelViewerUnavailable");
       }
     })();
     return () => controller.abort();
-  }, [blob, format, beforeRender]);
+  }, [blob, format, beforeRender, onSnapshot]);
 
   const selectedMesh = viewer?.meshes[mesh];
   const selectedClip = viewer?.clips[clip];

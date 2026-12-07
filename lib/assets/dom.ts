@@ -1094,8 +1094,7 @@ export function parseDomImage(value: unknown): DomImage | null {
     name: classification ? assetFilename(url, classification.format) : "",
     ...(typeof observedSize === "number" &&
     Number.isSafeInteger(observedSize) &&
-    observedSize > 0 &&
-    observedSize <= 1024 * 1024 * 1024
+    observedSize > 0
       ? { observedSize }
       : {}),
     ...(dimensions ? { dimensions } : {}),

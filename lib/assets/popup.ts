@@ -17,8 +17,8 @@ import {
   sleepWithSignal,
   withOperationTimeout,
 } from "../runtime/session";
-import { MAX_GLB_INSPECTION_BYTES, MAX_GLB_JSON_BYTES } from "../wasm/glb";
-import { MAX_STREAM_MEDIA_BYTES, type StreamMediaFormat } from "../wasm/iso";
+import { MAX_GLB_CONTAINER_BYTES, MAX_GLB_JSON_BYTES } from "../wasm/glb";
+import type { StreamMediaFormat } from "../wasm/iso";
 import { assetWorker, ProcessingError } from "../workers/client";
 import type { ArchivePart, StreamInspection } from "../workers/protocol";
 import { isAdvancedAsset } from "./advanced-format";
@@ -67,6 +67,7 @@ import {
 } from "./native-download";
 import { observedResourceChunk } from "./observed-stream";
 import { processAdvancedBody } from "./popup-advanced";
+import { completeBufferLimitForFormat } from "./processing-policy";
 import { detectionKey } from "./quick-detection";
 import { quickDownloadKey } from "./quick-download-state";
 import { quickDocumentIdentity, quickMediaSnapshot } from "./quick-observer";
@@ -908,8 +909,9 @@ export function createPopupSession(
           observed.has(url) ||
           (asset.category === "font" && hasBoundedRecordedFont(url))
         ) {
+          const autoLimit = completeBufferLimitForFormat(asset.format);
           automaticReaders.set(id, (signal) =>
-            readAdvanced(MAX_ASSET_BYTES, signal, true),
+            readAdvanced(autoLimit, signal, true),
           );
         }
       }
@@ -2128,18 +2130,21 @@ export function createPopupSession(
       current();
       await assertCurrentDocument(document, signal);
       const item = current();
+      const thumbnailBufferLimit = completeBufferLimitForFormat(item.format);
+      const knownThumbSize = item.size ?? item.observedSize ?? null;
+      const reserveBytes =
+        knownThumbSize !== null && knownThumbSize > 0
+          ? Math.min(knownThumbSize, thumbnailBufferLimit)
+          : thumbnailBufferLimit;
       let reservation = budget.reserveRead(
         `thumbnail:${asset.id}`,
-        MAX_ASSET_BYTES,
+        reserveBytes,
       );
       while (!reservation && budget.snapshot().inFlightReads > 0) {
         if (!(await sleepWithSignal(50, signal)))
           throw new Error("unavailable");
         current();
-        reservation = budget.reserveRead(
-          `thumbnail:${asset.id}`,
-          MAX_ASSET_BYTES,
-        );
+        reservation = budget.reserveRead(`thumbnail:${asset.id}`, reserveBytes);
       }
       if (!reservation) throw new Error("limit");
       try {
@@ -2154,8 +2159,7 @@ export function createPopupSession(
             ? await readEntry(item, () => automatic(op.signal))
             : await automatic?.(signal);
         const blob = result?.blob;
-        if (!result || !blob?.size || blob.size > MAX_ASSET_BYTES)
-          throw new Error("limit");
+        if (!result || !blob?.size) throw new Error("limit");
         await assertCurrentDocument(document, signal);
         current();
         signal.throwIfAborted();
@@ -2616,7 +2620,7 @@ export function createPopupSession(
           chrome.scripting.executeScript({
             target,
             func: fetchObservedGlbPrefix,
-            args: [url, origin, MAX_GLB_INSPECTION_BYTES, MAX_GLB_JSON_BYTES],
+            args: [url, origin, MAX_GLB_CONTAINER_BYTES, MAX_GLB_JSON_BYTES],
           }),
           8000,
           signal,
@@ -2807,7 +2811,7 @@ export function createPopupSession(
           url,
           origin,
           expectedMime,
-          MAX_STREAM_MEDIA_BYTES,
+          Number.MAX_SAFE_INTEGER,
         ],
       });
     function isCurrent() {
@@ -2957,10 +2961,7 @@ export function createPopupSession(
     if (current && largeMediaRoute(current) === "original") {
       return {
         scope: "container",
-        status:
-          (current.size ?? current.observedSize ?? 0) > MAX_STREAM_MEDIA_BYTES
-            ? "limit"
-            : "unavailable",
+        status: "unavailable",
         bytes: 0,
       };
     }

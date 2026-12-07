@@ -1,7 +1,7 @@
 import type { Asset } from "../../types/asset";
 import { assetTrust } from "./asset-trust";
 import { canAutoVerifyFont } from "./font-thumbnail";
-import { canReadAsset, MAX_ASSET_BYTES } from "./resource";
+import { canReadAsset } from "./resource";
 
 export function canAutoThumbnail(asset: Asset): boolean {
   if (asset.category === "font") return canAutoVerifyFont(asset, true);
@@ -11,8 +11,9 @@ export function canAutoThumbnail(asset: Asset): boolean {
       asset.format === "hdr" ||
       asset.format === "ktx2") &&
     (size === undefined || size === null
-      ? asset.observedCdnAdvanced === true
-      : Number.isSafeInteger(size) && size > 0 && size <= MAX_ASSET_BYTES) &&
+      ? asset.observedCdnAdvanced === true ||
+        asset.sources.some((s) => s === "dom" || s === "blob" || s === "file")
+      : Number.isSafeInteger(size) && size > 0) &&
     (asset.status === undefined ||
       asset.status === "loading" ||
       asset.status === "ready") &&

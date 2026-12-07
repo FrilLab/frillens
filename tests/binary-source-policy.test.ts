@@ -158,7 +158,7 @@ describe("Processing policy and independent asset states", () => {
     expect(
       selectAcquisitionStrategy({
         format: "ktx2",
-        size: MAX_ASSET_BYTES * 3,
+        size: MAX_MODEL_BYTES + 1024,
       }),
     ).toBe("prefix");
 

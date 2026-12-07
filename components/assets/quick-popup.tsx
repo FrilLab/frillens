@@ -2218,6 +2218,9 @@ export function QuickAssetExplorer({
                   {advancedPreview && (
                     <AdvancedAssetPreview
                       beforeModelRender={thumbnails.whenIdle}
+                      onModelSnapshot={(png) =>
+                        thumbnails.seed(thumbnailKey(selected), png)
+                      }
                       key={selected.id}
                       value={advancedPreview}
                       name={selected.name}

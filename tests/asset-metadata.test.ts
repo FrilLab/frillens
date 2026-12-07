@@ -116,15 +116,35 @@ describe("asset metadata", () => {
         format: "glb",
         size: 6 * 1024 * 1024,
       }),
+    ).toBe(true);
+    expect(
+      needsPreviewVerification({
+        ...asset,
+        category: "model",
+        format: "glb",
+        size: 6 * 1024 * 1024,
+        advancedThumbnailStatus: "limit",
+      }),
     ).toBe(false);
   });
 
-  it("accepts only bounded positive resource timing sizes", () => {
+  it("accepts only safe positive integer resource timing sizes", () => {
     const observed = { url: "https://site.test/a.png", source: "dom" };
     expect(
       parseDomImage({ ...observed, observedSize: 120 })?.observedSize,
     ).toBe(120);
-    for (const observedSize of [0, -1, Infinity, 1.5, 2 ** 40, "120"]) {
+    expect(
+      parseDomImage({ ...observed, observedSize: 2 * 1024 * 1024 * 1024 })
+        ?.observedSize,
+    ).toBe(2 * 1024 * 1024 * 1024);
+    for (const observedSize of [
+      0,
+      -1,
+      Infinity,
+      1.5,
+      Number.MAX_SAFE_INTEGER + 1,
+      "120",
+    ]) {
       expect(
         parseDomImage({ ...observed, observedSize })?.observedSize,
       ).toBeUndefined();

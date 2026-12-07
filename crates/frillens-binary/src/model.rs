@@ -1,5 +1,3 @@
-const MAX_GLB_BYTES: u32 = 256 * 1024 * 1024;
-
 pub struct GlbLayout {
     total: u32,
     next: u32,
@@ -12,7 +10,7 @@ pub struct InvalidGlb;
 
 impl GlbLayout {
     pub fn new(header: &[u8], total: u32) -> Result<Self, InvalidGlb> {
-        if !(20..=MAX_GLB_BYTES).contains(&total)
+        if total < 20
             || header.get(..8) != Some(b"glTF\x02\0\0\0")
             || u32_at(header, 8) != Some(total)
         {

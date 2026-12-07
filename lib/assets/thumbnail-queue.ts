@@ -88,6 +88,23 @@ export function createThumbnailStore() {
     whenIdle: queue.whenIdle,
     cancelJobs: queue.clear,
     get: (key: string) => cache.get(key)?.url ?? "",
+    seed(key: string, png: Blob) {
+      if (
+        !png.size ||
+        png.size > MAX_THUMBNAIL_BYTES ||
+        png.type !== "image/png"
+      )
+        return;
+      if (cache.has(key)) evict(key);
+      for (const oldest of cache.keys()) {
+        if (bytes + png.size <= MAX_THUMBNAIL_CACHE_BYTES) break;
+        evict(oldest);
+      }
+      cache.set(key, { url: urls.create(png), bytes: png.size });
+      bytes += png.size;
+      attempted.add(key);
+      notify(key);
+    },
     subscribe(key: string, listener: () => void) {
       const set = listeners.get(key) ?? new Set();
       listeners.set(key, set);

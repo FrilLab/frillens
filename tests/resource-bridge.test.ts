@@ -64,10 +64,13 @@ describe("recorded resource bridge boundary", () => {
         { url: "https://cdn.test/unknown.svg", observedSize: 0 },
         { url: "https://cdn.test/invalid.svg", observedSize: -1 },
         { url: "https://cdn.test/fraction.svg", observedSize: 1.5 },
-        { url: "https://cdn.test/huge.svg", observedSize: 1e12 },
+        {
+          url: "https://cdn.test/huge.svg",
+          observedSize: Number.MAX_SAFE_INTEGER + 1,
+        },
         {
           url: "https://cdn.test/large.png",
-          observedSize: 104857600,
+          observedSize: 2 * 1024 * 1024 * 1024,
           mime: "Image/PNG; charset=utf-8",
         },
         "https://cdn.test/legacy.svg",
@@ -81,7 +84,7 @@ describe("recorded resource bridge boundary", () => {
       { url: "https://cdn.test/huge.svg" },
       {
         url: "https://cdn.test/large.png",
-        observedSize: 104857600,
+        observedSize: 2 * 1024 * 1024 * 1024,
         mime: "image/png",
       },
       { url: "https://cdn.test/legacy.svg" },

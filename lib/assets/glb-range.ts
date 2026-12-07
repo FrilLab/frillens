@@ -1,4 +1,4 @@
-import { MAX_GLB_INSPECTION_BYTES, MAX_GLB_JSON_BYTES } from "../wasm/glb";
+import { MAX_GLB_CONTAINER_BYTES, MAX_GLB_JSON_BYTES } from "../wasm/glb";
 import { base64Bytes } from "./base64";
 import { BINARY_CHUNK_BYTES } from "./binary-source";
 
@@ -115,7 +115,7 @@ export async function sampleGlbRanges(
       !part ||
       !/^"[\x21\x23-\x7e]{1,126}"$/.test(part.tag) ||
       !Number.isSafeInteger(part.total) ||
-      part.total > MAX_GLB_INSPECTION_BYTES ||
+      part.total > MAX_GLB_CONTAINER_BYTES ||
       part.total < offset + length ||
       (tag && (part.tag !== tag || part.total !== size)) ||
       part.body.length > Math.ceil(length / 3) * 4

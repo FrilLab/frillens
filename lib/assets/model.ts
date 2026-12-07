@@ -36,13 +36,13 @@ import {
   geometrySummary,
   materialTextureUsages,
 } from "./model-geometry";
-import { MAX_ASSET_BYTES, MAX_MODEL_BYTES } from "./resource";
+import { MAX_MODEL_BYTES, MAX_TEXTURE_BUFFER_BYTES } from "./resource";
 
 export type { ExtractedModelTextureFile };
 export { isModelFormat, modelFormat, sniffModelFormat };
 
-export const MAX_RENDER_GLB_BYTES = 32 * 1024 * 1024;
 const MAX_RENDER_ACCESSOR_BYTES = 48 * 1024 * 1024;
+const MAX_THUMBNAIL_IMAGE_BYTES = MAX_TEXTURE_BUFFER_BYTES;
 
 export interface DependencyResolutionRequest {
   role: "buffer" | "image";
@@ -933,6 +933,7 @@ export type RenderAdmission =
       meshopt?: true;
       draco?: Record<number, DracoPrimitive>;
       basis?: { maxPixels: number };
+      geometryOnly?: true;
     }
   | {
       allowed: false;
@@ -998,7 +999,7 @@ function modelDracoPlans(parsed: ParsedModel, counts: number[]) {
         (primitive.mode ?? 4) !== 4 ||
         typeof primitive.indices !== "number" ||
         ++jobs > 64 ||
-        bufferView.byteLength > MAX_ASSET_BYTES
+        bufferView.byteLength > MAX_MODEL_BYTES
       )
         throw new Error("unsupported Draco primitive");
       const bytes = storage.subarray(
@@ -1067,13 +1068,8 @@ export function modelRenderAdmission(
   format: ModelFormat,
   thumbnail = false,
 ): RenderAdmission {
-  const limit = thumbnail
-    ? MAX_ASSET_BYTES
-    : format === "glb"
-      ? MAX_RENDER_GLB_BYTES
-      : MAX_MODEL_BYTES;
-  if (bytes.length > limit) return { allowed: false, reason: "budget" };
-  const container = parseContainer(bytes, format, limit);
+  if (bytes.length === 0) return { allowed: false, reason: "structure" };
+  const container = parseContainer(bytes, format, bytes.length);
   if (container.jsonBytes.length > 2 * 1024 * 1024)
     return { allowed: false, reason: "budget" };
   const parsed = validateModelStructure(bytes, format, container);
@@ -1131,8 +1127,8 @@ export function modelRenderAdmission(
   )
     return { allowed: false, reason: "dependencies" };
 
+  let geometryOnly = false;
   if (
-    parsed.images.length > 16 ||
     parsed.images.some((image) => {
       const item = object(image);
       return (
@@ -1151,8 +1147,19 @@ export function modelRenderAdmission(
       sum + (typeof uri === "string" ? Math.ceil((uri.length * 3) / 4) : 0)
     );
   }, 0);
-  if (imageSourceBytes > (thumbnail ? MAX_ASSET_BYTES : MAX_MODEL_BYTES))
-    return { allowed: false, reason: "budget" };
+  if (
+    parsed.images.length > 16 ||
+    imageSourceBytes > (thumbnail ? MAX_THUMBNAIL_IMAGE_BYTES : MAX_MODEL_BYTES)
+  ) {
+    if (thumbnail) {
+      geometryOnly = true;
+    } else {
+      return {
+        allowed: false,
+        reason: parsed.images.length > 16 ? "dependencies" : "budget",
+      };
+    }
+  }
 
   let meshoptBytes = 0;
   const viewDefinitions = collection(model.bufferViews);
@@ -1200,76 +1207,108 @@ export function modelRenderAdmission(
     if (meshoptBytes > 8 * 1024 * 1024)
       return { allowed: false, reason: "budget" };
   }
-  const images = extractModelTextures(parsed);
-  for (const texture of collection(model.textures)) {
-    const definition = object(texture);
-    if (definition.extensions === undefined) continue;
-    const extensions = object(definition.extensions);
-    const webp = extensions.EXT_texture_webp;
-    if (webp === undefined) continue;
-    const source = object(webp).source;
-    if (
-      ![...parsed.extensionsUsed, ...parsed.extensionsRequired].includes(
-        "EXT_texture_webp",
-      ) ||
-      typeof source !== "number" ||
-      !images.some((image) => image.index === source && image.format === "webp")
-    )
-      return { allowed: false, reason: "structure" };
-  }
   let pixels = 0;
   let basis = false;
-  // Explicit raster previews may use a larger bounded allocation. Keep
-  // automatic and compressed/mixed texture budgets unchanged.
+  // Explicit raster previews may use a larger bounded allocation. When
+  // thumbnail textures exceed pixel/dimension budgets, fall back to a
+  // geometry-only snapshot instead of rejecting the model thumbnail.
   const maxBasisPixels = thumbnail ? 4_000_000 : 16_000_000;
   const maxTexturePixels = thumbnail ? 4_000_000 : 24_000_000;
-  for (const image of images) {
-    const definition = object(parsed.images[image.index]);
-    const declaredType =
-      definition.mimeType ??
-      (typeof definition.uri === "string"
-        ? definition.uri.slice(5).split(";", 1)[0]
-        : null);
-    if (image.format === "ktx2") {
+  if (!geometryOnly) {
+    const images = extractModelTextures(parsed);
+    for (const texture of collection(model.textures)) {
+      const definition = object(texture);
+      if (definition.extensions === undefined) continue;
+      const extensions = object(definition.extensions);
+      const webp = extensions.EXT_texture_webp;
+      if (webp === undefined) continue;
+      const source = object(webp).source;
       if (
-        declaredType !== "image/ktx2" ||
-        definition.uri !== undefined ||
-        !parsed.imageExtensions
-          .get(image.index)
-          ?.includes("KHR_texture_basisu") ||
         ![...parsed.extensionsUsed, ...parsed.extensionsRequired].includes(
-          "KHR_texture_basisu",
+          "EXT_texture_webp",
+        ) ||
+        typeof source !== "number" ||
+        !images.some(
+          (image) => image.index === source && image.format === "webp",
         )
       )
         return { allowed: false, reason: "structure" };
-      try {
-        const layout = basisTextureLayout(image.bytes, maxBasisPixels - pixels);
-        // Include the full mip pyramid if the sampler needs generated mips.
-        pixels += Math.max(
-          layout.pixels,
-          Math.ceil((layout.width * layout.height * 4) / 3),
-        );
-      } catch {
-        return { allowed: false, reason: "structure" };
-      }
-      basis = true;
-      continue;
     }
-    if (
-      !["png", "jpeg", "webp"].includes(image.format) ||
-      declaredType !== image.mimeType ||
-      !image.width ||
-      !image.height
-    )
-      return { allowed: false, reason: "structure" };
-    if (image.width > 4096 || image.height > 4096)
-      return { allowed: false, reason: "budget" };
-    pixels += image.width * image.height;
+    for (const image of images) {
+      const definition = object(parsed.images[image.index]);
+      const declaredType =
+        definition.mimeType ??
+        (typeof definition.uri === "string"
+          ? definition.uri.slice(5).split(";", 1)[0]
+          : null);
+      if (image.format === "ktx2") {
+        if (
+          declaredType !== "image/ktx2" ||
+          definition.uri !== undefined ||
+          !parsed.imageExtensions
+            .get(image.index)
+            ?.includes("KHR_texture_basisu") ||
+          ![...parsed.extensionsUsed, ...parsed.extensionsRequired].includes(
+            "KHR_texture_basisu",
+          )
+        )
+          return { allowed: false, reason: "structure" };
+        try {
+          const layout = basisTextureLayout(
+            image.bytes,
+            maxBasisPixels - pixels,
+          );
+          // Include the full mip pyramid if the sampler needs generated mips.
+          pixels += Math.max(
+            layout.pixels,
+            Math.ceil((layout.width * layout.height * 4) / 3),
+          );
+        } catch {
+          if (thumbnail) {
+            geometryOnly = true;
+            basis = false;
+            break;
+          }
+          return { allowed: false, reason: "structure" };
+        }
+        basis = true;
+        continue;
+      }
+      if (
+        !["png", "jpeg", "webp"].includes(image.format) ||
+        declaredType !== image.mimeType ||
+        !image.width ||
+        !image.height
+      )
+        return { allowed: false, reason: "structure" };
+      if (image.width > 4096 || image.height > 4096) {
+        if (thumbnail) {
+          geometryOnly = true;
+          basis = false;
+          break;
+        }
+        return { allowed: false, reason: "budget" };
+      }
+      pixels += image.width * image.height;
+    }
+    if (!geometryOnly) {
+      if (images.length !== parsed.images.length) {
+        if (thumbnail) {
+          geometryOnly = true;
+          basis = false;
+        } else {
+          return { allowed: false, reason: "dependencies" };
+        }
+      } else if (pixels > (basis ? maxBasisPixels : maxTexturePixels)) {
+        if (thumbnail) {
+          geometryOnly = true;
+          basis = false;
+        } else {
+          return { allowed: false, reason: "budget" };
+        }
+      }
+    }
   }
-  if (images.length !== parsed.images.length)
-    return { allowed: false, reason: "dependencies" };
-  if (pixels > (basis ? maxBasisPixels : maxTexturePixels))
-    return { allowed: false, reason: "budget" };
 
   const nodes = collection(model.nodes);
   const meshes = collection(model.meshes);
@@ -1329,7 +1368,7 @@ export function modelRenderAdmission(
   )
     return { allowed: false, reason: "extensions" };
   if (
-    draco.inputBytes > (thumbnail ? MAX_ASSET_BYTES : MAX_MODEL_BYTES) ||
+    draco.inputBytes > MAX_MODEL_BYTES ||
     draco.outputBytes >
       (thumbnail ? 12 * 1024 * 1024 : MAX_RENDER_ACCESSOR_BYTES)
   )
@@ -1397,6 +1436,7 @@ export function modelRenderAdmission(
     allowed: true,
     ...(meshoptBytes ? { meshopt: true } : {}),
     ...(draco.jobs ? { draco: draco.plans } : {}),
-    ...(basis ? { basis: { maxPixels: maxBasisPixels } } : {}),
+    ...(basis && !geometryOnly ? { basis: { maxPixels: maxBasisPixels } } : {}),
+    ...(geometryOnly ? { geometryOnly: true } : {}),
   };
 }

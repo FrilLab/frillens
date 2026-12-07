@@ -1,0 +1,342 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { describe, expect, it } from "vitest";
+import { advancedPreviewIssue } from "../lib/assets/asset-trust";
+import { inspectBinaryDetails } from "../lib/assets/binary-inspection";
+import {
+  canAutoPreviewFont,
+  canAutoVerifyFont,
+} from "../lib/assets/font-thumbnail";
+import { modelRenderAdmission } from "../lib/assets/model";
+import {
+  canDownloadUnverifiedOriginal,
+  canPreviewNative,
+} from "../lib/assets/native-download";
+import {
+  completeBufferLimitForFormat,
+  selectAcquisitionStrategy,
+} from "../lib/assets/processing-policy";
+import { canReadAsset } from "../lib/assets/resource";
+import { largeMediaRoute } from "../lib/assets/stream-media";
+import { canAutoThumbnail } from "../lib/assets/thumbnail-policy";
+import { createThumbnailStore } from "../lib/assets/thumbnail-queue";
+import {
+  createFixtureAssets,
+  makeLargeFixtureGlb,
+  makeSolidFixturePng,
+} from "../scripts/fixtures/assets.mjs";
+import type { Asset, AssetFormat } from "../types/asset";
+
+const MiB = 1024 * 1024;
+const REPRESENTATIVE_SIZES = [
+  1 * MiB,
+  5 * MiB,
+  16 * MiB,
+  32 * MiB,
+  64 * MiB,
+  128 * MiB,
+  256 * MiB,
+  512 * MiB,
+  1024 * MiB,
+] as const;
+
+function makeAsset(overrides: Partial<Asset> = {}): Asset {
+  return {
+    id: 1,
+    name: "fixture.bin",
+    category: "image",
+    format: "png",
+    size: 1 * MiB,
+    sources: ["dom"],
+    readable: true,
+    ...overrides,
+  };
+}
+
+describe("Resource-budget migration across representative sizes (1 MiB -> 1 GiB + unknown)", () => {
+  it("selects valid non-rejecting acquisition strategies across all asset categories and sizes", () => {
+    const categories: Array<{
+      format: AssetFormat;
+      expectedLargeStrategy: "range" | "stream" | "prefix" | "native_only";
+    }> = [
+      { format: "png", expectedLargeStrategy: "stream" },
+      { format: "jpeg", expectedLargeStrategy: "stream" },
+      { format: "gif", expectedLargeStrategy: "stream" },
+      { format: "webp", expectedLargeStrategy: "stream" },
+      { format: "avif", expectedLargeStrategy: "stream" },
+      { format: "svg", expectedLargeStrategy: "native_only" },
+      { format: "mp4", expectedLargeStrategy: "stream" },
+      { format: "mov", expectedLargeStrategy: "stream" },
+      { format: "m4a", expectedLargeStrategy: "stream" },
+      { format: "wav", expectedLargeStrategy: "stream" },
+      { format: "mp3", expectedLargeStrategy: "stream" },
+      { format: "webm", expectedLargeStrategy: "prefix" },
+      { format: "ogg", expectedLargeStrategy: "prefix" },
+      { format: "flac", expectedLargeStrategy: "prefix" },
+      { format: "ttf", expectedLargeStrategy: "prefix" },
+      { format: "woff2", expectedLargeStrategy: "prefix" },
+      { format: "glb", expectedLargeStrategy: "range" },
+      { format: "gltf", expectedLargeStrategy: "native_only" },
+      { format: "hdr", expectedLargeStrategy: "stream" },
+      { format: "ktx2", expectedLargeStrategy: "prefix" },
+    ];
+
+    for (const { format, expectedLargeStrategy } of categories) {
+      const limit = completeBufferLimitForFormat(format);
+      for (const size of REPRESENTATIVE_SIZES) {
+        const strategy = selectAcquisitionStrategy({ format, size });
+        if (size <= limit) {
+          expect(strategy, `${format} @ ${size}`).toBe("complete");
+        } else {
+          expect(strategy, `${format} @ ${size}`).toBe(expectedLargeStrategy);
+        }
+        expect(canReadAsset({ size, format })).toBe(true);
+      }
+      // Unknown Content-Length must never automatically reject.
+      expect(canReadAsset({ size: null, format })).toBe(true);
+      expect(selectAcquisitionStrategy({ format, size: null })).not.toBe(
+        "native_only",
+      );
+    }
+  });
+
+  it("allows native preview and unverified original download for large observed images, models, textures, fonts, and media", () => {
+    for (const size of REPRESENTATIVE_SIZES) {
+      const png = makeAsset({
+        name: "photo.png",
+        category: "image",
+        format: "png",
+        size,
+        dimensions: { width: 1920, height: 1080 },
+      });
+      expect(canPreviewNative(png)).toBe(true);
+      expect(
+        canDownloadUnverifiedOriginal(png, "https://example.test/photo.png"),
+      ).toBe(true);
+
+      const mp4 = makeAsset({
+        name: "clip.mp4",
+        category: "video",
+        format: "mp4",
+        size,
+      });
+      expect(largeMediaRoute(mp4)).toBe(size <= 32 * MiB ? "body" : "stream");
+      expect(
+        canDownloadUnverifiedOriginal(mp4, "https://example.test/clip.mp4"),
+      ).toBe(true);
+
+      const glb = makeAsset({
+        name: "scene.glb",
+        category: "model",
+        format: "glb",
+        size,
+      });
+      expect(canAutoThumbnail(glb)).toBe(true);
+      expect(advancedPreviewIssue(glb)).toBeUndefined();
+      if (size > 16 * MiB) {
+        expect(
+          canDownloadUnverifiedOriginal(glb, "https://example.test/scene.glb"),
+        ).toBe(true);
+      }
+
+      const font = makeAsset({
+        name: "cjk.woff2",
+        category: "font",
+        format: "woff2",
+        size,
+      });
+      expect(canAutoVerifyFont(font)).toBe(true);
+      expect(canAutoPreviewFont(font)).toBe(true);
+    }
+  });
+
+  it("admits >5 MiB and >16 MiB GLB thumbnails by actual geometry/texture budgets and falls back to geometry-only snapshots", () => {
+    const fixtures = createFixtureAssets();
+    const baseGlb = fixtures.models["fixture.glb"]?.[1];
+    if (!baseGlb) throw new Error("missing fixture.glb");
+
+    // 6 MiB and 20 MiB GLBs with small geometry must be admitted for thumbnails.
+    for (const targetSize of [6 * MiB, 20 * MiB]) {
+      const largeGlb = makeLargeFixtureGlb(baseGlb, targetSize);
+      const admission = modelRenderAdmission(largeGlb, "glb", true);
+      expect(admission).toEqual({ allowed: true });
+    }
+
+    // Oversized textures in thumbnail mode fall back to geometry-only instead of rejecting.
+    const png = makeSolidFixturePng(2048, 2048);
+    const uri = `data:image/png;base64,${png.toString("base64")}`;
+    const heavyTextureModel = new TextEncoder().encode(
+      JSON.stringify({
+        asset: { version: "2.0" },
+        scenes: [{ nodes: [0] }],
+        nodes: [{}],
+        images: Array.from({ length: 6 }, () => ({ uri })),
+      }),
+    );
+    expect(modelRenderAdmission(heavyTextureModel, "gltf", true)).toEqual({
+      allowed: true,
+      geometryOnly: true,
+    });
+
+    // Actual geometry/node complexity budget still rejects safely.
+    const tooComplexModel = new TextEncoder().encode(
+      JSON.stringify({
+        asset: { version: "2.0" },
+        scenes: [{ nodes: [0] }],
+        nodes: Array.from({ length: 600 }, () => ({})),
+      }),
+    );
+    expect(modelRenderAdmission(tooComplexModel, "gltf", true)).toEqual({
+      allowed: false,
+      reason: "budget",
+    });
+  });
+
+  it("reuses Inspector scene snapshots via ThumbnailStore.seed without re-rendering", () => {
+    const store = createThumbnailStore();
+    const key = "42:1:glb:192x112-v1";
+    const png = new Blob([new Uint8Array(makeSolidFixturePng(192, 112))], {
+      type: "image/png",
+    });
+    let notified = 0;
+    const unsubscribe = store.subscribe(key, () => {
+      notified++;
+    });
+    store.seed(key, png);
+    expect(notified).toBe(1);
+    expect(store.get(key)).toMatch(/^blob:/);
+
+    // Subsequent request for the seeded key must hit cache without invoking render.
+    let renderCalled = false;
+    store.request(key, async () => {
+      renderCalled = true;
+      return png;
+    });
+    expect(renderCalled).toBe(false);
+    unsubscribe();
+    store.clear();
+  });
+
+  it("validates 1 GiB ISO/WAV/GLB containers in Rust/WASM with O(1) working memory", async () => {
+    const wasmJsUrl = pathToFileURL(resolve("public/wasm/frillens.js")).href;
+    const core = (await import(/* @vite-ignore */ wasmJsUrl)) as {
+      initSync: (opts: { module: Uint8Array }) => void;
+      GlbHeaders: new (
+        header: Uint8Array,
+        total: number,
+      ) => {
+        chunk(h: Uint8Array): number;
+        finished(): boolean;
+        free(): void;
+      };
+      IsoValidation: new (
+        quicktime: boolean,
+      ) => {
+        push(chunk: Uint8Array): number;
+        finish(): number;
+        free(): void;
+      };
+      WaveValidation: new () => {
+        push(chunk: Uint8Array): number;
+        finish(): number;
+        free(): void;
+      };
+    };
+    core.initSync({
+      module: new Uint8Array(
+        readFileSync(resolve("public/wasm/frillens_bg.wasm")),
+      ),
+    });
+
+    // 1) GLB layout validator accepts 1 GiB (u32 total) without reading payload bytes.
+    const oneGiB = 1024 * 1024 * 1024;
+    const glbHeader = new Uint8Array(12);
+    const glbView = new DataView(glbHeader.buffer);
+    glbHeader.set([0x67, 0x6c, 0x54, 0x46], 0); // glTF
+    glbView.setUint32(4, 2, true);
+    glbView.setUint32(8, oneGiB, true);
+    const glbLayout = new core.GlbHeaders(glbHeader, oneGiB);
+    try {
+      const jsonChunkHeader = new Uint8Array(8);
+      new DataView(jsonChunkHeader.buffer).setUint32(0, 16, true);
+      jsonChunkHeader.set([0x4a, 0x53, 0x4f, 0x4e], 4); // JSON
+      expect(glbLayout.chunk(jsonChunkHeader)).toBe(36);
+      const binLen = oneGiB - 36 - 8;
+      const binChunkHeader = new Uint8Array(8);
+      new DataView(binChunkHeader.buffer).setUint32(0, binLen, true);
+      binChunkHeader.set([0x42, 0x49, 0x4e, 0x00], 4); // BIN\0
+      expect(glbLayout.chunk(binChunkHeader)).toBe(oneGiB);
+      expect(glbLayout.finished()).toBe(true);
+    } finally {
+      glbLayout.free();
+    }
+
+    // 2) ISO BMFF streaming validator processes >512 MiB (600 MiB) in 1 MiB chunks.
+    const iso = new core.IsoValidation(false);
+    try {
+      const ftyp = new Uint8Array([
+        0, 0, 0, 16, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 0,
+      ]);
+      expect(iso.push(ftyp)).toBe(0);
+      const mdatPayload = 600 * MiB;
+      const mdatHeader = new Uint8Array(8);
+      new DataView(mdatHeader.buffer).setUint32(0, mdatPayload + 8, false);
+      mdatHeader.set([0x6d, 0x64, 0x61, 0x74], 4); // mdat
+      expect(iso.push(mdatHeader)).toBe(0);
+      const oneMiBChunk = new Uint8Array(MiB);
+      for (let i = 0; i < 600; i++) {
+        expect(iso.push(oneMiBChunk)).toBe(0);
+      }
+      const moov = new Uint8Array([
+        0, 0, 0, 28, 0x6d, 0x6f, 0x6f, 0x76, 0, 0, 0, 20, 0x73, 0x74, 0x63,
+        0x6f, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 24,
+      ]);
+      expect(iso.push(moov)).toBe(0);
+      expect(iso.finish()).toBe(0); // Status::Valid
+    } finally {
+      iso.free();
+    }
+
+    // 3) WAV streaming validator processes >512 MiB (600 MiB) in 1 MiB chunks.
+    const wav = new core.WaveValidation();
+    try {
+      const dataBytes = 600 * MiB;
+      const riffSize = 36 + dataBytes;
+      const header = new Uint8Array(44);
+      const view = new DataView(header.buffer);
+      header.set([0x52, 0x49, 0x46, 0x46], 0); // RIFF
+      view.setUint32(4, riffSize, true);
+      header.set([0x57, 0x41, 0x56, 0x45], 8); // WAVE
+      header.set([0x66, 0x6d, 0x74, 0x20], 12); // fmt
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true); // PCM
+      view.setUint16(22, 2, true); // stereo
+      view.setUint32(24, 44100, true);
+      view.setUint32(28, 176400, true);
+      view.setUint16(32, 4, true);
+      view.setUint16(34, 16, true);
+      header.set([0x64, 0x61, 0x74, 0x61], 36); // data
+      view.setUint32(40, dataBytes, true);
+      expect(wav.push(header)).toBe(0);
+      const oneMiBChunk = new Uint8Array(MiB);
+      for (let i = 0; i < 600; i++) {
+        expect(wav.push(oneMiBChunk)).toBe(0);
+      }
+      expect(wav.finish()).toBe(0); // Status::Valid
+    } finally {
+      wav.free();
+    }
+  });
+
+  it("inspects header details on large raster Blobs (>32 MiB) without full-file buffering", async () => {
+    const png = makeSolidFixturePng(64, 64);
+    const padding = new Uint8Array(36 * MiB);
+    const largeBlob = new Blob([new Uint8Array(png), padding], {
+      type: "image/png",
+    });
+    const details = await inspectBinaryDetails(largeBlob);
+    expect(details.detected).toBe("PNG");
+    expect(details.rgba8Bytes).toBe(64 * 64 * 4);
+  });
+});

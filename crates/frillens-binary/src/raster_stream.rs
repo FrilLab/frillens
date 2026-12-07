@@ -1,6 +1,5 @@
 use crate::Status;
 
-const MAX_RASTER_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_DIMENSION: u32 = 16_384;
 const MAX_CHUNKS: u32 = 65_536;
 const MAX_FRAMES: u32 = 10_000;
@@ -91,10 +90,6 @@ impl RasterStreamValidator {
             .total_bytes
             .checked_add(chunk.len() as u64)
             .ok_or(Status::Limit)?;
-        if self.total_bytes > MAX_RASTER_BYTES {
-            self.failed = Some(Status::Limit);
-            return Err(Status::Limit);
-        }
         let result = match &mut self.inner {
             InnerValidator::Png(state) => state.push(chunk, &mut self.meta),
             InnerValidator::Jpeg(state) => state.push(chunk, &mut self.meta),
@@ -543,7 +538,7 @@ impl WebpState {
                         }
                         let riff_len = u32::from_le_bytes(self.buf[4..8].try_into().unwrap());
                         let total = u64::from(riff_len).checked_add(8).ok_or(Status::Limit)?;
-                        if !(20..=MAX_RASTER_BYTES).contains(&total) {
+                        if total < 20 {
                             return Err(Status::Invalid);
                         }
                         self.declared_total = total;
@@ -936,7 +931,7 @@ impl AvifState {
                     if self.buf.len() == 8 {
                         let size64 = u64::from_be_bytes(self.buf[0..8].try_into().unwrap());
                         self.buf.clear();
-                        if !(16..=MAX_RASTER_BYTES).contains(&size64) {
+                        if size64 < 16 {
                             return Err(Status::Invalid);
                         }
                         self.open_ended = false;
