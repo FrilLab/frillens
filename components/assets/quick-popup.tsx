@@ -43,12 +43,12 @@ import {
 } from "../../lib/assets/batch";
 import type { BinaryDetails } from "../../lib/assets/binary-inspection";
 import { classifyAssetMimeType } from "../../lib/assets/classify";
-import { exportName, prepareAssetExport } from "../../lib/assets/export";
 import {
   ALL_DISCOVERY_GROUPS,
   didDiscoveryScopeChange,
   readDiscoveryMask,
 } from "../../lib/assets/discovery-scope";
+import { exportName, prepareAssetExport } from "../../lib/assets/export";
 import { extendedFormat } from "../../lib/assets/extended-formats";
 import {
   chooseFileDestination,
@@ -57,12 +57,10 @@ import {
   supportsFileDestination,
 } from "../../lib/assets/file-destination";
 import { fontFamilyCards } from "../../lib/assets/font-family";
-import { groupImageSequences } from "../../lib/assets/image-sequence";
 import {
   isKnownLargeRaster,
   isRasterBufferLimitError,
 } from "../../lib/assets/large-raster";
-import { groupMaterialAssets } from "../../lib/assets/material-group";
 import { materialThumbnailKey } from "../../lib/assets/material-thumbnail-policy";
 import { isMediaCategory } from "../../lib/assets/media";
 import {
@@ -87,6 +85,10 @@ import {
   type PreviewBackground,
 } from "../../lib/assets/preview-background";
 import { inspectQuickBinaryDetails } from "../../lib/assets/quick-binary-details";
+import {
+  scopedMaterialGroups,
+  scopedSequences,
+} from "../../lib/assets/quick-derived-groups";
 import {
   detectionKey,
   detectionOrigin,
@@ -229,14 +231,8 @@ export function QuickAssetExplorer({
   const sequences = useMemo(() => {
     const instance = session.current;
     if (!instance || !document || !enabled) return [];
-    return groupImageSequences(
-      state.assets.flatMap((asset) => {
-        if (!assetAllowedInMode(asset, safeMode)) return [];
-        const source = instance.sequenceSource(asset);
-        return source ? [source] : [];
-      }),
-    );
-  }, [state.assets, document, enabled, safeMode]);
+    return scopedSequences(instance, state.assets, safeMode, discoveryMask);
+  }, [state.assets, document, enabled, safeMode, discoveryMask]);
   const sequence = restoredSequence?.frames.every(
     ({ assetId, revision: frameRevision }) => {
       const item = state.assets.find(
@@ -260,20 +256,8 @@ export function QuickAssetExplorer({
   const materialGroups = useMemo(() => {
     const current = session.current;
     if (!current || !enabled) return [];
-    return groupMaterialAssets(
-      state.assets
-        .filter((asset) => assetAllowedInMode(asset, safeMode))
-        .map((asset) => {
-          const url = current.sourceDetails(asset)?.url;
-          const domContext = current.domContext(asset.id);
-          return {
-            asset,
-            ...(url ? { url } : {}),
-            ...(domContext ? { domContext } : {}),
-          };
-        }),
-    );
-  }, [state.assets, enabled, safeMode]);
+    return scopedMaterialGroups(current, state.assets, safeMode, discoveryMask);
+  }, [state.assets, enabled, safeMode, discoveryMask]);
   const materialGroup = materialGroups.find(({ id }) => id === materialGroupId);
   useEffect(() => {
     if (materialGroupId && !materialGroup) setMaterialGroupId(null);

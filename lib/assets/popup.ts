@@ -5,13 +5,9 @@ import type {
   RecordedResourceProvider,
 } from "../../types/recorded-resource";
 import type { AssetDomContext } from "../../types/semantic";
-import {
-  type BudgetSnapshot,
-  createAssetSessionBudget,
-} from "../runtime/budget";
+import { createAssetSessionBudget } from "../runtime/budget";
 import {
   createFrameSessionRegistry,
-  type FrameSessionSnapshot,
   revokeRemovedPermissionOrigins,
   syncAuthorizedChildFrames,
 } from "../runtime/frame-session-registry";
@@ -32,14 +28,14 @@ import { assetTrust } from "./asset-trust";
 import { base64Bytes } from "./base64";
 import { BINARY_CHUNK_BYTES, streamChunks } from "./binary-source";
 import { classifyAssetMimeType } from "./classify";
+import { createSvgPipelineFromBytes } from "./content";
+import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
 import {
   ALL_DISCOVERY_GROUPS,
   allowsDiscoveryClassification,
   discoveryFlags,
   readDiscoveryMask,
 } from "./discovery-scope";
-import { createSvgPipelineFromBytes } from "./content";
-import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
 import {
   collectDocumentAssets,
   DOM_SCAN_LIMITS,
@@ -74,7 +70,7 @@ import {
   isNonReadableMediaStatus,
   mediaIdentityKey,
 } from "./media-discovery";
-import { type AssetSourceDetails, assetSourceDetails } from "./metadata";
+import { assetSourceDetails } from "./metadata";
 import {
   canDownloadUnverifiedOriginal,
   canPreviewNative,
@@ -82,7 +78,7 @@ import {
 } from "./native-download";
 import { observedResourceChunk } from "./observed-stream";
 import { processAdvancedBody } from "./popup-advanced";
-import type { PopupInspectionState } from "./popup-state";
+import type { PopupInspectionState, PopupSession } from "./popup-state";
 import { completeBufferLimitForFormat } from "./processing-policy";
 import { detectionKey } from "./quick-detection";
 import { quickDownloadKey } from "./quick-download-state";
@@ -129,7 +125,7 @@ import {
 import { canAutoThumbnail } from "./thumbnail-policy";
 
 export { isInspectableTabUrl } from "./inspectable-tab";
-export type { PopupInspectionState } from "./popup-state";
+export type { PopupInspectionState, PopupSession } from "./popup-state";
 
 // Leave four chunks of the existing 32 MiB pending budget for browser
 // transfer and conversion. The default complete-body path keeps its cap.
@@ -142,84 +138,6 @@ type AssetReadResult = {
   advancedMetadata?: Asset["advancedMetadata"];
   modelPreview?: Extract<AdvancedPreview, { kind: "model" }>;
 };
-
-export interface PopupSession {
-  documentScope: () => QuickDocumentScope | null;
-  frameSessionSnapshot: () => FrameSessionSnapshot | null;
-  assertCurrentDocument: (
-    document: QuickDocumentScope,
-    signal: AbortSignal,
-  ) => Promise<void>;
-  sourceIdentity: (id: number) => string | undefined;
-  inspect: (external?: boolean, expectedTabId?: number) => Promise<void>;
-  clear: () => void;
-  dispose: () => void;
-  read: (asset: Asset) => Promise<Blob>;
-  readThumbnail: (asset: Asset) => Promise<Blob>;
-  renderThumbnail: (
-    asset: Asset,
-    signal: AbortSignal,
-    render: (blob: Blob, signal: AbortSignal) => Promise<Blob>,
-  ) => Promise<Blob>;
-  sequenceSource: (asset: Asset) => SequenceSource | null;
-  sequenceAsset: (id: number) => Asset | undefined;
-  domContext: (id: number) => AssetDomContext | undefined;
-  reportDecodedFrame: (
-    asset: Asset,
-    blob: Blob,
-    width: number,
-    height: number,
-  ) => Promise<void>;
-  readSequenceFrame: (
-    document: QuickDocumentScope,
-    frame: SequenceSource,
-    signal?: AbortSignal,
-    cachedOnly?: boolean,
-  ) => Promise<Blob>;
-  retainSequencePreview: (
-    document: QuickDocumentScope,
-    id: number,
-    bytes: number,
-    evict: () => void,
-  ) => (() => void) | null;
-  verifyPreview: (asset: Asset) => Promise<Asset | undefined>;
-  probeMediaMetadata: (asset: Asset) => Promise<void>;
-  hasCachedSvg: (asset: Asset) => boolean;
-  inspectSvg: (asset: Asset) => Promise<SvgPipelineResult | null>;
-  getTabHost: (
-    expectedTabId?: number,
-  ) => Promise<{ host: string; supported: boolean }>;
-  permissionOrigin: (asset: Asset) => string | null;
-  previewSource: (asset: Asset) => string | null;
-  sourceDetails: (asset: Asset) => AssetSourceDetails | null;
-  observedUrls: () => ReadonlySet<string>;
-  reportDimensions: (id: number, width: number, height: number) => void;
-  canDownloadOriginal: (asset: Asset) => boolean;
-  downloadOriginal: (asset: Asset) => Promise<number>;
-  readObservedGlbPreview: (
-    asset: Asset,
-    signal: AbortSignal,
-    progress: (bytes: number) => void,
-  ) => Promise<AdvancedPreview>;
-  inspectLargeGlb: (
-    asset: Asset,
-    signal: AbortSignal,
-  ) => Promise<
-    import("../workers/protocol").ModelInspection & { sourceBytes: number }
-  >;
-  inspectLargeMedia: (
-    asset: Asset,
-    signal: AbortSignal,
-    progress: (bytes: number, total: number) => void,
-    destination?: FileSystemFileHandle,
-  ) => Promise<StreamInspection | null>;
-  canStreamArchive: (asset: Asset) => boolean;
-  archiveMediaParts: (
-    asset: Asset,
-    signal: AbortSignal,
-  ) => AsyncIterable<ArchivePart>;
-  budgetSnapshot?: () => BudgetSnapshot;
-}
 
 export function createPopupSession(
   onChange: (state: PopupInspectionState) => void,

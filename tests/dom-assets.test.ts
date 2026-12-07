@@ -186,7 +186,9 @@ describe("DOM asset metadata", () => {
       });
       expect(result.urls).toEqual([]);
       expect(result.svgs).toEqual([]);
-      expect(result.media).toMatchObject([{ url: "https://example.test/clip.mp4" }]);
+      expect(result.media).toMatchObject([
+        { url: "https://example.test/clip.mp4" },
+      ]);
       expect(style).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
