@@ -286,7 +286,7 @@ describe("asset acquisition and independent export", () => {
   it("labels sanitized Data URL exports and rejects unsanitized SVG at the final gate", async () => {
     const dom = new JSDOM();
     vi.stubGlobal("window", dom.window);
-    vi.stubGlobal("DOMParser", dom.window.DOMParser);
+    vi.stubGlobal("document", dom.window.document);
     const source =
       '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><script>/* fixture */</script><rect width="24" height="24" onclick="void 0" style="fill:red;filter:url(https://example.test/image)"/></svg>';
     const { svg } = readDataImage(
