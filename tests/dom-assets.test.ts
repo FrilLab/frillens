@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { JSDOM } from "jsdom";
+import { describe, expect, it, vi } from "vitest";
 import {
+  collectDocumentAssets,
+  DOM_SCAN_LIMITS,
   hasHttpAssetEvidence,
   MAX_INLINE_BYTES,
   parseDomImage,
@@ -88,6 +91,91 @@ describe("DOM asset metadata", () => {
         poster: "https://example.test/poster.jpg",
       },
     ]);
+  });
+
+  it("scans bounded non-media timing in accessible same-origin frames only", () => {
+    const parent = new JSDOM("<iframe></iframe><iframe></iframe>", {
+      url: "https://example.test/",
+    });
+    const child = new JSDOM('<video poster="/poster.png"></video>', {
+      url: "https://example.test/frame",
+    });
+    const origin = "https://example.test";
+    const [allowed, inaccessible] =
+      parent.window.document.querySelectorAll("iframe");
+    Object.defineProperty(allowed, "contentDocument", {
+      value: child.window.document,
+    });
+    Object.defineProperty(inaccessible, "contentDocument", { value: null });
+    const timing = (path: string, initiatorType: string) => ({
+      name: origin + path,
+      entryType: "resource",
+      initiatorType,
+      decodedBodySize: 128,
+      responseStatus: 200,
+    });
+    Object.defineProperty(child.window.performance, "getEntriesByType", {
+      value: () => [
+        timing("/frame-image.png", "img"),
+        timing("/frame-font.woff2", "css"),
+        timing("/frame-model.glb", "fetch"),
+        timing("/frame-playlist.m3u8", "fetch"),
+        timing("/opaque", "fetch"),
+      ],
+    });
+    vi.stubGlobal("document", parent.window.document);
+    vi.stubGlobal("location", parent.window.location);
+    vi.stubGlobal("NodeFilter", parent.window.NodeFilter);
+    vi.stubGlobal("HTMLVideoElement", parent.window.HTMLVideoElement);
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    vi.stubGlobal("performance", {
+      getEntriesByType: () => [],
+      timeOrigin: 1,
+    });
+    vi.stubGlobal("getComputedStyle", () => ({
+      getPropertyValue: () => "",
+    }));
+    try {
+      const snapshot = parseDomSnapshot(
+        collectDocumentAssets([], DOM_SCAN_LIMITS, false, true),
+      );
+      expect(snapshot.urls.map((item) => item.url)).toEqual(
+        expect.arrayContaining([
+          `${origin}/poster.png`,
+          `${origin}/frame-image.png`,
+          `${origin}/frame-font.woff2`,
+          `${origin}/frame-model.glb`,
+        ]),
+      );
+      expect(snapshot.urls.map((item) => item.url)).not.toContain(
+        `${origin}/opaque`,
+      );
+      expect(snapshot.media?.some((item) => item.url.endsWith(".m3u8"))).toBe(
+        false,
+      );
+      expect(snapshot.coverage?.skippedCrossOriginFrames).toBe(1);
+    } finally {
+      vi.unstubAllGlobals();
+      child.window.close();
+      parent.window.close();
+    }
+  });
+
+  it("bounds and sanitizes frame coverage", () => {
+    expect(
+      parseDomSnapshot({
+        coverage: {
+          scannedElements: 10,
+          skippedCrossOriginFrames: 1000000,
+          skippedClosedShadow: Infinity,
+        },
+      }).coverage,
+    ).toEqual({
+      scannedElements: 10,
+      truncated: false,
+      skippedCrossOriginFrames: 10000,
+      skippedClosedShadow: 0,
+    });
   });
 
   it("bounds untrusted snapshot strings", () => {

@@ -68,6 +68,33 @@ describe("Quick Mode popup session", () => {
     vi.unstubAllGlobals();
   });
 
+  it("reports inaccessible frames and resets the notice on a fresh scan", async () => {
+    executeMock.mockResolvedValueOnce([
+      {
+        result: {
+          coverage: {
+            scannedElements: 8,
+            skippedCrossOriginFrames: 2,
+          },
+        },
+      },
+    ]);
+    let current: PopupInspectionState | undefined;
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    try {
+      await session.inspect();
+      expect(current?.skippedCrossOriginFrames).toBe(2);
+      executeMock.mockResolvedValueOnce([{ result: { urls: [] } }]);
+      await session.inspect();
+      expect(current?.skippedCrossOriginFrames).toBe(0);
+      expect(executeMock).toHaveBeenCalledTimes(2);
+    } finally {
+      session.dispose();
+    }
+  });
+
   it("registers observed advanced assets without reading their bodies", async () => {
     executeMock.mockResolvedValueOnce([
       {

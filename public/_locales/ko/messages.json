@@ -1,4 +1,7 @@
 {
+  "embeddedFramesNotInspected": {
+    "message": "최근 검사에서 제외된 하위 프레임: $1개. 일부 에셋이 누락될 수 있습니다."
+  },
   "filterExpand": { "message": "모든 카테고리 표시" },
   "filterCollapse": { "message": "에셋이 있는 카테고리만 표시" },
   "materialPreviewTitle": { "message": "재질 미리보기" },

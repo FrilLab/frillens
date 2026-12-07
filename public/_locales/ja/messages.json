@@ -1,4 +1,7 @@
 {
+  "embeddedFramesNotInspected": {
+    "message": "前回のスキャンで未検査のフレーム: $1 件。一部のアセットが表示されない場合があります。"
+  },
   "filterExpand": { "message": "すべてのカテゴリを表示" },
   "filterCollapse": { "message": "利用可能なカテゴリのみ表示" },
   "materialPreviewTitle": { "message": "マテリアルプレビュー" },
