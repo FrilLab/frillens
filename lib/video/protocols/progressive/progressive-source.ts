@@ -66,17 +66,19 @@ export async function probeProgressiveMedia(
   };
 }
 
+const DEFAULT_RANGE_TIMEOUT_MS = 15_000;
+
 /**
  * Reads a strictly bounded byte range from a progressive media URL.
- * Safely aborts immediately if the server ignores Range and responds with HTTP 200
- * so we never accidentally buffer an entire multi-GB file in memory.
+ * Enforces request timeout, already-aborted signal checks, strict Content-Range
+ * validation on HTTP 206, and immediate stream cancellation on HTTP 200.
  */
 export async function fetchBoundedMediaRange(
   url: string,
   range: ByteRange,
   maxBytes: number,
   signal?: AbortSignal,
-  options: UrlPolicyOptions = {},
+  options: UrlPolicyOptions & { timeoutMs?: number | undefined } = {},
 ): Promise<{
   bytes: Uint8Array;
   status: number;
@@ -84,6 +86,7 @@ export async function fetchBoundedMediaRange(
   contentType?: string | undefined;
   serverIgnoredRange: boolean;
 }> {
+  signal?.throwIfAborted();
   const checked = validateMediaUrl(url, options);
   if (!checked.ok) throw checked.error;
 
@@ -92,9 +95,17 @@ export async function fetchBoundedMediaRange(
     throw createVideoError("INVALID_MEDIA", "range_exceeds_budget");
   }
 
+  const timeoutMs = options.timeoutMs ?? DEFAULT_RANGE_TIMEOUT_MS;
   const controller = new AbortController();
-  const onAbort = () => controller.abort();
+  let timedOut = false;
+  const onAbort = () => controller.abort(signal?.reason);
   signal?.addEventListener("abort", onAbort, { once: true });
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort(
+      createVideoError("REQUEST_TIMEOUT", "range_timeout", true),
+    );
+  }, timeoutMs);
 
   try {
     const response = await fetch(checked.url.href, {
@@ -107,10 +118,13 @@ export async function fetchBoundedMediaRange(
     });
 
     if (!response.ok && response.status !== 206) {
+      await response.body?.cancel().catch(() => {});
       throw createVideoError(
         response.status === 401 || response.status === 403
           ? "PERMISSION_DENIED"
-          : "NETWORK_ERROR",
+          : response.status === 410
+            ? "SOURCE_EXPIRED"
+            : "NETWORK_ERROR",
         `http_status_${response.status}`,
       );
     }
@@ -118,13 +132,32 @@ export async function fetchBoundedMediaRange(
     const serverIgnoredRange = response.status === 200;
     const contentType = response.headers.get("content-type") ?? undefined;
     let totalLength: number | undefined;
-    const contentRange = response.headers.get("content-range");
-    if (contentRange) {
-      const match = /\/(\d+)$/.exec(contentRange);
-      if (match?.[1]) {
-        const parsed = Number.parseInt(match[1], 10);
-        if (Number.isSafeInteger(parsed) && parsed >= 0) totalLength = parsed;
+
+    if (response.status === 206) {
+      const contentRange = response.headers.get("content-range");
+      const match = contentRange
+        ? /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(contentRange.trim())
+        : null;
+      if (!match?.[1] || !match[2] || !match[3]) {
+        await response.body?.cancel().catch(() => {});
+        throw createVideoError("INVALID_MEDIA", "malformed_content_range");
       }
+      const respStart = Number.parseInt(match[1], 10);
+      const respEnd = Number.parseInt(match[2], 10);
+      const respTotal =
+        match[3] === "*" ? undefined : Number.parseInt(match[3], 10);
+      if (
+        !Number.isSafeInteger(respStart) ||
+        !Number.isSafeInteger(respEnd) ||
+        respStart !== range.start ||
+        respEnd < respStart ||
+        (respTotal !== undefined &&
+          (!Number.isSafeInteger(respTotal) || respEnd >= respTotal))
+      ) {
+        await response.body?.cancel().catch(() => {});
+        throw createVideoError("INVALID_MEDIA", "mismatched_content_range");
+      }
+      totalLength = respTotal;
     } else if (serverIgnoredRange) {
       const cl = response.headers.get("content-length");
       const parsed = cl ? Number.parseInt(cl, 10) : NaN;
@@ -133,7 +166,21 @@ export async function fetchBoundedMediaRange(
 
     const reader = response.body?.getReader();
     if (!reader) {
+      // Never buffer an unbounded HTTP 200 body when ReadableStream is unavailable.
+      const declared = Number(response.headers.get("content-length") ?? "");
+      if (Number.isFinite(declared) && declared > maxBytes) {
+        throw createVideoError(
+          "STORAGE_QUOTA_EXCEEDED",
+          "range_budget_exceeded",
+        );
+      }
       const buf = new Uint8Array(await response.arrayBuffer());
+      if (buf.byteLength > maxBytes && !serverIgnoredRange) {
+        throw createVideoError(
+          "STORAGE_QUOTA_EXCEEDED",
+          "range_budget_exceeded",
+        );
+      }
       return {
         bytes: buf.subarray(0, Math.min(buf.byteLength, maxBytes)),
         status: response.status,
@@ -161,9 +208,17 @@ export async function fetchBoundedMediaRange(
         }
       }
     } catch (err) {
+      if (timedOut) {
+        throw createVideoError("REQUEST_TIMEOUT", "range_timeout", true);
+      }
       if (offset === 0 || signal?.aborted) throw err;
     } finally {
       await reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
+
+    if (timedOut) {
+      throw createVideoError("REQUEST_TIMEOUT", "range_timeout", true);
     }
 
     return {
@@ -173,7 +228,13 @@ export async function fetchBoundedMediaRange(
       contentType,
       serverIgnoredRange,
     };
+  } catch (err) {
+    if (timedOut) {
+      throw createVideoError("REQUEST_TIMEOUT", "range_timeout", true);
+    }
+    throw err;
   } finally {
+    clearTimeout(timer);
     signal?.removeEventListener("abort", onAbort);
   }
 }

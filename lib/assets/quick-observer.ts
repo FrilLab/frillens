@@ -16,6 +16,7 @@ export function quickObserver(
       string,
       {
         url: string;
+        elementId?: string;
         category: "audio" | "video";
         type?: string;
         duration?: number;
@@ -45,6 +46,8 @@ export function quickObserver(
   const imageDimensions = new Map<string, { width: number; height: number }>();
   const media: Observation["media"] = new Map();
   const manifestUrls = new Set<string>();
+  const elementIds = new WeakMap<HTMLMediaElement, string>();
+  let nextElementId = 0;
   let protectedMediaSeen = false;
   let mediaRetained = 0;
   let retained = 0;
@@ -193,17 +196,28 @@ export function quickObserver(
     return undefined;
   }
 
+  function elementIdentity(node: HTMLMediaElement): string {
+    const existingId = elementIds.get(node);
+    if (existingId) return existingId;
+    const assigned = `srcobj-${++nextElementId}`;
+    elementIds.set(node, assigned);
+    return assigned;
+  }
+
   function addMedia(node: HTMLMediaElement) {
     if (stopped) return;
     if (node.mediaKeys) markProtectedManifests();
     const video = node instanceof HTMLVideoElement ? node : null;
     const poster = video ? http(video.poster) : undefined;
     if (node.srcObject) {
-      const previous = media.get("");
+      const elementId = elementIdentity(node);
+      const key = `element:${elementId}`;
+      const previous = media.get(key);
       if (!previous && media.size >= 50) return;
-      media.set("", {
+      media.set(key, {
         ...previous,
         url: "",
+        elementId,
         category: video ? "video" : "audio",
         status:
           previous?.status === "protected" || node.mediaKeys
@@ -355,11 +369,11 @@ export function quickObserver(
       addMedia(node);
       if (event.type === "encrypted") {
         markProtectedManifests();
-        const url =
-          http(node.currentSrc || node.src) ??
-          blob(node.currentSrc || node.src) ??
-          (node.srcObject ? "" : undefined);
-        const item = url !== undefined ? media.get(url) : undefined;
+        const key = node.srcObject
+          ? `element:${elementIdentity(node)}`
+          : (http(node.currentSrc || node.src) ??
+            blob(node.currentSrc || node.src));
+        const item = key !== undefined ? media.get(key) : undefined;
         if (item) item.status = "protected";
       }
     }
@@ -525,6 +539,7 @@ export function quickObserver(
     pixelUrls,
     imageDimensions,
     media,
+    elementIds,
     stop,
   };
   scope.__frillensQuickObservationV1 = observation;

@@ -363,8 +363,10 @@ export async function resolveObservedCandidatePrefix(
     signal?: AbortSignal | undefined;
     urlPolicy?: UrlPolicyOptions | undefined;
     category?: "video" | "audio" | undefined;
+    timeoutMs?: number | undefined;
   } = {},
 ): Promise<BoundedPrefixResolution> {
+  options.signal?.throwIfAborted();
   const checked = assertMediaDownloadAllowed(
     url,
     "none",
@@ -378,7 +380,7 @@ export async function resolveObservedCandidatePrefix(
     { start: 0, end: MAX_PREFIX_INSPECT_BYTES - 1 },
     MAX_PREFIX_INSPECT_BYTES,
     options.signal,
-    options.urlPolicy,
+    { ...options.urlPolicy, timeoutMs: options.timeoutMs },
   );
 
   if (rangeResult.bytes.byteLength === 0) {

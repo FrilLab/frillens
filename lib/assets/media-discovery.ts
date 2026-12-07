@@ -17,6 +17,8 @@ import {
 
 export interface DomMedia {
   url: string;
+  /** Document-scoped internal element identity for srcObject media (never a downloadable URL). */
+  elementId?: string;
   format: AssetFormat;
   category: "audio" | "video";
   /** Advisory MIME observed from DOM <source> or Resource Timing (never proof of validity). */
@@ -197,6 +199,14 @@ export function mergeObservedMediaAsset(
         }
       : {}),
   };
+}
+
+export function mediaIdentityKey(
+  item: Pick<DomMedia, "url" | "elementId">,
+): string {
+  if (item.url) return item.url;
+  if (item.elementId) return `element:${item.elementId}`;
+  return "";
 }
 
 export function isNonReadableMediaStatus(
@@ -438,6 +448,7 @@ export function parseDomMediaList(value: unknown): DomMedia[] {
     if (!item || typeof item !== "object") continue;
     const {
       url: raw,
+      elementId: rawElementId,
       type,
       status,
       dimensions,
@@ -447,6 +458,11 @@ export function parseDomMediaList(value: unknown): DomMedia[] {
       observedSize,
     } = item as Record<string, unknown>;
     if (typeof raw !== "string" || raw.length > 8192) continue;
+    const elementId =
+      typeof rawElementId === "string" &&
+      /^srcobj-(?:snap-)?\d{1,6}$/.test(rawElementId)
+        ? rawElementId
+        : undefined;
     const url = parseHttpMediaUrl(raw) ?? (isLocalBlobUrl(raw) ? raw : "");
     if (
       !url &&
@@ -487,7 +503,8 @@ export function parseDomMediaList(value: unknown): DomMedia[] {
               ? "stream_or_blob"
               : undefined;
 
-    const current = results.get(url);
+    const mapKey = url || (elementId ? `element:${elementId}` : "");
+    const current = results.get(mapKey);
     if (!current && results.size >= 50) continue;
     if (
       current?.status === "protected" ||
@@ -504,9 +521,10 @@ export function parseDomMediaList(value: unknown): DomMedia[] {
     const posterUrl =
       typeof poster === "string" ? parseHttpMediaUrl(poster) : undefined;
     const isManifest = format === "hls" || format === "dash";
-    results.set(url, {
+    results.set(mapKey, {
       ...current,
       url,
+      ...(elementId && !url ? { elementId } : {}),
       format,
       category:
         classification?.category === "audio" ||

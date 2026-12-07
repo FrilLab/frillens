@@ -54,6 +54,7 @@ export function collectDocumentAssets(
   }[] = [];
   const media: {
     url: string;
+    elementId?: string;
     type?: string;
     category?: "audio" | "video";
     duration?: number;
@@ -412,6 +413,14 @@ export function collectDocumentAssets(
                 : [],
             ),
         ];
+        const obsElementIds = (
+          globalThis as typeof globalThis & {
+            __frillensQuickObservationV1?: {
+              elementIds?: WeakMap<HTMLMediaElement, string>;
+            };
+          }
+        ).__frillensQuickObservationV1?.elementIds;
+        let snapshotSrcObjId = 0;
         if (video.srcObject && !candidates.some(({ url }) => url)) {
           candidates.push({ url: "", type: "" });
         }
@@ -421,6 +430,11 @@ export function collectDocumentAssets(
             break;
           }
           if (url.length > 8192 || (!url && !video.srcObject)) continue;
+          const elementId =
+            !url && video.srcObject
+              ? (obsElementIds?.get(video) ??
+                `srcobj-snap-${++snapshotSrcObjId}`)
+              : undefined;
           const isLiveMse =
             url.startsWith("blob:") &&
             !Number.isFinite(video.duration) &&
@@ -434,6 +448,7 @@ export function collectDocumentAssets(
                 : undefined;
           media.push({
             url,
+            ...(elementId ? { elementId } : {}),
             category: tag === "audio" ? "audio" : "video",
             ...(url === video.currentSrc &&
             Number.isFinite(video.duration) &&

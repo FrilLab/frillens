@@ -59,6 +59,7 @@ import {
   createObservedMediaAsset,
   createObservedMediaReader,
   isNonReadableMediaStatus,
+  mediaIdentityKey,
 } from "./media-discovery";
 import { type AssetSourceDetails, assetSourceDetails } from "./metadata";
 import {
@@ -1274,7 +1275,8 @@ export function createPopupSession(
         const isBlob =
           isLocalBlobUrl(item.url) && new URL(item.url).origin === origin;
         const url = httpUrl(item.url);
-        const knownId = mediaIds.get(item.url);
+        const mediaKey = mediaIdentityKey(item);
+        const knownId = mediaIds.get(mediaKey);
         const existing =
           knownId === undefined ? undefined : assets.get(knownId);
         if (existing) {
@@ -1324,8 +1326,13 @@ export function createPopupSession(
           external,
         });
         const id = ++nextId;
-        mediaIds.set(item.url, id);
-        sourceIdentities.set(id, `media:${item.url}`);
+        mediaIds.set(mediaKey, id);
+        sourceIdentities.set(
+          id,
+          item.url
+            ? `media:${item.url}`
+            : `media-element:${item.elementId ?? id}`,
+        );
         assets.set(
           id,
           createObservedMediaAsset({
