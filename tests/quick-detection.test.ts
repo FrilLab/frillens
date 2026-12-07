@@ -4,6 +4,7 @@ import {
   detectionKey,
   detectionOrigin,
 } from "../lib/assets/quick-detection";
+import { discoveryScopeKey } from "../lib/assets/discovery-scope";
 
 describe("tab-scoped detection intent", () => {
   const storage = new Map<string, unknown>();
@@ -44,6 +45,25 @@ describe("tab-scoped detection intent", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("preserves selected discovery groups across controller restart and clears them on OFF", async () => {
+    const controller = createQuickDetectionController();
+    expect(await controller.request(1, "start", undefined, 2)).toBe(true);
+    expect(storage.get(discoveryScopeKey(1))).toBe(2);
+    expect(await createQuickDetectionController().request(1, "status")).toBe(true);
+    expect(inject).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        args: [
+          "start",
+          "https://example.test",
+          { images: false, media: true, models: false, fonts: false },
+        ],
+      }),
+    );
+    await controller.request(1, "stop");
+    expect(storage.has(discoveryScopeKey(1))).toBe(false);
+    expect(await controller.request(1, "start", undefined, 0)).toBe(false);
   });
 
   it("reports committed detection state per tab without changing other tabs", async () => {

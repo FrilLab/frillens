@@ -1,3 +1,11 @@
+import {
+  ALL_DISCOVERY_GROUPS,
+  DISCOVERY_PREFERENCE_KEY,
+  discoveryFlags,
+  discoveryScopeKey,
+  readDiscoveryMask,
+  validDiscoveryMask,
+} from "./discovery-scope";
 import { quickObserver } from "./quick-observer";
 
 export type DetectionAction = "status" | "start" | "stop";
@@ -47,6 +55,7 @@ export function createQuickDetectionController(
 
   async function remove(tabId: number) {
     await chrome.storage.session.remove(detectionKey(tabId));
+    await chrome.storage.session.remove(discoveryScopeKey(tabId));
     await onState(tabId, false).catch(() => {});
   }
 
@@ -54,13 +63,17 @@ export function createQuickDetectionController(
     tabId: number,
     origin: string,
     action: "start" | "stop",
+    mask = ALL_DISCOVERY_GROUPS,
   ) {
     try {
       const results = await chrome.scripting.executeScript({
         target: { tabId },
         world: "ISOLATED",
         func: quickObserver,
-        args: [action, origin],
+        args:
+          action === "start" && mask !== ALL_DISCOVERY_GROUPS
+            ? [action, origin, discoveryFlags(mask)]
+            : [action, origin],
       });
       return results[0]?.result === true;
     } catch {
@@ -72,7 +85,10 @@ export function createQuickDetectionController(
     tabId: number,
     action: DetectionAction,
     expectedOrigin?: string,
+    requestedMask?: unknown,
   ) {
+    if (requestedMask !== undefined && !validDiscoveryMask(requestedMask))
+      return false;
     const previous = await savedOrigin(tabId);
     const tab = await chrome.tabs.get(tabId).catch(() => undefined);
     const origin = detectionOrigin(tab?.url);
@@ -102,7 +118,11 @@ export function createQuickDetectionController(
       await remove(tabId);
       await inject(tabId, previous, "stop");
     }
-    if (!(await inject(tabId, origin, "start"))) {
+    const mask =
+      action === "start"
+        ? (requestedMask ?? ALL_DISCOVERY_GROUPS)
+        : await readDiscoveryMask(tabId);
+    if (!(await inject(tabId, origin, "start", mask))) {
       // Restricted pages and lost activeTab grants are not silently retried.
       await remove(tabId);
       return false;
@@ -115,14 +135,25 @@ export function createQuickDetectionController(
         return false;
       }
     }
-    await chrome.storage.session.set({ [detectionKey(tabId)]: origin });
+    await chrome.storage.session.set({
+      [discoveryScopeKey(tabId)]: mask,
+      [detectionKey(tabId)]: origin,
+      ...(action === "start" ? { [DISCOVERY_PREFERENCE_KEY]: mask } : {}),
+    });
     await onState(tabId, true).catch(() => {});
     return true;
   }
 
   return {
-    request(tabId: number, action: DetectionAction, expectedOrigin?: string) {
-      return queue(tabId, () => reconcile(tabId, action, expectedOrigin));
+    request(
+      tabId: number,
+      action: DetectionAction,
+      expectedOrigin?: string,
+      requestedMask?: unknown,
+    ) {
+      return queue(tabId, () =>
+        reconcile(tabId, action, expectedOrigin, requestedMask),
+      );
     },
     updated(tabId: number, change: chrome.tabs.OnUpdatedInfo) {
       if (change.status !== "complete" && !change.url) return Promise.resolve();
@@ -143,9 +174,10 @@ export function createQuickDetectionController(
     },
     removed(tabId: number) {
       // Chrome discards per-tab action icons when the tab is removed.
-      return queue(tabId, () =>
-        chrome.storage.session.remove(detectionKey(tabId)),
-      );
+      return queue(tabId, async () => {
+        await chrome.storage.session.remove(detectionKey(tabId));
+        await chrome.storage.session.remove(discoveryScopeKey(tabId));
+      });
     },
     async permissionsRemoved() {
       const values = await chrome.storage.session.get(null);
@@ -165,12 +197,14 @@ export async function requestQuickDetection(
   tabId: number,
   action: DetectionAction,
   expectedOrigin?: string,
+  requestedMask?: number,
 ): Promise<boolean> {
   const result: unknown = await chrome.runtime.sendMessage({
     type: "frillens-quick-detection",
     tabId,
     action,
     ...(expectedOrigin ? { expectedOrigin } : {}),
+    ...(requestedMask === undefined ? {} : { requestedMask }),
   });
   return (
     typeof result === "object" &&

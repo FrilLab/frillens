@@ -45,6 +45,24 @@ describe("isolated document URL observer", () => {
     vi.unstubAllGlobals();
   });
 
+  it("does not retain image URLs in media-only observation and replaces the previous scope", () => {
+    expect(quickObserver("start", origin)).toBe(true);
+    expect(scope.__frillensQuickObservationV1?.urls.size).toBeGreaterThan(0);
+    const video = document.querySelector("video");
+    if (!video) throw new Error("Missing fixture video");
+    video.src = "/owned.mp4";
+    expect(
+      quickObserver("start", origin, {
+        images: false,
+        media: true,
+        models: false,
+        fonts: false,
+      }),
+    ).toBe(true);
+    expect(scope.__frillensQuickObservationV1?.urls.size).toBe(0);
+    expect(scope.__frillensQuickObservationV1?.media.has(`${origin}/owned.mp4`)).toBe(true);
+  });
+
   it("retains previously observed image URLs and stops without fetching", () => {
     expect(quickObserver("start", origin)).toBe(true);
     expect(scope.__frillensQuickObservationV1?.urls).toEqual(

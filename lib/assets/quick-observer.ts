@@ -3,10 +3,12 @@
 export function quickObserver(
   action: "start" | "stop",
   expectedOrigin: string,
+  selected = { images: true, media: true, models: true, fonts: true },
 ): boolean {
   if (location.origin !== expectedOrigin) return false;
   type Observation = {
     generation: string;
+    selectionKey?: string;
     urls: Set<string>;
     sizes: Map<string, number>;
     textureCandidates: Map<string, number | undefined>;
@@ -36,7 +38,9 @@ export function quickObserver(
     existing?.stop();
     return true;
   }
-  if (existing) return true;
+  const selectionKey = JSON.stringify(selected);
+  if (existing?.selectionKey === selectionKey) return true;
+  existing?.stop();
 
   const urls = new Set<string>();
   const sizes = new Map<string, number>();
@@ -205,7 +209,7 @@ export function quickObserver(
   }
 
   function addMedia(node: HTMLMediaElement) {
-    if (stopped) return;
+    if (stopped || !selected.media) return;
     if (node.mediaKeys) markProtectedManifests();
     const video = node instanceof HTMLVideoElement ? node : null;
     const poster = video ? http(video.poster) : undefined;
@@ -334,15 +338,16 @@ export function quickObserver(
 
   function scan() {
     timer = undefined;
-    if (stopped || !document.documentElement) return;
+    if (stopped || !document.documentElement || (!selected.images && !selected.media))
+      return;
     const walker = document.createTreeWalker(
       document.documentElement,
       NodeFilter.SHOW_ELEMENT,
     );
     let node: Node | null = walker.currentNode;
     for (let i = 0; node && i < 3000; i++, node = walker.nextNode()) {
-      if (node instanceof HTMLImageElement) addImage(node);
-      if (node instanceof HTMLVideoElement) add(node.poster);
+      if (selected.images && node instanceof HTMLImageElement) addImage(node);
+      if (selected.images && node instanceof HTMLVideoElement) add(node.poster);
       if (
         node instanceof HTMLVideoElement ||
         (node instanceof Element && node.localName === "audio")
@@ -360,10 +365,11 @@ export function quickObserver(
 
   function loaded(event: Event) {
     if (event.target instanceof HTMLImageElement) {
-      addImage(event.target);
+      if (selected.images) addImage(event.target);
     } else if (
+      selected.media && (
       event.target instanceof HTMLVideoElement ||
-      (event.target instanceof Element && event.target.localName === "audio")
+      (event.target instanceof Element && event.target.localName === "audio"))
     ) {
       const node = event.target as HTMLMediaElement;
       addMedia(node);
@@ -385,6 +391,7 @@ export function quickObserver(
       const resource = entry as PerformanceResourceTiming;
       const href = http(resource.name);
       if (
+        selected.models &&
         href &&
         ["fetch", "xmlhttprequest"].includes(resource.initiatorType) &&
         /\.(png|jpe?g|webp|ktx2)$/i.test(new URL(href).pathname) &&
@@ -403,7 +410,7 @@ export function quickObserver(
         );
       }
       let item = href ? media.get(href) : undefined;
-      const type = href
+      const type = selected.media && href
         ? manifestType(
             href,
             (resource as PerformanceResourceTiming & { contentType?: string })
@@ -457,6 +464,7 @@ export function quickObserver(
         item.observedSize = resource.decodedBodySize;
       }
       const observedFont =
+        selected.fonts &&
         href !== undefined &&
         /\.(ttf|otf|woff2?)$/i.test(new URL(href).pathname) &&
         ["css", "link", "font"].includes(resource.initiatorType) &&
@@ -464,6 +472,7 @@ export function quickObserver(
           resource.responseStatus === 200 ||
           resource.responseStatus === 304);
       const observedExternalAdvanced =
+        selected.models &&
         href !== undefined &&
         new URL(href).origin !== expectedOrigin &&
         /\.(glb|gltf|ktx2|hdr)$/i.test(new URL(href).pathname) &&
@@ -477,13 +486,17 @@ export function quickObserver(
         (resource.responseStatus === 200 &&
           href !== undefined &&
           new URL(href).origin === expectedOrigin &&
-          /\.(glb|gltf|ktx2|hdr|ttf|otf|woff2?)$/i.test(
-            new URL(href).pathname,
-          ));
+          ((selected.models &&
+            /\.(glb|gltf|ktx2|hdr)$/i.test(new URL(href).pathname)) ||
+            (selected.fonts &&
+              /\.(ttf|otf|woff2?)$/i.test(new URL(href).pathname))));
       if (isAdvanced) {
         if (advanced.size >= 30 && !advanced.has(href)) continue;
         advanced.add(href);
-      } else if (resource.initiatorType !== "img" && (!href || !urls.has(href)))
+      } else if (
+        (!selected.images || resource.initiatorType !== "img") &&
+        (!href || !urls.has(href))
+      )
         continue;
       add(resource.name);
       if (
@@ -533,6 +546,7 @@ export function quickObserver(
   ).join("");
   const observation = {
     generation,
+    selectionKey,
     urls,
     sizes,
     textureCandidates,
@@ -546,18 +560,23 @@ export function quickObserver(
   try {
     // Observe current and subsequent image URL metadata only.
     scan();
-    document.addEventListener("load", loaded, true);
-    document.addEventListener("loadedmetadata", loaded, true);
-    document.addEventListener("loadstart", loaded, true);
-    document.addEventListener("encrypted", loaded, true);
+    if (selected.images || selected.media)
+      document.addEventListener("load", loaded, true);
+    if (selected.media) {
+      document.addEventListener("loadedmetadata", loaded, true);
+      document.addEventListener("loadstart", loaded, true);
+      document.addEventListener("encrypted", loaded, true);
+    }
     window.addEventListener("pagehide", stop, { once: true });
-    mutationObserver = new MutationObserver(schedule);
-    mutationObserver.observe(document, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeFilter: ["src", "srcset", "poster"],
-    });
+    if (selected.images || selected.media) {
+      mutationObserver = new MutationObserver(schedule);
+      mutationObserver.observe(document, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ["src", "srcset", "poster"],
+      });
+    }
     try {
       observeEntries(performance.getEntriesByType("resource"));
       performanceObserver = new PerformanceObserver((list) => {

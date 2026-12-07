@@ -44,6 +44,7 @@ import {
 import type { BinaryDetails } from "../../lib/assets/binary-inspection";
 import { classifyAssetMimeType } from "../../lib/assets/classify";
 import { exportName, prepareAssetExport } from "../../lib/assets/export";
+import { readDiscoveryMask } from "../../lib/assets/discovery-scope";
 import { extendedFormat } from "../../lib/assets/extended-formats";
 import {
   chooseFileDestination,
@@ -151,6 +152,7 @@ import { AssetFilterBar } from "./asset-filter-bar";
 import { previewErrorKey, statusMessageKey } from "./asset-thumbnail";
 import { AudioPreview } from "./audio-preview";
 import { BatchDownload } from "./batch-download";
+import { DetectionScopePicker } from "./detection-scope-picker";
 import { DownloadsPanel } from "./downloads-panel";
 import { MaterialGroupPanel } from "./material-group-panel";
 import { OperationHandoff } from "./operation-handoff";
@@ -188,6 +190,7 @@ export function QuickAssetExplorer({
   });
   const [busy, setBusy] = useState(false);
   const [enabled, setEnabled] = useState(false);
+  const [discoveryMask, setDiscoveryMask] = useState(15);
   const [controlBusy, setControlBusy] = useState(true);
   const [tabAccess, setTabAccess] = useState<QuickTabAccess>("unsupported");
   const [activationError, setActivationError] = useState("");
@@ -548,7 +551,9 @@ export function QuickAssetExplorer({
           host.supported && tab?.id !== undefined
             ? await requestQuickDetection(tab.id, "status")
             : false;
+        const mask = await readDiscoveryMask(active ? tab?.id : undefined);
         if (disposed || current !== controlRevision.current) return;
+        setDiscoveryMask(mask);
         setEnabled(active);
         setControlBusy(false);
         if (active && tab?.id !== undefined) {
@@ -1065,6 +1070,7 @@ export function QuickAssetExplorer({
         tabId,
         next ? "start" : "stop",
         origin,
+        next ? discoveryMask : undefined,
       );
       if (control !== controlRevision.current) return;
       setEnabled(active);
@@ -1882,10 +1888,8 @@ export function QuickAssetExplorer({
         </p>
       )}
 
-      {tabAccess === "available" && state.supported && !enabled && (
-        <p className="py-6 text-center text-xs text-muted">
-          {msg("popupPaused")}
-        </p>
+      {!showingDetail && tabAccess !== "unsupported" && (
+        <DetectionScopePicker value={discoveryMask} onChange={setDiscoveryMask} disabled={enabled || controlBusy || busy} />
       )}
       {enabled && busy && (
         <p role="status" className="py-4 text-center text-xs text-muted">

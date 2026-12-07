@@ -32,6 +32,11 @@ import { assetTrust } from "./asset-trust";
 import { base64Bytes } from "./base64";
 import { BINARY_CHUNK_BYTES, streamChunks } from "./binary-source";
 import { classifyAssetMimeType } from "./classify";
+import {
+  allowsDiscoveryClassification,
+  discoveryFlags,
+  readDiscoveryMask,
+} from "./discovery-scope";
 import { createSvgPipelineFromBytes } from "./content";
 import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
 import {
@@ -57,6 +62,7 @@ import {
   isSequenceFormat,
   sequenceDimensions,
 } from "./image-sequence";
+import { isInspectableTabUrl } from "./inspectable-tab";
 import { verifyObservedAssetPreview } from "./large-raster";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
 import { isMediaCategory, isMediaFile, MEDIA_MIME } from "./media";
@@ -107,7 +113,6 @@ import {
   largeMediaRoute,
   streamMediaFormat,
 } from "./stream-media";
-import { resolveInlineSvgs } from "./svg/resolver";
 import { SVG_VISUAL_PROPERTIES } from "./svg/styles";
 import {
   SVG_BUDGETS,
@@ -120,6 +125,8 @@ import {
   roleFromModelUsage,
 } from "./texture-classification";
 import { canAutoThumbnail } from "./thumbnail-policy";
+
+export { isInspectableTabUrl } from "./inspectable-tab";
 
 // Leave four chunks of the existing 32 MiB pending budget for browser
 // transfer and conversion. The default complete-body path keeps its cap.
@@ -220,23 +227,6 @@ export interface PopupSession {
     signal: AbortSignal,
   ) => AsyncIterable<ArchivePart>;
   budgetSnapshot?: () => BudgetSnapshot;
-}
-
-export function isInspectableTabUrl(rawUrl: string | undefined): {
-  supported: boolean;
-  host: string;
-  origin: string | null;
-} {
-  if (!rawUrl) return { supported: false, host: "", origin: null };
-  try {
-    const url = new URL(rawUrl);
-    if (!["http:", "https:"].includes(url.protocol)) {
-      return { supported: false, host: url.protocol, origin: null };
-    }
-    return { supported: true, host: url.host, origin: url.origin };
-  } catch {
-    return { supported: false, host: "", origin: null };
-  }
 }
 
 export function createPopupSession(
@@ -674,11 +664,14 @@ export function createPopupSession(
     const origin = check.origin;
     allowExternalMedia = external;
     try {
+      const mask = external ? await readDiscoveryMask(tabId) : 15;
+      if (!op.isCurrent()) return;
+      const selected = discoveryFlags(mask);
       const results = await withOperationTimeout(
         chrome.scripting.executeScript({
           target: { tabId },
           func: collectDocumentAssets,
-          args: [[...SVG_VISUAL_PROPERTIES], DOM_SCAN_LIMITS, external],
+          args: [[...SVG_VISUAL_PROPERTIES], DOM_SCAN_LIMITS, external, external, selected],
         }),
         10000,
         op.signal,
@@ -713,7 +706,7 @@ export function createPopupSession(
         ? { tabId, documentIds: [documentId] }
         : { tabId };
       const snapshot = parseDomSnapshot(rawResult);
-      if (documentScope && snapshot.coverage) {
+      if (selected.media && documentScope && snapshot.coverage) {
         await syncAuthorizedChildFrames({
           registry: frameSession,
           parentScope: documentScope,
@@ -992,6 +985,7 @@ export function createPopupSession(
           !isMediaCategory(mimeClassification.category)
             ? mimeClassification
             : candidate;
+        if (!allowsDiscoveryClassification(mask, classification)) return false;
         const observedSize = item.observedSize ?? recorded?.observedSize;
         const itemSources: AssetSource[] = observed.has(item.url)
           ? [...(item.sources ?? [item.source])]
@@ -1228,7 +1222,7 @@ export function createPopupSession(
       const textureCandidates = new Map<string, DomImage>();
       let textureCandidateChars = 0;
       function retainTextureCandidates(value: unknown) {
-        if (!external) return;
+        if (!external || !selected.models) return;
         for (const item of parseTextureCandidates(value)) {
           if (!textureCandidates.has(item.url)) {
             if (
@@ -1298,6 +1292,7 @@ export function createPopupSession(
         );
       }
       function registerMedia(item: DomMedia): boolean {
+        if (!selected.media) return false;
         const recorded = recordedUrls.get(item.url);
         const observedSize =
           classifyAssetMimeType(recorded?.mime ?? "")?.format === item.format
@@ -1505,6 +1500,7 @@ export function createPopupSession(
       if (external) op.setTimeout(() => void pollObservedAssets(), 2000);
 
       for (const item of snapshot.locals) {
+        if (item.modelReference ? !selected.models : !selected.images) continue;
         const existingId = urls.get(item.url);
         const existing =
           existingId === undefined ? undefined : assets.get(existingId);
@@ -1628,10 +1624,12 @@ export function createPopupSession(
       }
 
       const inlineSeen = new Set<string>();
-      for (const resolved of resolveInlineSvgs(
-        snapshot.svgs,
-        snapshot.svgHints,
-      )) {
+      const resolvedSvgs =
+        selected.images && snapshot.svgs.length
+          ? (await import("./svg/resolver")).resolveInlineSvgs(snapshot.svgs, snapshot.svgHints)
+          : [];
+      if (!op.isCurrent()) return;
+      for (const resolved of resolvedSvgs) {
         const {
           code,
           original,

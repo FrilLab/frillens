@@ -101,6 +101,7 @@ export default defineBackground(() => {
         message.tabId,
         message.action as DetectionAction,
         message.action === "start" ? message.expectedOrigin : undefined,
+        message.action === "start" ? message.requestedMask : undefined,
       );
     })().then(
       (enabled) => sendResponse({ enabled }),

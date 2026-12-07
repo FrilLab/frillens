@@ -43,6 +43,7 @@ export function collectDocumentAssets(
   },
   includeObservedHistory = false,
   includeAdvancedHistory = includeObservedHistory,
+  selected = { images: true, media: true, models: true, fonts: true },
 ) {
   const urls: {
     url: string;
@@ -83,7 +84,8 @@ export function collectDocumentAssets(
   let truncated = false;
   let skippedCrossOriginFrames = 0;
   const skippedClosedShadow = 0;
-  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reducedMotion =
+    selected.images && matchMedia("(prefers-reduced-motion: reduce)").matches;
   const containerIds = new WeakMap<Element, string>();
   let nextContainerId = 0;
   let snapshotSrcObjId = 0;
@@ -93,9 +95,10 @@ export function collectDocumentAssets(
     const collapsed = value.replace(/\s+/g, " ").trim();
     return collapsed ? collapsed.slice(0, max) : undefined;
   };
-  const pageHeading =
-    cleanText(document.querySelector("h1")?.textContent, 120) ??
-    cleanText(document.title, 120);
+  const pageHeading = selected.images
+    ? (cleanText(document.querySelector("h1")?.textContent, 120) ??
+      cleanText(document.title, 120))
+    : undefined;
   const containerKeyFor = (el: Element): string | undefined => {
     const anchor =
       el.closest(
@@ -339,7 +342,12 @@ export function collectDocumentAssets(
       const node = element as Element;
       const tag = node.localName;
       const isHtml = node.namespaceURI === "http://www.w3.org/1999/xhtml";
-      if (isHtml && tag === "model-viewer" && node.getRootNode() === document) {
+      if (
+        selected.models &&
+        isHtml &&
+        tag === "model-viewer" &&
+        node.getRootNode() === document
+      ) {
         const source = node.getAttribute("src")?.trim();
         if (
           source &&
@@ -358,7 +366,7 @@ export function collectDocumentAssets(
           }
         }
       }
-      if (isHtml && tag === "img") {
+      if (selected.images && isHtml && tag === "img") {
         const image = node as HTMLImageElement;
         let candidateUrl =
           image.currentSrc ||
@@ -379,6 +387,7 @@ export function collectDocumentAssets(
           add(image.src, "dom", baseUri, undefined, undefined, domContext);
       }
       if (
+        selected.images &&
         isHtml &&
         tag === "source" &&
         node.parentElement?.localName === "picture"
@@ -390,11 +399,11 @@ export function collectDocumentAssets(
         if (first && (!first.includes(",") || first.startsWith("data:")))
           add(first, "dom", baseUri);
       }
-      if (isHtml && (tag === "video" || tag === "audio")) {
+      if (selected.media && isHtml && (tag === "video" || tag === "audio")) {
         const video = node as HTMLMediaElement;
         // DOM constructors differ between frames, even at the same origin.
         const visual = tag === "video" ? (node as HTMLVideoElement) : null;
-        if (visual?.poster)
+        if (selected.images && visual?.poster)
           add(
             visual.poster,
             "dom",
@@ -476,6 +485,7 @@ export function collectDocumentAssets(
         }
       }
       if (
+        selected.images &&
         node.namespaceURI === "http://www.w3.org/2000/svg" &&
         (tag === "image" || tag === "use" || tag === "feImage")
       ) {
@@ -485,6 +495,7 @@ export function collectDocumentAssets(
         if (href && !href.startsWith("#")) add(href, "dom", baseUri);
       }
       if (
+        selected.images &&
         node.namespaceURI === "http://www.w3.org/2000/svg" &&
         tag === "svg" &&
         !(node as SVGSVGElement).ownerSVGElement &&
@@ -668,10 +679,12 @@ export function collectDocumentAssets(
           }
         }
       }
-      backgrounds(node, null, baseUri);
-      backgrounds(node, "::before", baseUri);
-      backgrounds(node, "::after", baseUri);
-      backgrounds(node, "::marker", baseUri);
+      if (selected.images) {
+        backgrounds(node, null, baseUri);
+        backgrounds(node, "::before", baseUri);
+        backgrounds(node, "::after", baseUri);
+        backgrounds(node, "::marker", baseUri);
+      }
       if (node.shadowRoot) scanRoot(node.shadowRoot, doc, depth + 1);
       if (isHtml && tag === "iframe") {
         try {
@@ -754,7 +767,8 @@ export function collectDocumentAssets(
     try {
       const url = new URL(entry.name);
       const resource = entry as PerformanceResourceTiming;
-      const font = /\.(ttf|otf|woff2?)$/i.test(url.pathname);
+      const font = selected.fonts && /\.(ttf|otf|woff2?)$/i.test(url.pathname);
+      const model = selected.models && /\.(glb|gltf|ktx2|hdr)$/i.test(url.pathname);
       const observedFont =
         font &&
         ["css", "link", "font"].includes(resource.initiatorType) &&
@@ -764,14 +778,14 @@ export function collectDocumentAssets(
       const sameOriginAdvanced =
         includeAdvancedHistory &&
         url.origin === location.origin &&
-        /\.(glb|gltf|ktx2|hdr|ttf|otf|woff2?)$/i.test(url.pathname) &&
+        (model || font) &&
         resource.responseStatus === 200;
       // Cross-origin timing can hide status/size without implying failure.
       // These are candidates, not validated resources.
       const observedExternalAdvanced =
         includeAdvancedHistory &&
         url.origin !== location.origin &&
-        /\.(glb|gltf|ktx2|hdr)$/i.test(url.pathname) &&
+        model &&
         ["fetch", "xmlhttprequest", "link"].includes(resource.initiatorType) &&
         (!resource.responseStatus ||
           resource.responseStatus === 200 ||
@@ -783,7 +797,7 @@ export function collectDocumentAssets(
     } catch {}
   }
   for (const entry of resourceEntries) {
-    if ((entry as PerformanceResourceTiming).initiatorType === "img") {
+    if (selected.images && (entry as PerformanceResourceTiming).initiatorType === "img") {
       add(entry.name, "dom", document.baseURI);
     }
   }
@@ -792,7 +806,7 @@ export function collectDocumentAssets(
   // an inspected model provides an exact material reference.
   const textureCandidates = new Map<string, number | undefined>();
   let candidateChars = 0;
-  if (includeAdvancedHistory) {
+  if (selected.models && includeAdvancedHistory) {
     for (const entry of resourceEntries) {
       const resource = entry as PerformanceResourceTiming;
       if (
@@ -830,7 +844,7 @@ export function collectDocumentAssets(
   }
 
   let generation: string | undefined;
-  if (includeAdvancedHistory) {
+  if (selected.fonts && includeAdvancedHistory) {
     let remainingFontRules = 800;
     let fontReferences = 0;
     const sheets = document.styleSheets;
@@ -879,6 +893,7 @@ export function collectDocumentAssets(
     const scope = globalThis as typeof globalThis & {
       __frillensQuickObservationV1?: {
         generation?: string;
+        selectionKey?: string;
         urls: Set<string>;
         sizes?: Map<string, number>;
         imageDimensions?: Map<string, { width: number; height: number }>;
@@ -886,12 +901,17 @@ export function collectDocumentAssets(
         media?: Map<string, (typeof media)[number]>;
       };
     };
-    const observation = scope.__frillensQuickObservationV1;
+    const current = scope.__frillensQuickObservationV1;
+    const observation =
+      current?.selectionKey === undefined ||
+      current.selectionKey === JSON.stringify(selected)
+        ? current
+        : undefined;
     generation = observation?.generation;
-    if (observation?.media instanceof Map) {
+    if (selected.media && observation?.media instanceof Map) {
       media.unshift(...[...observation.media.values()].slice(0, 50));
     }
-    if (observation?.pixelUrls instanceof Set) {
+    if (selected.images && observation?.pixelUrls instanceof Set) {
       for (const url of observation.pixelUrls) {
         if (pixelUrls.size >= 200) break;
         if (typeof url === "string" && url.length <= 8192) pixelUrls.add(url);
