@@ -1,3 +1,4 @@
+import { SaxesParser } from "saxes";
 import {
   SVG_BUDGETS,
   SVG_NS,
@@ -176,9 +177,10 @@ export function decodeSvgContent(
  * processing instructions outside XML comments and `<![CDATA[...]]>` blocks.
  */
 export function findUnsafeXmlConstruct(source: string): string | null {
-  const withoutCommentsAndCdata = source
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, " ");
+  const withoutCommentsAndCdata = source.replace(
+    /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>/g,
+    " ",
+  );
   if (
     /<!\s*(?:DOCTYPE|ENTITY|ELEMENT|ATTLIST|NOTATION)\b/i.test(
       withoutCommentsAndCdata,
@@ -213,6 +215,86 @@ function validateGraphicsBudget(root: Element): void {
   }
 }
 
+/**
+ * Parse untrusted XML as data, never as browser markup. Saxes resolves only
+ * predefined XML entities and numeric references; no custom entity resolver
+ * is installed. Build a detached XML document with no browsing context.
+ * The resulting tree is for inspection only, never for insertion into a view.
+ */
+function parseDetachedXml(source: string): XMLDocument {
+  const parsed = document.implementation.createDocument(null, "", null);
+  const parser = new SaxesParser({ xmlns: true });
+  const stack: Element[] = [];
+  let elements = 0;
+
+  function prohibit(reason: string): never {
+    throw new SvgStageError(
+      "svgUnsupported",
+      "security_validation",
+      "export_restricted",
+      reason,
+    );
+  }
+
+  parser.on("error", (error) => {
+    throw error;
+  });
+  parser.on("doctype", () => prohibit("dtd_prohibited"));
+  parser.on("processinginstruction", () =>
+    prohibit("processing_instruction_prohibited"),
+  );
+  parser.on("xmldecl", ({ version, encoding }) => {
+    // All acquisition paths decode UTF-8. Reject declarations that would
+    // cause the original bytes to be interpreted differently by a renderer.
+    if (version !== "1.0" || (encoding && encoding.toLowerCase() !== "utf-8")) {
+      prohibit("unsupported_xml_declaration");
+    }
+  });
+  parser.on("opentag", (tag) => {
+    elements++;
+    if (elements > SVG_BUDGETS.maxElements) {
+      throw new SvgStageError(
+        "oversize",
+        "xml_parsing",
+        "size_limit_exceeded",
+        "element_count_exceeded",
+      );
+    }
+    if (stack.length >= SVG_BUDGETS.maxDepth) {
+      throw new SvgStageError(
+        "oversize",
+        "xml_parsing",
+        "size_limit_exceeded",
+        "nesting_depth_exceeded",
+      );
+    }
+    const node = parsed.createElementNS(tag.uri || null, tag.name);
+    for (const attr of Object.values(tag.attributes)) {
+      node.setAttributeNS(attr.uri || null, attr.name, attr.value);
+    }
+    const parent = stack.at(-1) ?? parsed;
+    parent.appendChild(node);
+    stack.push(node);
+  });
+  parser.on("closetag", () => {
+    stack.pop();
+  });
+  parser.on("text", (value) => {
+    // Outside-root whitespace is permitted XML but not a Document text node.
+    stack.at(-1)?.appendChild(parsed.createTextNode(value));
+  });
+  parser.on("cdata", (value) => {
+    stack.at(-1)?.appendChild(parsed.createCDATASection(value));
+  });
+  parser.on("comment", (value) => {
+    const parent = stack.at(-1) ?? parsed;
+    parent.appendChild(parsed.createComment(value));
+  });
+
+  parser.write(source).close();
+  return parsed;
+}
+
 export function parseSvgXml(source: string): {
   document: Document;
   root: SVGSVGElement | Element;
@@ -239,43 +321,11 @@ export function parseSvgXml(source: string): {
     );
   }
 
-  let parsed: Document;
+  let parsed: XMLDocument;
   try {
-    parsed = new DOMParser().parseFromString(source, "image/svg+xml");
-  } catch {
-    throw new SvgStageError(
-      "invalid_svg",
-      "xml_parsing",
-      "invalid_svg",
-      "xml_parser_threw",
-    );
-  }
-
-  if (parsed.doctype !== null) {
-    throw new SvgStageError(
-      "svgUnsupported",
-      "security_validation",
-      "export_restricted",
-      "doctype_node_prohibited",
-    );
-  }
-
-  const parserErrors = parsed.getElementsByTagName("parsererror");
-  if (parserErrors.length > 0) {
-    throw new SvgStageError(
-      "invalid_svg",
-      "xml_parsing",
-      "invalid_svg",
-      "xml_parsererror",
-    );
-  }
-
-  // Some DOMParser implementations place parsererror in XHTML namespace.
-  const parserErrorNs = parsed.getElementsByTagNameNS(
-    "http://www.mozilla.org/newlayout/xml/parsererror.xml",
-    "parsererror",
-  );
-  if (parserErrorNs.length > 0) {
+    parsed = parseDetachedXml(source);
+  } catch (error) {
+    if (error instanceof SvgStageError) throw error;
     throw new SvgStageError(
       "invalid_svg",
       "xml_parsing",
