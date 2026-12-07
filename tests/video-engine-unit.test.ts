@@ -388,6 +388,17 @@ describe("Download Manager & Thumbnail Cache", () => {
       updatedAt: Date.now(),
     };
 
+    const boundedManager = new VideoDownloadManager({
+      persistToSession: false,
+    });
+    for (let i = 0; i < 75; i++) {
+      boundedManager.enqueue(blockedAsset);
+    }
+    expect(boundedManager.listJobs()).toHaveLength(50);
+    boundedManager.clearCompleted();
+    expect(boundedManager.listJobs()).toHaveLength(0);
+    boundedManager.dispose();
+
     const blockedJob = manager.enqueue(blockedAsset);
     expect(blockedJob.status).toBe("failed");
     expect(blockedJob.error?.code).toBe("PROTECTED_MEDIA");

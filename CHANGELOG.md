@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Harden MP4 fragment parsing and Worker timeouts, enforce selected HLS/DASH track integrity, protect live recording commit boundaries, and recover orphaned OPFS staging files without deleting active outputs in another view.
+- Retain active operations and bound terminal history to 50 entries; release obsolete retry callbacks, progress trackers and abort listeners. Load streaming muxing and preview processing on demand.
+- Prepare the public FrilLens – Image & Asset Downloader title and localized descriptions, and verify package/manifest version parity. The release version remains pending maintainer approval.
+
 - **Final Product Integration & Release Candidate Hardening:**
   - Integrate Video Downloader into the public Quick interface (`QuickAssetExplorer` in Popup and Side Panel): lazy HLS/DASH manifest inspection, variant/audio selection via `VideoDownloadPanel`, MSE streaming preview (`attachStreamingPreview`), incremental TS→fMP4 and dual-track fMP4 A/V muxing offloaded to `media-processing.worker.ts` with transferable buffers, user-initiated live HLS recording, and unified operation progress/cancellation/retry via `OperationClient`.
   - Complete large-image streaming validation in Quick Mode by wiring `selectAcquisitionStrategy` and Rust/WASM `raster.stream` (`RasterStreamValidation`) into preview verification for > `5 MiB` rasters, and align HDR/KTX2 complete-buffer limits to `16 MiB`.

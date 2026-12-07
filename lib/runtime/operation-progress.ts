@@ -9,6 +9,23 @@ import {
 import type { DownloadJob, DownloadJobStatus } from "../../types/video";
 import { formatAssetBytes } from "../assets/metadata";
 
+export const OPERATION_HISTORY_LIMIT = 50;
+
+/** Bound terminal history, never evict an active operation. */
+export function retainedOperationHistory(
+  operations: readonly OperationProgress[],
+): OperationProgress[] {
+  const terminal = operations
+    .filter((op) => isTerminalOperationStage(op.stage))
+    .reverse()
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, OPERATION_HISTORY_LIMIT);
+  const keep = new Set(terminal.map((op) => op.id));
+  return operations
+    .filter((op) => isActiveOperationStage(op.stage) || keep.has(op.id))
+    .sort((a, b) => b.startedAt - a.startedAt);
+}
+
 const MIN_SAMPLE_WINDOW_MS = 500;
 const MAX_SAMPLE_WINDOW_MS = 6_000;
 const MAX_SAMPLES = 12;

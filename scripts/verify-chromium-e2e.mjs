@@ -749,6 +749,73 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       startupMs.popup.push(await openView(popup, "popup"));
       startupMs.sidepanel.push(await openView(sidePanel, "sidepanel"));
     }
+    // These are ordinary extension tabs standing in for the two surfaces.
+    // Do not open a third, native Side Panel that can consume the same
+    // one-time handoff before the designated receiver does. Native opening
+    // and docking are exercised separately by verifyNativeQuickViews.
+    for (const view of [popup, sidePanel]) {
+      await view.evaluate(() => {
+        const trace = [];
+        let sequence = 0;
+        window.__frillensHandoffTrace = trace;
+        const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+        chrome.runtime.sendMessage = (message, ...args) => {
+          const result = send(message, ...args);
+          if (message?.type !== "frillens-quick-handoff" || !result?.then) return result;
+          const record = { sequence: ++sequence, action: message.action, outcome: "pending" };
+          trace.push(record);
+          if (trace.length > 16) trace.shift();
+          return result.then((response) => {
+            record.outcome = response === true ? "offered" : response?.sources ? "consumed" : "empty";
+            if (response?.sources) record.sourceCount = response.sources.length;
+            return response;
+          }, (error) => {
+            record.outcome = "rejected";
+            throw error;
+          });
+        };
+      });
+    }
+    await popup.evaluate(() => {
+      chrome.sidePanel.open = async () => {};
+    });
+    async function assertDetachedReceiver() {
+      const nativePanels = await worker.evaluate(async () =>
+        (await chrome.runtime.getContexts({ contextTypes: ["SIDE_PANEL"] })).length,
+      );
+      assert.equal(nativePanels, 0, "Detached handoff must have no competing native Side Panel");
+    }
+    async function waitForRestoredHandoff(expectedSourceCount, open) {
+      await assertDetachedReceiver();
+      const before = await Promise.all([popup, sidePanel].map((view) =>
+        view.evaluate(() => window.__frillensHandoffTrace.at(-1)?.sequence ?? 0),
+      ));
+      await open.evaluate((node) => node.click());
+      await sidePanel.bringToFront();
+      try {
+        await popup.waitForFunction((start) =>
+          window.__frillensHandoffTrace.some((entry) => entry.sequence > start && entry.action === "offer" && entry.outcome === "offered"),
+          before[0],
+        );
+        await sidePanel.getByText("Selection restored. Use the action below to continue.", { exact: true }).waitFor();
+        const consumed = await sidePanel.evaluate((start) =>
+          window.__frillensHandoffTrace.filter((entry) => entry.sequence > start && entry.action === "consume" && entry.outcome === "consumed"),
+          before[1],
+        );
+        assert.deepEqual(consumed.map((entry) => entry.sourceCount), [expectedSourceCount], "Exactly one intended handoff must be consumed");
+        await assertDetachedReceiver();
+      } catch (error) {
+        const diagnostics = await Promise.all([popup, sidePanel].map((view) =>
+          view.evaluate(() => ({
+            trace: window.__frillensHandoffTrace,
+            statuses: [...document.querySelectorAll('[role="status"]')].map((node) => node.textContent),
+          })),
+        ));
+        console.error("Detached handoff diagnostics:", JSON.stringify(diagnostics));
+        throw error;
+      }
+    }
+
     const popupSwitch = popup.getByRole("switch");
     const panelSwitch = sidePanel.getByRole("switch");
     await popupSwitch.evaluate((node) => node.click());
@@ -1151,8 +1218,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       assert.equal(await sidePanel.getByRole("checkbox", { name: /50-mib.mp4/i }).isChecked(), false);
       await zip.evaluate((node) => node.click());
       const open = dialog.getByRole("button", { name: /open side panel/i }).and(dialog.locator("button:enabled"));
-      await open.evaluate((node) => node.click());
-      await sidePanel.getByText("Selection restored. Use the action below to continue.", { exact: true }).waitFor();
+      await waitForRestoredHandoff(1, open);
       assert.equal(await sidePanel.getByRole("checkbox", { name: /50-mib.mp4/i }).isChecked(), true);
       handoff = "cancelled then restored ZIP selection without starting an export";
       await tile(popup, "50-mib.mp4").evaluate((node) => node.click());
@@ -1766,15 +1832,12 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       }
       // A visible Popup with the API exposed can still get a Chrome context
       // rejection. Use the existing forced-context handoff branch.
-      await worker.evaluate((windowId) => chrome.sidePanel.close({ windowId }).catch(() => {}), websiteWindow);
+      await assertDetachedReceiver();
       await popup.evaluate(() => {
         Object.defineProperty(window, "showSaveFilePicker", {
           configurable: true,
           value: async () => { throw new DOMException("fixture picker context", "SecurityError"); },
         });
-        // The detached test has one designated Side Panel consumer. Native
-        // panel opening is checked independently against the production manifest.
-        chrome.sidePanel.open = async () => {};
       });
       const archiveOriginals = createSequenceArchiveFixture();
       await popup.getByRole("button", { name: "Sequences", exact: true }).click();
@@ -1791,9 +1854,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       const partialHandoff = popup.getByRole("dialog", { name: "Continue in Side Panel?" });
       await partialHandoff.waitFor();
       const beforePartialHandoff = await sidePanel.evaluate(() => window.__frillensDownloadNames.length);
-      await partialHandoff.getByRole("button", { name: /open side panel/i }).and(partialHandoff.locator("button:enabled")).evaluate((node) => node.click());
-      await sidePanel.bringToFront();
-      await sidePanel.getByText("Selection restored. Use the action below to continue.", { exact: true }).waitFor();
+      await waitForRestoredHandoff(6, partialHandoff.getByRole("button", { name: /open side panel/i }).and(partialHandoff.locator("button:enabled")));
       await sidePanel.getByRole("button", { name: "Download sequence ZIP", exact: true }).waitFor();
       // Confirm no export begins automatically and exactly the 6 selected members are restored.
       assert.equal(await sidePanel.evaluate(() => window.__frillensDownloadNames.length), beforePartialHandoff);

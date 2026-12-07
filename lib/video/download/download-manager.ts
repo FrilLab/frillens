@@ -14,10 +14,6 @@ import {
   evaluateCodecCompatibility,
 } from "../processing/codec-compat";
 import {
-  runDashVodPipeline,
-  runHlsVodPipeline,
-} from "../processing/stream-pipeline";
-import {
   assertMediaDownloadAllowed,
   createVideoError,
   DEFAULT_VIDEO_BUDGET,
@@ -28,6 +24,15 @@ import { createStreamingMediaSink } from "../storage/streaming-file-writer";
 
 const JOBS_STORAGE_KEY = "frillens-video-download-jobs-v1";
 const MAX_PERSISTED_JOBS = 50;
+
+function isTerminalJob(job: DownloadJob): boolean {
+  return (
+    job.status === "completed" ||
+    job.status === "cancelled" ||
+    job.status === "failed" ||
+    job.status === "interrupted"
+  );
+}
 
 export type DownloadJobListener = (jobs: readonly DownloadJob[]) => void;
 
@@ -326,17 +331,15 @@ export class VideoDownloadManager {
     return this.enqueue(asset, options, fileHandle, onCreated);
   }
 
-  clearCompleted(): void {
+  clearCompleted(ids?: ReadonlySet<string>): void {
+    let changed = false;
     for (const [id, job] of this.jobs) {
-      if (
-        job.status === "completed" ||
-        job.status === "cancelled" ||
-        job.status === "failed" ||
-        job.status === "interrupted"
-      ) {
+      if (isTerminalJob(job) && (!ids || ids.has(id))) {
         this.jobs.delete(id);
+        changed = true;
       }
     }
+    if (!changed) return;
     this.notify();
     if (this.persistToSession) {
       void this.persist();
@@ -607,6 +610,10 @@ export class VideoDownloadManager {
         throw createVideoError("SOURCE_EXPIRED", "selected_track_unavailable");
       }
 
+      const { runDashVodPipeline, runHlsVodPipeline } = await import(
+        "../processing/stream-pipeline"
+      );
+      signal.throwIfAborted();
       const runner =
         asset.protocol === "dash" ? runDashVodPipeline : runHlsVodPipeline;
 
@@ -763,6 +770,13 @@ export class VideoDownloadManager {
   }
 
   private notify(): void {
+    const terminal = [...this.jobs.values()]
+      .filter(isTerminalJob)
+      .reverse()
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+    for (const job of terminal.slice(MAX_PERSISTED_JOBS)) {
+      this.jobs.delete(job.id);
+    }
     const snapshot = this.listJobs();
     for (const listener of this.listeners) {
       listener(snapshot);
@@ -772,7 +786,7 @@ export class VideoDownloadManager {
   private async persist(): Promise<void> {
     if (typeof chrome === "undefined" || !chrome.storage?.session) return;
     try {
-      const list = this.listJobs().slice(0, MAX_PERSISTED_JOBS);
+      const list = this.listJobs();
       await chrome.storage.session.set({ [JOBS_STORAGE_KEY]: list });
     } catch {
       // Ignore storage quota errors for metadata persistence

@@ -12,6 +12,7 @@ import {
 } from "./operation-coordinator";
 import {
   mergeOperationUpdate,
+  retainedOperationHistory,
   TransferRateTracker,
 } from "./operation-progress";
 import type { QuickSurface } from "./quick-operation";
@@ -81,6 +82,8 @@ export class OperationClient {
   private readonly localRetryHandlers = new Map<string, () => void>();
   private readonly trackers = new Map<string, TransferRateTracker>();
   private readonly lastSentAt = new Map<string, number>();
+  private readonly signalCleanups = new Map<string, () => void>();
+  private readonly pendingStarts = new Set<string>();
   private readonly listeners = new Set<OperationsListener>();
   private storageListener:
     | ((
@@ -121,7 +124,14 @@ export class OperationClient {
   }
 
   canRetry(id: string): boolean {
-    return this.localRetryHandlers.has(id);
+    return (
+      this.operations.get(id)?.retryable === true &&
+      this.localRetryHandlers.has(id)
+    );
+  }
+
+  releaseRetry(id: string): void {
+    this.localRetryHandlers.delete(id);
   }
 
   async sync(): Promise<OperationProgress[]> {
@@ -167,21 +177,35 @@ export class OperationClient {
       this.localRetryHandlers.set(id, params.onRetry);
     }
     if (params.signal) {
-      params.signal.addEventListener(
-        "abort",
-        () => {
-          const current = this.operations.get(id);
-          if (current && isActiveOperationStage(current.stage)) {
-            this.update(id, { stage: "cancelled", cancellable: false }, true);
-          }
-        },
-        { once: true },
+      const signal = params.signal;
+      const onAbort = () => {
+        const current = this.operations.get(id);
+        if (current?.cancellable && isActiveOperationStage(current.stage)) {
+          this.update(
+            id,
+            {
+              stage: "cancelled",
+              cancellable: false,
+              retryable: this.localRetryHandlers.has(id),
+            },
+            true,
+          );
+        }
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      this.signalCleanups.set(id, () =>
+        signal.removeEventListener("abort", onAbort),
       );
     }
 
-    this.notify();
+    this.pendingStarts.add(id);
     this.lastSentAt.set(id, now);
-    void sendOperationMessage({ action: "upsert", operation: op });
+    this.notify();
+    void sendOperationMessage({ action: "upsert", operation: op }).finally(
+      () => {
+        this.pendingStarts.delete(id);
+      },
+    );
     return op;
   }
 
@@ -232,17 +256,15 @@ export class OperationClient {
     });
 
     this.operations.set(id, merged);
-    if (isTerminalOperationStage(merged.stage)) {
-      this.trackers.delete(id);
-      this.localCancelHandlers.delete(id);
-    }
+    this.releaseTerminalResources(merged);
 
     const stageChanged = merged.stage !== existing.stage;
     const isTerminal = isTerminalOperationStage(merged.stage);
     const elapsed = now - (this.lastSentAt.get(id) ?? 0);
 
     if (force || stageChanged || isTerminal || elapsed >= UPDATE_THROTTLE_MS) {
-      this.lastSentAt.set(id, now);
+      if (isTerminal) this.lastSentAt.delete(id);
+      else this.lastSentAt.set(id, now);
       this.notify();
       void sendOperationMessage({ action: "upsert", operation: merged });
     }
@@ -268,8 +290,11 @@ export class OperationClient {
       operationId: id,
       browserDownloadId,
     });
-    if (result) {
-      this.operations.set(result.id, result);
+    if (result && !this.disposed && this.operations.has(result.id)) {
+      const current = this.operations.get(result.id);
+      const merged = mergeOperationUpdate(current, result);
+      this.operations.set(result.id, merged);
+      this.releaseTerminalResources(merged);
       this.notify();
     }
     return result ?? this.operations.get(id) ?? null;
@@ -311,10 +336,11 @@ export class OperationClient {
         ...existing,
         stage: "cancelled",
         cancellable: false,
+        retryable: this.localRetryHandlers.has(id),
         updatedAt: Date.now(),
       });
       this.operations.set(id, cancelled);
-      this.trackers.delete(id);
+      this.releaseTerminalResources(cancelled);
       this.notify();
     }
     handler?.();
@@ -323,7 +349,7 @@ export class OperationClient {
 
   retry(id: string): boolean {
     const handler = this.localRetryHandlers.get(id);
-    if (!handler) return false;
+    if (!handler || !this.canRetry(id)) return false;
     handler();
     return true;
   }
@@ -345,8 +371,7 @@ export class OperationClient {
   async clearCompleted(): Promise<void> {
     for (const [id, op] of this.operations) {
       if (isTerminalOperationStage(op.stage)) {
-        this.operations.delete(id);
-        this.localRetryHandlers.delete(id);
+        this.forget(id);
       }
     }
     this.notify();
@@ -395,11 +420,33 @@ export class OperationClient {
       this.storageListener = null;
     }
     this.listeners.clear();
-    this.trackers.clear();
-    this.localRetryHandlers.clear();
+    for (const id of this.operations.keys()) this.forget(id);
+    this.pendingStarts.clear();
+  }
+
+  private forget(id: string): void {
+    this.operations.delete(id);
+    this.localCancelHandlers.delete(id);
+    this.localRetryHandlers.delete(id);
+    this.trackers.delete(id);
+    this.lastSentAt.delete(id);
+    this.signalCleanups.get(id)?.();
+    this.signalCleanups.delete(id);
+    this.pendingStarts.delete(id);
+  }
+
+  private releaseTerminalResources(op: OperationProgress): void {
+    if (!isTerminalOperationStage(op.stage)) return;
+    this.trackers.delete(op.id);
+    this.lastSentAt.delete(op.id);
+    this.localCancelHandlers.delete(op.id);
+    this.signalCleanups.get(op.id)?.();
+    this.signalCleanups.delete(op.id);
+    if (!op.retryable) this.localRetryHandlers.delete(op.id);
   }
 
   private applySnapshot(remote: OperationProgress[]): void {
+    if (this.disposed) return;
     const nextMap = new Map<string, OperationProgress>();
     for (const op of remote) {
       const prev = this.operations.get(op.id);
@@ -413,17 +460,42 @@ export class OperationClient {
         this.localCancelHandlers.delete(op.id);
         handler?.();
       }
-      nextMap.set(op.id, op);
+      const current = this.operations.get(op.id);
+      const merged =
+        current &&
+        current.updatedAt > op.updatedAt &&
+        isActiveOperationStage(op.stage)
+          ? current
+          : mergeOperationUpdate(current, op);
+      if (merged.stage === "cancelled" && this.localRetryHandlers.has(op.id)) {
+        merged.retryable = true;
+      }
+      nextMap.set(op.id, merged);
+      this.releaseTerminalResources(merged);
     }
-    this.operations.clear();
-    for (const [id, op] of nextMap) {
-      this.operations.set(id, op);
+    // A storage snapshot can arrive before a newly started local job is
+    // acknowledged. Do not drop its callbacks or abort listener.
+    for (const [id, op] of this.operations) {
+      if (nextMap.has(id)) continue;
+      if (
+        this.pendingStarts.has(id) ||
+        (isActiveOperationStage(op.stage) && this.localCancelHandlers.has(id))
+      ) {
+        nextMap.set(id, op);
+      } else {
+        this.forget(id);
+      }
     }
+    for (const [id, op] of nextMap) this.operations.set(id, op);
     this.notify();
   }
 
   private notify(): void {
-    const snapshot = this.list();
+    const snapshot = retainedOperationHistory(this.list());
+    const keep = new Set(snapshot.map((op) => op.id));
+    for (const id of this.operations.keys()) {
+      if (!keep.has(id)) this.forget(id);
+    }
     for (const listener of this.listeners) {
       listener(snapshot);
     }

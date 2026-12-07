@@ -1,8 +1,8 @@
-# FrilLens
+# FrilLens – Image & Asset Downloader
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md)
 
-Chrome frontend rendering resource inspector by [FrilLab](https://github.com/FrilLab) — **Detect → Organize → Inspect → Export**.
+Discover, inspect, and export authorized webpage assets with FrilLens by [FrilLab](https://github.com/FrilLab) — **Discover. Inspect. Export.**
 
 The public release is scoped to the toolbar Popup and Chrome Side Panel. Both run the same Quick Mode Asset Explorer on the active tab. FrilLens is a lightweight asset discovery, inspection, and export tool—not a general image editor, video editor, or website copier. FrilLens has yet to be published on the Chrome Web Store.
 
@@ -34,6 +34,10 @@ Inspection must be explicitly initiated, limited to the inspected tab, and local
 See [Privacy](PRIVACY.md), [Security](SECURITY.md), [Contributing](CONTRIBUTING.md), [Changelog](CHANGELOG.md), and [MIT license](LICENSE). Related: [FrilCraft](https://github.com/FrilLab/frilcraft) and [Engineering Standard](https://github.com/FrilLab/Engineering-Standard).
 
 [Roadmap](docs/ROADMAP.md) · [Architecture](docs/ARCHITECTURE.md)
+
+## Video Downloader
+
+Download permitted progressive media in its original format and supported unencrypted HLS/DASH streams as MP4 or M4A. Preview compatible streams, select available variants and tracks, and record supported live HLS. Unsupported track layouts fail explicitly; encrypted streams, DRM and restricted platforms are not supported. All processing stays local.
 
 ## Asset Explorer
 

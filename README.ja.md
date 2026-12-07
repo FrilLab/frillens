@@ -1,8 +1,10 @@
-# FrilLens
+# FrilLens – Image & Asset Downloader
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md)
 
 FrilLab の Chrome 向けフロントエンド描画リソース検査ツールです（**検出 → 整理 → 検査 → 書き出し**）。公開版はツールバーのポップアップとサイドパネルのクイックモードを対象とし、汎用画像・動画エディターやサイト複製ツールではありません。Chrome ウェブストアには未公開です。
+
+**Discover. Inspect. Export.** 現在のウェブページの画像、SVG、動画、フォント、3D アセットを検出・調査・保存できます。許可された直接再生メディアと対応する非暗号化 HLS/DASH ストリームを保存し、対応ストリームのプレビュー、画質・トラック選択、ライブ HLS の録画を行えます。非対応のトラック構成、暗号化ストリーム、DRM、制限対象プラットフォームは対象外です。
 
 [プライバシー](PRIVACY.md) · [セキュリティ](SECURITY.md) · [コントリビューション](CONTRIBUTING.md) · [MIT ライセンス](LICENSE)
 

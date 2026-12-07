@@ -7,13 +7,13 @@ import {
 import {
   computeOperationPercent,
   mergeOperationUpdate,
+  retainedOperationHistory,
   TransferRateTracker,
 } from "./operation-progress";
 
 export const OPERATIONS_STORAGE_NAMESPACE = "frillens-operations-v1";
 export const OPERATION_MESSAGE_TYPE = "frillens-operations";
 
-const MAX_PERSISTED_OPERATIONS = 50;
 const NATIVE_POLL_INTERVAL_MS = 750;
 const STORAGE_WRITE_THROTTLE_MS = 250;
 
@@ -98,13 +98,10 @@ export function createOperationCoordinator(options?: {
   let disposed = false;
 
   function sortedSnapshot(): OperationProgress[] {
-    return [...operations.values()]
-      .sort((a, b) => b.startedAt - a.startedAt)
-      .slice(0, MAX_PERSISTED_OPERATIONS);
+    return retainedOperationHistory([...operations.values()]);
   }
 
   function trimStore(): void {
-    if (operations.size <= MAX_PERSISTED_OPERATIONS) return;
     const keep = new Set(sortedSnapshot().map((op) => op.id));
     for (const [id, op] of operations) {
       if (!keep.has(id) && isTerminalOperationStage(op.stage)) {
