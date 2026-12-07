@@ -5,6 +5,18 @@ import {
 
 export type ManifestKind = "hls" | "dash" | null;
 
+const NON_MANIFEST_MIMES = new Set([
+  "application/json",
+  "text/html",
+  "application/xhtml+xml",
+  "text/javascript",
+  "application/javascript",
+  "text/css",
+  "video/mp2t",
+  "video/iso.segment",
+  "audio/iso.segment",
+]);
+
 /**
  * Recognizes HLS and DASH manifests from URL, Content-Type, or body prefix
  * without relying solely on file extensions.
@@ -31,6 +43,14 @@ export function detectManifestKind(input: {
   }
   if (mime === "application/dash+xml") {
     return "dash";
+  }
+  if (
+    mime &&
+    (NON_MANIFEST_MIMES.has(mime) ||
+      mime.startsWith("image/") ||
+      mime.startsWith("font/"))
+  ) {
+    return null;
   }
 
   if (input.url) {

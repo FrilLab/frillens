@@ -6,17 +6,9 @@ import type {
   VideoProtocol,
   VideoVariant,
 } from "../../../types/video";
-import {
-  computeMediaCapabilities,
-  detectVideoFormat,
-} from "../inspection/format-detector";
+import { computeMediaCapabilities } from "../inspection/format-detector";
 import { computeAspectRatio } from "../inspection/video-metadata";
 import { sanitizeVideoFilename } from "../security/media-policy";
-import { detectProtectedMedia } from "../security/protected-media-detector";
-import {
-  detectManifestKind,
-  isLikelyMediaSegmentUrl,
-} from "./manifest-detector";
 import { classifyMediaSourceEvidence } from "./source-resolution";
 
 export interface ObservedMediaRecord {
@@ -114,25 +106,9 @@ export function groupObservedMedia(
   const pendingSegments: ObservedMediaRecord[] = [];
   const now = Date.now();
 
-  // Pass 1: Process manifests and standalone progressive/blob videos first.
+  // Pass 1: Process manifests and standalone progressive/blob/mse videos first
+  // using classifyMediaSourceEvidence() as the single authoritative classifier.
   for (const record of records) {
-    const manifestKind = detectManifestKind({
-      url: record.url,
-      contentType: record.contentType,
-    });
-    const isSegment =
-      !manifestKind &&
-      isLikelyMediaSegmentUrl(
-        record.url,
-        record.contentType,
-        record.contentRange,
-      );
-
-    if (isSegment) {
-      pendingSegments.push(record);
-      continue;
-    }
-
     const resolution = classifyMediaSourceEvidence({
       url: record.url,
       pageUrl: record.pageUrl,
@@ -147,32 +123,20 @@ export function groupObservedMedia(
       dashContentProtectionSchemes: record.dashContentProtectionSchemes,
     });
 
-    const detected = detectVideoFormat({
-      url: record.url,
-      contentType: record.contentType,
-      contentDisposition: record.contentDisposition,
-    });
+    if (resolution.isSegment) {
+      pendingSegments.push(record);
+      continue;
+    }
 
-    const protocol: VideoProtocol =
-      resolution.protocol === "mse"
-        ? "mse"
-        : (manifestKind ?? detected.protocol);
-    const container: VideoContainerFormat =
-      protocol === "mse" ? "unknown" : (manifestKind ?? detected.container);
+    const protocol: VideoProtocol = resolution.protocol;
+    const container: VideoContainerFormat = resolution.container;
+    const isManifest = protocol === "hls" || protocol === "dash";
+    const protection = resolution.protection;
 
     // Grouping key: exact manifestUrl or exact source URL + tab/frame scope.
     // Query parameters are preserved so distinct signed/ID URLs never collide.
     const identityUrl = record.manifestUrl || record.url;
     const groupKey = `${record.tabId}:${record.frameId ?? 0}:${identityUrl}`;
-
-    const protection = detectProtectedMedia({
-      url: record.url,
-      pageUrl: record.pageUrl,
-      hasMediaKeys: record.hasMediaKeys,
-      encryptedEventSeen: record.encryptedEventSeen,
-      hlsEncryptionMethod: record.hlsEncryptionMethod,
-      dashContentProtectionSchemes: record.dashContentProtectionSchemes,
-    });
 
     const existing = groups.get(groupKey);
     if (existing) {
@@ -193,7 +157,7 @@ export function groupObservedMedia(
           record.dimensions.height,
         );
       }
-      if (record.contentLength && !existing.fileSize) {
+      if (record.contentLength && !existing.fileSize && !isManifest) {
         existing.fileSize = record.contentLength;
         existing.metadata.fileSize = record.contentLength;
       }
@@ -203,10 +167,56 @@ export function groupObservedMedia(
       ) {
         existing.linkedAssetIds.push(record.linkedAssetId);
       }
+      // Protection status is monotonic: never downgrade protected media.
       if (protection.blocked && existing.protectionStatus === "none") {
         existing.protectionStatus = protection.status;
         existing.protectionReason = protection.reason;
         existing.validationStatus = "blocked";
+      }
+      // Never downgrade MSE/unresolved or protected media based on weaker evidence.
+      // Only promote unknown -> stronger resolved protocol/container when unprotected.
+      if (
+        existing.protectionStatus === "none" &&
+        existing.protocol === "unknown" &&
+        protocol !== "unknown"
+      ) {
+        existing.protocol = protocol;
+        existing.container = container;
+        existing.filename = filenameFromUrl(identityUrl, container);
+        existing.metadata.container = container;
+        if (resolution.mimeType) {
+          existing.metadata.mimeType = resolution.mimeType;
+        }
+        if (isManifest) {
+          existing.manifestUrl = record.url;
+          existing.metadata.validationScope = "manifest";
+        } else if (
+          (protocol === "progressive" || protocol === "blob") &&
+          existing.variants.length === 0
+        ) {
+          existing.variants.push({
+            id: stableId("var", record.url),
+            label: existing.dimensions?.height
+              ? `${existing.dimensions.height}p`
+              : container.toUpperCase(),
+            url: record.url,
+            container,
+            mimeType: resolution.mimeType ?? record.contentType,
+            width: existing.dimensions?.width,
+            height: existing.dimensions?.height,
+            estimatedBytes: existing.fileSize,
+          });
+        }
+      } else if (
+        existing.protectionStatus === "none" &&
+        protocol === "mse" &&
+        existing.protocol === "blob"
+      ) {
+        // Upgrade provisional blob to MSE unresolved stream (monotonic).
+        existing.protocol = "mse";
+        existing.container = "unknown";
+        existing.variants = [];
+        existing.metadata.container = "unknown";
       }
       if (record.variants?.length) {
         mergeVariants(existing.variants, record.variants);
@@ -239,7 +249,7 @@ export function groupObservedMedia(
                 : container.toUpperCase(),
               url: record.url,
               container,
-              mimeType: record.contentType || detected.mimeType,
+              mimeType: resolution.mimeType ?? record.contentType,
               width: record.dimensions?.width,
               height: record.dimensions?.height,
               estimatedBytes: record.contentLength,
@@ -271,21 +281,23 @@ export function groupObservedMedia(
       title: record.title,
       filename: filenameFromUrl(identityUrl, container),
       sourceUrl: record.url,
-      ...(manifestKind ? { manifestUrl: record.url } : {}),
+      ...(isManifest ? { manifestUrl: record.url } : {}),
       ...(record.posterUrl ? { posterUrl: record.posterUrl } : {}),
       protocol,
       container,
       ...(record.duration ? { duration: record.duration } : {}),
       ...(record.isLive !== undefined ? { isLive: record.isLive } : {}),
-      ...(record.contentLength ? { fileSize: record.contentLength } : {}),
+      ...(record.contentLength && !isManifest
+        ? { fileSize: record.contentLength }
+        : {}),
       ...(record.dimensions ? { dimensions: record.dimensions } : {}),
       variants,
       audioTracks,
       subtitleTracks,
       metadata: {
         container,
-        mimeType: record.contentType || detected.mimeType,
-        fileSize: record.contentLength,
+        mimeType: resolution.mimeType ?? record.contentType,
+        fileSize: isManifest ? undefined : record.contentLength,
         width: record.dimensions?.width,
         height: record.dimensions?.height,
         duration: record.duration,
@@ -294,7 +306,7 @@ export function groupObservedMedia(
           record.dimensions?.height,
         ),
         isLive: record.isLive,
-        validationScope: manifestKind ? "manifest" : "none",
+        validationScope: isManifest ? "manifest" : "none",
       },
       protectionStatus: protection.status,
       ...(protection.reason ? { protectionReason: protection.reason } : {}),
@@ -310,7 +322,7 @@ export function groupObservedMedia(
 
     groups.set(groupKey, asset);
 
-    if (manifestKind) {
+    if (isManifest) {
       const dir = directoryKey(record.url);
       if (dir) {
         const dirKey = `${record.tabId}:${record.frameId ?? 0}:${dir}`;

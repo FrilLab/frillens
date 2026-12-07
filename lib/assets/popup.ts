@@ -55,8 +55,9 @@ import { verifyObservedAssetPreview } from "./large-raster";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
 import { isMediaCategory, isMediaFile, MEDIA_MIME } from "./media";
 import {
+  canAttemptMediaAcquisition,
   createObservedMediaAsset,
-  downgradeFailedBlobMediaAsset,
+  createObservedMediaReader,
   isNonReadableMediaStatus,
 } from "./media-discovery";
 import { type AssetSourceDetails, assetSourceDetails } from "./metadata";
@@ -78,7 +79,6 @@ import {
   isNonAssetMime,
   MAX_ASSET_BYTES,
   MAX_ASSETS,
-  MAX_MEDIA_BYTES,
   MAX_TEXTURE_BUFFER_BYTES,
   maxBytesForFormat,
 } from "./resource";
@@ -1225,23 +1225,87 @@ export function createPopupSession(
       };
 
       const mediaIds = new Map<string, number>();
+      function attachMediaAcquisition(
+        id: number,
+        item: DomMedia,
+        url: URL | null,
+        isBlob: boolean,
+        canAttempt: boolean,
+      ) {
+        if (
+          external &&
+          url &&
+          !item.status &&
+          (isMediaFile(item.format) || extendedFormat(item.format))
+        ) {
+          observedHttp.set(id, { url: url.href, dom: true });
+        }
+        if (canAttempt && (isBlob || url?.origin === origin))
+          mediaSources.set(id, item.url);
+        if (!canAttempt || readers.has(id)) return;
+        readers.set(
+          id,
+          createObservedMediaReader({
+            id,
+            item,
+            url,
+            isBlob,
+            origin,
+            external,
+            target,
+            op,
+            assets,
+            readers,
+            mediaSources,
+            recordedProvider,
+            recordedScope,
+            withTimeout: withOperationTimeout,
+            recordAttempt,
+            emitAssets: () => emit({ assets: [...assets.values()] }),
+          }),
+        );
+      }
       function registerMedia(item: DomMedia): boolean {
         const recorded = recordedUrls.get(item.url);
         const observedSize =
           classifyAssetMimeType(recorded?.mime ?? "")?.format === item.format
             ? (item.observedSize ?? recorded?.observedSize)
             : item.observedSize;
+        const isBlob =
+          isLocalBlobUrl(item.url) && new URL(item.url).origin === origin;
+        const url = httpUrl(item.url);
         const knownId = mediaIds.get(item.url);
         const existing =
           knownId === undefined ? undefined : assets.get(knownId);
         if (existing) {
-          const next = mergeObservedMediaAsset(existing, item, observedSize);
+          let next = mergeObservedMediaAsset(existing, item, observedSize);
           if (isNonReadableMediaStatus(next.mediaStatus)) {
             readers.delete(existing.id);
             mediaSources.delete(existing.id);
             observedHttp.delete(existing.id);
             readCache.delete(existing.id);
             budget.evict(`popup:${existing.id}`);
+          } else {
+            const canAttempt = canAttemptMediaAcquisition({
+              format: next.format,
+              mediaStatus: next.mediaStatus,
+              url,
+              isBlob,
+              origin,
+              external,
+            });
+            if (canAttempt && !next.readable) {
+              next = { ...next, readable: true };
+            }
+            if (canAttempt) {
+              attachMediaAcquisition(
+                existing.id,
+                { ...item, format: next.format },
+                url,
+                isBlob,
+                true,
+              );
+            }
           }
           if (JSON.stringify(next) === JSON.stringify(existing)) return false;
           assets.set(existing.id, next);
@@ -1251,18 +1315,14 @@ export function createPopupSession(
           discoveryLimitReached = true;
           return false;
         }
-        const isBlob =
-          isLocalBlobUrl(item.url) && new URL(item.url).origin === origin;
-        const url = httpUrl(item.url);
-        const canAttempt =
-          !isNonReadableMediaStatus(item.status) &&
-          (isBlob ||
-            Boolean(
-              !item.status &&
-                url &&
-                (isMediaFile(item.format) || extendedFormat(item.format)) &&
-                (url.origin === origin || external),
-            ));
+        const canAttempt = canAttemptMediaAcquisition({
+          format: item.format,
+          mediaStatus: item.status,
+          url,
+          isBlob,
+          origin,
+          external,
+        });
         const id = ++nextId;
         mediaIds.set(item.url, id);
         sourceIdentities.set(id, `media:${item.url}`);
@@ -1277,106 +1337,7 @@ export function createPopupSession(
             observedSize,
           }),
         );
-        if (
-          external &&
-          url &&
-          !item.status &&
-          (isMediaFile(item.format) || extendedFormat(item.format))
-        ) {
-          observedHttp.set(id, { url: url.href, dom: true });
-        }
-        if (canAttempt && (isBlob || url?.origin === origin))
-          mediaSources.set(id, item.url);
-        if (canAttempt)
-          readers.set(id, async () => {
-            if (!op.isCurrent()) throw new Error("unavailable");
-            if (isBlob) {
-              const res = await withOperationTimeout(
-                chrome.scripting.executeScript({
-                  target,
-                  func: readObservedResource,
-                  args: [item.url, MAX_MEDIA_BYTES, origin, false],
-                }),
-                10000,
-                op.signal,
-              );
-              if (!op.isCurrent()) throw new Error("unavailable");
-              const blobResult = res[0]?.result;
-              if (
-                downgradeFailedBlobMediaAsset(id, blobResult?.reason, {
-                  assets,
-                  readers,
-                  mediaSources,
-                })
-              )
-                emit({ assets: [...assets.values()] });
-              return processObservedResult(
-                blobResult ?? {},
-                item.format,
-                "media",
-                op.signal,
-              );
-            }
-            if (!url) throw new Error("unavailable");
-            if (recordedProvider && recordedScope) {
-              const body = await recordedProvider.read(
-                recordedScope,
-                { url: url.href, media: true },
-                op.signal,
-              );
-              if (!op.isCurrent()) throw new Error("unavailable");
-              if (body)
-                return processObservedResult(
-                  body,
-                  item.format,
-                  "media",
-                  op.signal,
-                );
-            }
-            const res = await withOperationTimeout(
-              chrome.scripting.executeScript({
-                target,
-                func: readObservedResource,
-                args: [url.href, MAX_MEDIA_BYTES, origin, external],
-              }),
-              10000,
-              op.signal,
-            );
-            if (!op.isCurrent()) throw new Error("unavailable");
-            const data = res[0]?.result;
-            let outcome: AcquisitionAttempt["outcome"] = "unavailable";
-            try {
-              const result = await processObservedResult(
-                data ?? {},
-                item.format,
-                "media",
-                op.signal,
-              );
-              outcome = "available";
-              return result;
-            } catch (error) {
-              if (data?.body) outcome = "rejected";
-              throw error;
-            } finally {
-              recordAttempt(id, describeRead("page_cors", outcome, data));
-              const current = assets.get(id);
-              const size =
-                data && "observedSize" in data
-                  ? data.observedSize
-                  : data?.status === 200 && "size" in data
-                    ? data.size
-                    : undefined;
-              if (
-                op.isCurrent() &&
-                current &&
-                typeof size === "number" &&
-                Number.isSafeInteger(size) &&
-                size > 0
-              ) {
-                assets.set(id, { ...current, observedSize: size });
-              }
-            }
-          });
+        attachMediaAcquisition(id, item, url, isBlob, canAttempt);
         return true;
       }
       for (const item of snapshot.media ?? []) registerMedia(item);
