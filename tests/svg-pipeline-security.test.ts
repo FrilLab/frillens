@@ -2,7 +2,11 @@ import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSvgPipeline } from "../lib/assets/content";
 import { editedSvgFilename, prepareEditedSvg } from "../lib/assets/svg/edit";
-import { evaluateSvgExportPolicy } from "../lib/assets/svg/security";
+import { parseSvgXml } from "../lib/assets/svg/parse";
+import {
+  evaluateSvgExportPolicy,
+  sanitizeSvgMarkup,
+} from "../lib/assets/svg/security";
 import { SVG_BUDGETS } from "../lib/assets/svg/types";
 
 const PNG_1X1 =
@@ -19,6 +23,59 @@ describe("SVG export security policy & compatibility (real XML DOM + DOMPurify +
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("parses XML into a detached document without invoking DOMParser", () => {
+    const browserParser = vi.fn(() => {
+      throw new Error("unexpected browser markup parser");
+    });
+    vi.stubGlobal("DOMParser", browserParser);
+    const source =
+      '<?xml version="1.0" encoding="UTF-8"?>' +
+      '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">' +
+      '<!-- <!DOCTYPE svg> --><title>A &amp; B &#x3C;</title>' +
+      '<style><![CDATA[.x { fill: red; }]]></style><use xlink:href="#x"/>' +
+      '<rect id="x" width="12" height="12"/></svg>';
+    const parsed = parseSvgXml(source);
+    expect(browserParser).not.toHaveBeenCalled();
+    expect(parsed.document.defaultView).toBeNull();
+    expect(parsed.root.querySelector("title")?.textContent).toBe("A & B <");
+    expect(parsed.root.querySelector("style")?.textContent).toBe(
+      ".x { fill: red; }",
+    );
+    expect(
+      parsed.root
+        .querySelector("use")
+        ?.getAttributeNS("http://www.w3.org/1999/xlink", "href"),
+    ).toBe("#x");
+    expect(evaluateSvgExportPolicy(source).svgText).toBe(source);
+  });
+
+  it("rejects entity declarations, unknown entities, unsafe PIs and incompatible declarations before sanitization", () => {
+    const root = '<svg xmlns="http://www.w3.org/2000/svg">';
+    for (const source of [
+      `<!DOCTYPE svg [<!ENTITY a "text">]>${root}<text>&a;</text></svg>`,
+      `${root}<text>&unknown;</text></svg>`,
+      `${root}<?xml-stylesheet href="https://example.test/a.css"?></svg>`,
+      `<?xml version="1.0" encoding="UTF-16"?>${root}</svg>`,
+      `<?xml version="1.1"?>${root}</svg>`,
+      `${root}<rect></svg>`,
+    ]) {
+      expect(() => parseSvgXml(source)).toThrow();
+      expect(() => sanitizeSvgMarkup(source)).toThrow();
+      expect(evaluateSvgExportPolicy(source).allowed).toBe(false);
+    }
+  });
+
+  it("retains unsafe nodes as inspection data but never exports them as original", () => {
+    const source =
+      '<svg xmlns="http://www.w3.org/2000/svg"><rect width="12" height="12" onload="alert(1)"/><script>alert(1)</script></svg>';
+    const parsed = parseSvgXml(source);
+    expect(parsed.stats.hasScripts).toBe(true);
+    expect(parsed.stats.hasEventHandlers).toBe(true);
+    const decision = evaluateSvgExportPolicy(source);
+    expect(decision.mode).toBe("sanitized");
+    expect(decision.svgText).not.toMatch(/<script|onload=/i);
   });
 
   it("exports the exact safe edited SVG independently of the original", async () => {

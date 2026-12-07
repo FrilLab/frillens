@@ -367,6 +367,7 @@ export function sanitizeSvgMarkup(
   source: string,
   report?: SvgSanitizationReport,
 ): string {
+  const { root } = parseSvgXml(source);
   const removedByHooks = new WeakSet<Node>();
 
   function recordCss(result: CssSanitizeResult) {
@@ -471,7 +472,7 @@ export function sanitizeSvgMarkup(
   });
 
   try {
-    const output = purify.sanitize(source, {
+    const output = purify.sanitize(root, {
       USE_PROFILES: { svg: true, svgFilters: true },
       NAMESPACE: SVG_NS,
       ADD_TAGS: ALLOWED_SVG_ADD_TAGS,
