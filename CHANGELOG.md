@@ -4,6 +4,7 @@
 
 ## [1.0.0] — Release candidate
 
+- Harden media discovery and source resolution: establish `classifyMediaSourceEvidence()` as the single source of truth across `Asset` → `VideoAsset`, register dynamic progressive acquisition on late Resource Timing MIME promotion without duplicating cards, keep 64 KiB prefix checks explicitly partial (`protectionStatus: "unknown"`), block queued/retried downloads when late EME protection arrives, assign stable `WeakMap` identities to simultaneous `srcObject` elements, enforce timeouts and strict `Content-Range` checks on bounded range reads, and preserve accurate container extensions (never mislabeling WebM or audio as `.mp4`).
 - Display viewport-gated, cached material sphere snapshots or actual texture fallbacks; hide empty asset categories by default with an accessible expand/collapse control.
 
 - Harden MP4 fragment parsing and Worker timeouts, enforce selected HLS/DASH track integrity, protect live recording commit boundaries, and recover orphaned OPFS staging files without deleting active outputs in another view.
