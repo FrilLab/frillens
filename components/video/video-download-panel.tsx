@@ -327,7 +327,7 @@ export function VideoDownloadPanel({
                       {msg(stageLabelKey(job.status))}
                       {percent !== undefined ? ` · ${percent}%` : ""}
                     </span>
-                    {isActive && (
+                    {isActive && job.cancellable !== false && (
                       <Button
                         type="button"
                         variant="ghost"

@@ -273,6 +273,7 @@ export interface DownloadJob {
   estimatedRemainingTime?: number | undefined;
   canPause: boolean;
   canResume: boolean;
+  cancellable?: boolean | undefined;
   browserDownloadId?: number | undefined;
   createdAt: number;
   updatedAt: number;

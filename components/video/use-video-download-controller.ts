@@ -243,7 +243,7 @@ export function useVideoDownloadController({
     const unsubscribe = manager.subscribe((nextJobs) => {
       setJobs(nextJobs);
       for (const job of nextJobs) {
-        const signature = `${job.status}:${job.downloadedBytes}:${job.completedSegments ?? 0}:${job.browserDownloadId ?? ""}:${job.error?.code ?? ""}`;
+        const signature = `${job.status}:${job.downloadedBytes}:${job.completedSegments ?? 0}:${job.browserDownloadId ?? ""}:${job.error?.code ?? ""}:${job.cancellable ?? true}`;
         if (syncedJobStatesRef.current.get(job.id) === signature) continue;
         syncedJobStatesRef.current.set(job.id, signature);
 

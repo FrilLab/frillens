@@ -251,7 +251,7 @@ export function videoJobToOperationProgress(
     ...(job.browserDownloadId !== undefined
       ? { browserDownloadId: job.browserDownloadId }
       : {}),
-    cancellable: active,
+    cancellable: active && job.cancellable !== false,
     retryable:
       stage === "failed" || stage === "interrupted" || stage === "cancelled",
     canPause: false,

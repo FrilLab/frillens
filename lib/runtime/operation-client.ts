@@ -302,6 +302,7 @@ export class OperationClient {
   }
 
   async cancel(id: string): Promise<void> {
+    if (this.operations.get(id)?.cancellable === false) return;
     const handler = this.localCancelHandlers.get(id);
     this.localCancelHandlers.delete(id);
     const existing = this.operations.get(id);
@@ -363,6 +364,7 @@ export class OperationClient {
       if (
         op &&
         isActiveOperationStage(op.stage) &&
+        op.cancellable &&
         op.browserDownloadId === undefined
       ) {
         handler();

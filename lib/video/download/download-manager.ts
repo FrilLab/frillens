@@ -73,6 +73,7 @@ export class VideoDownloadManager {
   }> = [];
   private activeCount = 0;
   private disposed = false;
+  private readonly committing = new Set<string>();
   private readonly maxConcurrent: number;
   private readonly listeners = new Set<DownloadJobListener>();
   private readonly urlPolicy: UrlPolicyOptions;
@@ -278,7 +279,7 @@ export class VideoDownloadManager {
 
   cancel(jobId: string): void {
     const job = this.jobs.get(jobId);
-    if (!job) return;
+    if (!job || this.committing.has(jobId)) return;
     const queueIdx = this.pendingQueue.findIndex(
       (item) => item.jobId === jobId,
     );
@@ -346,6 +347,7 @@ export class VideoDownloadManager {
     this.pendingQueue.length = 0;
     for (const job of this.jobs.values()) {
       if (
+        this.committing.has(job.id) ||
         job.status === "completed" ||
         job.status === "failed" ||
         job.status === "cancelled" ||
@@ -631,6 +633,7 @@ export class VideoDownloadManager {
         },
       });
 
+      signal.throwIfAborted();
       const finalFilename = sanitizeVideoFilename(
         job.filename.replace(/\.[^.]+$/, ""),
         result.extension,
@@ -643,11 +646,24 @@ export class VideoDownloadManager {
         totalBytes: result.bytesWritten,
       });
 
+      signal.throwIfAborted();
+      if (fileHandle) {
+        // close() commits the user-selected file irreversibly.
+        this.committing.add(jobId);
+        this.updateJob(jobId, { cancellable: false });
+      }
       const blob = await sink.commit(result.mimeType);
       try {
         if (blob) {
+          signal.throwIfAborted();
           if (this.saveBlobImpl) {
             const dlId = await this.saveBlobImpl(blob, finalFilename);
+            if (signal.aborted) {
+              if (typeof dlId === "number" && typeof chrome !== "undefined") {
+                void chrome.downloads?.cancel(dlId).catch(() => {});
+              }
+              signal.throwIfAborted();
+            }
             if (
               typeof dlId === "number" &&
               dlId > 0 &&
@@ -680,6 +696,10 @@ export class VideoDownloadManager {
                 filename: finalFilename,
                 conflictAction: "uniquify",
               });
+              if (signal.aborted) {
+                void chrome.downloads.cancel(dlId).catch(() => {});
+                signal.throwIfAborted();
+              }
               this.updateJob(jobId, {
                 browserDownloadId: dlId,
                 status: "saving",
@@ -716,6 +736,8 @@ export class VideoDownloadManager {
     } catch (err) {
       await sink.abort();
       throw err;
+    } finally {
+      this.committing.delete(jobId);
     }
   }
 

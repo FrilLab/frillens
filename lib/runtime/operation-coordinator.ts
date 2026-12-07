@@ -484,7 +484,7 @@ export function createOperationCoordinator(options?: {
       await ensureHydrated();
       const existing = operations.get(operationId);
       if (!existing) return null;
-      if (isTerminalOperationStage(existing.stage)) {
+      if (isTerminalOperationStage(existing.stage) || !existing.cancellable) {
         return existing;
       }
       const cancelled = mergeOperationUpdate(existing, {
