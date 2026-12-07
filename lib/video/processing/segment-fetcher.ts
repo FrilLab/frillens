@@ -19,9 +19,157 @@ export interface SegmentFetcherOptions {
   maxRetries?: number | undefined;
   baseBackoffMs?: number | undefined;
   timeoutMs?: number | undefined;
+  maxSegmentBytes?: number | undefined;
+  maxInFlightBytes?: number | undefined;
   urlPolicy?: UrlPolicyOptions | undefined;
   signal?: AbortSignal | undefined;
   onProgress?: ((progress: SegmentFetchProgress) => void) | undefined;
+}
+
+interface ParsedContentRange {
+  start: number;
+  end: number;
+  total: number | null;
+}
+
+function validateByteRange(byteRange: ByteRange, maxBytes: number): number {
+  if (
+    !Number.isSafeInteger(byteRange.start) ||
+    !Number.isSafeInteger(byteRange.end) ||
+    byteRange.start < 0 ||
+    byteRange.end < byteRange.start
+  ) {
+    throw createVideoError("INVALID_MEDIA", "invalid_byte_range");
+  }
+  const length = byteRange.end - byteRange.start + 1;
+  if (!Number.isSafeInteger(length) || length <= 0 || length > maxBytes) {
+    throw createVideoError(
+      "STORAGE_QUOTA_EXCEEDED",
+      "segment_range_budget_exceeded",
+    );
+  }
+  return length;
+}
+
+function parseContentRange(header: string | null): ParsedContentRange | null {
+  if (!header) return null;
+  const match = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(header.trim());
+  if (!match) return null;
+  const start = Number(match[1]);
+  const end = Number(match[2]);
+  const total = match[3] === "*" ? null : Number(match[3]);
+  if (
+    !Number.isSafeInteger(start) ||
+    !Number.isSafeInteger(end) ||
+    end < start ||
+    (total !== null && (!Number.isSafeInteger(total) || end >= total))
+  ) {
+    return null;
+  }
+  return { start, end, total };
+}
+
+async function readBoundedStream(
+  response: Response,
+  maxBytes: number,
+  byteRange?: { start: number; end: number; fallbackFrom200: boolean },
+): Promise<Uint8Array> {
+  if (byteRange?.fallbackFrom200) {
+    const endExclusive = byteRange.end + 1;
+    if (endExclusive > maxBytes) {
+      await response.body?.cancel().catch(() => {});
+      throw createVideoError(
+        "STORAGE_QUOTA_EXCEEDED",
+        "range_ignored_budget_exceeded",
+      );
+    }
+    const expectedLen = endExclusive - byteRange.start;
+    if (!response.body) {
+      const full = new Uint8Array(await response.arrayBuffer());
+      if (full.byteLength < endExclusive) {
+        throw createVideoError("INVALID_MEDIA", "truncated_range_response");
+      }
+      return full.slice(byteRange.start, endExclusive);
+    }
+    const reader = response.body.getReader();
+    const out = new Uint8Array(expectedLen);
+    let streamPos = 0;
+    let outPos = 0;
+    try {
+      while (outPos < expectedLen) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value || value.byteLength === 0) continue;
+        const chunkStart = streamPos;
+        const chunkEnd = streamPos + value.byteLength;
+        streamPos = chunkEnd;
+        if (chunkEnd <= byteRange.start) continue;
+        const copyFrom = Math.max(0, byteRange.start - chunkStart);
+        const copyTo = Math.min(value.byteLength, endExclusive - chunkStart);
+        if (copyTo > copyFrom) {
+          out.set(value.subarray(copyFrom, copyTo), outPos);
+          outPos += copyTo - copyFrom;
+        }
+        if (outPos >= expectedLen) {
+          await reader.cancel().catch(() => {});
+          break;
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    if (outPos < expectedLen) {
+      throw createVideoError("INVALID_MEDIA", "truncated_range_response");
+    }
+    return out;
+  }
+
+  const declared = Number(response.headers.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > 0 && declared > maxBytes) {
+    await response.body?.cancel().catch(() => {});
+    throw createVideoError("STORAGE_QUOTA_EXCEEDED", "segment_budget_exceeded");
+  }
+
+  if (!response.body) {
+    const buf = new Uint8Array(await response.arrayBuffer());
+    if (buf.byteLength > maxBytes) {
+      throw createVideoError(
+        "STORAGE_QUOTA_EXCEEDED",
+        "segment_budget_exceeded",
+      );
+    }
+    return buf;
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw createVideoError(
+          "STORAGE_QUOTA_EXCEEDED",
+          "segment_budget_exceeded",
+        );
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
 }
 
 export async function fetchSegmentBytes(
@@ -31,12 +179,19 @@ export async function fetchSegmentBytes(
     maxRetries?: number | undefined;
     baseBackoffMs?: number | undefined;
     timeoutMs?: number | undefined;
+    maxSegmentBytes?: number | undefined;
     urlPolicy?: UrlPolicyOptions | undefined;
     signal?: AbortSignal | undefined;
   },
 ): Promise<Uint8Array> {
   const checked = validateMediaUrl(url, options?.urlPolicy);
   if (!checked.ok) throw checked.error;
+
+  const maxSegmentBytes =
+    options?.maxSegmentBytes ?? DEFAULT_VIDEO_BUDGET.maxInMemoryBufferBytes;
+  const expectedRangeLength = byteRange
+    ? validateByteRange(byteRange, maxSegmentBytes)
+    : null;
 
   const maxRetries = options?.maxRetries ?? 3;
   const baseBackoffMs = options?.baseBackoffMs ?? 400;
@@ -46,9 +201,15 @@ export async function fetchSegmentBytes(
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     options?.signal?.throwIfAborted();
     const controller = new AbortController();
-    const onAbort = () => controller.abort();
+    const onAbort = () => controller.abort(options?.signal?.reason);
     options?.signal?.addEventListener("abort", onAbort, { once: true });
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(
+      () =>
+        controller.abort(
+          createVideoError("REQUEST_TIMEOUT", "segment_timeout", true),
+        ),
+      timeoutMs,
+    );
 
     try {
       const headers: Record<string, string> = {};
@@ -65,15 +226,18 @@ export async function fetchSegmentBytes(
       });
 
       if (response.status === 401 || response.status === 403) {
+        await response.body?.cancel().catch(() => {});
         throw createVideoError("PERMISSION_DENIED", `http_${response.status}`);
       }
       if (response.status === 404 || response.status === 410) {
+        await response.body?.cancel().catch(() => {});
         throw createVideoError(
           response.status === 410 ? "SOURCE_EXPIRED" : "SEGMENT_MISSING",
           `http_${response.status}`,
         );
       }
       if (!response.ok && response.status !== 206) {
+        await response.body?.cancel().catch(() => {});
         throw createVideoError(
           "NETWORK_ERROR",
           `http_${response.status}`,
@@ -81,19 +245,43 @@ export async function fetchSegmentBytes(
         );
       }
 
-      const buf = new Uint8Array(await response.arrayBuffer());
-      // If a server ignored Range and returned 200, slice exact requested bytes
-      if (byteRange && response.status === 200) {
-        return buf.subarray(
-          byteRange.start,
-          Math.min(buf.byteLength, byteRange.end + 1),
+      if (byteRange && response.status === 206) {
+        const rangeHeader = parseContentRange(
+          response.headers.get("content-range"),
         );
+        if (
+          !rangeHeader ||
+          rangeHeader.start !== byteRange.start ||
+          rangeHeader.end !== byteRange.end
+        ) {
+          await response.body?.cancel().catch(() => {});
+          throw createVideoError("INVALID_MEDIA", "invalid_content_range");
+        }
+        const bytes = await readBoundedStream(
+          response,
+          expectedRangeLength ?? maxSegmentBytes,
+        );
+        if (
+          expectedRangeLength !== null &&
+          bytes.byteLength !== expectedRangeLength
+        ) {
+          throw createVideoError("INVALID_MEDIA", "truncated_range_response");
+        }
+        return bytes;
       }
-      return buf;
+
+      if (byteRange && response.status === 200) {
+        return await readBoundedStream(response, maxSegmentBytes, {
+          start: byteRange.start,
+          end: byteRange.end,
+          fallbackFrom200: true,
+        });
+      }
+
+      return await readBoundedStream(response, maxSegmentBytes);
     } catch (err) {
       lastError = err;
       if (options?.signal?.aborted) throw err;
-      // Non-recoverable policy/permission errors do not retry
       if (
         typeof err === "object" &&
         err !== null &&
@@ -105,11 +293,14 @@ export async function fetchSegmentBytes(
       if (attempt < maxRetries) {
         const delay = baseBackoffMs * 2 ** attempt;
         await new Promise<void>((resolve, reject) => {
-          const t = setTimeout(resolve, delay);
           const abortHandler = () => {
             clearTimeout(t);
             reject(options?.signal?.reason ?? new Error("aborted"));
           };
+          const t = setTimeout(() => {
+            options?.signal?.removeEventListener("abort", abortHandler);
+            resolve();
+          }, delay);
           options?.signal?.addEventListener("abort", abortHandler, {
             once: true,
           });
@@ -125,20 +316,27 @@ export async function fetchSegmentBytes(
 }
 
 /**
- * Fetches segments with bounded concurrency while delivering them strictly
- * in sequence order so in-memory buffers never grow proportional to video length.
+ * Fetches segments with bounded concurrency and a shared in-flight byte budget
+ * while delivering them strictly in sequence order so in-memory buffers never
+ * grow proportional to video length.
  */
 export async function fetchSegmentsOrdered(
   segments: readonly MediaSegmentRef[],
   onSegment: (segment: MediaSegmentRef, bytes: Uint8Array) => Promise<void>,
   options: SegmentFetcherOptions = {},
 ): Promise<{ downloadedBytes: number; completedSegments: number }> {
-  const concurrency = Math.max(
+  const maxConcurrency = Math.max(
     1,
     Math.min(
       options.concurrency ?? DEFAULT_VIDEO_BUDGET.maxConcurrentSegmentFetches,
       DEFAULT_VIDEO_BUDGET.maxConcurrentSegmentFetches,
     ),
+  );
+  const maxInFlightBytes =
+    options.maxInFlightBytes ?? DEFAULT_VIDEO_BUDGET.maxInMemoryBufferBytes;
+  const maxSegmentBytes = Math.min(
+    options.maxSegmentBytes ?? maxInFlightBytes,
+    maxInFlightBytes,
   );
   const total = segments.length;
   const startedAt = Date.now();
@@ -156,40 +354,77 @@ export async function fetchSegmentsOrdered(
     }
   }
 
-  // Sliding window of size `concurrency` to guarantee O(concurrency) memory
-  for (let start = 0; start < uniqueSegments.length; start += concurrency) {
-    options.signal?.throwIfAborted();
-    const batch = uniqueSegments.slice(start, start + concurrency);
-    const fetched = await Promise.all(
-      batch.map(async (seg) => {
-        const bytes = await fetchSegmentBytes(seg.url, seg.byteRange, {
-          maxRetries: options.maxRetries,
-          baseBackoffMs: options.baseBackoffMs,
-          timeoutMs: options.timeoutMs,
-          urlPolicy: options.urlPolicy,
-          signal: options.signal,
-        });
-        return { seg, bytes };
-      }),
-    );
+  let effectiveConcurrency = maxConcurrency;
+  let index = 0;
 
-    // Deliver strictly in order and release each buffer immediately after consumption
+  while (index < uniqueSegments.length) {
+    options.signal?.throwIfAborted();
+    const batch = uniqueSegments.slice(index, index + effectiveConcurrency);
+    index += batch.length;
+
+    const batchController = new AbortController();
+    const onParentAbort = () => batchController.abort(options.signal?.reason);
+    options.signal?.addEventListener("abort", onParentAbort, { once: true });
+
+    const perSegmentCap = Math.max(
+      256 * 1024,
+      Math.floor(maxInFlightBytes / Math.max(1, batch.length)),
+    );
+    const segmentBudget = Math.min(maxSegmentBytes, perSegmentCap);
+    let batchBufferedBytes = 0;
+
+    let fetched: Array<{ seg: MediaSegmentRef; bytes: Uint8Array }>;
+    try {
+      fetched = await Promise.all(
+        batch.map(async (seg) => {
+          try {
+            const bytes = await fetchSegmentBytes(seg.url, seg.byteRange, {
+              maxRetries: options.maxRetries,
+              baseBackoffMs: options.baseBackoffMs,
+              timeoutMs: options.timeoutMs,
+              maxSegmentBytes:
+                batch.length === 1 ? maxSegmentBytes : segmentBudget,
+              urlPolicy: options.urlPolicy,
+              signal: batchController.signal,
+            });
+            batchBufferedBytes += bytes.byteLength;
+            return { seg, bytes };
+          } catch (err) {
+            batchController.abort(err);
+            throw err;
+          }
+        }),
+      );
+    } finally {
+      options.signal?.removeEventListener("abort", onParentAbort);
+    }
+
+    // Dynamically reduce concurrency if a batch consumed >50% of the in-flight byte budget.
+    if (batchBufferedBytes > maxInFlightBytes / 2 && effectiveConcurrency > 1) {
+      effectiveConcurrency = Math.max(1, Math.floor(effectiveConcurrency / 2));
+    }
+
+    // Deliver strictly in order; capture byteLength BEFORE onSegment in case
+    // ownership is transferred to a Worker and the ArrayBuffer becomes detached.
     for (const item of fetched) {
       options.signal?.throwIfAborted();
+      const segByteLength = item.bytes.byteLength;
       await onSegment(item.seg, item.bytes);
-      downloadedBytes += item.bytes.byteLength;
+      downloadedBytes += segByteLength;
       completedSegments++;
       const elapsedSec = Math.max(0.05, (Date.now() - startedAt) / 1000);
       const rate = Math.round(downloadedBytes / elapsedSec);
-      const remainingSegs = Math.max(0, total - completedSegments);
-      const avgSecPerSeg = elapsedSec / completedSegments;
+      const remainingSegs = total - completedSegments;
+      const eta =
+        completedSegments > 0 && remainingSegs > 0
+          ? Math.round((remainingSegs * elapsedSec) / completedSegments)
+          : 0;
       options.onProgress?.({
         completedSegments,
         totalSegments: total,
         downloadedBytes,
         transferRateBytesPerSec: rate,
-        estimatedRemainingSeconds:
-          remainingSegs > 0 ? Math.round(remainingSegs * avgSecPerSeg) : 0,
+        estimatedRemainingSeconds: eta,
       });
     }
   }

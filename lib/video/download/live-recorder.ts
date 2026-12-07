@@ -5,6 +5,7 @@ import {
 } from "../processing/fmp4-muxer";
 import { fetchSegmentBytes } from "../processing/segment-fetcher";
 import { parseHlsManifest } from "../protocols/hls/hls-parser";
+import { fetchBoundedManifestText } from "../protocols/manifest-fetcher";
 import {
   assertMediaDownloadAllowed,
   createVideoError,
@@ -105,22 +106,12 @@ export class LiveStreamRecorder {
 
     try {
       while (!this.stopRequested && !this.abortController.signal.aborted) {
-        const resp = await fetch(policy.url.href, {
-          method: "GET",
-          credentials: "omit",
-          redirect: "error",
-          referrerPolicy: "no-referrer",
-          cache: "no-store",
+        const text = await fetchBoundedManifestText(policy.url.href, {
+          pageUrl: this.asset.pageUrl,
           signal: this.abortController.signal,
+          urlPolicy: this.options.urlPolicy,
+          cache: "no-store",
         });
-        if (!resp.ok) {
-          throw createVideoError(
-            "NETWORK_ERROR",
-            `live_manifest_${resp.status}`,
-            true,
-          );
-        }
-        const text = await resp.text();
         const parsed = parseHlsManifest(text, policy.url.href);
         if (parsed.kind !== "media") {
           throw createVideoError(

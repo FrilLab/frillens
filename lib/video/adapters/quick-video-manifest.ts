@@ -2,15 +2,13 @@ import type { Asset } from "../../../types/asset";
 import type { VideoAsset } from "../../../types/video";
 import { parseDashManifest } from "../protocols/dash/dash-parser";
 import { parseHlsManifest } from "../protocols/hls/hls-parser";
+import { fetchBoundedManifestText } from "../protocols/manifest-fetcher";
 import {
   assertMediaDownloadAllowed,
-  createVideoError,
   type UrlPolicyOptions,
 } from "../security/media-policy";
 import { detectProtectedMedia } from "../security/protected-media-detector";
 import { buildVideoAssetsFromFrilLensAssets } from "./asset-bridge";
-
-const MAX_MANIFEST_BYTES = 2 * 1024 * 1024;
 
 export function resolveAssetVideoUrl(
   _asset: Asset,
@@ -30,13 +28,12 @@ export function isVideoDownloadEligible(
 ): boolean {
   if (!resolvedUrl) return false;
   if (asset.category !== "video" && asset.category !== "audio") return false;
-  return (
+  return Boolean(
     asset.mediaStatus === "stream_manifest" ||
-    asset.mediaStatus === "protected" ||
-    asset.format === "hls" ||
-    asset.format === "dash" ||
-    asset.category === "video" ||
-    asset.category === "audio"
+      asset.mediaStatus === "protected" ||
+      asset.format === "hls" ||
+      asset.format === "dash" ||
+      asset.readable,
   );
 }
 
@@ -70,43 +67,6 @@ export function buildBaseVideoAsset(params: {
   return single[0] ?? null;
 }
 
-async function fetchBoundedManifestText(
-  url: string,
-  pageUrl: string | undefined,
-  signal: AbortSignal,
-  urlPolicy?: UrlPolicyOptions,
-): Promise<string> {
-  const checked = assertMediaDownloadAllowed(url, "none", pageUrl, urlPolicy);
-  if (!checked.ok) throw checked.error;
-  const response = await fetch(checked.url.href, {
-    method: "GET",
-    credentials: "omit",
-    redirect: "error",
-    referrerPolicy: "no-referrer",
-    signal,
-  });
-  if (!response.ok) {
-    throw createVideoError(
-      response.status === 401 || response.status === 403
-        ? "PERMISSION_DENIED"
-        : response.status === 410
-          ? "SOURCE_EXPIRED"
-          : "NETWORK_ERROR",
-      `manifest_http_${response.status}`,
-      response.status >= 500,
-    );
-  }
-  const contentLength = Number(response.headers.get("content-length") ?? "0");
-  if (contentLength > MAX_MANIFEST_BYTES) {
-    throw createVideoError("INVALID_MANIFEST", "manifest_too_large");
-  }
-  const text = await response.text();
-  if (text.length > MAX_MANIFEST_BYTES) {
-    throw createVideoError("INVALID_MANIFEST", "manifest_too_large");
-  }
-  return text;
-}
-
 export async function inspectVideoAssetManifest(
   base: VideoAsset,
   options: {
@@ -118,13 +78,22 @@ export async function inspectVideoAssetManifest(
   const manifestUrl = base.manifestUrl ?? base.sourceUrl;
   if (!manifestUrl) return base;
 
+  const urlCheck = assertMediaDownloadAllowed(
+    manifestUrl,
+    base.protectionStatus,
+    base.pageUrl,
+    options.urlPolicy,
+  );
+  if (!urlCheck.ok) {
+    throw urlCheck.error;
+  }
+
   if (base.protocol === "hls") {
-    const text = await fetchBoundedManifestText(
-      manifestUrl,
-      base.pageUrl,
-      options.signal,
-      options.urlPolicy,
-    );
+    const text = await fetchBoundedManifestText(manifestUrl, {
+      pageUrl: base.pageUrl,
+      signal: options.signal,
+      urlPolicy: options.urlPolicy,
+    });
     const parsed = parseHlsManifest(text, manifestUrl);
     if (parsed.encryption) {
       const assessment = detectProtectedMedia({
@@ -146,16 +115,59 @@ export async function inspectVideoAssetManifest(
     }
 
     if (parsed.kind === "master") {
+      let isLive = false;
+      let duration = base.metadata.duration;
+      const firstVariant = parsed.variants[0];
+      if (firstVariant) {
+        try {
+          const childText = await fetchBoundedManifestText(firstVariant.url, {
+            pageUrl: base.pageUrl,
+            signal: options.signal,
+            urlPolicy: options.urlPolicy,
+          });
+          const childParsed = parseHlsManifest(childText, firstVariant.url);
+          if (childParsed.encryption) {
+            const assessment = detectProtectedMedia({
+              hlsEncryptionMethod: childParsed.encryption.method,
+            });
+            if (assessment.blocked) {
+              return {
+                ...base,
+                protectionStatus: assessment.status,
+                capabilities: {
+                  ...base.capabilities,
+                  canStreamDownload: false,
+                  canRecordLive: false,
+                  canPreview: false,
+                  canDirectDownload: false,
+                },
+              };
+            }
+          }
+          if (childParsed.kind === "media") {
+            isLive = childParsed.isLive;
+            if (childParsed.totalDuration > 0) {
+              duration = childParsed.totalDuration;
+            }
+          }
+        } catch (err) {
+          if (options.signal.aborted) throw err;
+        }
+      }
       return {
         ...base,
         variants: parsed.variants,
         audioTracks: parsed.audioTracks,
-        isLive: false,
+        isLive,
+        metadata: {
+          ...base.metadata,
+          ...(duration !== undefined ? { duration } : {}),
+        },
         capabilities: {
           ...base.capabilities,
-          canStreamDownload: parsed.variants.length > 0,
+          canStreamDownload: !isLive && parsed.variants.length > 0,
           canPreview: parsed.variants.length > 0,
-          canRecordLive: false,
+          canRecordLive: isLive && parsed.variants.length > 0,
           canMux: parsed.variants.length > 0,
         },
       };
@@ -183,12 +195,11 @@ export async function inspectVideoAssetManifest(
   }
 
   if (base.protocol === "dash") {
-    const text = await fetchBoundedManifestText(
-      manifestUrl,
-      base.pageUrl,
-      options.signal,
-      options.urlPolicy,
-    );
+    const text = await fetchBoundedManifestText(manifestUrl, {
+      pageUrl: base.pageUrl,
+      signal: options.signal,
+      urlPolicy: options.urlPolicy,
+    });
     const parsed = parseDashManifest(text, manifestUrl);
     if (parsed.contentProtectionSchemes.length > 0) {
       const assessment = detectProtectedMedia({

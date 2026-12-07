@@ -5,6 +5,7 @@ import type {
 } from "../../../types/video";
 import { parseDashManifest } from "../protocols/dash/dash-parser";
 import { parseHlsManifest } from "../protocols/hls/hls-parser";
+import { fetchBoundedManifestText } from "../protocols/manifest-fetcher";
 import {
   assertMediaDownloadAllowed,
   createVideoError,
@@ -49,30 +50,11 @@ export interface StreamPipelineResult {
 
 async function fetchManifestText(
   url: string,
+  pageUrl: string | undefined,
   signal?: AbortSignal,
   urlPolicy?: UrlPolicyOptions,
 ): Promise<string> {
-  const checked = assertMediaDownloadAllowed(url, "none", undefined, urlPolicy);
-  if (!checked.ok) throw checked.error;
-  const response = await fetch(checked.url.href, {
-    method: "GET",
-    credentials: "omit",
-    redirect: "error",
-    referrerPolicy: "no-referrer",
-    signal: signal ?? null,
-  });
-  if (!response.ok) {
-    throw createVideoError(
-      response.status === 401 || response.status === 403
-        ? "PERMISSION_DENIED"
-        : response.status === 410
-          ? "SOURCE_EXPIRED"
-          : "NETWORK_ERROR",
-      `manifest_http_${response.status}`,
-      response.status >= 500,
-    );
-  }
-  return await response.text();
+  return await fetchBoundedManifestText(url, { pageUrl, signal, urlPolicy });
 }
 
 /**
@@ -93,6 +75,7 @@ export async function runHlsVodPipeline(
 
   const rootText = await fetchManifestText(
     options.manifestUrl,
+    options.pageUrl,
     options.signal,
     options.urlPolicy,
   );
@@ -127,6 +110,7 @@ export async function runHlsVodPipeline(
     }
     const variantText = await fetchManifestText(
       mediaPlaylistUrl,
+      options.pageUrl,
       options.signal,
       options.urlPolicy,
     );
@@ -156,6 +140,7 @@ export async function runHlsVodPipeline(
   if (audioPlaylistUrl && !options.videoOnly) {
     const audioText = await fetchManifestText(
       audioPlaylistUrl,
+      options.pageUrl,
       options.signal,
       options.urlPolicy,
     );
@@ -378,6 +363,7 @@ export async function runDashVodPipeline(
 
   const mpdText = await fetchManifestText(
     options.manifestUrl,
+    options.pageUrl,
     options.signal,
     options.urlPolicy,
   );
@@ -463,10 +449,11 @@ export async function runDashVodPipeline(
       const vRes = await fetchSegmentsOrdered(
         videoSegs.segments,
         async (_seg, bytes) => {
+          const byteLength = bytes.byteLength;
           await options.sink.write(
             await muxer.pushVideoSegment(bytes, false, options.signal),
           );
-          reportProgress(bytes.byteLength);
+          reportProgress(byteLength);
         },
         { signal: options.signal, urlPolicy: options.urlPolicy },
       );
@@ -475,10 +462,11 @@ export async function runDashVodPipeline(
       const aRes = await fetchSegmentsOrdered(
         audioSegs.segments,
         async (_seg, bytes) => {
+          const byteLength = bytes.byteLength;
           await options.sink.write(
             await muxer.pushAudioSegment(bytes, false, options.signal),
           );
-          reportProgress(bytes.byteLength);
+          reportProgress(byteLength);
         },
         { signal: options.signal, urlPolicy: options.urlPolicy },
       );

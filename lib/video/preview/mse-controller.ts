@@ -6,6 +6,7 @@ import {
 import { fetchSegmentBytes } from "../processing/segment-fetcher";
 import { parseDashManifest } from "../protocols/dash/dash-parser";
 import { parseHlsManifest } from "../protocols/hls/hls-parser";
+import { fetchBoundedManifestText } from "../protocols/manifest-fetcher";
 import {
   assertMediaDownloadAllowed,
   type UrlPolicyOptions,
@@ -105,14 +106,11 @@ export function attachStreamingPreview(
     () => {
       void (async () => {
         try {
-          const resp = await fetch(policy.url.href, {
-            credentials: "omit",
-            redirect: "error",
-            referrerPolicy: "no-referrer",
+          const text = await fetchBoundedManifestText(policy.url.href, {
+            pageUrl: asset.pageUrl,
             signal,
+            urlPolicy: options?.urlPolicy,
           });
-          if (!resp.ok) throw new Error(`manifest_http_${resp.status}`);
-          const text = await resp.text();
 
           if (asset.protocol === "hls") {
             let parsed = parseHlsManifest(text, policy.url.href);
@@ -126,17 +124,15 @@ export function attachStreamingPreview(
                 options?.urlPolicy,
               );
               if (!variantPolicy.ok) throw new Error(variantPolicy.error.code);
-              const vResp = await fetch(variantPolicy.url.href, {
-                credentials: "omit",
-                redirect: "error",
-                referrerPolicy: "no-referrer",
-                signal,
-              });
-              if (!vResp.ok) throw new Error(`variant_http_${vResp.status}`);
-              parsed = parseHlsManifest(
-                await vResp.text(),
+              const variantText = await fetchBoundedManifestText(
                 variantPolicy.url.href,
+                {
+                  pageUrl: asset.pageUrl,
+                  signal,
+                  urlPolicy: options?.urlPolicy,
+                },
               );
+              parsed = parseHlsManifest(variantText, variantPolicy.url.href);
             }
             if (parsed.kind !== "media" || parsed.encryption) {
               throw new Error(

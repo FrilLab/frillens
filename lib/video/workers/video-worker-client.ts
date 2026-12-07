@@ -18,15 +18,21 @@ let nextSessionSeq = 1;
 let workerUnavailable = false;
 const pending = new Map<number, PendingRequest>();
 
-function transferableOf(bytes: Uint8Array): ArrayBuffer[] {
-  if (
-    bytes.buffer instanceof ArrayBuffer &&
-    bytes.byteOffset === 0 &&
-    bytes.byteLength === bytes.buffer.byteLength
-  ) {
-    return [bytes.buffer];
+function transferableOf(...arrays: readonly Uint8Array[]): ArrayBuffer[] {
+  const seen = new Set<ArrayBuffer>();
+  const out: ArrayBuffer[] = [];
+  for (const bytes of arrays) {
+    if (
+      bytes.buffer instanceof ArrayBuffer &&
+      bytes.byteOffset === 0 &&
+      bytes.byteLength === bytes.buffer.byteLength &&
+      !seen.has(bytes.buffer)
+    ) {
+      seen.add(bytes.buffer);
+      out.push(bytes.buffer);
+    }
   }
-  return [];
+  return out;
 }
 
 function rejectAllPending(reason: string): void {
@@ -66,6 +72,12 @@ function getOrCreateWorker(): Worker | null {
       sharedWorker = null;
       workerUnavailable = true;
       rejectAllPending("video_worker_error");
+      worker.terminate();
+    });
+    worker.addEventListener("messageerror", () => {
+      sharedWorker = null;
+      workerUnavailable = true;
+      rejectAllPending("video_worker_message_error");
       worker.terminate();
     });
     sharedWorker = worker;
@@ -179,18 +191,29 @@ export async function createStreamingTsMuxer(options?: {
   }
 
   const sessionId = `ts-${nextSessionSeq++}`;
-  await callWorker<boolean>(
-    worker,
-    {
-      id: nextRequestId++,
-      op: "ts.create",
-      sessionId,
-      audioOnly: options?.audioOnly,
-      videoOnly: options?.videoOnly,
-    },
-    [],
-    options?.signal,
-  );
+  try {
+    await callWorker<boolean>(
+      worker,
+      {
+        id: nextRequestId++,
+        op: "ts.create",
+        sessionId,
+        audioOnly: options?.audioOnly,
+        videoOnly: options?.videoOnly,
+      },
+      [],
+      options?.signal,
+    );
+  } catch (err) {
+    if (sharedWorker === worker) {
+      void callWorker<boolean>(worker, {
+        id: nextRequestId++,
+        op: "ts.dispose",
+        sessionId,
+      }).catch(() => {});
+    }
+    throw err;
+  }
   let disposed = false;
   return {
     runsInWorker: true,
@@ -250,16 +273,27 @@ export async function createStreamingFmp4Muxer(
   }
 
   const sessionId = `fmp4-${nextSessionSeq++}`;
-  await callWorker<boolean>(
-    worker,
-    {
-      id: nextRequestId++,
-      op: "fmp4.create",
-      sessionId,
-    },
-    [],
-    signal,
-  );
+  try {
+    await callWorker<boolean>(
+      worker,
+      {
+        id: nextRequestId++,
+        op: "fmp4.create",
+        sessionId,
+      },
+      [],
+      signal,
+    );
+  } catch (err) {
+    if (sharedWorker === worker) {
+      void callWorker<boolean>(worker, {
+        id: nextRequestId++,
+        op: "fmp4.dispose",
+        sessionId,
+      }).catch(() => {});
+    }
+    throw err;
+  }
   let disposed = false;
   return {
     runsInWorker: true,
@@ -279,10 +313,7 @@ export async function createStreamingFmp4Muxer(
     },
     async initDualTrack(videoInit, audioInit, opSignal) {
       if (disposed) throw new Error("worker_session_disposed");
-      const transfer = [
-        ...transferableOf(videoInit),
-        ...transferableOf(audioInit),
-      ];
+      const transfer = transferableOf(videoInit, audioInit);
       return await callWorker<Uint8Array>(
         worker,
         {
