@@ -2,7 +2,9 @@ import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseDomSnapshot } from "../lib/assets/dom";
 import {
+  canAttemptMediaAcquisition,
   downgradeFailedBlobMediaAsset,
+  mediaIdentityKey,
   mergeObservedMediaAsset,
 } from "../lib/assets/media-discovery";
 import {
@@ -21,6 +23,13 @@ import {
   classifyMediaSourceEvidence,
   resolveObservedCandidatePrefix,
 } from "../lib/video/discovery/source-resolution";
+import { VideoDownloadManager } from "../lib/video/download/download-manager";
+import {
+  containerFileExtension,
+  evaluateCodecCompatibility,
+} from "../lib/video/processing/codec-compat";
+import { fetchBoundedMediaRange } from "../lib/video/protocols/progressive/progressive-source";
+import { hasMp4ProtectionBoxes } from "../lib/video/security/protected-media-detector";
 import type { Asset } from "../types/asset";
 
 function makeMp4Prefix(): Uint8Array<ArrayBuffer> {
@@ -227,6 +236,7 @@ describe("advanced media discovery evidence and source resolution", () => {
     expect(progResolved.container).toBe("mp4");
     expect(progResolved.fileSize).toBe(1048576);
     expect(progResolved.validationStatus).toBe("partially_validated");
+    expect(progResolved.protectionStatus).toBe("unknown");
     expect(progResolved.capabilities.canDirectDownload).toBe(true);
 
     // 3. Extensionless candidate with MP4 PSSH protection box is blocked
@@ -752,5 +762,325 @@ describe("quickObserver dynamic Blob, MSE, and extensionless progressive discove
         status: "protected",
       }),
     );
+  });
+
+  it("assigns stable distinct identities to simultaneous srcObject video and audio elements", () => {
+    expect(quickObserver("start", origin)).toBe(true);
+    const v1 = document.createElement("video");
+    const v2 = document.createElement("video");
+    const a1 = document.createElement("audio");
+    Object.defineProperty(v1, "srcObject", { value: { id: "s1" } });
+    Object.defineProperty(v2, "srcObject", { value: { id: "s2" } });
+    Object.defineProperty(a1, "srcObject", { value: { id: "s3" } });
+    document.body.append(v1, v2, a1);
+    v1.dispatchEvent(new dom.window.Event("loadstart"));
+    v2.dispatchEvent(new dom.window.Event("loadstart"));
+    a1.dispatchEvent(new dom.window.Event("loadstart"));
+
+    const first = parseDomSnapshot(quickMediaSnapshot(origin)).media ?? [];
+    expect(first).toHaveLength(3);
+    const ids = new Set(first.map((m) => mediaIdentityKey(m)));
+    expect(ids.size).toBe(3);
+    expect(first.every((m) => m.url === "")).toBe(true);
+    expect(first.filter((m) => m.category === "audio")).toHaveLength(1);
+    expect(first.filter((m) => m.category === "video")).toHaveLength(2);
+
+    // Repeated events preserve identical element IDs (no duplicates)
+    v1.dispatchEvent(new dom.window.Event("loadedmetadata"));
+    const second = parseDomSnapshot(quickMediaSnapshot(origin)).media ?? [];
+    expect(second).toHaveLength(3);
+
+    // Encrypted event on v1 marks only v1 protected, leaving v2 unresolved_stream
+    v1.dispatchEvent(new dom.window.Event("encrypted"));
+    const afterEnc = parseDomSnapshot(quickMediaSnapshot(origin)).media ?? [];
+    expect(afterEnc.filter((m) => m.status === "protected")).toHaveLength(1);
+    expect(
+      afterEnc.filter((m) => m.status === "unresolved_stream"),
+    ).toHaveLength(2);
+  });
+});
+
+describe("hardening regressions: single source of truth, protection contract, range lifecycle, and filenames", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("enforces single source of truth across Asset -> VideoAsset for misleading MIME/extensions and conflicting duplicates", () => {
+    const grouped = groupObservedMedia([
+      {
+        url: "https://api.test/config.m3u8",
+        tabId: 1,
+        contentType: "application/json",
+        linkedAssetId: 101,
+      },
+      {
+        url: "https://api.test/page.mp4",
+        tabId: 1,
+        contentType: "text/html; charset=utf-8",
+        linkedAssetId: 102,
+      },
+      // Duplicate with conflicting protection: unprotected first, then protected
+      {
+        url: "https://cdn.test/stream.m3u8",
+        tabId: 1,
+        contentType: "application/vnd.apple.mpegurl",
+        linkedAssetId: 103,
+      },
+      {
+        url: "https://cdn.test/stream.m3u8",
+        tabId: 1,
+        contentType: "application/vnd.apple.mpegurl",
+        hasMediaKeys: true,
+        linkedAssetId: 103,
+      },
+      // Duplicate with weaker evidence after protected must never downgrade
+      {
+        url: "https://cdn.test/stream.m3u8",
+        tabId: 1,
+        contentType: "application/vnd.apple.mpegurl",
+        linkedAssetId: 103,
+      },
+      // Unknown first, then promoted to HLS on second observation
+      {
+        url: "https://cdn.test/opaque-stream",
+        tabId: 1,
+        linkedAssetId: 104,
+      },
+      {
+        url: "https://cdn.test/opaque-stream",
+        tabId: 1,
+        contentType: "application/vnd.apple.mpegurl",
+        linkedAssetId: 104,
+      },
+    ]);
+
+    const jsonFake = grouped.find((g) => g.linkedAssetIds.includes(101));
+    expect(jsonFake?.protocol).toBe("unknown");
+    expect(jsonFake?.container).toBe("unknown");
+    expect(jsonFake?.capabilities.canStreamDownload).toBe(false);
+    expect(jsonFake?.capabilities.canDirectDownload).toBe(false);
+
+    const htmlFake = grouped.find((g) => g.linkedAssetIds.includes(102));
+    expect(htmlFake?.protocol).toBe("unknown");
+    expect(htmlFake?.container).toBe("unknown");
+    expect(htmlFake?.capabilities.canDirectDownload).toBe(false);
+
+    const protectedStream = grouped.find((g) => g.linkedAssetIds.includes(103));
+    expect(protectedStream?.protectionStatus).toBe("eme_protected");
+    expect(protectedStream?.validationStatus).toBe("blocked");
+    expect(protectedStream?.capabilities.canStreamDownload).toBe(false);
+
+    const promoted = grouped.find((g) => g.linkedAssetIds.includes(104));
+    expect(promoted?.protocol).toBe("hls");
+    expect(promoted?.manifestUrl).toBe("https://cdn.test/opaque-stream");
+    expect(promoted?.filename).toBe("opaque-stream.mp4");
+  });
+
+  it("gates dynamic progressive media acquisition strictly on authorization and protection policy", () => {
+    const sameOriginUrl = new URL("https://example.test/stream/42");
+    const crossOriginUrl = new URL("https://cdn.other.test/stream/42");
+
+    expect(
+      canAttemptMediaAcquisition({
+        format: "unknown",
+        mediaStatus: undefined,
+        url: sameOriginUrl,
+        isBlob: false,
+        origin: "https://example.test",
+        external: false,
+      }),
+    ).toBe(false);
+
+    expect(
+      canAttemptMediaAcquisition({
+        format: "mp4",
+        mediaStatus: undefined,
+        url: sameOriginUrl,
+        isBlob: false,
+        origin: "https://example.test",
+        external: false,
+      }),
+    ).toBe(true);
+
+    expect(
+      canAttemptMediaAcquisition({
+        format: "mp4",
+        mediaStatus: undefined,
+        url: crossOriginUrl,
+        isBlob: false,
+        origin: "https://example.test",
+        external: false,
+      }),
+    ).toBe(false);
+
+    expect(
+      canAttemptMediaAcquisition({
+        format: "mp4",
+        mediaStatus: "protected",
+        url: sameOriginUrl,
+        isBlob: false,
+        origin: "https://example.test",
+        external: true,
+      }),
+    ).toBe(false);
+  });
+
+  it("blocks queued and retried downloads when late protection arrives and detects nested MP4 protection boxes", () => {
+    // Nested moov -> udta -> meta (FullBox 4-byte flags) -> pssh
+    const nested = new Uint8Array(56);
+    const view = new DataView(nested.buffer);
+    view.setUint32(0, 56);
+    nested.set([0x6d, 0x6f, 0x6f, 0x76], 4); // moov
+    view.setUint32(8, 48);
+    nested.set([0x75, 0x64, 0x74, 0x61], 12); // udta
+    view.setUint32(16, 40);
+    nested.set([0x6d, 0x65, 0x74, 0x61], 20); // meta (FullBox)
+    view.setUint32(28, 28);
+    nested.set([0x70, 0x73, 0x73, 0x68], 32); // pssh
+    expect(hasMp4ProtectionBoxes(nested)).toBe(true);
+
+    const manager = new VideoDownloadManager({
+      persistToSession: false,
+      urlPolicy: { isOriginAuthorized: () => true },
+      downloadNativeUrl: async () => 1,
+    });
+    const [videoAsset] = groupObservedMedia([
+      {
+        url: "https://media.test/clip.mp4",
+        tabId: 1,
+        contentType: "video/mp4",
+        linkedAssetId: 50,
+      },
+    ]);
+    manager.blockAsset(videoAsset!.id, "late_eme_event");
+    const rejectedJob = manager.enqueue(videoAsset!, {});
+    expect(rejectedJob.status).toBe("failed");
+    expect(rejectedJob.error?.code).toBe("PROTECTED_MEDIA");
+    manager.dispose();
+  });
+
+  it("enforces bounded range lifecycle: malformed Content-Range, mismatched start, timeout, and ignored Range", async () => {
+    const url = "https://media.test/clip";
+    const opts = { isOriginAuthorized: () => true };
+
+    // 1. Malformed Content-Range on 206
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(new Uint8Array(16), {
+        status: 206,
+        headers: { "content-range": "bytes bad-header" },
+      }),
+    );
+    await expect(
+      fetchBoundedMediaRange(url, { start: 0, end: 15 }, 64, undefined, opts),
+    ).rejects.toMatchObject({ code: "INVALID_MEDIA" });
+
+    // 2. Mismatched Content-Range start on 206
+    fetchMock.mockResolvedValueOnce(
+      new Response(new Uint8Array(16), {
+        status: 206,
+        headers: { "content-range": "bytes 8-23/100" },
+      }),
+    );
+    await expect(
+      fetchBoundedMediaRange(url, { start: 0, end: 15 }, 64, undefined, opts),
+    ).rejects.toMatchObject({ code: "INVALID_MEDIA" });
+
+    // 3. Delayed headers timeout
+    fetchMock.mockImplementationOnce(
+      (_input, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError")),
+          );
+        }),
+    );
+    await expect(
+      fetchBoundedMediaRange(url, { start: 0, end: 15 }, 64, undefined, {
+        ...opts,
+        timeoutMs: 20,
+      }),
+    ).rejects.toMatchObject({ code: "REQUEST_TIMEOUT" });
+
+    // 4. Ignored Range (HTTP 200) caps buffered bytes to limit
+    fetchMock.mockResolvedValueOnce(
+      new Response(new Uint8Array(1024), {
+        status: 200,
+        headers: { "content-type": "video/mp4", "content-length": "1024" },
+      }),
+    );
+    const res200 = await fetchBoundedMediaRange(
+      url,
+      { start: 0, end: 31 },
+      32,
+      undefined,
+      opts,
+    );
+    expect(res200.serverIgnoredRange).toBe(true);
+    expect(res200.bytes.byteLength).toBe(32);
+  });
+
+  it("preserves accurate container extensions and never labels WebM or audio as .mp4", async () => {
+    expect(containerFileExtension("unknown")).toBeUndefined();
+    expect(containerFileExtension("webm")).toBe("webm");
+    expect(containerFileExtension("webm_audio")).toBe("webm");
+    expect(containerFileExtension("mp3")).toBe("mp3");
+    expect(containerFileExtension("wav")).toBe("wav");
+    expect(containerFileExtension("flac")).toBe("flac");
+    expect(containerFileExtension("ogg")).toBe("ogg");
+    expect(containerFileExtension("mkv")).toBe("mkv");
+
+    expect(
+      evaluateCodecCompatibility({ container: "webm" }).recommendedExtension,
+    ).toBe("webm");
+    expect(
+      evaluateCodecCompatibility({ container: "mp3" }).recommendedExtension,
+    ).toBe("mp3");
+    expect(
+      evaluateCodecCompatibility({ container: "wav" }).recommendedExtension,
+    ).toBe("wav");
+    expect(
+      evaluateCodecCompatibility({ container: "flac" }).recommendedExtension,
+    ).toBe("flac");
+    expect(
+      evaluateCodecCompatibility({ container: "mkv" }).recommendedExtension,
+    ).toBe("mkv");
+
+    // Extensionless WebM resolved via prefix inspection gets .webm filename
+    const webmPrefix = new Uint8Array(32);
+    webmPrefix.set([0x1a, 0x45, 0xdf, 0xa3], 0);
+    webmPrefix.set([0x77, 0x65, 0x62, 0x6d], 12); // "webm"
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(webmPrefix, {
+        status: 206,
+        headers: {
+          "content-type": "application/octet-stream",
+          "content-range": "bytes 0-31/200000",
+        },
+      }),
+    );
+    const unknownAsset: Asset = {
+      id: 90,
+      name: "clip-90",
+      category: "video",
+      format: "unknown",
+      size: null,
+      readable: false,
+      sources: ["dom"],
+    };
+    const base = buildBaseVideoAsset({
+      asset: unknownAsset,
+      allAssets: [unknownAsset],
+      tabId: 1,
+      pageUrl: "https://media.test",
+      origin: "https://media.test",
+      resolveSourceUrl: () => "https://media.test/clip-90",
+    });
+    expect(base?.filename).toBe("clip-90");
+    const resolved = await inspectVideoAssetManifest(base!, {
+      signal: new AbortController().signal,
+      urlPolicy: { isOriginAuthorized: () => true },
+    });
+    expect(resolved.container).toBe("webm");
+    expect(resolved.filename).toBe("clip-90.webm");
   });
 });

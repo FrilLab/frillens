@@ -7,7 +7,6 @@ import {
   detectFormatFromBytes,
   detectVideoFormat,
 } from "../inspection/format-detector";
-import { fetchBoundedMediaRange } from "../protocols/progressive/progressive-source";
 import {
   assertMediaDownloadAllowed,
   createVideoError,
@@ -375,6 +374,9 @@ export async function resolveObservedCandidatePrefix(
   );
   if (!checked.ok) throw checked.error;
 
+  const { fetchBoundedMediaRange } = await import(
+    "../protocols/progressive/progressive-source"
+  );
   const rangeResult = await fetchBoundedMediaRange(
     checked.url.href,
     { start: 0, end: MAX_PREFIX_INSPECT_BYTES - 1 },
