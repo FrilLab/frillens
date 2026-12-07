@@ -126,6 +126,11 @@ function validExportConfig(value: unknown): value is QuickHandoffExportConfig {
     (typeof cfg.audioTrackId !== "string" || cfg.audioTrackId.length > 128)
   )
     return false;
+  if (cfg.audioOnly !== undefined && typeof cfg.audioOnly !== "boolean")
+    return false;
+  if (cfg.videoOnly !== undefined && typeof cfg.videoOnly !== "boolean")
+    return false;
+  if (cfg.audioOnly && cfg.videoOnly) return false;
   if (
     cfg.outputFormat !== undefined &&
     (typeof cfg.outputFormat !== "string" || cfg.outputFormat.length > 32)

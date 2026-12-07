@@ -6,7 +6,7 @@ import {
   Square,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { formatAssetBytes } from "../../lib/assets/metadata";
 import { evaluateCodecCompatibility } from "../../lib/video/processing/codec-compat";
 import { isProtectionBlocked } from "../../lib/video/security/media-policy";
@@ -46,10 +46,20 @@ function stageLabelKey(status: DownloadJob["status"]): string {
   }
 }
 
+export interface VideoInitialSelection {
+  variantId?: string | undefined;
+  audioTrackId?: string | undefined;
+  audioOnly?: boolean | undefined;
+  videoOnly?: boolean | undefined;
+  outputFormat?: string | undefined;
+}
+
 export function VideoDownloadPanel({
   asset,
   jobs,
   liveState,
+  initialSelection,
+  disabled = false,
   onStartDownload,
   onCancelJob,
   onRetryJob,
@@ -59,6 +69,8 @@ export function VideoDownloadPanel({
   asset: VideoAsset;
   jobs: readonly DownloadJob[];
   liveState?: LiveRecordingState;
+  initialSelection?: VideoInitialSelection | null | undefined;
+  disabled?: boolean | undefined;
   onStartDownload: (options: DownloadJobOptions) => void;
   onCancelJob: (jobId: string) => void;
   onRetryJob: (jobId: string) => void;
@@ -67,13 +79,52 @@ export function VideoDownloadPanel({
 }) {
   const msg = (key: string) => chrome.i18n.getMessage(key) || key;
   const [selectedVariantId, setSelectedVariantId] = useState<string>(
-    asset.variants[0]?.id ?? "",
+    initialSelection?.variantId ?? asset.variants[0]?.id ?? "",
   );
   const [selectedAudioId, setSelectedAudioId] = useState<string>(
-    asset.audioTracks[0]?.id ?? "original",
+    initialSelection?.audioOnly
+      ? "audio_only"
+      : initialSelection?.videoOnly
+        ? "video_only"
+        : (initialSelection?.audioTrackId ??
+          asset.audioTracks[0]?.id ??
+          "original"),
   );
-  const [outputFormat, setOutputFormat] =
-    useState<OutputContainerChoice>("mp4");
+  const [outputFormat, setOutputFormat] = useState<OutputContainerChoice>(
+    (initialSelection?.outputFormat as OutputContainerChoice | undefined) ??
+      "mp4",
+  );
+  const [missingRestoredVariant, setMissingRestoredVariant] = useState(false);
+
+  useEffect(() => {
+    if (!initialSelection) {
+      setMissingRestoredVariant(false);
+      return;
+    }
+    if (initialSelection.variantId) {
+      if (asset.variants.length > 0) {
+        const exists = asset.variants.some(
+          (v) => v.id === initialSelection.variantId,
+        );
+        if (exists) {
+          setSelectedVariantId(initialSelection.variantId);
+          setMissingRestoredVariant(false);
+        } else {
+          setMissingRestoredVariant(true);
+        }
+      }
+    }
+    if (initialSelection.audioOnly) {
+      setSelectedAudioId("audio_only");
+    } else if (initialSelection.videoOnly) {
+      setSelectedAudioId("video_only");
+    } else if (initialSelection.audioTrackId) {
+      setSelectedAudioId(initialSelection.audioTrackId);
+    }
+    if (initialSelection.outputFormat) {
+      setOutputFormat(initialSelection.outputFormat as OutputContainerChoice);
+    }
+  }, [initialSelection, asset.variants]);
 
   const blocked = isProtectionBlocked(asset.protectionStatus);
   const selectedVariant = useMemo(
@@ -110,6 +161,14 @@ export function VideoDownloadPanel({
 
   return (
     <div className="flex flex-col gap-2 rounded-sm border border-border p-2.5 text-xs">
+      {missingRestoredVariant && (
+        <p
+          role="status"
+          className="text-[11px] text-amber-600 dark:text-amber-400"
+        >
+          {msg("videoErrorExpired")}
+        </p>
+      )}
       {asset.variants.length > 1 && (
         <label className="flex items-center justify-between gap-2">
           <span className="text-muted-foreground">{msg("videoQuality")}</span>
@@ -216,6 +275,12 @@ export function VideoDownloadPanel({
             type="button"
             size="sm"
             className="w-full"
+            disabled={
+              disabled ||
+              missingRestoredVariant ||
+              (asset.protocol !== "progressive" &&
+                !asset.capabilities.canStreamDownload)
+            }
             onClick={() =>
               onStartDownload({
                 variantId: selectedVariant?.id,
@@ -234,7 +299,7 @@ export function VideoDownloadPanel({
             }
           >
             <Download className="size-3.5" aria-hidden="true" />
-            <span>{msg("download")}</span>
+            <span>{msg("downloadAsset")}</span>
           </Button>
         )}
       </div>

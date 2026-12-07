@@ -1,8 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  chooseFileDestination,
+  FileDestinationError,
+  supportsFileDestination,
+} from "../../lib/assets/file-destination";
+import { waitForDownloadCompletion } from "../../lib/assets/native-download";
 import type { PopupSession } from "../../lib/assets/popup";
 import type { OperationClient } from "../../lib/runtime/operation-client";
 import { videoJobToOperationProgress } from "../../lib/runtime/operation-progress";
 import type {
+  QuickDocumentScope,
+  QuickHandoffExportConfig,
   QuickOperationRequest,
   QuickSurface,
 } from "../../lib/runtime/quick-operation";
@@ -26,41 +34,50 @@ import type {
   LiveRecordingState,
   VideoAsset,
 } from "../../types/video";
+import type { VideoInitialSelection } from "./video-download-panel";
 
-function triggerBlobDownload(blob: Blob, filename: string): Promise<number> {
-  return new Promise<number>((resolve, reject) => {
-    const objectUrl = URL.createObjectURL(blob);
+const MAX_MANIFEST_CACHE_ENTRIES = 32;
+
+function documentScopeKey(scope: QuickDocumentScope | null): string {
+  if (!scope) return "none";
+  return `${scope.tabId}|${scope.windowId}|${scope.documentId ?? ""}|${scope.generation}|${scope.origin}|${scope.href}`;
+}
+
+function getTestOnlyUrlPolicy(): UrlPolicyOptions {
+  const testFlag = (globalThis as { __frillensAllowLocalhostMedia?: unknown })
+    .__frillensAllowLocalhostMedia;
+  return testFlag === true ? { allowLocalhost: true } : {};
+}
+
+async function saveLiveBlobWithLifecycle(
+  blob: Blob,
+  filename: string,
+  signal: AbortSignal,
+  onDownloadId: (id: number) => void,
+): Promise<void> {
+  const objectUrl = URL.createObjectURL(blob);
+  try {
     if (typeof chrome !== "undefined" && chrome.downloads?.download) {
-      chrome.downloads.download(
-        { url: objectUrl, filename, saveAs: false },
-        (downloadId) => {
-          const err = chrome.runtime?.lastError?.message;
-          setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
-          if (err || typeof downloadId !== "number") {
-            reject(new Error(err || "download_failed"));
-            return;
-          }
-          resolve(downloadId);
-        },
-      );
+      const downloadId = await chrome.downloads.download({
+        url: objectUrl,
+        filename,
+        conflictAction: "uniquify",
+      });
+      onDownloadId(downloadId);
+      if (
+        typeof chrome.downloads.onChanged !== "undefined" &&
+        typeof chrome.downloads.search === "function"
+      ) {
+        await waitForDownloadCompletion(downloadId, signal);
+      }
       return;
     }
     const anchor = document.createElement("a");
     anchor.href = objectUrl;
     anchor.download = filename;
     anchor.click();
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
-    resolve(0);
-  });
-}
-
-function isLocalhostOrigin(origin: string | undefined): boolean {
-  if (!origin) return false;
-  try {
-    const host = new URL(origin).hostname;
-    return host === "localhost" || host === "127.0.0.1" || host === "[::1]";
-  } catch {
-    return false;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
   }
 }
 
@@ -71,6 +88,7 @@ export interface UseVideoDownloadControllerParams {
   assets: readonly Asset[];
   session: PopupSession | null;
   operationClient: OperationClient;
+  restoredExportConfig?: QuickHandoffExportConfig | null | undefined;
   routeOperation: (
     request: QuickOperationRequest,
     proceed: () => void,
@@ -85,6 +103,7 @@ export interface VideoDownloadController {
   jobs: readonly DownloadJob[];
   liveState: LiveRecordingState | undefined;
   urlPolicy: UrlPolicyOptions;
+  initialSelection: VideoInitialSelection | null;
   startDownload: (options: DownloadJobOptions) => void;
   cancelJob: (jobId: string) => void;
   retryJob: (jobId: string) => void;
@@ -100,9 +119,11 @@ export function useVideoDownloadController({
   assets,
   session,
   operationClient,
+  restoredExportConfig,
   routeOperation,
 }: UseVideoDownloadControllerParams): VideoDownloadController {
   const scope = session?.documentScope() ?? null;
+  const scopeKey = documentScopeKey(scope);
   const resolveSourceUrl = useCallback(
     (asset: Asset) =>
       resolveAssetVideoUrl(
@@ -112,35 +133,40 @@ export function useVideoDownloadController({
       ),
     [session],
   );
+
   const [jobs, setJobs] = useState<readonly DownloadJob[]>([]);
   const [liveState, setLiveState] = useState<LiveRecordingState | undefined>(
     undefined,
   );
-  const [enrichedAsset, setEnrichedAsset] = useState<VideoAsset | null>(null);
+  const [enrichedEntry, setEnrichedEntry] = useState<{
+    assetId: number;
+    revision: number | undefined;
+    scopeKey: string;
+    video: VideoAsset;
+  } | null>(null);
   const [inspecting, setInspecting] = useState(false);
   const [inspectError, setInspectError] = useState<string | null>(null);
 
   const managerRef = useRef<VideoDownloadManager | null>(null);
   const recorderRef = useRef<LiveStreamRecorder | null>(null);
+  const liveSaveAbortRef = useRef<AbortController | null>(null);
   const manifestCacheRef = useRef<Map<string, VideoAsset>>(new Map());
   const syncedJobStatesRef = useRef<Map<string, string>>(new Map());
   const jobAssetsRef = useRef<
-    Map<string, { asset: VideoAsset; options: DownloadJobOptions }>
+    Map<
+      string,
+      { asset: VideoAsset; options: DownloadJobOptions; scopeKey: string }
+    >
   >(new Map());
 
-  const urlPolicy = useMemo<UrlPolicyOptions>(
-    () => ({
-      allowLocalhost: isLocalhostOrigin(scope?.origin),
-    }),
-    [scope?.origin],
-  );
+  const urlPolicy = useMemo<UrlPolicyOptions>(() => getTestOnlyUrlPolicy(), []);
 
-  // Maintain one view-owned VideoDownloadManager per document scope.
+  // Maintain one view-owned VideoDownloadManager strictly bound to the full document scope.
   useEffect(() => {
+    const scopeGuard = scopeKey;
     const manager = new VideoDownloadManager({
       urlPolicy,
-      saveBlob: async (blob, filename) =>
-        await triggerBlobDownload(blob, sanitizeVideoFilename(filename, "mp4")),
+      persistToSession: false,
     });
     managerRef.current = manager;
     syncedJobStatesRef.current.clear();
@@ -178,20 +204,45 @@ export function useVideoDownloadController({
             ...(jobEntry
               ? {
                   onRetry: () => {
-                    void manager.retry(
-                      job.id,
-                      jobEntry.asset,
-                      jobEntry.options,
-                    );
+                    if (
+                      documentScopeKey(session?.documentScope() ?? null) !==
+                      scopeGuard
+                    ) {
+                      return;
+                    }
+                    void (async () => {
+                      try {
+                        if (session && scope) {
+                          await session.assertCurrentDocument(
+                            scope,
+                            new AbortController().signal,
+                          );
+                        }
+                        manager.retry(job.id, jobEntry.asset, jobEntry.options);
+                      } catch {
+                        // Document scope changed; refuse stale retry.
+                      }
+                    })();
                   },
                 }
               : {}),
           });
         }
 
+        if (
+          job.browserDownloadId !== undefined &&
+          existing?.browserDownloadId !== job.browserDownloadId
+        ) {
+          void operationClient.attachBrowserDownload(
+            job.id,
+            job.browserDownloadId,
+          );
+        }
+
         operationClient.update(
           job.id,
           {
+            name: op.name,
             stage: op.stage,
             completedBytes: op.completedBytes,
             ...(op.totalBytes !== undefined
@@ -216,57 +267,41 @@ export function useVideoDownloadController({
           },
           true,
         );
-
-        if (
-          job.browserDownloadId !== undefined &&
-          existing?.browserDownloadId !== job.browserDownloadId
-        ) {
-          void operationClient.attachBrowserDownload(
-            job.id,
-            job.browserDownloadId,
-          );
-        }
       }
     });
 
     return () => {
       unsubscribe();
-      for (const job of manager.listJobs()) {
-        if (
-          job.status === "queued" ||
-          job.status === "preparing" ||
-          job.status === "downloading" ||
-          job.status === "processing" ||
-          job.status === "muxing" ||
-          job.status === "finalizing" ||
-          job.status === "saving"
-        ) {
-          void manager.cancel(job.id);
-        }
-      }
+      manager.dispose();
       if (recorderRef.current) {
         recorderRef.current.abort();
         recorderRef.current = null;
         setLiveState(undefined);
       }
+      liveSaveAbortRef.current?.abort();
+      liveSaveAbortRef.current = null;
       managerRef.current = null;
       manifestCacheRef.current.clear();
       jobAssetsRef.current.clear();
+      setEnrichedEntry(null);
       disposeVideoWorker();
     };
-  }, [operationClient, surface, urlPolicy]);
+  }, [operationClient, surface, urlPolicy, scopeKey, session, scope]);
 
   // Clear active video work when Quick mode is turned OFF.
   useEffect(() => {
     if (!enabled) {
       manifestCacheRef.current.clear();
-      setEnrichedAsset(null);
+      setEnrichedEntry(null);
       setInspectError(null);
       if (recorderRef.current) {
         recorderRef.current.abort();
         recorderRef.current = null;
         setLiveState(undefined);
       }
+      liveSaveAbortRef.current?.abort();
+      liveSaveAbortRef.current = null;
+      managerRef.current?.dispose();
     }
   }, [enabled]);
 
@@ -286,48 +321,91 @@ export function useVideoDownloadController({
 
   // Lazily inspect HLS/DASH manifests when a streaming asset is selected.
   useEffect(() => {
-    if (!baseVideoAsset) {
-      setEnrichedAsset(null);
+    if (!baseVideoAsset || !selected || !scope) {
+      setEnrichedEntry(null);
       setInspecting(false);
       setInspectError(null);
       return;
     }
+
+    const selId = selected.id;
+    const selRev = selected.revision;
 
     if (
       baseVideoAsset.protocol !== "hls" &&
       baseVideoAsset.protocol !== "dash"
     ) {
-      setEnrichedAsset(baseVideoAsset);
+      setEnrichedEntry({
+        assetId: selId,
+        revision: selRev,
+        scopeKey,
+        video: baseVideoAsset,
+      });
       setInspecting(false);
       setInspectError(null);
       return;
     }
 
-    const cacheKey = `${scope?.origin ?? ""}|${scope?.generation ?? 0}|${baseVideoAsset.manifestUrl ?? baseVideoAsset.sourceUrl ?? baseVideoAsset.id}`;
+    const cacheKey = `${scopeKey}|${baseVideoAsset.manifestUrl ?? baseVideoAsset.sourceUrl ?? baseVideoAsset.id}`;
     const cached = manifestCacheRef.current.get(cacheKey);
-    if (cached) {
-      setEnrichedAsset(cached);
+    if (
+      cached &&
+      !cached.isLive &&
+      (baseVideoAsset.protectionStatus === "none" ||
+        cached.protectionStatus !== "none")
+    ) {
+      setEnrichedEntry({
+        assetId: selId,
+        revision: selRev,
+        scopeKey,
+        video: cached,
+      });
       setInspecting(false);
       setInspectError(null);
       return;
     }
 
     const controller = new AbortController();
-    setEnrichedAsset(baseVideoAsset);
+    setEnrichedEntry({
+      assetId: selId,
+      revision: selRev,
+      scopeKey,
+      video: baseVideoAsset,
+    });
     setInspecting(true);
     setInspectError(null);
 
-    void inspectVideoAssetManifest(baseVideoAsset, {
-      signal: controller.signal,
-      urlPolicy,
-    })
-      .then((inspected) => {
+    void (async () => {
+      try {
+        if (session) {
+          await session.assertCurrentDocument(scope, controller.signal);
+        }
+        const inspected = await inspectVideoAssetManifest(baseVideoAsset, {
+          signal: controller.signal,
+          urlPolicy,
+        });
         if (controller.signal.aborted) return;
-        manifestCacheRef.current.set(cacheKey, inspected);
-        setEnrichedAsset(inspected);
+        if (session) {
+          await session.assertCurrentDocument(scope, controller.signal);
+        }
+        if (controller.signal.aborted) return;
+
+        // Never cache live playlists as permanent VOD state; bound cache size.
+        if (!inspected.isLive) {
+          if (manifestCacheRef.current.size >= MAX_MANIFEST_CACHE_ENTRIES) {
+            const oldest = manifestCacheRef.current.keys().next().value;
+            if (oldest !== undefined) manifestCacheRef.current.delete(oldest);
+          }
+          manifestCacheRef.current.set(cacheKey, inspected);
+        }
+        setEnrichedEntry({
+          assetId: selId,
+          revision: selRev,
+          scopeKey,
+          video: inspected,
+        });
         setInspecting(false);
-      })
-      .catch((err: unknown) => {
+      } catch (err: unknown) {
         if (controller.signal.aborted) return;
         setInspecting(false);
         const code =
@@ -335,23 +413,113 @@ export function useVideoDownloadController({
             ? String((err as { code: unknown }).code)
             : "manifest_inspect_failed";
         setInspectError(code);
-      });
+      }
+    })();
 
     return () => {
       controller.abort();
     };
-  }, [baseVideoAsset, scope?.origin, scope?.generation, urlPolicy]);
+  }, [baseVideoAsset, selected, scope, scopeKey, session, urlPolicy]);
 
-  const activeAsset = enrichedAsset ?? baseVideoAsset;
+  // Prevent stale enriched VideoAsset from leaking onto a newly selected asset.
+  const activeAsset = useMemo<VideoAsset | null>(() => {
+    if (!selected || !baseVideoAsset) return null;
+    if (
+      enrichedEntry &&
+      enrichedEntry.assetId === selected.id &&
+      enrichedEntry.revision === selected.revision &&
+      enrichedEntry.scopeKey === scopeKey
+    ) {
+      return enrichedEntry.video;
+    }
+    return baseVideoAsset;
+  }, [selected, baseVideoAsset, enrichedEntry, scopeKey]);
+
+  const initialSelection = useMemo<VideoInitialSelection | null>(() => {
+    if (!restoredExportConfig) return null;
+    if (
+      !restoredExportConfig.variantId &&
+      !restoredExportConfig.audioTrackId &&
+      restoredExportConfig.audioOnly === undefined &&
+      restoredExportConfig.videoOnly === undefined &&
+      !restoredExportConfig.outputFormat
+    ) {
+      return null;
+    }
+    return {
+      variantId: restoredExportConfig.variantId,
+      audioTrackId: restoredExportConfig.audioTrackId,
+      audioOnly: restoredExportConfig.audioOnly,
+      videoOnly: restoredExportConfig.videoOnly,
+      outputFormat: restoredExportConfig.outputFormat,
+    };
+  }, [restoredExportConfig]);
 
   const startDownload = useCallback(
     (options: DownloadJobOptions) => {
       const manager = managerRef.current;
-      if (!manager || !activeAsset || !selected) return;
+      if (!manager || !activeAsset || !selected || !scope) return;
 
-      const execute = () => {
-        const job = manager.enqueue(activeAsset, options);
-        jobAssetsRef.current.set(job.id, { asset: activeAsset, options });
+      const isStreaming =
+        activeAsset.protocol === "hls" || activeAsset.protocol === "dash";
+      const ext = options.audioOnly ? "m4a" : "mp4";
+      const suggestedName = sanitizeVideoFilename(
+        activeAsset.filename.replace(/\.[^.]+$/, ""),
+        ext,
+      );
+
+      const execute = (fileHandle?: FileSystemFileHandle) => {
+        void (async () => {
+          try {
+            if (session) {
+              await session.assertCurrentDocument(
+                scope,
+                new AbortController().signal,
+              );
+            }
+          } catch {
+            return;
+          }
+          const job = manager.enqueue(activeAsset, options, fileHandle);
+          jobAssetsRef.current.set(job.id, {
+            asset: activeAsset,
+            options,
+            scopeKey,
+          });
+        })();
+      };
+
+      const startWithOptionalPicker = () => {
+        if (
+          isStreaming &&
+          surface === "sidepanel" &&
+          supportsFileDestination()
+        ) {
+          void chooseFileDestination(
+            suggestedName,
+            options.audioOnly
+              ? { "audio/mp4": [".m4a"] }
+              : { "video/mp4": [".mp4"] },
+          )
+            .then((handle) => {
+              execute(handle ?? undefined);
+            })
+            .catch((err: unknown) => {
+              if (err instanceof DOMException && err.name === "AbortError") {
+                return;
+              }
+              if (
+                err instanceof FileDestinationError &&
+                err.stage === "context"
+              ) {
+                execute(undefined);
+                return;
+              }
+              execute(undefined);
+            });
+          return;
+        }
+        execute(undefined);
       };
 
       const opType =
@@ -375,60 +543,93 @@ export function useVideoDownloadController({
             ...(options.audioTrackId
               ? { audioTrackId: options.audioTrackId }
               : {}),
+            ...(options.audioOnly ? { audioOnly: true } : {}),
+            ...(options.videoOnly ? { videoOnly: true } : {}),
             ...(options.outputFormat
               ? { outputFormat: options.outputFormat }
               : {}),
-            filename: activeAsset.filename,
+            filename: suggestedName,
           },
         },
-        execute,
+        startWithOptionalPicker,
       );
 
       if (!routed) {
-        execute();
+        startWithOptionalPicker();
       }
     },
-    [activeAsset, selected, routeOperation],
+    [activeAsset, selected, scope, scopeKey, session, routeOperation, surface],
   );
 
   const cancelJob = useCallback((jobId: string) => {
     void managerRef.current?.cancel(jobId);
   }, []);
 
-  const retryJob = useCallback((jobId: string) => {
-    const entry = jobAssetsRef.current.get(jobId);
-    if (!entry) return;
-    managerRef.current?.retry(jobId, entry.asset, entry.options);
-  }, []);
+  const retryJob = useCallback(
+    (jobId: string) => {
+      const entry = jobAssetsRef.current.get(jobId);
+      if (!entry || entry.scopeKey !== scopeKey || !scope) return;
+      void (async () => {
+        try {
+          if (session) {
+            await session.assertCurrentDocument(
+              scope,
+              new AbortController().signal,
+            );
+          }
+          managerRef.current?.retry(jobId, entry.asset, entry.options);
+        } catch {
+          // Stale document scope; refuse retry.
+        }
+      })();
+    },
+    [scopeKey, scope, session],
+  );
 
   const startLiveRecording = useCallback(() => {
-    if (!activeAsset || !selected || !activeAsset.capabilities.canRecordLive) {
+    if (
+      !activeAsset ||
+      !selected ||
+      !scope ||
+      !activeAsset.capabilities.canRecordLive
+    ) {
       return;
     }
     const playlistUrl = activeAsset.manifestUrl ?? activeAsset.sourceUrl;
     if (!playlistUrl) return;
 
-    const execute = () => {
+    const liveFilename = sanitizeVideoFilename(
+      `${activeAsset.title}-live`,
+      "mp4",
+    );
+
+    const execute = (fileHandle?: FileSystemFileHandle) => {
       if (recorderRef.current) {
         recorderRef.current.abort();
       }
+      liveSaveAbortRef.current?.abort();
+      const saveController = new AbortController();
+      liveSaveAbortRef.current = saveController;
+
       const recorder = new LiveStreamRecorder(activeAsset, {
         urlPolicy,
+        fileHandle,
         onStateChange: (nextState) => {
           setLiveState(nextState);
+          // Keep live recording in "saving" when mux completes; terminal "completed"
+          // is only reported after Chrome confirms the final file download.
           const stage =
             nextState.status === "recording"
               ? "downloading"
               : nextState.status === "stopping" ||
-                  nextState.status === "finalizing"
+                  nextState.status === "finalizing" ||
+                  nextState.status === "completed"
                 ? "saving"
-                : nextState.status === "completed"
-                  ? "completed"
-                  : nextState.status === "interrupted"
-                    ? "interrupted"
-                    : nextState.status === "failed"
-                      ? "failed"
-                      : "preparing";
+                : nextState.status === "interrupted"
+                  ? "interrupted"
+                  : nextState.status === "failed"
+                    ? "failed"
+                    : "preparing";
 
           operationClient.update(
             nextState.id,
@@ -456,7 +657,7 @@ export function useVideoDownloadController({
       const recordingId = recorder.getState().id;
       operationClient.start({
         id: recordingId,
-        name: activeAsset.filename,
+        name: sanitizeVideoFilename(`${activeAsset.title}-live`, "mp4"),
         kind: "live-recording",
         stage: "preparing",
         surface,
@@ -465,21 +666,81 @@ export function useVideoDownloadController({
           : {}),
         unit: "segments",
         cancellable: true,
-        onCancel: () => recorder.abort(),
+        onCancel: () => {
+          recorder.abort();
+          saveController.abort();
+        },
       });
 
-      void recorder
-        .start(playlistUrl)
-        .then(async (blob) => {
-          if (blob && blob.size > 0) {
-            const filename = sanitizeVideoFilename(
-              `${activeAsset.title}-live`,
-              "mp4",
-            );
-            await triggerBlobDownload(blob, filename);
+      void (async () => {
+        try {
+          if (session) {
+            await session.assertCurrentDocument(scope, saveController.signal);
           }
-        })
-        .catch(() => {});
+          const blob = await recorder.start(playlistUrl);
+          if (fileHandle) {
+            const finalBytes = recorder.getState().downloadedBytes;
+            operationClient.complete(recordingId, {
+              completedBytes: finalBytes,
+              totalBytes: finalBytes,
+            });
+            return;
+          }
+          if (!blob || blob.size === 0) {
+            operationClient.update(
+              recordingId,
+              {
+                stage: "interrupted",
+                cancellable: false,
+                error: "videoErrorDownloadInterrupted",
+              },
+              true,
+            );
+            return;
+          }
+          await saveLiveBlobWithLifecycle(
+            blob,
+            liveFilename,
+            saveController.signal,
+            (dlId) => {
+              void operationClient.attachBrowserDownload(recordingId, dlId);
+            },
+          );
+          operationClient.complete(recordingId, {
+            completedBytes: blob.size,
+            totalBytes: blob.size,
+          });
+        } catch (err: unknown) {
+          if (saveController.signal.aborted) {
+            operationClient.update(
+              recordingId,
+              { stage: "cancelled", cancellable: false },
+              true,
+            );
+            return;
+          }
+          const message =
+            typeof err === "object" && err !== null && "messageKey" in err
+              ? String((err as { messageKey: unknown }).messageKey)
+              : "videoErrorDownloadInterrupted";
+          operationClient.fail(recordingId, message, false);
+        }
+      })();
+    };
+
+    const startLiveWithOptionalPicker = () => {
+      if (surface === "sidepanel" && supportsFileDestination()) {
+        void chooseFileDestination(liveFilename, { "video/mp4": [".mp4"] })
+          .then((handle) => execute(handle ?? undefined))
+          .catch((err: unknown) => {
+            if (err instanceof DOMException && err.name === "AbortError") {
+              return;
+            }
+            execute(undefined);
+          });
+        return;
+      }
+      execute(undefined);
     };
 
     const routed = routeOperation(
@@ -488,17 +749,19 @@ export function useVideoDownloadController({
         assetIds: [selected.id],
         knownBytes: 0,
         needsFile: false,
-        exportConfig: { filename: activeAsset.filename },
+        exportConfig: { filename: liveFilename },
       },
-      execute,
+      startLiveWithOptionalPicker,
     );
 
     if (!routed) {
-      execute();
+      startLiveWithOptionalPicker();
     }
   }, [
     activeAsset,
     selected,
+    scope,
+    session,
     surface,
     urlPolicy,
     operationClient,
@@ -510,27 +773,14 @@ export function useVideoDownloadController({
   }, []);
 
   const disposeAll = useCallback(() => {
-    const manager = managerRef.current;
-    if (manager) {
-      for (const job of manager.listJobs()) {
-        if (
-          job.status === "queued" ||
-          job.status === "preparing" ||
-          job.status === "downloading" ||
-          job.status === "processing" ||
-          job.status === "muxing" ||
-          job.status === "finalizing" ||
-          job.status === "saving"
-        ) {
-          void manager.cancel(job.id);
-        }
-      }
-    }
+    managerRef.current?.dispose();
     if (recorderRef.current) {
       recorderRef.current.abort();
       recorderRef.current = null;
       setLiveState(undefined);
     }
+    liveSaveAbortRef.current?.abort();
+    liveSaveAbortRef.current = null;
     disposeVideoWorker();
   }, []);
 
@@ -541,6 +791,7 @@ export function useVideoDownloadController({
     jobs,
     liveState,
     urlPolicy,
+    initialSelection,
     startDownload,
     cancelJob,
     retryJob,

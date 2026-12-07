@@ -202,6 +202,9 @@ export function QuickAssetExplorer({
   const [restoredOperation, setRestoredOperation] = useState<
     QuickHandoff["operation"] | null
   >(null);
+  const [restoredExportConfig, setRestoredExportConfig] = useState<
+    QuickHandoff["exportConfig"] | null
+  >(null);
   const handoffAttempt = useRef(0);
   const [handoff, setHandoff] = useState<{
     required: boolean;
@@ -900,6 +903,7 @@ export function QuickAssetExplorer({
       if (intent.exportConfig?.safeMode !== undefined) {
         setSafeMode(intent.exportConfig.safeMode);
       }
+      setRestoredExportConfig(intent.exportConfig ?? null);
       const wanted = new Set(intent.sources);
       const matches: Asset[] = [];
       const sequenceOrder = new Map<string, Asset>();
@@ -1212,13 +1216,21 @@ export function QuickAssetExplorer({
       const blob = await instance.read(asset);
       const classification = classifyAssetMimeType(blob.type) ?? asset;
       if (isAdvancedAsset(classification)) {
+        const scope = instance.documentScope();
         const result = await inspectAdvancedAsset(
           blob,
           classification.format,
           signal,
           {
             url: instance.sourceDetails(asset)?.url ?? null,
-            origin: instance.documentScope()?.origin ?? null,
+            origin: scope?.origin ?? null,
+            observedUrls: instance.observedUrls(),
+            ...(scope
+              ? {
+                  verifyDocumentScope: () =>
+                    instance.assertCurrentDocument(scope, signal),
+                }
+              : {}),
           },
         );
         if (current === revision.current) {
@@ -1629,6 +1641,7 @@ export function QuickAssetExplorer({
     assets: state.assets,
     session: session.current,
     operationClient,
+    restoredExportConfig,
     routeOperation,
   });
   videoDisposeRef.current = videoController.disposeAll;

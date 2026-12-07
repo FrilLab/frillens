@@ -61,6 +61,8 @@ export function QuickVideoSection({
         <VideoDownloadPanel
           asset={videoAsset}
           jobs={jobs}
+          initialSelection={controller.initialSelection}
+          disabled={inspecting || Boolean(inspectError)}
           {...(liveState ? { liveState } : {})}
           onStartDownload={controller.startDownload}
           onCancelJob={controller.cancelJob}

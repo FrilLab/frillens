@@ -10,6 +10,8 @@ export interface StreamingMediaSink {
   /** Commits output. Returns a Blob when backed by OPFS/memory, or null when written directly to a user-chosen file. */
   commit: (mimeType: string) => Promise<Blob | null>;
   abort: () => Promise<void>;
+  /** Releases temporary OPFS/memory backing AFTER browser download completes or fails. */
+  cleanup?: () => Promise<void>;
 }
 
 /**
@@ -81,6 +83,10 @@ export async function createStreamingMediaSink(options: {
         settled = true;
         await store.dispose();
       }
+    },
+    async cleanup() {
+      settled = true;
+      await store.dispose();
     },
   };
 }

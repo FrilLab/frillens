@@ -32,6 +32,8 @@ export type DownloadJobListener = (jobs: readonly DownloadJob[]) => void;
 export interface DownloadManagerOptions {
   maxConcurrent?: number;
   urlPolicy?: UrlPolicyOptions;
+  /** Disable legacy standalone session persistence when OperationCoordinator owns user-facing records. */
+  persistToSession?: boolean;
   /** Optional custom file saver for environments/tests without chrome.downloads */
   saveBlob?: (blob: Blob, filename: string) => Promise<number | undefined>;
   /** Optional custom native URL downloader */
@@ -70,6 +72,7 @@ export class VideoDownloadManager {
   private readonly maxConcurrent: number;
   private readonly listeners = new Set<DownloadJobListener>();
   private readonly urlPolicy: UrlPolicyOptions;
+  private readonly persistToSession: boolean;
   private readonly saveBlobImpl?: DownloadManagerOptions["saveBlob"];
   private readonly downloadNativeUrlImpl?: DownloadManagerOptions["downloadNativeUrl"];
 
@@ -79,6 +82,7 @@ export class VideoDownloadManager {
       options.maxConcurrent ?? DEFAULT_VIDEO_BUDGET.maxConcurrentDownloads,
     );
     this.urlPolicy = options.urlPolicy ?? {};
+    this.persistToSession = options.persistToSession ?? true;
     this.saveBlobImpl = options.saveBlob;
     this.downloadNativeUrlImpl = options.downloadNativeUrl;
   }
@@ -235,7 +239,9 @@ export class VideoDownloadManager {
 
     this.jobs.set(id, job);
     this.notify();
-    void this.persist();
+    if (this.persistToSession) {
+      void this.persist();
+    }
 
     if (policy.ok) {
       this.pendingQueue.push({ jobId: id, asset, options, fileHandle });
@@ -302,7 +308,9 @@ export class VideoDownloadManager {
       }
     }
     this.notify();
-    void this.persist();
+    if (this.persistToSession) {
+      void this.persist();
+    }
   }
 
   dispose(): void {
@@ -519,8 +527,11 @@ export class VideoDownloadManager {
     const job = this.jobs.get(jobId);
     if (!job) return;
 
-    const quota = await checkStorageQuota();
-    if (!quota.ok) throw quota.error;
+    // Skip OPFS quota checks when streaming directly into a user-selected FileSystemFileHandle.
+    if (!fileHandle) {
+      const quota = await checkStorageQuota();
+      if (!quota.ok) throw quota.error;
+    }
 
     const sink = await createStreamingMediaSink({
       jobId,
@@ -564,61 +575,87 @@ export class VideoDownloadManager {
         },
       });
 
+      const finalFilename = sanitizeVideoFilename(
+        job.filename.replace(/\.[^.]+$/, ""),
+        result.extension,
+      );
+
       this.updateJob(jobId, {
+        filename: finalFilename,
         status: "saving",
         downloadedBytes: result.bytesWritten,
+        totalBytes: result.bytesWritten,
       });
 
       const blob = await sink.commit(result.mimeType);
-      if (blob) {
-        if (this.saveBlobImpl) {
-          const dlId = await this.saveBlobImpl(blob, job.filename);
-          this.updateJob(jobId, {
-            browserDownloadId: dlId,
-            status: "completed",
-            downloadedBytes: result.bytesWritten,
-            totalBytes: result.bytesWritten,
-          });
-        } else if (
-          typeof chrome !== "undefined" &&
-          chrome.downloads?.download
-        ) {
-          const blobUrl = URL.createObjectURL(blob);
-          try {
-            const dlId = await chrome.downloads.download({
-              url: blobUrl,
-              filename: job.filename,
-              conflictAction: "uniquify",
-            });
-            this.updateJob(jobId, {
-              browserDownloadId: dlId,
-              status: "saving",
-              downloadedBytes: result.bytesWritten,
-              totalBytes: result.bytesWritten,
-            });
+      try {
+        if (blob) {
+          if (this.saveBlobImpl) {
+            const dlId = await this.saveBlobImpl(blob, finalFilename);
             if (
-              typeof chrome.downloads.onChanged !== "undefined" &&
-              typeof chrome.downloads.search === "function"
+              typeof dlId === "number" &&
+              dlId > 0 &&
+              typeof chrome !== "undefined" &&
+              typeof chrome.downloads?.onChanged !== "undefined" &&
+              typeof chrome.downloads?.search === "function"
             ) {
+              this.updateJob(jobId, {
+                browserDownloadId: dlId,
+                status: "saving",
+                downloadedBytes: result.bytesWritten,
+                totalBytes: result.bytesWritten,
+              });
               await waitForDownloadCompletion(dlId, signal);
             }
             this.updateJob(jobId, {
-              browserDownloadId: dlId,
+              ...(dlId !== undefined ? { browserDownloadId: dlId } : {}),
               status: "completed",
               downloadedBytes: result.bytesWritten,
               totalBytes: result.bytesWritten,
             });
-          } finally {
-            URL.revokeObjectURL(blobUrl);
+          } else if (
+            typeof chrome !== "undefined" &&
+            chrome.downloads?.download
+          ) {
+            const blobUrl = URL.createObjectURL(blob);
+            try {
+              const dlId = await chrome.downloads.download({
+                url: blobUrl,
+                filename: finalFilename,
+                conflictAction: "uniquify",
+              });
+              this.updateJob(jobId, {
+                browserDownloadId: dlId,
+                status: "saving",
+                downloadedBytes: result.bytesWritten,
+                totalBytes: result.bytesWritten,
+              });
+              if (
+                typeof chrome.downloads.onChanged !== "undefined" &&
+                typeof chrome.downloads.search === "function"
+              ) {
+                await waitForDownloadCompletion(dlId, signal);
+              }
+              this.updateJob(jobId, {
+                browserDownloadId: dlId,
+                status: "completed",
+                downloadedBytes: result.bytesWritten,
+                totalBytes: result.bytesWritten,
+              });
+            } finally {
+              URL.revokeObjectURL(blobUrl);
+            }
           }
+        } else {
+          // Written directly to user-selected FileSystemFileHandle
+          this.updateJob(jobId, {
+            status: "completed",
+            downloadedBytes: result.bytesWritten,
+            totalBytes: result.bytesWritten,
+          });
         }
-      } else {
-        // Written directly to user-selected FileSystemFileHandle
-        this.updateJob(jobId, {
-          status: "completed",
-          downloadedBytes: result.bytesWritten,
-          totalBytes: result.bytesWritten,
-        });
+      } finally {
+        await sink.cleanup?.();
       }
     } catch (err) {
       await sink.abort();
@@ -640,7 +677,9 @@ export class VideoDownloadManager {
       updatedAt: Date.now(),
     });
     this.notify();
-    void this.persist();
+    if (this.persistToSession) {
+      void this.persist();
+    }
   }
 
   private notify(): void {
