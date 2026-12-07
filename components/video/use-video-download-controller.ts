@@ -247,7 +247,18 @@ export function useVideoDownloadController({
 
     const unsubscribe = manager.subscribe((nextJobs) => {
       setJobs(nextJobs);
+      const retained = new Set(nextJobs.map((job) => job.id));
+      for (const id of syncedJobStatesRef.current.keys()) {
+        if (retained.has(id)) continue;
+        syncedJobStatesRef.current.delete(id);
+        jobAssetsRef.current.delete(id);
+        operationClient.releaseRetry(id);
+      }
       for (const job of nextJobs) {
+        if (job.status === "completed") {
+          jobAssetsRef.current.delete(job.id);
+          operationClient.releaseRetry(job.id);
+        }
         const signature = `${job.status}:${job.downloadedBytes}:${job.completedSegments ?? 0}:${job.browserDownloadId ?? ""}:${job.error?.code ?? ""}:${job.cancellable ?? true}`;
         if (syncedJobStatesRef.current.get(job.id) === signature) continue;
         syncedJobStatesRef.current.set(job.id, signature);
@@ -320,9 +331,32 @@ export function useVideoDownloadController({
       }
     });
 
+    // Clearing terminal history in either view also clears the matching
+    // view-owned download records and their retry context.
+    let previousTerminal = new Set<string>();
+    const unsubscribeOperations = operationClient.subscribe((operations) => {
+      const retained = new Set(operations.map((op) => op.id));
+      const removed = new Set(
+        [...previousTerminal].filter((id) => !retained.has(id)),
+      );
+      previousTerminal = new Set(
+        operations.filter((op) => !op.cancellable && (
+          op.stage === "completed" ||
+          op.stage === "failed" ||
+          op.stage === "cancelled" ||
+          op.stage === "interrupted"
+        )).map((op) => op.id),
+      );
+      if (removed.size > 0) manager.clearCompleted(removed);
+    });
+
     return () => {
+      unsubscribeOperations();
       manager.dispose();
       unsubscribe();
+      for (const id of jobAssetsRef.current.keys()) {
+        operationClient.releaseRetry(id);
+      }
       if (recorderRef.current) {
         recorderRef.current.abort();
         recorderRef.current = null;

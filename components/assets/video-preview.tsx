@@ -12,7 +12,7 @@ import {
   extractCurrentVideoFrame,
   generateVideoStoryboard,
 } from "../../lib/video/preview/frame-extractor";
-import { attachStreamingPreview } from "../../lib/video/preview/mse-controller";
+import type { attachStreamingPreview } from "../../lib/video/preview/mse-controller";
 import {
   sanitizeVideoFilename,
   type UrlPolicyOptions,
@@ -60,12 +60,25 @@ export function VideoPreview({
     if (streamAsset.protocol !== "hls" && streamAsset.protocol !== "dash") {
       return;
     }
-    const handle = attachStreamingPreview(videoRef.current, streamAsset, {
-      urlPolicy,
-      onError: () => onError(),
-    });
+    const video = videoRef.current;
+    let disposed = false;
+    let handle: ReturnType<typeof attachStreamingPreview> | undefined;
+    void import("../../lib/video/preview/mse-controller")
+      .then(({ attachStreamingPreview }) => {
+        if (disposed) return;
+        handle = attachStreamingPreview(video, streamAsset, {
+          urlPolicy,
+          onError: () => {
+            if (!disposed) onError();
+          },
+        });
+      })
+      .catch(() => {
+        if (!disposed) onError();
+      });
     return () => {
-      handle.dispose();
+      disposed = true;
+      handle?.dispose();
     };
   }, [src, streamAsset, urlPolicy, onError]);
 

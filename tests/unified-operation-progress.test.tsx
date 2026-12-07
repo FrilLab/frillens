@@ -263,6 +263,38 @@ describe("OperationCoordinator native tracking, reconciliation, cancellation, an
     vi.unstubAllGlobals();
   });
 
+  it("retains older active operations while pruning terminal history", async () => {
+    const coordinator = createOperationCoordinator();
+    try {
+      await coordinator.upsert({
+        id: "active",
+        name: "active.mp4",
+        kind: "video-download",
+        stage: "downloading",
+        startedAt: 0,
+        updatedAt: 0,
+        cancellable: true,
+      });
+      for (let i = 1; i <= 75; i++) {
+        await coordinator.upsert({
+          id: `done-${i}`,
+          name: "done.png",
+          kind: "image-download",
+          stage: "completed",
+          startedAt: i,
+          updatedAt: i,
+          cancellable: false,
+        });
+      }
+      const operations = await coordinator.list();
+      expect(operations).toHaveLength(50);
+      expect(operations.some((op) => op.id === "active")).toBe(true);
+      expect(operations.some((op) => op.id === "done-1")).toBe(false);
+    } finally {
+      coordinator.dispose();
+    }
+  });
+
   it("tracks only FrilLens-initiated downloads via onChanged + bounded search polling and stops on completion", async () => {
     const coordinator = createOperationCoordinator({
       pollIntervalMs: 500,
@@ -649,6 +681,38 @@ describe("DownloadsPanel UI and 10-second Popup handoff prompt", () => {
     await act(async () => {
       root.unmount();
     });
+  });
+
+  it("bounds local retry history and releases terminal abort listeners", async () => {
+    vi.stubGlobal("chrome", {
+      runtime: { sendMessage: vi.fn().mockResolvedValue(null) },
+    });
+    const client = new OperationClient();
+    const controller = new AbortController();
+    const remove = vi.spyOn(controller.signal, "removeEventListener");
+    const active = client.start({ name: "active", kind: "video-download" });
+    const retry = vi.fn();
+    for (let i = 0; i < 75; i++) {
+      const op = client.start({
+        id: `retry-${i}`,
+        name: "failed.mp4",
+        kind: "video-download",
+        onRetry: retry,
+        signal: controller.signal,
+      });
+      client.fail(op.id, "failure");
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    expect(client.list()).toHaveLength(50);
+    expect(client.get(active.id)).toBeDefined();
+    expect(client.canRetry("retry-0")).toBe(false);
+    expect(client.canRetry("retry-74")).toBe(true);
+    expect(remove).toHaveBeenCalledTimes(75);
+    await client.clearCompleted();
+    expect(client.list().map((op) => op.id)).toEqual([active.id]);
+    expect(client.canRetry("retry-74")).toBe(false);
+    client.dispose();
+    expect(client.list()).toHaveLength(0);
   });
 
   it("propagates local cancellation when OperationClient.cancel is called", async () => {

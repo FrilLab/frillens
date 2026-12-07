@@ -1,7 +1,3 @@
-import {
-  IncrementalFmp4AvMuxer,
-  IncrementalTsToFmp4Muxer,
-} from "../processing/fmp4-muxer";
 import { hasOwnedSegmentBacking } from "../processing/segment-fetcher";
 import type {
   VideoWorkerRequest,
@@ -202,6 +198,10 @@ export async function createStreamingTsMuxer(options?: {
     if (typeof Worker !== "undefined") {
       throw new Error("video_worker_unavailable");
     }
+    const { IncrementalTsToFmp4Muxer } = await import(
+      "../processing/fmp4-muxer"
+    );
+    options?.signal?.throwIfAborted();
     const local = new IncrementalTsToFmp4Muxer({
       audioOnly: options?.audioOnly,
       videoOnly: options?.videoOnly,
@@ -281,6 +281,10 @@ export async function createStreamingFmp4Muxer(
     if (typeof Worker !== "undefined") {
       throw new Error("video_worker_unavailable");
     }
+    const { IncrementalFmp4AvMuxer } = await import(
+      "../processing/fmp4-muxer"
+    );
+    signal?.throwIfAborted();
     const local = new IncrementalFmp4AvMuxer();
     return {
       runsInWorker: false,
