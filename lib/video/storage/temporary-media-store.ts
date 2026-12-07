@@ -7,6 +7,8 @@ import {
 export interface TemporaryMediaHandle {
   jobId: string;
   filename: string;
+  backing: "opfs" | "memory";
+  maxBytes: number;
   write: (chunk: Uint8Array) => Promise<void>;
   getBytesWritten: () => number;
   finalizeToBlob: (mimeType: string) => Promise<Blob>;
@@ -14,9 +16,11 @@ export interface TemporaryMediaHandle {
 }
 
 const OPFS_DIR_NAME = "frillens-video-tmp";
+const OPFS_SAFETY_MARGIN_BYTES = 64 * 1024 * 1024;
+let activeOpfsWrittenBytes = 0;
 
 export async function checkStorageQuota(
-  requiredBytes = 64 * 1024 * 1024,
+  requiredBytes = OPFS_SAFETY_MARGIN_BYTES,
 ): Promise<
   | { ok: true; availableBytes?: number }
   | { ok: false; error: VideoDownloadError }
@@ -32,7 +36,10 @@ export async function checkStorageQuota(
         typeof estimate.quota === "number" &&
         typeof estimate.usage === "number"
       ) {
-        const available = estimate.quota - estimate.usage;
+        const available = Math.max(
+          0,
+          estimate.quota - estimate.usage - activeOpfsWrittenBytes,
+        );
         if (available < requiredBytes) {
           return {
             ok: false,
@@ -69,38 +76,63 @@ async function openOpfsDirectory(): Promise<FileSystemDirectoryHandle | null> {
 
 /**
  * Creates a temporary media store handle backed by OPFS when available,
- * falling back to bounded chunk accumulation in environments without OPFS (e.g. unit tests).
+ * determining OPFS capacity dynamically from actual available storage quota
+ * (never an arbitrary 2 GiB total-video ceiling), and falling back to a strict
+ * working-memory budget in environments without OPFS.
  */
 export async function createTemporaryMediaStore(
   jobId: string,
   filename: string,
-  maxBytes = DEFAULT_VIDEO_BUDGET.maxTemporaryStorageBytes,
+  maxOpfsBytes?: number,
+  maxMemoryFallbackBytes = DEFAULT_VIDEO_BUDGET.maxInMemoryBufferBytes,
 ): Promise<TemporaryMediaHandle> {
   const safeName = `${jobId.replace(/[^a-zA-Z0-9_-]/g, "_")}.bin`;
   const dir = await openOpfsDirectory();
 
   if (dir) {
+    const quotaCheck = await checkStorageQuota(OPFS_SAFETY_MARGIN_BYTES);
+    // Known insufficient storage MUST fail explicitly — never convert to Infinity or memory fallback.
+    if (!quotaCheck.ok) {
+      throw quotaCheck.error;
+    }
+    const dynamicLimit =
+      maxOpfsBytes !== undefined
+        ? maxOpfsBytes
+        : quotaCheck.availableBytes !== undefined
+          ? Math.max(0, quotaCheck.availableBytes - OPFS_SAFETY_MARGIN_BYTES)
+          : Number.POSITIVE_INFINITY;
+
     try {
       const fileHandle = await dir.getFileHandle(safeName, { create: true });
       const writable = await fileHandle.createWritable();
       let written = 0;
       let closed = false;
+      let released = false;
+
+      const releaseReservation = () => {
+        if (released) return;
+        released = true;
+        activeOpfsWrittenBytes = Math.max(0, activeOpfsWrittenBytes - written);
+      };
 
       return {
         jobId,
         filename,
+        backing: "opfs",
+        maxBytes: dynamicLimit,
         async write(chunk: Uint8Array) {
           if (closed)
             throw createVideoError("DOWNLOAD_INTERRUPTED", "store_closed");
-          if (written + chunk.byteLength > maxBytes) {
+          if (written + chunk.byteLength > dynamicLimit) {
             throw createVideoError(
               "STORAGE_QUOTA_EXCEEDED",
-              "opfs_budget_exceeded",
+              "opfs_quota_exceeded",
             );
           }
           try {
             await writable.write(chunk as Uint8Array<ArrayBuffer>);
             written += chunk.byteLength;
+            activeOpfsWrittenBytes += chunk.byteLength;
           } catch (err) {
             if (
               err instanceof DOMException &&
@@ -130,15 +162,32 @@ export async function createTemporaryMediaStore(
             closed = true;
             await writable.abort().catch(() => {});
           }
+          releaseReservation();
           await dir.removeEntry(safeName).catch(() => {});
         },
       };
-    } catch {
-      // Fall through to memory-bounded store if OPFS writable fails
+    } catch (err) {
+      // Remove partially created OPFS entry; never swallow known quota errors.
+      await dir.removeEntry(safeName).catch(() => {});
+      if (
+        typeof err === "object" &&
+        err !== null &&
+        "code" in err &&
+        (err as { code?: unknown }).code === "STORAGE_QUOTA_EXCEEDED"
+      ) {
+        throw err;
+      }
+      if (err instanceof DOMException && err.name === "QuotaExceededError") {
+        throw createVideoError("STORAGE_QUOTA_EXCEEDED", "opfs_quota_exceeded");
+      }
     }
   }
 
-  // Fallback for Node/jsdom tests or environments without OPFS
+  // Strict working-memory fallback for environments without OPFS
+  const memBudget =
+    maxOpfsBytes !== undefined
+      ? Math.min(maxOpfsBytes, maxMemoryFallbackBytes)
+      : maxMemoryFallbackBytes;
   const chunks: Uint8Array<ArrayBuffer>[] = [];
   let written = 0;
   let disposed = false;
@@ -146,13 +195,15 @@ export async function createTemporaryMediaStore(
   return {
     jobId,
     filename,
+    backing: "memory",
+    maxBytes: memBudget,
     async write(chunk: Uint8Array) {
       if (disposed)
         throw createVideoError("DOWNLOAD_INTERRUPTED", "store_disposed");
-      if (written + chunk.byteLength > maxBytes) {
+      if (written + chunk.byteLength > memBudget) {
         throw createVideoError(
           "STORAGE_QUOTA_EXCEEDED",
-          "temp_budget_exceeded",
+          "memory_fallback_budget_exceeded",
         );
       }
       const copy = new Uint8Array(chunk.byteLength);

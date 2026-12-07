@@ -12,6 +12,7 @@ export const MAX_SESSION_MS = 10 * 60 * 1000;
 
 export function maxBytesForFormat(format: Asset["format"]): number {
   if (format === "glb" || format === "gltf") return MAX_MODEL_BYTES;
+  if (format === "hdr" || format === "ktx2") return MAX_TEXTURE_BUFFER_BYTES;
   const extended = extendedFormat(format);
   if (extended && extended.category !== "image") return MAX_MEDIA_BYTES;
   if (

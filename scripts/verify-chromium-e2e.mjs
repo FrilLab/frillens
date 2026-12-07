@@ -1548,7 +1548,9 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
             assert.equal(await thumbnail.getAttribute("src"), image.url, "scrolling reuses the cached URL");
           }
           if (category === "3D") {
-            assert.equal(await tile(view, "large-quick.glb").locator("[data-advanced-thumbnail]").count(), 0);
+            const largeQuick = tile(view, "large-quick.glb");
+            await largeQuick.scrollIntoViewIfNeeded();
+            assert.equal(await largeQuick.locator("[data-advanced-thumbnail]").count(), 0);
             assert.equal(await tile(view, "fixture.gltf").locator("[data-advanced-thumbnail]").count(), 0);
           }
           if (category === "Textures") {
@@ -1790,6 +1792,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       await partialHandoff.waitFor();
       const beforePartialHandoff = await sidePanel.evaluate(() => window.__frillensDownloadNames.length);
       await partialHandoff.getByRole("button", { name: /open side panel/i }).and(partialHandoff.locator("button:enabled")).evaluate((node) => node.click());
+      await sidePanel.bringToFront();
       await sidePanel.getByText("Selection restored. Use the action below to continue.", { exact: true }).waitFor();
       await sidePanel.getByRole("button", { name: "Download sequence ZIP", exact: true }).waitFor();
       // Confirm no export begins automatically and exactly the 6 selected members are restored.

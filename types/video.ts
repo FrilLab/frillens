@@ -273,6 +273,7 @@ export interface DownloadJob {
   estimatedRemainingTime?: number | undefined;
   canPause: boolean;
   canResume: boolean;
+  cancellable?: boolean | undefined;
   browserDownloadId?: number | undefined;
   createdAt: number;
   updatedAt: number;
@@ -285,6 +286,7 @@ export type LiveRecordingStatus =
   | "stopping"
   | "finalizing"
   | "completed"
+  | "cancelled"
   | "interrupted"
   | "failed";
 
@@ -326,7 +328,6 @@ export interface VideoResourceBudget {
   maxConcurrentDownloads: number;
   maxConcurrentSegmentFetches: number;
   maxInMemoryBufferBytes: number;
-  maxTemporaryStorageBytes: number;
   maxWorkerCount: number;
   maxPreviewCacheEntries: number;
   maxThumbnailCacheBytes: number;

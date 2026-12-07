@@ -62,6 +62,26 @@ export function hasPreviewEvidence(asset: Asset): boolean {
   );
 }
 
+const STREAMABLE_RASTER_FORMATS = new Set([
+  "png",
+  "jpeg",
+  "webp",
+  "gif",
+  "avif",
+]);
+
+/** A checked response does not establish trust in a later URL download. */
+export function hasStreamValidatedRaster(asset: Asset): boolean {
+  return (
+    STREAMABLE_RASTER_FORMATS.has(asset.format) &&
+    asset.status === "ready" &&
+    asset.validationStage === "container_validated" &&
+    asset.originalDownloadState === "unverified_allowed" &&
+    !asset.diagnostic &&
+    !asset.mediaStatus
+  );
+}
+
 export function withinAutomaticPreviewLimit(asset: Asset): boolean {
   return (
     (asset.size ?? asset.observedSize ?? 0) <= maxBytesForFormat(asset.format)
@@ -70,9 +90,14 @@ export function withinAutomaticPreviewLimit(asset: Asset): boolean {
 
 /** An observed format and byte count are not content validation. */
 export function needsPreviewVerification(asset: Asset): boolean {
+  const canVerify =
+    withinAutomaticPreviewLimit(asset) ||
+    (asset.mediaStatus !== "protected" &&
+      asset.mediaStatus !== "stream_manifest" &&
+      STREAMABLE_RASTER_FORMATS.has(asset.format));
   return (
     hasPreviewEvidence(asset) &&
-    withinAutomaticPreviewLimit(asset) &&
+    canVerify &&
     !extendedFormat(asset.format) &&
     !asset.diagnostic &&
     asset.status === undefined &&

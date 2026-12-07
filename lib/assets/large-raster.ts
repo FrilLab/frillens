@@ -1,0 +1,232 @@
+import type { Asset } from "../../types/asset";
+import type { StreamRasterFormat, StreamRasterResult } from "../wasm/raster";
+import { assetWorker } from "../workers/client";
+import { needsPreviewVerification } from "./asset-trust";
+import { isMediaCategory } from "./media";
+import { canPreviewNative } from "./native-download";
+import {
+  completeBufferLimitForFormat,
+  selectAcquisitionStrategy,
+} from "./processing-policy";
+import { canReadAsset } from "./resource";
+import { SvgStageError } from "./svg/types";
+
+export function streamRasterFormat(
+  format: Asset["format"],
+): StreamRasterFormat | null {
+  return format === "png" ||
+    format === "jpeg" ||
+    format === "webp" ||
+    format === "gif" ||
+    format === "avif"
+    ? format
+    : null;
+}
+
+export function isKnownLargeRaster(asset: Asset): boolean {
+  const size = asset.size ?? asset.observedSize ?? 0;
+  return (
+    streamRasterFormat(asset.format) !== null &&
+    size > completeBufferLimitForFormat(asset.format)
+  );
+}
+
+export function isRasterBufferLimitError(
+  asset: Asset,
+  error: unknown,
+): boolean {
+  return (
+    streamRasterFormat(asset.format) !== null &&
+    error instanceof SvgStageError &&
+    error.diagnostic.status === "size_limit_exceeded"
+  );
+}
+
+export async function validateLargeRasterUrl(
+  url: string,
+  format: StreamRasterFormat,
+  signal: AbortSignal,
+): Promise<StreamRasterResult | null> {
+  const response = await fetch(url, {
+    method: "GET",
+    credentials: "omit",
+    redirect: "error",
+    referrerPolicy: "no-referrer",
+    signal,
+  });
+  if (!response.ok || !response.body) {
+    await response.body?.cancel().catch(() => {});
+    return null;
+  }
+  const headerLen = Number(response.headers.get("content-length") ?? "");
+  const size = Number.isFinite(headerLen) && headerLen > 0 ? headerLen : null;
+  return await assetWorker.run(
+    { operation: "raster.stream", stream: response.body, format, size },
+    signal,
+  );
+}
+
+export function applyLargeRasterResult(
+  asset: Asset,
+  result: StreamRasterResult,
+): Asset {
+  const dimensions =
+    result.width > 0 && result.height > 0
+      ? { width: result.width, height: result.height }
+      : asset.dimensions;
+  const animated = result.frames > 1;
+  const size = result.bytes > 0 ? result.bytes : asset.size;
+
+  if (result.status === "valid") {
+    const { diagnostic: _drop, ...rest } = asset;
+    return {
+      ...rest,
+      status: "ready",
+      // The checked response is not retained. A later native preview or
+      // download can receive different bytes from the same URL.
+      formatConfidence: "inferred",
+      validationStage: "container_validated",
+      originalDownloadState: "unverified_allowed",
+      ...(size !== null ? { size } : {}),
+      ...(dimensions ? { dimensions } : {}),
+      ...(animated
+        ? { category: "animation", animationFrames: result.frames }
+        : {}),
+    };
+  }
+
+  if (result.status === "limit") {
+    return {
+      ...asset,
+      status: "size_limit_exceeded",
+      ...(size !== null ? { size } : {}),
+      ...(dimensions ? { dimensions } : {}),
+      diagnostic: {
+        stage: "network_acquisition",
+        status: "size_limit_exceeded",
+        reason: "size_limit",
+      },
+    };
+  }
+
+  if (result.status === "invalid") {
+    return {
+      ...asset,
+      status: "rendering_failed",
+      formatConfidence: "inferred",
+      ...(size !== null ? { size } : {}),
+      diagnostic: {
+        stage: "security_validation",
+        status: "rendering_failed",
+        reason: "signature_mismatch",
+      },
+    };
+  }
+
+  return {
+    ...asset,
+    ...(size !== null ? { size } : {}),
+    ...(dimensions ? { dimensions } : {}),
+  };
+}
+
+export async function runLargeRasterVerification(
+  asset: Asset,
+  url: string | undefined,
+  signal: AbortSignal,
+): Promise<Asset | null> {
+  if (!url) return null;
+  const fmt = streamRasterFormat(asset.format);
+  if (!fmt) return null;
+  const result = await validateLargeRasterUrl(url, fmt, signal);
+  if (!result) return null;
+  return applyLargeRasterResult(asset, result);
+}
+
+export async function verifyObservedAssetPreview(params: {
+  asset: Asset | undefined;
+  scanned: boolean;
+  activeOrigin: string | null;
+  observed: { url: string; dom?: boolean } | undefined;
+  attempts: Set<number>;
+  signal: AbortSignal;
+  isCurrent: () => boolean;
+  verifyDocumentScope?: (() => Promise<void>) | undefined;
+  readComplete: (asset: Asset) => Promise<unknown>;
+  getLatestAsset?: (id: number) => Asset | undefined;
+  applyUpdate: (updated: Asset, expectedRevision: number | undefined) => void;
+}): Promise<Asset | undefined> {
+  const { asset, scanned, activeOrigin, observed, attempts, signal } = params;
+  if (
+    !scanned ||
+    !activeOrigin ||
+    !asset ||
+    !observed?.dom ||
+    !canReadAsset(asset) ||
+    !canPreviewNative(asset) ||
+    isMediaCategory(asset.category) ||
+    (!needsPreviewVerification(asset) &&
+      !(
+        asset.status === "size_limit_exceeded" &&
+        streamRasterFormat(asset.format) !== null
+      )) ||
+    attempts.has(asset.id)
+  ) {
+    return params.isCurrent() && !signal.aborted ? asset : undefined;
+  }
+  attempts.add(asset.id);
+  const knownBytes = asset.size ?? asset.observedSize ?? null;
+  const isKnownLargeStream =
+    knownBytes !== null &&
+    knownBytes > completeBufferLimitForFormat(asset.format) &&
+    selectAcquisitionStrategy(asset) === "stream" &&
+    streamRasterFormat(asset.format) !== null;
+
+  try {
+    if (isKnownLargeStream) {
+      await params.verifyDocumentScope?.();
+      if (!params.isCurrent() || signal.aborted) return;
+      const updated = await runLargeRasterVerification(
+        asset,
+        observed.url,
+        signal,
+      );
+      if (!updated || !params.isCurrent() || signal.aborted) return;
+      await params.verifyDocumentScope?.();
+      if (!params.isCurrent() || signal.aborted) return;
+      params.applyUpdate(updated, asset.revision);
+      return params.getLatestAsset?.(asset.id);
+    }
+
+    await params.readComplete(asset);
+  } catch {
+    // If an unknown-size streamable raster hit the 5 MiB complete-buffer limit,
+    // fall back to bounded Rust/WASM streaming validation instead of leaving it unverified.
+    if (!params.isCurrent() || signal.aborted) return;
+    const latest = params.getLatestAsset?.(asset.id);
+    if (
+      latest &&
+      latest.status === "size_limit_exceeded" &&
+      streamRasterFormat(latest.format) !== null
+    ) {
+      try {
+        await params.verifyDocumentScope?.();
+        if (!params.isCurrent() || signal.aborted) return;
+        const updated = await runLargeRasterVerification(
+          latest,
+          observed.url,
+          signal,
+        );
+        if (!updated || !params.isCurrent() || signal.aborted) return;
+        await params.verifyDocumentScope?.();
+        if (!params.isCurrent() || signal.aborted) return;
+        params.applyUpdate(updated, latest.revision);
+      } catch {
+        // Keep the existing size_limit_exceeded diagnostic and eligible original download.
+      }
+    }
+  }
+  return params.isCurrent() && !signal.aborted
+    ? params.getLatestAsset?.(asset.id)
+    : undefined;
+}

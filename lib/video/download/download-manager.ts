@@ -9,7 +9,10 @@ import {
   TransferRateTracker,
   waitForDownloadCompletion,
 } from "../adapters/asset-bridge";
-import { evaluateCodecCompatibility } from "../processing/codec-compat";
+import {
+  downloadOutputFormat,
+  evaluateCodecCompatibility,
+} from "../processing/codec-compat";
 import {
   runDashVodPipeline,
   runHlsVodPipeline,
@@ -32,6 +35,8 @@ export type DownloadJobListener = (jobs: readonly DownloadJob[]) => void;
 export interface DownloadManagerOptions {
   maxConcurrent?: number;
   urlPolicy?: UrlPolicyOptions;
+  /** Disable legacy standalone session persistence when OperationCoordinator owns user-facing records. */
+  persistToSession?: boolean;
   /** Optional custom file saver for environments/tests without chrome.downloads */
   saveBlob?: (blob: Blob, filename: string) => Promise<number | undefined>;
   /** Optional custom native URL downloader */
@@ -67,9 +72,12 @@ export class VideoDownloadManager {
     fileHandle?: FileSystemFileHandle | undefined;
   }> = [];
   private activeCount = 0;
+  private disposed = false;
+  private readonly committing = new Set<string>();
   private readonly maxConcurrent: number;
   private readonly listeners = new Set<DownloadJobListener>();
   private readonly urlPolicy: UrlPolicyOptions;
+  private readonly persistToSession: boolean;
   private readonly saveBlobImpl?: DownloadManagerOptions["saveBlob"];
   private readonly downloadNativeUrlImpl?: DownloadManagerOptions["downloadNativeUrl"];
 
@@ -79,6 +87,7 @@ export class VideoDownloadManager {
       options.maxConcurrent ?? DEFAULT_VIDEO_BUDGET.maxConcurrentDownloads,
     );
     this.urlPolicy = options.urlPolicy ?? {};
+    this.persistToSession = options.persistToSession ?? true;
     this.saveBlobImpl = options.saveBlob;
     this.downloadNativeUrlImpl = options.downloadNativeUrl;
   }
@@ -170,7 +179,9 @@ export class VideoDownloadManager {
     asset: VideoAsset,
     options: DownloadJobOptions = {},
     fileHandle?: FileSystemFileHandle,
+    onCreated?: (job: DownloadJob) => void,
   ): DownloadJob {
+    if (this.disposed) throw new Error("Video download manager disposed");
     const targetUrl =
       asset.protocol === "hls" || asset.protocol === "dash"
         ? (asset.manifestUrl ?? asset.sourceUrl ?? "")
@@ -203,9 +214,30 @@ export class VideoDownloadManager {
       audioOnly: options.audioOnly,
     });
 
+    const outputFormat = downloadOutputFormat(
+      asset.protocol,
+      options.audioOnly,
+    );
+    const streaming = asset.protocol === "hls" || asset.protocol === "dash";
+    const optionError =
+      (options.audioOnly && options.videoOnly) ||
+      (!streaming && (options.audioOnly || options.videoOnly)) ||
+      (options.outputFormat !== undefined &&
+        options.outputFormat !== outputFormat)
+        ? createVideoError(
+            "UNSUPPORTED_CONTAINER",
+            "unsupported_download_output",
+          )
+        : undefined;
+    const error = policy.ok ? optionError : policy.error;
     const filename = sanitizeVideoFilename(
       options.filename || asset.title || asset.filename,
-      compat.recommendedExtension,
+      streaming
+        ? options.audioOnly
+          ? "m4a"
+          : "mp4"
+        : (asset.filename.match(/\.([a-z0-9]{1,8})$/i)?.[1] ??
+            compat.recommendedExtension),
     );
 
     const now = Date.now();
@@ -215,10 +247,10 @@ export class VideoDownloadManager {
       id,
       assetId: asset.id,
       tabId: asset.tabId,
-      status: policy.ok ? "queued" : "failed",
+      status: error ? "failed" : "queued",
       protocol: asset.protocol,
       filename,
-      outputFormat: options.outputFormat ?? compat.recommendedOutput,
+      outputFormat,
       variantLabel: variant?.label,
       audioTrackLabel: options.videoOnly ? undefined : audioTrack?.label,
       downloadedBytes: 0,
@@ -230,14 +262,17 @@ export class VideoDownloadManager {
       canResume: asset.protocol === "progressive",
       createdAt: now,
       updatedAt: now,
-      ...(!policy.ok ? { error: policy.error } : {}),
+      ...(error ? { error } : {}),
     };
 
     this.jobs.set(id, job);
+    onCreated?.(job);
     this.notify();
-    void this.persist();
+    if (this.persistToSession) {
+      void this.persist();
+    }
 
-    if (policy.ok) {
+    if (!error) {
       this.pendingQueue.push({ jobId: id, asset, options, fileHandle });
       this.pump();
     }
@@ -247,7 +282,7 @@ export class VideoDownloadManager {
 
   cancel(jobId: string): void {
     const job = this.jobs.get(jobId);
-    if (!job) return;
+    if (!job || this.committing.has(jobId)) return;
     const queueIdx = this.pendingQueue.findIndex(
       (item) => item.jobId === jobId,
     );
@@ -276,7 +311,9 @@ export class VideoDownloadManager {
     asset: VideoAsset,
     options: DownloadJobOptions = {},
     fileHandle?: FileSystemFileHandle,
+    onCreated?: (job: DownloadJob) => void,
   ): DownloadJob | null {
+    if (this.disposed) return null;
     const existing = this.jobs.get(jobId);
     if (
       !existing ||
@@ -287,7 +324,7 @@ export class VideoDownloadManager {
       return null;
     }
     this.jobs.delete(jobId);
-    return this.enqueue(asset, options, fileHandle);
+    return this.enqueue(asset, options, fileHandle, onCreated);
   }
 
   clearCompleted(): void {
@@ -302,19 +339,42 @@ export class VideoDownloadManager {
       }
     }
     this.notify();
-    void this.persist();
+    if (this.persistToSession) {
+      void this.persist();
+    }
   }
 
   dispose(): void {
-    for (const controller of this.controllers.values()) {
-      controller.abort();
+    if (this.disposed) return;
+    this.disposed = true;
+    this.pendingQueue.length = 0;
+    for (const job of this.jobs.values()) {
+      if (
+        this.committing.has(job.id) ||
+        job.status === "completed" ||
+        job.status === "failed" ||
+        job.status === "cancelled" ||
+        job.status === "interrupted"
+      ) {
+        continue;
+      }
+      // Chrome owns already-started direct URL downloads. Detach only their
+      // local monitor; view-owned muxing and Blob saves must be cancelled.
+      if (
+        job.protocol === "progressive" &&
+        job.browserDownloadId !== undefined
+      ) {
+        this.controllers.get(job.id)?.abort();
+      } else {
+        this.cancel(job.id);
+      }
     }
     this.controllers.clear();
-    this.pendingQueue.length = 0;
   }
 
   private pump(): void {
     while (
+      !this.disposed &&
       this.activeCount < this.maxConcurrent &&
       this.pendingQueue.length > 0
     ) {
@@ -407,6 +467,7 @@ export class VideoDownloadManager {
         policy.url.href,
         job.filename,
       );
+      signal.throwIfAborted();
       this.updateJob(jobId, {
         browserDownloadId: downloadId,
         status: "completed",
@@ -424,6 +485,10 @@ export class VideoDownloadManager {
       conflictAction: "uniquify",
     });
 
+    if (signal.aborted) {
+      void chrome.downloads.cancel(downloadId).catch(() => {});
+      signal.throwIfAborted();
+    }
     this.updateJob(jobId, { browserDownloadId: downloadId });
 
     // Monitor Chrome's native download with onChanged + bounded search() polling
@@ -447,6 +512,10 @@ export class VideoDownloadManager {
         else resolve();
       };
       const onAbort = () => {
+        if (this.disposed) {
+          finish();
+          return;
+        }
         void chrome.downloads.cancel(downloadId).catch(() => {});
         finish(createVideoError("DOWNLOAD_INTERRUPTED", "cancelled"));
       };
@@ -519,8 +588,11 @@ export class VideoDownloadManager {
     const job = this.jobs.get(jobId);
     if (!job) return;
 
-    const quota = await checkStorageQuota();
-    if (!quota.ok) throw quota.error;
+    // Skip OPFS quota checks when streaming directly into a user-selected FileSystemFileHandle.
+    if (!fileHandle) {
+      const quota = await checkStorageQuota();
+      if (!quota.ok) throw quota.error;
+    }
 
     const sink = await createStreamingMediaSink({
       jobId,
@@ -564,65 +636,111 @@ export class VideoDownloadManager {
         },
       });
 
+      signal.throwIfAborted();
+      const finalFilename = sanitizeVideoFilename(
+        job.filename.replace(/\.[^.]+$/, ""),
+        result.extension,
+      );
+
       this.updateJob(jobId, {
+        filename: finalFilename,
         status: "saving",
         downloadedBytes: result.bytesWritten,
+        totalBytes: result.bytesWritten,
       });
 
+      signal.throwIfAborted();
+      if (fileHandle) {
+        // close() commits the user-selected file irreversibly.
+        this.committing.add(jobId);
+        this.updateJob(jobId, { cancellable: false });
+      }
       const blob = await sink.commit(result.mimeType);
-      if (blob) {
-        if (this.saveBlobImpl) {
-          const dlId = await this.saveBlobImpl(blob, job.filename);
-          this.updateJob(jobId, {
-            browserDownloadId: dlId,
-            status: "completed",
-            downloadedBytes: result.bytesWritten,
-            totalBytes: result.bytesWritten,
-          });
-        } else if (
-          typeof chrome !== "undefined" &&
-          chrome.downloads?.download
-        ) {
-          const blobUrl = URL.createObjectURL(blob);
-          try {
-            const dlId = await chrome.downloads.download({
-              url: blobUrl,
-              filename: job.filename,
-              conflictAction: "uniquify",
-            });
-            this.updateJob(jobId, {
-              browserDownloadId: dlId,
-              status: "saving",
-              downloadedBytes: result.bytesWritten,
-              totalBytes: result.bytesWritten,
-            });
+      try {
+        if (blob) {
+          signal.throwIfAborted();
+          if (this.saveBlobImpl) {
+            const dlId = await this.saveBlobImpl(blob, finalFilename);
+            if (signal.aborted) {
+              if (typeof dlId === "number" && typeof chrome !== "undefined") {
+                void chrome.downloads?.cancel(dlId).catch(() => {});
+              }
+              signal.throwIfAborted();
+            }
             if (
-              typeof chrome.downloads.onChanged !== "undefined" &&
-              typeof chrome.downloads.search === "function"
+              typeof dlId === "number" &&
+              dlId > 0 &&
+              typeof chrome !== "undefined" &&
+              typeof chrome.downloads?.onChanged !== "undefined" &&
+              typeof chrome.downloads?.search === "function"
             ) {
+              this.updateJob(jobId, {
+                browserDownloadId: dlId,
+                status: "saving",
+                downloadedBytes: result.bytesWritten,
+                totalBytes: result.bytesWritten,
+              });
               await waitForDownloadCompletion(dlId, signal);
             }
             this.updateJob(jobId, {
-              browserDownloadId: dlId,
+              ...(dlId !== undefined ? { browserDownloadId: dlId } : {}),
               status: "completed",
               downloadedBytes: result.bytesWritten,
               totalBytes: result.bytesWritten,
             });
-          } finally {
-            URL.revokeObjectURL(blobUrl);
+          } else if (
+            typeof chrome !== "undefined" &&
+            chrome.downloads?.download
+          ) {
+            const blobUrl = URL.createObjectURL(blob);
+            try {
+              const dlId = await chrome.downloads.download({
+                url: blobUrl,
+                filename: finalFilename,
+                conflictAction: "uniquify",
+              });
+              if (signal.aborted) {
+                void chrome.downloads.cancel(dlId).catch(() => {});
+                signal.throwIfAborted();
+              }
+              this.updateJob(jobId, {
+                browserDownloadId: dlId,
+                status: "saving",
+                downloadedBytes: result.bytesWritten,
+                totalBytes: result.bytesWritten,
+              });
+              if (
+                typeof chrome.downloads.onChanged !== "undefined" &&
+                typeof chrome.downloads.search === "function"
+              ) {
+                await waitForDownloadCompletion(dlId, signal);
+              }
+              this.updateJob(jobId, {
+                browserDownloadId: dlId,
+                status: "completed",
+                downloadedBytes: result.bytesWritten,
+                totalBytes: result.bytesWritten,
+              });
+            } finally {
+              URL.revokeObjectURL(blobUrl);
+            }
           }
+        } else {
+          // Written directly to user-selected FileSystemFileHandle
+          this.updateJob(jobId, {
+            status: "completed",
+            downloadedBytes: result.bytesWritten,
+            totalBytes: result.bytesWritten,
+          });
         }
-      } else {
-        // Written directly to user-selected FileSystemFileHandle
-        this.updateJob(jobId, {
-          status: "completed",
-          downloadedBytes: result.bytesWritten,
-          totalBytes: result.bytesWritten,
-        });
+      } finally {
+        await sink.cleanup?.();
       }
     } catch (err) {
       await sink.abort();
       throw err;
+    } finally {
+      this.committing.delete(jobId);
     }
   }
 
@@ -633,14 +751,16 @@ export class VideoDownloadManager {
     },
   ): void {
     const existing = this.jobs.get(jobId);
-    if (!existing) return;
+    if (!existing || existing.status === "cancelled") return;
     this.jobs.set(jobId, {
       ...existing,
       ...patch,
       updatedAt: Date.now(),
     });
     this.notify();
-    void this.persist();
+    if (this.persistToSession) {
+      void this.persist();
+    }
   }
 
   private notify(): void {

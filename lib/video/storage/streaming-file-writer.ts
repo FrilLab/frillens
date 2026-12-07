@@ -10,6 +10,8 @@ export interface StreamingMediaSink {
   /** Commits output. Returns a Blob when backed by OPFS/memory, or null when written directly to a user-chosen file. */
   commit: (mimeType: string) => Promise<Blob | null>;
   abort: () => Promise<void>;
+  /** Releases temporary OPFS/memory backing AFTER browser download completes or fails. */
+  cleanup?: () => Promise<void>;
 }
 
 /**
@@ -48,13 +50,24 @@ export async function createStreamingMediaSink(options: {
       },
       getBytesWritten: () => written,
       async commit() {
-        if (!settled) {
-          settled = true;
+        if (settled) return null;
+        try {
           await writable.close();
+          settled = true;
+          return null;
+        } catch (err) {
+          settled = true;
+          await writable.abort().catch(() => {});
+          throw err;
         }
-        return null;
       },
       async abort() {
+        if (!settled) {
+          settled = true;
+          await writable.abort().catch(() => {});
+        }
+      },
+      async cleanup() {
         if (!settled) {
           settled = true;
           await writable.abort().catch(() => {});
@@ -68,19 +81,37 @@ export async function createStreamingMediaSink(options: {
     options.filename,
   );
   let settled = false;
+  let cleaned = false;
+
+  const disposeOnce = async () => {
+    if (cleaned) return;
+    cleaned = true;
+    await store.dispose();
+  };
 
   return {
     write: (chunk) => store.write(chunk),
     getBytesWritten: () => store.getBytesWritten(),
     async commit(mimeType: string) {
-      settled = true;
-      return await store.finalizeToBlob(mimeType);
+      try {
+        const blob = await store.finalizeToBlob(mimeType);
+        settled = true;
+        return blob;
+      } catch (err) {
+        settled = true;
+        await disposeOnce();
+        throw err;
+      }
     },
     async abort() {
       if (!settled) {
         settled = true;
-        await store.dispose();
+        await disposeOnce();
       }
+    },
+    async cleanup() {
+      settled = true;
+      await disposeOnce();
     },
   };
 }

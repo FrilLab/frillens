@@ -42,6 +42,8 @@ export interface QuickHandoffExportConfig {
   height?: number;
   variantId?: string;
   audioTrackId?: string;
+  audioOnly?: boolean;
+  videoOnly?: boolean;
   outputFormat?: string;
   filename?: string;
 }

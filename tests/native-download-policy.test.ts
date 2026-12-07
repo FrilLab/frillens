@@ -3,7 +3,11 @@ import {
   canDownloadUnverifiedOriginal,
   requestImageDownload,
 } from "../lib/assets/native-download";
-import { MAX_ASSET_BYTES, MAX_MODEL_BYTES } from "../lib/assets/resource";
+import {
+  MAX_ASSET_BYTES,
+  MAX_MODEL_BYTES,
+  MAX_TEXTURE_BUFFER_BYTES,
+} from "../lib/assets/resource";
 import type { Asset } from "../types/asset";
 
 function makeAsset(overrides: Partial<Asset>): Asset {
@@ -61,7 +65,7 @@ describe("Independent original download policy", () => {
         makeAsset({
           format: "ktx2",
           category: "image",
-          size: MAX_ASSET_BYTES * 2,
+          size: MAX_TEXTURE_BUFFER_BYTES + 100,
         }),
         "https://cdn.example.test/tex/albedo.ktx2",
       ),

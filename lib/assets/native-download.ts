@@ -1,6 +1,6 @@
 import type { Asset, AssetFormat } from "../../types/asset";
 import { httpUrl } from "../runtime/http-url";
-import { assetTrust } from "./asset-trust";
+import { assetTrust, hasStreamValidatedRaster } from "./asset-trust";
 import { extendedFormat } from "./extended-formats";
 import { isMediaCategory, isMediaFile } from "./media";
 import {
@@ -60,6 +60,21 @@ function isDownloadBlockedByPolicy(asset: Asset): boolean {
     return true;
   }
   return false;
+}
+
+export function canUseNativeDetailPreview(
+  asset: Asset,
+  loading: boolean,
+  hasError: boolean,
+): boolean {
+  return (
+    isMediaCategory(asset.category) ||
+    hasStreamValidatedRaster(asset) ||
+    (!loading &&
+      asset.status === "source_unavailable" &&
+      assetTrust(asset) !== "unsafe" &&
+      hasError)
+  );
 }
 
 export function canPreviewNative(asset: Asset): boolean {

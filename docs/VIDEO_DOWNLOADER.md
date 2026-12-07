@@ -39,11 +39,15 @@ lib/video/
     frame-extractor.ts           — Current frame copy/download (PNG/JPEG/WebP) & explicit storyboard contact sheets
     mse-controller.ts            — Incremental MediaSource (MSE) HLS/DASH preview playback
   workers/
-    media-processing.worker.ts   — Dedicated Web Worker for off-main-thread parsing & muxing
+    media-processing.worker.ts   — Dedicated Web Worker for incremental off-main-thread TS/fMP4 muxing
+    video-worker-client.ts       — Transferable-buffer incremental worker client used by stream-pipeline.ts
   adapters/
     asset-bridge.ts              — Adapter bridging FrilLens Asset <-> VideoAsset
+    quick-video-manifest.ts      — Lazy authorized HLS/DASH manifest enrichment & protection enforcement
 components/
-  assets/video-preview.tsx       — Enhanced preview with frame-stepping, speed control, frame export & storyboard
+  assets/video-preview.tsx       — Enhanced preview with MSE streaming support, frame-stepping, speed control, frame export & storyboard
+  video/use-video-download-controller.ts — View-owned React controller uniting VideoDownloadManager, LiveStreamRecorder & OperationClient
+  video/quick-video-section.tsx  — Quick Mode detail integration rendering MSE preview and VideoDownloadPanel
   video/video-download-panel.tsx — Quality/audio/output selection, live recording, and job progress UI
 ```
 
@@ -54,7 +58,7 @@ components/
 | MP4 / M4V / MOV | Yes | Yes (Range + MOOV + MediaInfo) | Yes | Yes (Native) | N/A | N/A | No |
 | WebM / WebM Audio | Yes | Yes (Header + MediaInfo) | Yes | Yes (Native) | N/A | No (remuxing planned) | No |
 | MKV / AVI / MPEG / 3GP / OGV | Yes | Yes (Signature + MediaInfo) | Container-dependent | Yes (Native) | N/A | No | No |
-| MP3 / M4A / AAC / WAV / FLAC / OGG / Opus | Yes | Yes | Yes | Yes (Native) | N/A | Audio-only M4A extraction | No |
+| MP3 / M4A / AAC / WAV / FLAC / OGG / Opus | Yes | Yes | Yes | Yes (Native) | N/A | No | No |
 | HLS (MPEG-TS, H.264 + AAC) | Yes | Yes (Manifest) | Yes (MSE) | N/A | Yes | Yes (Incremental TS -> fMP4) | No |
 | HLS (fMP4 / CMAF) | Yes | Yes (Manifest) | Yes (MSE) | N/A | Yes | Yes (Init + moof/mdat, separate audio) | No |
 | DASH (fMP4 / CMAF VOD) | Yes | Yes (MPD) | Yes (MSE) | N/A | Yes | Yes (Dual-track Video + Audio fMP4) | No |
@@ -83,6 +87,8 @@ The parallel Asset Processing branch (`mors119/feat-adaptive-asset-processing`) 
 
 ## 6. Known Limitations
 
+- Progressive media is downloaded unchanged; no track extraction or container conversion is offered for direct URL downloads.
+- Supported streaming remuxing produces MP4, or M4A for supported audio-only requests. Mixed-track fMP4 cannot yet be split by the existing muxer; track-only requests require a separate matching track and fail explicitly otherwise. MPEG-TS track extraction and separate-track DASH remain supported. Separate MPEG-TS audio rendition extraction is not supported.
 - WebM dual-track (VP9 + Opus) muxing is not yet implemented; WebM progressive files download directly in their original `.webm` container.
 - Low-Latency HLS (LL-HLS), HEVC-in-MPEG-TS transmuxing, and client-side re-encoding/transcoding are deferred to P2.
 - Multi-period DASH manifests with mismatched codec configurations across periods are not concatenated into a single MP4.

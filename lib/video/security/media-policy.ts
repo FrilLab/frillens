@@ -14,7 +14,6 @@ export const DEFAULT_VIDEO_BUDGET: VideoResourceBudget = {
   maxConcurrentDownloads: 2,
   maxConcurrentSegmentFetches: 4,
   maxInMemoryBufferBytes: 16 * 1024 * 1024, // 16 MiB sliding buffer
-  maxTemporaryStorageBytes: 2 * 1024 * 1024 * 1024, // 2 GiB OPFS quota guard
   maxWorkerCount: 1,
   maxPreviewCacheEntries: 8,
   maxThumbnailCacheBytes: 8 * 1024 * 1024, // 8 MiB bounded thumbnail store
@@ -48,6 +47,10 @@ const PRIVATE_IP_PATTERNS = [
 export interface UrlPolicyOptions {
   /** Only enabled in explicitly authorized local test/dev configurations. */
   allowLocalhost?: boolean;
+  /** Document-scoped authorized origins (active page origin + observed manifest/CDN origins). */
+  authorizedOrigins?: ReadonlySet<string> | undefined;
+  /** Rechecks the current document inventory without replacing active managers. */
+  isOriginAuthorized?: ((origin: string) => boolean) | undefined;
 }
 
 export function createVideoError(
@@ -145,6 +148,16 @@ export function validateMediaUrl(
     };
   }
   parsed.hash = "";
+  if (
+    (options.authorizedOrigins &&
+      !options.authorizedOrigins.has(parsed.origin)) ||
+    (options.isOriginAuthorized && !options.isOriginAuthorized(parsed.origin))
+  ) {
+    return {
+      ok: false,
+      error: createVideoError("PERMISSION_DENIED", "unauthorized_media_origin"),
+    };
+  }
   return { ok: true, url: parsed };
 }
 

@@ -22,7 +22,7 @@ import { assetWorker, ProcessingError } from "../workers/client";
 import type { ArchivePart, StreamInspection } from "../workers/protocol";
 import { isAdvancedAsset } from "./advanced-format";
 import type { AdvancedPreview } from "./advanced-inspection";
-import { assetTrust, needsPreviewVerification } from "./asset-trust";
+import { assetTrust } from "./asset-trust";
 import { base64Bytes } from "./base64";
 import { BINARY_CHUNK_BYTES, streamChunks } from "./binary-source";
 import { classifyAssetMimeType } from "./classify";
@@ -50,6 +50,7 @@ import {
   isSequenceFormat,
   sequenceDimensions,
 } from "./image-sequence";
+import { verifyObservedAssetPreview } from "./large-raster";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
 import { isMediaCategory, isMediaFile, MEDIA_MIME } from "./media";
 import { type AssetSourceDetails, assetSourceDetails } from "./metadata";
@@ -63,6 +64,7 @@ import { processAdvancedBody } from "./popup-advanced";
 import { completeBufferLimitForFormat } from "./processing-policy";
 import { detectionKey } from "./quick-detection";
 import { quickDownloadKey } from "./quick-download-state";
+import { collectObservedUrls } from "./quick-gltf";
 import { quickDocumentIdentity, quickMediaSnapshot } from "./quick-observer";
 import {
   assetFilename,
@@ -165,7 +167,7 @@ export interface PopupSession {
     bytes: number,
     evict: () => void,
   ) => (() => void) | null;
-  verifyPreview: (asset: Asset) => Promise<void>;
+  verifyPreview: (asset: Asset) => Promise<Asset | undefined>;
   probeMediaMetadata: (asset: Asset) => Promise<void>;
   hasCachedSvg: (asset: Asset) => boolean;
   inspectSvg: (asset: Asset) => Promise<SvgPipelineResult | null>;
@@ -175,6 +177,7 @@ export interface PopupSession {
   permissionOrigin: (asset: Asset) => string | null;
   previewSource: (asset: Asset) => string | null;
   sourceDetails: (asset: Asset) => AssetSourceDetails | null;
+  observedUrls: () => ReadonlySet<string>;
   reportDimensions: (id: number, width: number, height: number) => void;
   canDownloadOriginal: (asset: Asset) => boolean;
   downloadOriginal: (asset: Asset) => Promise<number>;
@@ -2421,29 +2424,28 @@ export function createPopupSession(
     return () => budget.evict(key);
   }
 
-  async function verifyPreview(asset: Asset): Promise<void> {
-    const current = assets.get(asset.id);
-    // Only after Quick Mode ON and a visible thumbnail becomes eligible.
-    // Verify before preview; the shared queue bounds concurrency.
-    if (
-      !state.scanned ||
-      !activeOrigin ||
-      !current ||
-      !observedHttp.get(asset.id)?.dom ||
-      !canReadAsset(current) ||
-      !canPreviewNative(current) ||
-      isMediaCategory(current.category) ||
-      !needsPreviewVerification(current) ||
-      previewVerificationAttempts.has(asset.id)
-    ) {
-      return;
-    }
-    previewVerificationAttempts.add(asset.id);
-    try {
-      await read(current);
-    } catch {
-      // Keep the native preview and the shared reader's diagnostic.
-    }
+  async function verifyPreview(asset: Asset): Promise<Asset | undefined> {
+    const op = scope.begin();
+    const currentScope = documentScope;
+    return verifyObservedAssetPreview({
+      asset: assets.get(asset.id),
+      scanned: state.scanned,
+      activeOrigin,
+      observed: observedHttp.get(asset.id),
+      attempts: previewVerificationAttempts,
+      signal: op.signal,
+      isCurrent: op.isCurrent,
+      verifyDocumentScope: currentScope
+        ? () => assertCurrentDocument(currentScope, op.signal)
+        : undefined,
+      readComplete: read,
+      getLatestAsset: (id) => assets.get(id),
+      applyUpdate: (updated, expectedRevision) => {
+        if (assets.get(asset.id)?.revision !== expectedRevision) return;
+        assets.set(asset.id, updated);
+        emit({ assets: [...assets.values()] });
+      },
+    });
   }
 
   async function inspectSvg(asset: Asset): Promise<SvgPipelineResult | null> {
@@ -3088,6 +3090,7 @@ export function createPopupSession(
         ? assetSourceDetails(current, observedHttp.get(asset.id)?.url ?? null)
         : null;
     },
+    observedUrls: () => collectObservedUrls(observedHttp, sourceIdentities),
     reportDimensions,
     canDownloadOriginal,
     downloadOriginal,

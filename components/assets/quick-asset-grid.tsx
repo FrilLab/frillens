@@ -113,7 +113,7 @@ export function QuickAssetGrid({
   );
   const verifyPreview = useCallback(
     (asset: Asset) =>
-      sessionRef.current?.verifyPreview(asset) ?? Promise.resolve(),
+      sessionRef.current?.verifyPreview(asset) ?? Promise.resolve(undefined),
     [sessionRef],
   );
   const reportDecodedFrame = useCallback(

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **Final Product Integration & Release Candidate Hardening:**
+  - Integrate Video Downloader into the public Quick interface (`QuickAssetExplorer` in Popup and Side Panel): lazy HLS/DASH manifest inspection, variant/audio selection via `VideoDownloadPanel`, MSE streaming preview (`attachStreamingPreview`), incremental TS→fMP4 and dual-track fMP4 A/V muxing offloaded to `media-processing.worker.ts` with transferable buffers, user-initiated live HLS recording, and unified operation progress/cancellation/retry via `OperationClient`.
+  - Complete large-image streaming validation in Quick Mode by wiring `selectAcquisitionStrategy` and Rust/WASM `raster.stream` (`RasterStreamValidation`) into preview verification for > `5 MiB` rasters, and align HDR/KTX2 complete-buffer limits to `16 MiB`.
+  - Connect bounded same-origin external `.gltf` dependency resolution (`resolveQuickGltfRenderBlob` → `bundleObservedGltfDependencies`) into Quick Mode 3D inspection while preserving original `.gltf` downloads and zero implicit host-permission expansion.
+  - Enforce real FFmpeg/ffprobe execution in Browser QA (`FRILLENS_REQUIRE_FFMPEG=1`) so `tests/video-engine-integration.test.ts` fails explicitly if media tooling is missing instead of silently skipping.
+  - Synchronize `PRIVACY.md`, `CHANGELOG.md`, and release documentation with actual implemented local processing, transient OPFS staging, and permission boundaries.
 - Add bounded static GLB, self-contained glTF, HDR and uncompressed 2D RGBA8 KTX2 thumbnails in Popup and Side Panel, sharing the local font thumbnail lane.
 - Group validated observed still images into sequences with frame controls, angular coverage labels and original-frame ZIP export.
 

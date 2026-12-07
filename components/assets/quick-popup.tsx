@@ -32,7 +32,10 @@ import {
   availableAssetFilters,
   matchesAssetFilter,
 } from "../../lib/assets/asset-filter";
-import { assetTrust } from "../../lib/assets/asset-trust";
+import {
+  assetTrust,
+  hasStreamValidatedRaster,
+} from "../../lib/assets/asset-trust";
 import {
   assetAllowedInMode,
   orderBatchAssets,
@@ -50,6 +53,10 @@ import {
 } from "../../lib/assets/file-destination";
 import { fontFamilyCards } from "../../lib/assets/font-family";
 import { groupImageSequences } from "../../lib/assets/image-sequence";
+import {
+  isKnownLargeRaster,
+  isRasterBufferLimitError,
+} from "../../lib/assets/large-raster";
 import { groupMaterialAssets } from "../../lib/assets/material-group";
 import { isMediaCategory } from "../../lib/assets/media";
 import {
@@ -59,6 +66,7 @@ import {
   selectedAssetBytes,
 } from "../../lib/assets/metadata";
 import {
+  canUseNativeDetailPreview,
   waitForDownloadCompletion,
   watchImageDownload,
 } from "../../lib/assets/native-download";
@@ -84,7 +92,7 @@ import {
 } from "../../lib/assets/quick-download-state";
 import { canReadAsset, MAX_MODEL_BYTES } from "../../lib/assets/resource";
 import { isRasterFormat } from "../../lib/assets/signatures";
-import { largeMediaRoute } from "../../lib/assets/stream-media";
+import { largeMediaRoute, mediaOperation } from "../../lib/assets/stream-media";
 import { editedSvgFilename } from "../../lib/assets/svg/edit";
 import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import { SVG_BUDGETS, SvgStageError } from "../../lib/assets/svg/types";
@@ -110,6 +118,7 @@ import {
   type QuickTabAccess,
   quickTabAccess,
 } from "../../lib/runtime/quick-access";
+import { offerRunningOperationHandoff } from "../../lib/runtime/quick-handoff";
 import {
   assetSourceId,
   handoffKey,
@@ -131,6 +140,8 @@ import {
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
+import { QuickVideoSection } from "../video/quick-video-section";
+import { useVideoDownloadController } from "../video/use-video-download-controller";
 import { AdvancedAssetPreview } from "./advanced-asset-preview";
 import { AssetDetailHeader } from "./asset-detail-header";
 import { AssetDetailInfo } from "./asset-detail-info";
@@ -198,6 +209,9 @@ export function QuickAssetExplorer({
   const [handoffMessage, setHandoffMessage] = useState("");
   const [restoredOperation, setRestoredOperation] = useState<
     QuickHandoff["operation"] | null
+  >(null);
+  const [restoredExportConfig, setRestoredExportConfig] = useState<
+    QuickHandoff["exportConfig"] | null
   >(null);
   const handoffAttempt = useRef(0);
   const [handoff, setHandoff] = useState<{
@@ -634,6 +648,7 @@ export function QuickAssetExplorer({
       rasterExportSlot.cancelActive();
       quickActionLock.current?.abort();
       detailInspection.current?.abort();
+      videoDisposeRef.current?.();
       operationClient.markLocalNonNativeInterrupted();
       instance.dispose();
     }
@@ -752,53 +767,19 @@ export function QuickAssetExplorer({
   function continueOperationInSidePanel(op: OperationProgress) {
     const windowId = windowIdRef.current;
     if (windowId === null) return;
-    const scope = session.current?.documentScope();
     setSidePanelError(false);
-    if (scope) {
-      const intent: QuickHandoff = {
-        scope,
-        operation: "download-handoff",
-        operationId: op.id,
-        sources: [],
-        nonce: crypto.randomUUID(),
-      };
-      const offered = chrome.runtime.sendMessage({
-        type: QUICK_HANDOFF,
-        action: "offer",
-        intent,
-      });
-      void openQuickSidePanel(windowId).catch(async () => {
-        await offered.catch(() => {});
-        void chrome.runtime
-          .sendMessage({
-            type: QUICK_HANDOFF,
-            action: "cancel",
-            tabId: scope.tabId,
-            nonce: intent.nonce,
-          })
-          .catch(() => {});
-        setSidePanelError(true);
-      });
-    } else {
-      void openQuickSidePanel(windowId).catch(() => setSidePanelError(true));
-    }
+    offerRunningOperationHandoff({
+      windowId,
+      scope: session.current?.documentScope(),
+      operationId: op.id,
+      openSidePanel: openQuickSidePanel,
+      onError: () => setSidePanelError(true),
+    });
   }
 
   function closeHandoff() {
     handoffAttempt.current++;
     setHandoff(null);
-  }
-
-  function mediaOperation(
-    asset: Asset,
-    operation: "media-inspect" | "media-save",
-  ): QuickOperationRequest {
-    return {
-      operation,
-      assetIds: [asset.id],
-      knownBytes: displayAssetSize(asset) ?? 0,
-      needsFile: operation === "media-save",
-    };
   }
 
   function routeOperation(
@@ -918,6 +899,7 @@ export function QuickAssetExplorer({
       if (intent.exportConfig?.safeMode !== undefined) {
         setSafeMode(intent.exportConfig.safeMode);
       }
+      setRestoredExportConfig(intent.exportConfig ?? null);
       const wanted = new Set(intent.sources);
       const matches: Asset[] = [];
       const sequenceOrder = new Map<string, Asset>();
@@ -938,7 +920,9 @@ export function QuickAssetExplorer({
         matches.some(
           (asset) =>
             !assetAllowedInMode(asset, safeMode) ||
-            (!canReadAsset(asset) && !instance.canDownloadOriginal(asset)),
+            (!canReadAsset(asset) &&
+              !instance.canDownloadOriginal(asset) &&
+              asset.mediaStatus !== "stream_manifest"),
         )
       ) {
         setHandoffMessage("operationHandoffStale");
@@ -1225,13 +1209,32 @@ export function QuickAssetExplorer({
         await inspectGlb();
         return;
       }
+      if (isKnownLargeRaster(asset) || hasStreamValidatedRaster(asset)) {
+        const verified = await instance.verifyPreview(asset);
+        if (current !== revision.current || signal.aborted) return;
+        if (verified && hasStreamValidatedRaster(verified)) return;
+        setPreviewError("statusSourceUnavailable");
+        return;
+      }
       const blob = await instance.read(asset);
       const classification = classifyAssetMimeType(blob.type) ?? asset;
       if (isAdvancedAsset(classification)) {
+        const scope = instance.documentScope();
         const result = await inspectAdvancedAsset(
           blob,
           classification.format,
           signal,
+          {
+            url: instance.sourceDetails(asset)?.url ?? null,
+            origin: scope?.origin ?? null,
+            observedUrls: instance.observedUrls(),
+            ...(scope
+              ? {
+                  verifyDocumentScope: () =>
+                    instance.assertCurrentDocument(scope, signal),
+                }
+              : {}),
+          },
         );
         if (current === revision.current) {
           setAdvancedPreview(result);
@@ -1274,6 +1277,10 @@ export function QuickAssetExplorer({
     } catch (error) {
       if (current === revision.current) {
         setPreviewError(previewErrorKey(error));
+        if (isRasterBufferLimitError(asset, error)) {
+          await instance.verifyPreview(asset);
+          return;
+        }
         if (asset.format === "glb") {
           try {
             if (attemptedRanges) throw error;
@@ -1633,6 +1640,18 @@ export function QuickAssetExplorer({
   );
   const showingDetail = Boolean(selected || sequence || materialGroup);
   const selectedThumbnailKey = selected ? thumbnailKey(selected) : "";
+  const videoDisposeRef = useRef<(() => void) | null>(null);
+  const videoController = useVideoDownloadController({
+    enabled,
+    surface,
+    selected: selected ?? null,
+    assets: state.assets,
+    session: session.current,
+    operationClient,
+    restoredExportConfig,
+    routeOperation,
+  });
+  videoDisposeRef.current = videoController.disposeAll;
   const handleModelSnapshot = useCallback(
     (png: Blob) => {
       if (selectedThumbnailKey) thumbnails.seed(selectedThumbnailKey, png);
@@ -1679,11 +1698,7 @@ export function QuickAssetExplorer({
     selected &&
     enabled &&
     !nativeFailed &&
-    (isMediaCategory(selected.category) ||
-      (!previewLoading &&
-        selected.status === "source_unavailable" &&
-        assetTrust(selected) !== "unsafe" &&
-        Boolean(previewError)))
+    canUseNativeDetailPreview(selected, previewLoading, Boolean(previewError))
       ? session.current?.previewSource(selected)
       : null;
   const displayPreview = svgDraft.last?.url || preview || nativeSource;
@@ -2314,6 +2329,8 @@ export function QuickAssetExplorer({
                     <VideoPreview
                       key={displayPreview}
                       src={displayPreview}
+                      sourceVideoId={String(selected.id)}
+                      filename={selected.name}
                       onDimensions={setDimensions}
                       onError={() => {
                         if (!preview) setNativeFailed(true);
@@ -2321,6 +2338,15 @@ export function QuickAssetExplorer({
                       }}
                     />
                   )}
+                  <QuickVideoSection
+                    selected={selected}
+                    displayPreview={displayPreview}
+                    controller={videoController}
+                    onDimensions={setDimensions}
+                    onPreviewError={() =>
+                      setPreviewError("statusRenderingFailed")
+                    }
+                  />
                   {displayPreview && selected.category === "audio" && (
                     <AudioPreview
                       key={displayPreview}
