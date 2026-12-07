@@ -134,6 +134,7 @@ export interface PopupInspectionState {
   scanned: boolean;
   error: string | null;
   discoveryLimitReached?: boolean;
+  skippedCrossOriginFrames?: number;
 }
 
 export interface PopupSession {
@@ -564,7 +565,12 @@ export function createPopupSession(
     mediaProbeTail = Promise.resolve();
     allowExternalMedia = false;
     discoveryLimitReached = false;
-    emit({ assets: [], scanned: false, error: null });
+    emit({
+      assets: [],
+      scanned: false,
+      error: null,
+      skippedCrossOriginFrames: 0,
+    });
   }
 
   function suppressImage(url: string, id?: number, remember = true): boolean {
@@ -1719,6 +1725,7 @@ export function createPopupSession(
         supported: true,
         scanned: true,
         error: null,
+        skippedCrossOriginFrames: snapshot.coverage?.skippedCrossOriginFrames ?? 0,
       });
     } catch {
       if (op.isCurrent()) {
