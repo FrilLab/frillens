@@ -192,6 +192,7 @@ function buildVideoFixtures(workDir) {
   addDir(hlsLowDir, "/hls/low");
   addDir(hlsHighDir, "/hls/high");
   addDir(dashDir, "/dash");
+  routes.set("/dash/opaque-manifest", routes.get("/dash/manifest.mpd"));
 
   const masterPlaylist = [
     "#EXTM3U",
@@ -201,7 +202,7 @@ function buildVideoFixtures(workDir) {
     '#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=320x240,CODECS="avc1.42e01e,mp4a.40.2"',
     "/hls/high/index.m3u8",
   ].join("\n");
-  routes.set("/hls/master.m3u8", {
+  routes.set("/hls/opaque-master", {
     content: Buffer.from(masterPlaylist, "utf8"),
     mime: "application/vnd.apple.mpegurl",
   });
@@ -215,7 +216,7 @@ function buildVideoFixtures(workDir) {
     "/hls/low/seg_000.ts",
     "#EXT-X-ENDLIST",
   ].join("\n");
-  routes.set("/hls/encrypted.m3u8", {
+  routes.set("/hls/opaque-encrypted", {
     content: Buffer.from(encryptedPlaylist, "utf8"),
     mime: "application/vnd.apple.mpegurl",
   });
@@ -242,9 +243,9 @@ function buildVideoFixtures(workDir) {
     <h1>FrilLens Video E2E Fixture</h1>
     <script>
       Promise.all([
-        fetch("/hls/master.m3u8").then((r) => r.text()),
-        fetch("/dash/manifest.mpd").then((r) => r.text()),
-        fetch("/hls/encrypted.m3u8").then((r) => r.text()),
+        fetch("/hls/opaque-master").then((r) => r.text()),
+        fetch("/dash/opaque-manifest").then((r) => r.text()),
+        fetch("/hls/opaque-encrypted").then((r) => r.text()),
         fetch("/hls/live.m3u8").then((r) => r.text()),
       ]).then(() => {
         document.body.dataset.videoFixtureReady = "true";
@@ -373,9 +374,9 @@ async function main() {
     // Trigger observed HLS/DASH manifest fetches while Quick Mode is ON, then refresh scan
     await website.evaluate(async () => {
       await Promise.all([
-        fetch("/hls/master.m3u8").then((r) => r.text()),
-        fetch("/dash/manifest.mpd").then((r) => r.text()),
-        fetch("/hls/encrypted.m3u8").then((r) => r.text()),
+        fetch("/hls/opaque-master").then((r) => r.text()),
+        fetch("/dash/opaque-manifest").then((r) => r.text()),
+        fetch("/hls/opaque-encrypted").then((r) => r.text()),
         fetch("/hls/live.m3u8").then((r) => r.text()),
       ]);
     });
@@ -403,7 +404,7 @@ async function main() {
     await videoFilter.click();
 
     // 1. Encrypted HLS must show protected notice and no active download button
-    const encryptedCard = sidePanel.getByRole("button", { name: /encrypted\.m3u8/i }).first();
+    const encryptedCard = sidePanel.getByRole("button", { name: /opaque-encrypted\.hls/i }).first();
     await encryptedCard.waitFor({ timeout: 15_000 });
     await encryptedCard.click();
     await sidePanel
@@ -438,7 +439,7 @@ async function main() {
     );
 
     // 2. HLS master playlist: inspect variants, select variant, download via production Worker, ffprobe verify
-    const hlsCard = sidePanel.getByRole("button", { name: /master\.m3u8/i }).first();
+    const hlsCard = sidePanel.getByRole("button", { name: /opaque-master\.hls/i }).first();
     await hlsCard.waitFor({ timeout: 15_000 });
     await hlsCard.click();
 
@@ -460,7 +461,7 @@ async function main() {
     await sidePanel.getByRole("button", { name: "Close details", exact: true }).click();
 
     // 3. DASH fMP4 VOD: dual-track video + audio muxing via production Worker, ffprobe verify
-    const dashCard = sidePanel.getByRole("button", { name: /manifest\.mpd/i }).first();
+    const dashCard = sidePanel.getByRole("button", { name: /opaque-manifest\.dash/i }).first();
     await dashCard.waitFor({ timeout: 15_000 });
     await dashCard.click();
 

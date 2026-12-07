@@ -5,6 +5,7 @@ import {
   needsPreviewVerification,
   withinAutomaticPreviewLimit,
 } from "../lib/assets/asset-trust";
+import { mergeObservedMediaAsset } from "../lib/assets/dom";
 import {
   applyLargeRasterResult,
   verifyObservedAssetPreview,
@@ -400,6 +401,40 @@ describe("Final Product Integration & Hardening", () => {
         "data:application/octet-stream;base64,",
       ),
     ).toBe(true);
+  });
+
+  it("preserves extensionless manifest protocol across the asset adapter", () => {
+    for (const format of ["hls", "dash"] as const) {
+      const url = "https://cdn.example.com/opaque?quality=hd";
+      const asset = mergeObservedMediaAsset(
+        makeAsset({ name: "opaque", format: "unknown", category: "video", readable: false }),
+        { url, format, category: "video", status: "stream_manifest" },
+        undefined,
+      );
+      const base = buildBaseVideoAsset({
+        asset,
+        allAssets: [asset],
+        tabId: 7,
+        resolveSourceUrl: () => url,
+      });
+      expect(base?.protocol).toBe(format);
+      expect(base?.manifestUrl).toBe(url);
+      expect(base?.validationStatus).toBe("unknown");
+      expect(asset.readable).toBe(false);
+      const protectedAsset = mergeObservedMediaAsset(
+        asset,
+        { url, format, category: "video", status: "protected" },
+        undefined,
+      );
+      expect(
+        buildBaseVideoAsset({
+          asset: protectedAsset,
+          allAssets: [protectedAsset],
+          tabId: 7,
+          resolveSourceUrl: () => url,
+        })?.protectionStatus,
+      ).not.toBe("none");
+    }
   });
 
   it("resolves stream_manifest URLs from sourceIdentity and enforces encryption protection", async () => {

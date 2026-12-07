@@ -44,6 +44,8 @@ export function quickObserver(
   const pixelUrls = new Set<string>();
   const imageDimensions = new Map<string, { width: number; height: number }>();
   const media: Observation["media"] = new Map();
+  const manifestUrls = new Set<string>();
+  let protectedMediaSeen = false;
   let mediaRetained = 0;
   let retained = 0;
   const advanced = new Set<string>();
@@ -102,8 +104,43 @@ export function quickObserver(
     }
   }
 
+  // There is no reliable player-to-manifest association for blob/MSE
+  // sources. Conservatively block observed manifests when EME is seen.
+  function markProtectedManifests() {
+    protectedMediaSeen = true;
+    for (const url of manifestUrls) {
+      const item = media.get(url);
+      if (item) item.status = "protected";
+    }
+  }
+
+  function manifestType(url: string, contentType: unknown): string | undefined {
+    const mime =
+      typeof contentType === "string" && contentType.length <= 128
+        ? contentType.split(";", 1)[0]?.trim().toLowerCase()
+        : undefined;
+    switch (mime) {
+      case "application/vnd.apple.mpegurl":
+      case "application/x-mpegurl":
+      case "audio/mpegurl":
+      case "audio/x-mpegurl":
+        return "application/vnd.apple.mpegurl";
+      case "application/dash+xml":
+        return mime;
+      case "video/mp2t":
+      case "video/iso.segment":
+        return undefined;
+    }
+    const path = new URL(url).pathname;
+    if (/\.m3u8$/i.test(path)) return "application/vnd.apple.mpegurl";
+    if (/\.mpd$/i.test(path)) return "application/dash+xml";
+    return undefined;
+  }
+
   function addMedia(node: HTMLMediaElement) {
-    if (stopped || node.srcObject) return;
+    if (stopped) return;
+    if (node.mediaKeys) markProtectedManifests();
+    if (node.srcObject) return;
     const current = http(
       node.currentSrc || (node.getAttribute("src")?.trim() ? node.src : ""),
     );
@@ -138,7 +175,9 @@ export function quickObserver(
         ...previous,
         url,
         category: video ? "video" : "audio",
-        ...(candidate.type ? { type: candidate.type.slice(0, 128) } : {}),
+        ...(candidate.type && !manifestUrls.has(url)
+          ? { type: candidate.type.slice(0, 128) }
+          : {}),
         ...(previous?.status === "protected" || node.mediaKeys
           ? { status: "protected" as const }
           : {}),
@@ -225,6 +264,7 @@ export function quickObserver(
       const node = event.target as HTMLMediaElement;
       addMedia(node);
       if (event.type === "encrypted") {
+        markProtectedManifests();
         const url = http(node.currentSrc || node.src);
         const item = url ? media.get(url) : undefined;
         if (item) item.status = "protected";
@@ -255,35 +295,46 @@ export function quickObserver(
           Number.isSafeInteger(size) && size > 0 ? size : undefined,
         );
       }
-      const item = href ? media.get(href) : undefined;
-      // Record observed HLS/DASH manifest URLs without fetching response bodies.
+      let item = href ? media.get(href) : undefined;
+      const type = href
+        ? manifestType(
+            href,
+            (resource as PerformanceResourceTiming & { contentType?: string })
+              .contentType,
+          )
+        : undefined;
+      // MIME and URL are advisory evidence, not validated bodies or permission.
+      // Never collect opaque fetch URLs or individual segment payloads.
       if (
-        !item &&
         href &&
-        /\.(m3u8|mpd)$/i.test(new URL(href).pathname) &&
+        type &&
         ["fetch", "xmlhttprequest", "video", "audio", "other"].includes(
           resource.initiatorType,
         ) &&
         (!resource.responseStatus ||
           resource.responseStatus === 200 ||
           resource.responseStatus === 304) &&
-        media.size < 50 &&
-        mediaRetained + href.length <= 131072
+        (item ||
+          (media.size < 50 && mediaRetained + href.length <= 131072))
       ) {
-        mediaRetained += href.length;
-        const isDash = /\.mpd$/i.test(new URL(href).pathname);
-        media.set(href, {
+        if (!item) mediaRetained += href.length;
+        manifestUrls.add(href);
+        item = {
+          ...item,
           url: href,
           category: "video",
-          type: isDash
-            ? "application/dash+xml"
-            : "application/vnd.apple.mpegurl",
-        });
+          type,
+          ...(protectedMediaSeen ? { status: "protected" as const } : {}),
+        };
+        media.set(href, item);
       }
       // Only a complete 200 response can give an advisory total. Partial
       // media transfers and TAO-withheld sizes are not full file sizes.
+      // Manifest byte length is not the eventual media output size.
       if (
         item &&
+        href &&
+        !manifestUrls.has(href) &&
         resource.responseStatus === 200 &&
         Number.isSafeInteger(resource.decodedBodySize) &&
         resource.decodedBodySize > 0
@@ -355,6 +406,7 @@ export function quickObserver(
     imageDimensions.clear();
     advanced.clear();
     media.clear();
+    manifestUrls.clear();
     if (scope.__frillensQuickObservationV1 === observation) {
       delete scope.__frillensQuickObservationV1;
     }

@@ -1,4 +1,5 @@
 import type {
+  Asset,
   AssetClassification,
   AssetFormat,
   MediaStatus,
@@ -1156,6 +1157,38 @@ export interface DomMedia {
   dimensions?: { width: number; height: number };
 }
 
+export function mergeObservedMediaAsset(
+  existing: Asset,
+  item: DomMedia,
+  observedSize: number | undefined,
+): Asset {
+  const manifest =
+    existing.format === "unknown" &&
+    (item.format === "hls" || item.format === "dash");
+  return {
+    ...existing,
+    ...(item.duration ? { duration: item.duration } : {}),
+    ...(item.dimensions ? { dimensions: item.dimensions } : {}),
+    ...(item.poster ? { poster: item.poster } : {}),
+    ...(observedSize && !manifest ? { observedSize } : {}),
+    ...(manifest
+      ? {
+          format: item.format,
+          name: assetFilename(new URL(item.url), item.format),
+          mediaStatus: "stream_manifest" as const,
+          readable: false,
+        }
+      : {}),
+    ...(item.status === "protected" || existing.mediaStatus === "protected"
+      ? {
+          mediaStatus: "protected" as const,
+          readable: false,
+          status: "source_unavailable" as const,
+        }
+      : {}),
+  };
+}
+
 function parseDomMedia(value: unknown): DomMedia[] {
   if (!Array.isArray(value)) return [];
   const results = new Map<string, DomMedia>();
@@ -1222,7 +1255,11 @@ function parseDomMedia(value: unknown): DomMedia[] {
     if (!current && results.size >= 50) continue;
     if (
       current?.status === "protected" ||
-      (current && mediaStatus !== "protected" && format === "unknown")
+      (current &&
+        mediaStatus !== "protected" &&
+        (format === "unknown" ||
+          (current.status === "stream_manifest" &&
+            mediaStatus !== "stream_manifest")))
     )
       continue;
     const dims = parseDimensions(dimensions);

@@ -36,7 +36,16 @@ export function buildVideoAssetsFromFrilLensAssets(params: {
       origin: params.origin,
       title: asset.name,
       category: asset.category,
-      contentLength: asset.size ?? asset.observedSize ?? undefined,
+      // Preserve the discovered manifest format when the URL has no suffix.
+      ...(asset.format === "hls"
+        ? { contentType: "application/vnd.apple.mpegurl" }
+        : asset.format === "dash"
+          ? { contentType: "application/dash+xml" }
+          : {}),
+      contentLength:
+        asset.format === "hls" || asset.format === "dash"
+          ? undefined
+          : (asset.size ?? asset.observedSize ?? undefined),
       duration: asset.duration,
       posterUrl: asset.poster,
       dimensions: asset.dimensions,

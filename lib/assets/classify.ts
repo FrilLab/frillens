@@ -58,6 +58,7 @@ export function classifyAssetMimeType(
     case "application/vnd.apple.mpegurl":
     case "application/x-mpegurl":
     case "audio/mpegurl":
+    case "audio/x-mpegurl":
       return { format: "hls", category: "video" };
     case "application/dash+xml":
       return { format: "dash", category: "video" };
