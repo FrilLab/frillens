@@ -65,6 +65,9 @@
   "media_stream_or_blob": {
     "message": "Stream or document-local Blob"
   },
+  "media_unresolved_stream": {
+    "message": "Streaming media detected. The original media source could not be identified."
+  },
   "filterImage": {
     "message": "Images"
   },

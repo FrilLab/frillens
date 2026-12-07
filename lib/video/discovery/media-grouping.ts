@@ -17,6 +17,7 @@ import {
   detectManifestKind,
   isLikelyMediaSegmentUrl,
 } from "./manifest-detector";
+import { classifyMediaSourceEvidence } from "./source-resolution";
 
 export interface ObservedMediaRecord {
   url: string;
@@ -46,6 +47,12 @@ export interface ObservedMediaRecord {
   isLive?: boolean | undefined;
   hlsEncryptionMethod?: string | undefined;
   dashContentProtectionSchemes?: string[] | undefined;
+  mediaStatus?:
+    | "protected"
+    | "stream_manifest"
+    | "stream_or_blob"
+    | "unresolved_stream"
+    | undefined;
 }
 
 function stableId(prefix: string, key: string): string {
@@ -102,7 +109,7 @@ export function groupObservedMedia(
   records: readonly ObservedMediaRecord[],
 ): VideoAsset[] {
   const groups = new Map<string, VideoAsset>();
-  const manifestDirIndex = new Map<string, string>();
+  const manifestDirIndex = new Map<string, string | null>();
   const initSegmentIndex = new Map<string, string>();
   const pendingSegments: ObservedMediaRecord[] = [];
   const now = Date.now();
@@ -126,14 +133,32 @@ export function groupObservedMedia(
       continue;
     }
 
+    const resolution = classifyMediaSourceEvidence({
+      url: record.url,
+      pageUrl: record.pageUrl,
+      contentType: record.contentType,
+      contentDisposition: record.contentDisposition,
+      contentRange: record.contentRange,
+      category: record.category,
+      mediaStatus: record.mediaStatus,
+      hasMediaKeys: record.hasMediaKeys,
+      encryptedEventSeen: record.encryptedEventSeen,
+      hlsEncryptionMethod: record.hlsEncryptionMethod,
+      dashContentProtectionSchemes: record.dashContentProtectionSchemes,
+    });
+
     const detected = detectVideoFormat({
       url: record.url,
       contentType: record.contentType,
       contentDisposition: record.contentDisposition,
     });
 
-    const protocol: VideoProtocol = manifestKind ?? detected.protocol;
-    const container: VideoContainerFormat = manifestKind ?? detected.container;
+    const protocol: VideoProtocol =
+      resolution.protocol === "mse"
+        ? "mse"
+        : (manifestKind ?? detected.protocol);
+    const container: VideoContainerFormat =
+      protocol === "mse" ? "unknown" : (manifestKind ?? detected.container);
 
     // Grouping key: exact manifestUrl or exact source URL + tab/frame scope.
     // Query parameters are preserved so distinct signed/ID URLs never collide.
@@ -288,10 +313,14 @@ export function groupObservedMedia(
     if (manifestKind) {
       const dir = directoryKey(record.url);
       if (dir) {
-        manifestDirIndex.set(
-          `${record.tabId}:${record.frameId ?? 0}:${dir}`,
-          groupKey,
-        );
+        const dirKey = `${record.tabId}:${record.frameId ?? 0}:${dir}`;
+        const existingDirOwner = manifestDirIndex.get(dirKey);
+        if (existingDirOwner === undefined) {
+          manifestDirIndex.set(dirKey, groupKey);
+        } else if (existingDirOwner !== groupKey) {
+          // Two independent manifests share a directory: never guess segment ownership.
+          manifestDirIndex.set(dirKey, null);
+        }
       }
       for (const v of variants) {
         if (v.initSegmentUrl) {
@@ -318,9 +347,9 @@ export function groupObservedMedia(
     if (!targetKey) {
       const dir = directoryKey(seg.url);
       if (dir) {
-        targetKey = manifestDirIndex.get(
-          `${seg.tabId}:${seg.frameId ?? 0}:${dir}`,
-        );
+        targetKey =
+          manifestDirIndex.get(`${seg.tabId}:${seg.frameId ?? 0}:${dir}`) ??
+          undefined;
       }
     }
     const parent = targetKey ? groups.get(targetKey) : undefined;

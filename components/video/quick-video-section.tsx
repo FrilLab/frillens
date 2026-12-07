@@ -30,6 +30,9 @@ export function QuickVideoSection({
   const showPanel =
     isStreaming ||
     videoAsset.protectionStatus !== "none" ||
+    (videoAsset.protocol === "progressive" &&
+      selected.format === "unknown" &&
+      videoAsset.capabilities.canDirectDownload) ||
     jobs.some((j) => j.assetId === videoAsset.id);
 
   const msg = (key: string) => chrome.i18n.getMessage(key) || key;

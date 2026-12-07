@@ -1,5 +1,6 @@
 import type { Asset } from "../../../types/asset";
 import type { VideoAsset } from "../../../types/video";
+import { formatToObservedMime } from "../../assets/media-discovery";
 import {
   groupObservedMedia,
   type ObservedMediaRecord,
@@ -29,6 +30,8 @@ export function buildVideoAssetsFromFrilLensAssets(params: {
     if (asset.category !== "video" && asset.category !== "audio") continue;
     const url = params.resolveSourceUrl(asset);
     if (!url) continue;
+    const contentType =
+      asset.observedMime ?? formatToObservedMime(asset.format);
     records.push({
       url,
       tabId: params.tabId,
@@ -36,12 +39,8 @@ export function buildVideoAssetsFromFrilLensAssets(params: {
       origin: params.origin,
       title: asset.name,
       category: asset.category,
-      // Preserve the discovered manifest format when the URL has no suffix.
-      ...(asset.format === "hls"
-        ? { contentType: "application/vnd.apple.mpegurl" }
-        : asset.format === "dash"
-          ? { contentType: "application/dash+xml" }
-          : {}),
+      // Preserve discovered MIME/format metadata for extensionless manifests and media.
+      ...(contentType ? { contentType } : {}),
       contentLength:
         asset.format === "hls" || asset.format === "dash"
           ? undefined
@@ -50,6 +49,7 @@ export function buildVideoAssetsFromFrilLensAssets(params: {
       posterUrl: asset.poster,
       dimensions: asset.dimensions,
       hasMediaKeys: asset.mediaStatus === "protected",
+      ...(asset.mediaStatus ? { mediaStatus: asset.mediaStatus } : {}),
       linkedAssetId: asset.id,
     });
   }

@@ -1,6 +1,7 @@
 export * from "./adapters/asset-bridge";
 export * from "./discovery/manifest-detector";
 export * from "./discovery/media-grouping";
+export * from "./discovery/source-resolution";
 export * from "./download/download-manager";
 export * from "./download/live-recorder";
 export * from "./inspection/format-detector";

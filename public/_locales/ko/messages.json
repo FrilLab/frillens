@@ -65,6 +65,9 @@
   "media_stream_or_blob": {
     "message": "스트림 또는 문서 내 Blob"
   },
+  "media_unresolved_stream": {
+    "message": "스트리밍 미디어가 감지되었습니다. 원본 미디어 소스를 식별할 수 없습니다."
+  },
   "filterImage": {
     "message": "이미지"
   },

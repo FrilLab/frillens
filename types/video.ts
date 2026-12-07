@@ -1,4 +1,19 @@
-export type VideoProtocol = "progressive" | "hls" | "dash" | "blob" | "unknown";
+export type VideoProtocol =
+  | "progressive"
+  | "hls"
+  | "dash"
+  | "blob"
+  | "mse"
+  | "unknown";
+
+export type ResolvedMediaKind =
+  | "progressive"
+  | "hls_manifest"
+  | "dash_manifest"
+  | "ordinary_blob"
+  | "mse_stream"
+  | "unresolved_stream"
+  | "protected";
 
 export type VideoContainerFormat =
   | "mp4"

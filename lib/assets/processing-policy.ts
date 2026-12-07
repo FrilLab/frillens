@@ -130,7 +130,8 @@ export function selectAcquisitionStrategy(
 ): AcquisitionStrategy {
   if (
     asset.mediaStatus === "protected" ||
-    asset.mediaStatus === "stream_manifest"
+    asset.mediaStatus === "stream_manifest" ||
+    asset.mediaStatus === "unresolved_stream"
   ) {
     return "native_only";
   }

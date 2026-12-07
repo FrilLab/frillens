@@ -1,10 +1,14 @@
 import type { Asset } from "../../../types/asset";
 import type { VideoAsset } from "../../../types/video";
+import { detectManifestKind } from "../discovery/manifest-detector";
+import { resolveObservedCandidatePrefix } from "../discovery/source-resolution";
+import { computeMediaCapabilities } from "../inspection/format-detector";
 import { parseDashManifest } from "../protocols/dash/dash-parser";
 import { parseHlsManifest } from "../protocols/hls/hls-parser";
 import { fetchBoundedManifestText } from "../protocols/manifest-fetcher";
 import {
   assertMediaDownloadAllowed,
+  createVideoError,
   type UrlPolicyOptions,
 } from "../security/media-policy";
 import { detectProtectedMedia } from "../security/protected-media-detector";
@@ -28,12 +32,16 @@ export function isVideoDownloadEligible(
 ): boolean {
   if (!resolvedUrl) return false;
   if (asset.category !== "video" && asset.category !== "audio") return false;
+  if (asset.mediaStatus === "unresolved_stream") return false;
   return Boolean(
     asset.mediaStatus === "stream_manifest" ||
       asset.mediaStatus === "protected" ||
       asset.format === "hls" ||
       asset.format === "dash" ||
-      asset.readable,
+      asset.readable ||
+      (!asset.mediaStatus &&
+        asset.format === "unknown" &&
+        /^https?:/i.test(resolvedUrl)),
   );
 }
 
@@ -88,118 +96,222 @@ export async function inspectVideoAssetManifest(
     throw urlCheck.error;
   }
 
-  if (base.protocol === "hls") {
-    const text = await fetchBoundedManifestText(manifestUrl, {
-      pageUrl: base.pageUrl,
+  let targetBase = base;
+
+  // For explicitly selected, already-observed HTTP(S) candidates with missing or
+  // ambiguous metadata, run a bounded 64 KiB prefix check before deciding.
+  if (targetBase.protocol === "unknown" && /^https?:/i.test(manifestUrl)) {
+    const probed = await resolveObservedCandidatePrefix(manifestUrl, {
+      pageUrl: targetBase.pageUrl,
       signal: options.signal,
       urlPolicy: options.urlPolicy,
     });
-    const parsed = parseHlsManifest(text, manifestUrl);
-    if (parsed.encryption) {
-      const assessment = detectProtectedMedia({
-        hlsEncryptionMethod: parsed.encryption.method,
+    if (probed.resolution.protection.blocked) {
+      return {
+        ...targetBase,
+        protectionStatus: probed.resolution.protection.status,
+        protectionReason: probed.resolution.protection.reason,
+        validationStatus: "blocked",
+        capabilities: {
+          ...targetBase.capabilities,
+          canStreamDownload: false,
+          canRecordLive: false,
+          canPreview: false,
+          canDirectDownload: false,
+        },
+      };
+    }
+    if (
+      probed.resolution.protocol === "hls" ||
+      probed.resolution.protocol === "dash"
+    ) {
+      targetBase = {
+        ...targetBase,
+        protocol: probed.resolution.protocol,
+        container: probed.resolution.container,
+        manifestUrl,
+      };
+    } else if (probed.resolution.protocol === "progressive") {
+      const capabilities = computeMediaCapabilities({
+        protocol: "progressive",
+        container: probed.resolution.container,
+        protectionStatus: "none",
       });
-      if (assessment.blocked) {
+      return {
+        ...targetBase,
+        protocol: "progressive",
+        container: probed.resolution.container,
+        ...(probed.totalLength !== undefined
+          ? { fileSize: probed.totalLength }
+          : {}),
+        variants: [
+          {
+            id: `${targetBase.id}-progressive`,
+            label: targetBase.dimensions?.height
+              ? `${targetBase.dimensions.height}p`
+              : probed.resolution.container.toUpperCase(),
+            url: manifestUrl,
+            container: probed.resolution.container,
+            mimeType: probed.resolution.mimeType ?? probed.contentType,
+            width: targetBase.dimensions?.width,
+            height: targetBase.dimensions?.height,
+            estimatedBytes: probed.totalLength ?? targetBase.fileSize,
+          },
+        ],
+        metadata: {
+          ...targetBase.metadata,
+          container: probed.resolution.container,
+          mimeType: probed.resolution.mimeType ?? probed.contentType,
+          ...(probed.totalLength !== undefined
+            ? { fileSize: probed.totalLength }
+            : {}),
+          validationScope: "partial",
+        },
+        validationStatus: "partially_validated",
+        capabilities,
+      };
+    } else {
+      return targetBase;
+    }
+  }
+
+  if (targetBase.protocol === "hls" || targetBase.protocol === "dash") {
+    const text = await fetchBoundedManifestText(manifestUrl, {
+      pageUrl: targetBase.pageUrl,
+      signal: options.signal,
+      urlPolicy: options.urlPolicy,
+    });
+    // Verify actual manifest syntax from response body rather than trusting MIME alone.
+    const detectedKind = detectManifestKind({ bodyPrefix: text });
+    if (!detectedKind) {
+      throw createVideoError(
+        "INVALID_MANIFEST",
+        "manifest_format_unrecognized",
+      );
+    }
+
+    if (detectedKind === "hls") {
+      const parsed = parseHlsManifest(text, manifestUrl);
+      if (parsed.encryption) {
+        const assessment = detectProtectedMedia({
+          hlsEncryptionMethod: parsed.encryption.method,
+        });
+        if (assessment.blocked) {
+          return {
+            ...targetBase,
+            protocol: "hls",
+            container: "hls",
+            protectionStatus: assessment.status,
+            protectionReason: assessment.reason,
+            validationStatus: "blocked",
+            capabilities: {
+              ...targetBase.capabilities,
+              canStreamDownload: false,
+              canRecordLive: false,
+              canPreview: false,
+              canDirectDownload: false,
+            },
+          };
+        }
+      }
+
+      if (parsed.kind === "master") {
+        let isLive = false;
+        let duration = targetBase.metadata.duration;
+        const firstVariant = parsed.variants[0];
+        if (firstVariant) {
+          try {
+            const childText = await fetchBoundedManifestText(firstVariant.url, {
+              pageUrl: targetBase.pageUrl,
+              signal: options.signal,
+              urlPolicy: options.urlPolicy,
+            });
+            const childParsed = parseHlsManifest(childText, firstVariant.url);
+            if (childParsed.encryption) {
+              const assessment = detectProtectedMedia({
+                hlsEncryptionMethod: childParsed.encryption.method,
+              });
+              if (assessment.blocked) {
+                return {
+                  ...targetBase,
+                  protocol: "hls",
+                  container: "hls",
+                  protectionStatus: assessment.status,
+                  protectionReason: assessment.reason,
+                  validationStatus: "blocked",
+                  capabilities: {
+                    ...targetBase.capabilities,
+                    canStreamDownload: false,
+                    canRecordLive: false,
+                    canPreview: false,
+                    canDirectDownload: false,
+                  },
+                };
+              }
+            }
+            if (childParsed.kind === "media") {
+              isLive = childParsed.isLive;
+              if (childParsed.totalDuration > 0) {
+                duration = childParsed.totalDuration;
+              }
+            }
+          } catch (err) {
+            if (options.signal.aborted) throw err;
+          }
+        }
         return {
-          ...base,
-          protectionStatus: assessment.status,
+          ...targetBase,
+          protocol: "hls",
+          container: "hls",
+          manifestUrl,
+          variants: parsed.variants,
+          audioTracks: parsed.audioTracks,
+          isLive,
+          validationStatus: "validated",
+          metadata: {
+            ...targetBase.metadata,
+            container: "hls",
+            validationScope: "manifest",
+            ...(duration !== undefined ? { duration } : {}),
+          },
           capabilities: {
-            ...base.capabilities,
-            canStreamDownload: false,
-            canRecordLive: false,
-            canPreview: false,
-            canDirectDownload: false,
+            ...targetBase.capabilities,
+            canStreamDownload: !isLive && parsed.variants.length > 0,
+            canPreview: parsed.variants.length > 0,
+            canRecordLive: isLive && parsed.variants.length > 0,
+            canMux: parsed.variants.length > 0,
           },
         };
       }
-    }
 
-    if (parsed.kind === "master") {
-      let isLive = false;
-      let duration = base.metadata.duration;
-      const firstVariant = parsed.variants[0];
-      if (firstVariant) {
-        try {
-          const childText = await fetchBoundedManifestText(firstVariant.url, {
-            pageUrl: base.pageUrl,
-            signal: options.signal,
-            urlPolicy: options.urlPolicy,
-          });
-          const childParsed = parseHlsManifest(childText, firstVariant.url);
-          if (childParsed.encryption) {
-            const assessment = detectProtectedMedia({
-              hlsEncryptionMethod: childParsed.encryption.method,
-            });
-            if (assessment.blocked) {
-              return {
-                ...base,
-                protectionStatus: assessment.status,
-                capabilities: {
-                  ...base.capabilities,
-                  canStreamDownload: false,
-                  canRecordLive: false,
-                  canPreview: false,
-                  canDirectDownload: false,
-                },
-              };
-            }
-          }
-          if (childParsed.kind === "media") {
-            isLive = childParsed.isLive;
-            if (childParsed.totalDuration > 0) {
-              duration = childParsed.totalDuration;
-            }
-          }
-        } catch (err) {
-          if (options.signal.aborted) throw err;
-        }
-      }
+      const isLive = parsed.isLive;
+      const duration =
+        parsed.totalDuration > 0
+          ? parsed.totalDuration
+          : targetBase.metadata.duration;
       return {
-        ...base,
-        variants: parsed.variants,
-        audioTracks: parsed.audioTracks,
+        ...targetBase,
+        protocol: "hls",
+        container: "hls",
+        manifestUrl,
         isLive,
+        validationStatus: "validated",
         metadata: {
-          ...base.metadata,
+          ...targetBase.metadata,
+          validationScope: "manifest",
           ...(duration !== undefined ? { duration } : {}),
+          ...(parsed.segmentFormat === "fmp4" ? { container: "mp4" } : {}),
         },
         capabilities: {
-          ...base.capabilities,
-          canStreamDownload: !isLive && parsed.variants.length > 0,
-          canPreview: parsed.variants.length > 0,
-          canRecordLive: isLive && parsed.variants.length > 0,
-          canMux: parsed.variants.length > 0,
+          ...targetBase.capabilities,
+          canStreamDownload: !isLive && parsed.segments.length > 0,
+          canRecordLive: isLive && parsed.segments.length > 0,
+          canPreview: parsed.segments.length > 0,
+          canMux: parsed.segments.length > 0,
         },
       };
     }
 
-    const isLive = parsed.isLive;
-    const duration =
-      parsed.totalDuration > 0 ? parsed.totalDuration : base.metadata.duration;
-    return {
-      ...base,
-      isLive,
-      metadata: {
-        ...base.metadata,
-        ...(duration !== undefined ? { duration } : {}),
-        ...(parsed.segmentFormat === "fmp4" ? { container: "mp4" } : {}),
-      },
-      capabilities: {
-        ...base.capabilities,
-        canStreamDownload: !isLive && parsed.segments.length > 0,
-        canRecordLive: isLive && parsed.segments.length > 0,
-        canPreview: parsed.segments.length > 0,
-        canMux: parsed.segments.length > 0,
-      },
-    };
-  }
-
-  if (base.protocol === "dash") {
-    const text = await fetchBoundedManifestText(manifestUrl, {
-      pageUrl: base.pageUrl,
-      signal: options.signal,
-      urlPolicy: options.urlPolicy,
-    });
     const parsed = parseDashManifest(text, manifestUrl);
     if (parsed.contentProtectionSchemes.length > 0) {
       const assessment = detectProtectedMedia({
@@ -207,10 +319,14 @@ export async function inspectVideoAssetManifest(
       });
       if (assessment.blocked) {
         return {
-          ...base,
+          ...targetBase,
+          protocol: "dash",
+          container: "dash",
           protectionStatus: assessment.status,
+          protectionReason: assessment.reason,
+          validationStatus: "blocked",
           capabilities: {
-            ...base.capabilities,
+            ...targetBase.capabilities,
             canStreamDownload: false,
             canRecordLive: false,
             canPreview: false,
@@ -225,16 +341,22 @@ export async function inspectVideoAssetManifest(
     );
     const isLive = parsed.isLive;
     return {
-      ...base,
+      ...targetBase,
+      protocol: "dash",
+      container: "dash",
+      manifestUrl,
       isLive,
       variants: parsed.variants,
       audioTracks: parsed.audioTracks,
+      validationStatus: "validated",
       metadata: {
-        ...base.metadata,
+        ...targetBase.metadata,
+        container: "dash",
+        validationScope: "manifest",
         ...(parsed.duration !== undefined ? { duration: parsed.duration } : {}),
       },
       capabilities: {
-        ...base.capabilities,
+        ...targetBase.capabilities,
         canStreamDownload: !isLive && hasPlayableSegments,
         canRecordLive: false,
         canPreview: !isLive && hasPlayableSegments,
@@ -243,5 +365,5 @@ export async function inspectVideoAssetManifest(
     };
   }
 
-  return base;
+  return targetBase;
 }

@@ -315,24 +315,28 @@ describe("isolated document URL observer", () => {
         url: `${origin}/opaque-a`,
         format: "hls",
         category: "video",
+        observedMime: "application/vnd.apple.mpegurl",
         status: "stream_manifest",
       },
       {
         url: `${origin}/opaque-b`,
         format: "dash",
         category: "video",
+        observedMime: "application/dash+xml",
         status: "stream_manifest",
       },
       {
         url: `${origin}/opaque-c`,
         format: "hls",
         category: "video",
+        observedMime: "application/vnd.apple.mpegurl",
         status: "stream_manifest",
       },
       {
         url: `${origin}/standard.m3u8`,
         format: "hls",
         category: "video",
+        observedMime: "application/vnd.apple.mpegurl",
         status: "stream_manifest",
       },
     ]);
@@ -362,6 +366,7 @@ describe("isolated document URL observer", () => {
       url,
       format: "hls",
       category: "video",
+      observedMime: "application/vnd.apple.mpegurl",
       status: "protected",
     });
     vi.restoreAllMocks();

@@ -236,17 +236,28 @@ function buildVideoFixtures(workDir) {
     mime: "application/vnd.apple.mpegurl",
   });
 
+  routes.set("/api/analytics", {
+    content: Buffer.from('{"event":"play","streamId":42}', "utf8"),
+    mime: "application/json",
+  });
+
   const html = `<!doctype html>
 <html>
   <head><meta charset="utf-8"><title>FrilLens Video E2E Fixture</title></head>
   <body>
     <h1>FrilLens Video E2E Fixture</h1>
+    <video id="mse-player" muted playsinline></video>
     <script>
+      if (typeof MediaSource !== "undefined") {
+        const ms = new MediaSource();
+        document.getElementById("mse-player").src = URL.createObjectURL(ms);
+      }
       Promise.all([
         fetch("/hls/opaque-master").then((r) => r.text()),
         fetch("/dash/opaque-manifest").then((r) => r.text()),
         fetch("/hls/opaque-encrypted").then((r) => r.text()),
         fetch("/hls/live.m3u8").then((r) => r.text()),
+        fetch("/api/analytics").then((r) => r.text()),
       ]).then(() => {
         document.body.dataset.videoFixtureReady = "true";
       });
@@ -462,7 +473,21 @@ async function main() {
 
     // 3. DASH fMP4 VOD: dual-track video + audio muxing via production Worker, ffprobe verify
     const dashCard = sidePanel.getByRole("button", { name: /opaque-manifest\.dash/i }).first();
-    await dashCard.waitFor({ timeout: 15_000 });
+    try {
+      await dashCard.waitFor({ timeout: 5_000 });
+    } catch (err) {
+      await sidePanel.getByRole("button", { name: "All", exact: true }).click().catch(() => {});
+      const panelText = await sidePanel.locator("body").innerText().catch(() => "");
+      const resEntries = await website.evaluate(() =>
+        performance.getEntriesByType("resource").map((r) => ({
+          name: r.name,
+          initiatorType: r.initiatorType,
+          responseStatus: r.responseStatus,
+          contentType: r.contentType,
+        })),
+      );
+      throw new Error(`DASH card not visible.\nResources: ${JSON.stringify(resEntries)}\nSidePanel(All):\n${panelText}\nOriginal: ${err.message}`);
+    }
     await dashCard.click();
 
     await sidePanel
@@ -475,6 +500,25 @@ async function main() {
     assert.ok(dashProbe.formatName.includes("mp4"), `Expected mp4, got ${dashProbe.formatName}`);
     assert.ok(dashProbe.streams.some((s) => s.codecType === "video"), "DASH output must have video");
     assert.ok(dashProbe.streams.some((s) => s.codecType === "audio"), "DASH output must have audio");
+
+    // 4. Unresolved MSE <video src="blob:..."> must show non-downloadable streaming notice
+    //    and JSON analytics requests must not appear as video cards.
+    await sidePanel.getByRole("button", { name: "Close details", exact: true }).click();
+    assert.equal(
+      await sidePanel.getByRole("button", { name: /analytics/i }).count(),
+      0,
+      "JSON analytics endpoint must not appear as a video card",
+    );
+    const mseCard = sidePanel.getByRole("button", { name: /video-\d+/i }).first();
+    await mseCard.waitFor({ timeout: 10_000 });
+    await mseCard.click();
+    await sidePanel
+      .locator("p", {
+        hasText:
+          "Streaming media detected. The original media source could not be identified.",
+      })
+      .first()
+      .waitFor({ timeout: 10_000 });
 
     // Confirm production media-processing.worker was actually instantiated!
     const videoWorkerInstantiated = workerUrls.some((u) =>
@@ -498,6 +542,8 @@ async function main() {
       hls: { variantCount: optionCount, probe: hlsProbe },
       dash: { probe: dashProbe },
       encryptedBlocked: true,
+      unresolvedMseDetected: true,
+      analyticsExcluded: true,
       consoleErrors,
     };
     writeFileSync(EVIDENCE_PATH, JSON.stringify(evidence, null, 2));

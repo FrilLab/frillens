@@ -1,14 +1,18 @@
-import type {
-  Asset,
-  AssetClassification,
-  AssetFormat,
-  MediaStatus,
-} from "../../types/asset";
+import type { AssetClassification, AssetFormat } from "../../types/asset";
 import type { AssetDomContext } from "../../types/semantic";
 import { classifyAssetMimeType } from "./classify";
 import { classifyExtendedExtension } from "./extended-formats";
 import { isLocalBlobUrl, MAX_DATA_URL, MAX_LOCAL_TOTAL } from "./local";
+import {
+  type DomMedia,
+  mergeObservedMediaAsset,
+  parseDomMediaList,
+} from "./media-discovery";
 import { assetFilename } from "./resource";
+
+export type { DomMedia };
+export { mergeObservedMediaAsset };
+
 import { parseSvgHint } from "./svg/resolver";
 import { SVG_VISUAL_PROPERTIES } from "./svg/styles";
 import { SVG_BUDGETS, type SvgHint } from "./svg/types";
@@ -55,7 +59,7 @@ export function collectDocumentAssets(
     duration?: number;
     poster?: string;
     observedSize?: number;
-    status?: "protected" | "stream_or_blob";
+    status?: "protected" | "stream_or_blob" | "unresolved_stream";
     dimensions?: { width: number; height: number };
   }[] = [];
   const svgs: string[] = [];
@@ -417,11 +421,17 @@ export function collectDocumentAssets(
             break;
           }
           if (url.length > 8192 || (!url && !video.srcObject)) continue;
+          const isLiveMse =
+            url.startsWith("blob:") &&
+            !Number.isFinite(video.duration) &&
+            video.readyState > 0;
           const status = video.mediaKeys
             ? ("protected" as const)
-            : video.srcObject || url.startsWith("blob:")
-              ? ("stream_or_blob" as const)
-              : undefined;
+            : video.srcObject || isLiveMse
+              ? ("unresolved_stream" as const)
+              : url.startsWith("blob:")
+                ? ("stream_or_blob" as const)
+                : undefined;
           media.push({
             url,
             category: tag === "audio" ? "audio" : "video",
@@ -868,15 +878,46 @@ export function collectDocumentAssets(
   }
   // Only attach timing metadata to discovered URLs; zero can mean withheld.
   for (const entry of resourceEntries) {
-    const resource = entry as PerformanceResourceTiming;
+    const resource = entry as PerformanceResourceTiming & {
+      contentType?: string;
+    };
     const size = resource.decodedBodySize;
-    if (
-      resource.responseStatus === 200 &&
-      Number.isSafeInteger(size) &&
-      size > 0
-    ) {
-      for (const item of media) {
-        if (item.url === resource.name) item.observedSize = size;
+    const rawMime =
+      typeof resource.contentType === "string" &&
+      resource.contentType.length <= 128
+        ? resource.contentType.split(";", 1)[0]?.trim().toLowerCase()
+        : undefined;
+    for (const item of media) {
+      if (item.url !== resource.name) continue;
+      const isManifest =
+        /\.m3u8$|\.mpd$/i.test(item.url.split("?")[0] ?? "") ||
+        item.type === "application/vnd.apple.mpegurl" ||
+        item.type === "application/x-mpegurl" ||
+        item.type === "audio/mpegurl" ||
+        item.type === "audio/x-mpegurl" ||
+        item.type === "application/dash+xml";
+      if (
+        !isManifest &&
+        !item.type &&
+        rawMime &&
+        rawMime !== "video/mp2t" &&
+        rawMime !== "video/iso.segment" &&
+        rawMime !== "audio/iso.segment" &&
+        (rawMime.startsWith("video/") ||
+          rawMime.startsWith("audio/") ||
+          rawMime === "application/vnd.apple.mpegurl" ||
+          rawMime === "application/x-mpegurl" ||
+          rawMime === "application/dash+xml")
+      ) {
+        item.type = rawMime;
+      }
+      if (
+        !isManifest &&
+        resource.responseStatus === 200 &&
+        Number.isSafeInteger(size) &&
+        size > 0
+      ) {
+        item.observedSize = size;
       }
     }
     if (
@@ -1146,154 +1187,8 @@ function parseCoverage(value: unknown): DomCoverage | undefined {
   };
 }
 
-export interface DomMedia {
-  url: string;
-  format: AssetFormat;
-  category: "audio" | "video";
-  duration?: number;
-  poster?: string;
-  observedSize?: number;
-  status?: MediaStatus;
-  dimensions?: { width: number; height: number };
-}
-
-export function mergeObservedMediaAsset(
-  existing: Asset,
-  item: DomMedia,
-  observedSize: number | undefined,
-): Asset {
-  const manifest =
-    existing.format === "unknown" &&
-    (item.format === "hls" || item.format === "dash");
-  return {
-    ...existing,
-    ...(item.duration ? { duration: item.duration } : {}),
-    ...(item.dimensions ? { dimensions: item.dimensions } : {}),
-    ...(item.poster ? { poster: item.poster } : {}),
-    ...(observedSize && !manifest ? { observedSize } : {}),
-    ...(manifest
-      ? {
-          format: item.format,
-          name: assetFilename(new URL(item.url), item.format),
-          mediaStatus: "stream_manifest" as const,
-          readable: false,
-        }
-      : {}),
-    ...(item.status === "protected" || existing.mediaStatus === "protected"
-      ? {
-          mediaStatus: "protected" as const,
-          readable: false,
-          status: "source_unavailable" as const,
-        }
-      : {}),
-  };
-}
-
 function parseDomMedia(value: unknown): DomMedia[] {
-  if (!Array.isArray(value)) return [];
-  const results = new Map<string, DomMedia>();
-  for (const item of value.slice(0, 100)) {
-    if (!item || typeof item !== "object") continue;
-    const {
-      url: raw,
-      type,
-      status,
-      dimensions,
-      category,
-      duration,
-      poster,
-      observedSize,
-    } = item as Record<string, unknown>;
-    if (typeof raw !== "string" || raw.length > 8192) continue;
-    const url =
-      parseDomImage({ url: raw, source: "dom" })?.url ??
-      (isLocalBlobUrl(raw) ? raw : "");
-    if (
-      !url &&
-      (raw || (status !== "stream_or_blob" && status !== "protected"))
-    )
-      continue;
-    let path = "";
-    if (url && !url.startsWith("blob:"))
-      path = new URL(url).pathname.toLowerCase();
-    const classification =
-      typeof type === "string" && type.length <= 128
-        ? classifyAssetMimeType(type)
-        : null;
-    const extension = path.split(".").pop() ?? "";
-    const formats: Record<string, AssetFormat> = {
-      mp3: "mp3",
-      wav: "wav",
-      m4a: "m4a",
-      ogg: "ogg",
-      opus: "ogg",
-      flac: "flac",
-      mp4: "mp4",
-      webm: "webm",
-      mov: "mov",
-      m3u8: "hls",
-      mpd: "dash",
-    };
-    const format =
-      classification?.category === "video" ||
-      classification?.category === "audio"
-        ? classification.format
-        : ((Object.hasOwn(formats, extension)
-            ? formats[extension]
-            : undefined) ??
-          classifyExtendedExtension(extension)?.format ??
-          "unknown");
-    const mediaStatus =
-      status === "protected"
-        ? "protected"
-        : format === "hls" || format === "dash"
-          ? "stream_manifest"
-          : status === "stream_or_blob" || !url || url.startsWith("blob:")
-            ? "stream_or_blob"
-            : undefined;
-    const current = results.get(url);
-    if (!current && results.size >= 50) continue;
-    if (
-      current?.status === "protected" ||
-      (current &&
-        mediaStatus !== "protected" &&
-        (format === "unknown" ||
-          (current.status === "stream_manifest" &&
-            mediaStatus !== "stream_manifest")))
-    )
-      continue;
-    const dims = parseDimensions(dimensions);
-    const posterUrl =
-      typeof poster === "string"
-        ? parseDomImage({ url: poster, source: "dom" })?.url
-        : undefined;
-    results.set(url, {
-      ...current,
-      url,
-      format,
-      category:
-        classification?.category === "audio" ||
-        category === "audio" ||
-        ["mp3", "wav", "m4a", "ogg", "flac"].includes(format)
-          ? "audio"
-          : "video",
-      ...(typeof duration === "number" &&
-      Number.isFinite(duration) &&
-      duration > 0 &&
-      duration <= 86400
-        ? { duration }
-        : {}),
-      ...(posterUrl ? { poster: posterUrl } : {}),
-      ...(typeof observedSize === "number" &&
-      Number.isSafeInteger(observedSize) &&
-      observedSize > 0
-        ? { observedSize }
-        : {}),
-      ...(mediaStatus ? { status: mediaStatus } : {}),
-      ...(dims ? { dimensions: dims } : {}),
-    });
-  }
-  return [...results.values()];
+  return parseDomMediaList(value);
 }
 
 export function parseDomSnapshot(value: unknown) {
