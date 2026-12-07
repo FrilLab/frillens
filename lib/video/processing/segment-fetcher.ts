@@ -73,6 +73,40 @@ const GLOBAL_VIDEO_IN_FLIGHT_BUDGET = new InFlightByteBudget(
   DEFAULT_VIDEO_BUDGET.maxInMemoryBufferBytes,
 );
 
+// A batch owns acquisition capacity until its ordered consumer settles. Queue
+// other jobs instead of treating temporary contention as an invalid segment.
+let batchActive = false;
+const batchWaiters: Array<() => void> = [];
+
+function acquireBatchTurn(signal?: AbortSignal): Promise<() => void> {
+  signal?.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const grant = () => {
+      signal?.removeEventListener("abort", onAbort);
+      batchActive = true;
+      let released = false;
+      resolve(() => {
+        if (released) return;
+        released = true;
+        const next = batchWaiters.shift();
+        if (next) next();
+        else batchActive = false;
+      });
+    };
+    const onAbort = () => {
+      const index = batchWaiters.indexOf(grant);
+      if (index !== -1) batchWaiters.splice(index, 1);
+      reject(signal?.reason ?? new Error("aborted"));
+    };
+    if (batchActive) {
+      batchWaiters.push(grant);
+      signal?.addEventListener("abort", onAbort, { once: true });
+    } else {
+      grant();
+    }
+  });
+}
+
 function isBatchBudgetError(err: unknown): err is BatchBudgetExceededError {
   return (
     err instanceof BatchBudgetExceededError ||
@@ -126,6 +160,7 @@ async function readBoundedStream(
   maxBytes: number,
   byteRange?: { start: number; end: number; fallbackFrom200: boolean },
   sharedBudget?: InFlightByteBudget,
+  directBuffer = false,
 ): Promise<Uint8Array> {
   let ownReserved = 0;
   const reserveOrThrow = (delta: number) => {
@@ -153,13 +188,14 @@ async function readBoundedStream(
         );
       }
       const expectedLen = endExclusive - byteRange.start;
-      reserveOrThrow(expectedLen);
       if (!response.body) {
-        const full = new Uint8Array(await response.arrayBuffer());
-        if (full.byteLength < endExclusive) {
-          throw createVideoError("INVALID_MEDIA", "truncated_range_response");
-        }
-        return full.slice(byteRange.start, endExclusive);
+        throw createVideoError("INVALID_MEDIA", "segment_body_unavailable");
+      }
+      try {
+        reserveOrThrow(expectedLen);
+      } catch (err) {
+        await response.body.cancel().catch(() => {});
+        throw err;
       }
       const reader = response.body.getReader();
       const out = new Uint8Array(expectedLen);
@@ -204,15 +240,42 @@ async function readBoundedStream(
     }
 
     if (!response.body) {
-      const buf = new Uint8Array(await response.arrayBuffer());
-      if (buf.byteLength > maxBytes) {
-        throw createVideoError(
-          "STORAGE_QUOTA_EXCEEDED",
-          "segment_budget_exceeded",
-        );
+      throw createVideoError("INVALID_MEDIA", "segment_body_unavailable");
+    }
+
+    // On a single-segment retry, acquire directly into one bounded allocation.
+    // An unknown-length response can use the full input budget without needing
+    // a second equally large compaction buffer.
+    if (directBuffer) {
+      try {
+        reserveOrThrow(maxBytes);
+      } catch (err) {
+        await response.body.cancel().catch(() => {});
+        throw err;
       }
-      reserveOrThrow(buf.byteLength);
-      return buf;
+      const out = new Uint8Array(maxBytes);
+      const reader = response.body.getReader();
+      let total = 0;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value.byteLength > maxBytes - total) {
+            await reader.cancel().catch(() => {});
+            throw createVideoError(
+              "STORAGE_QUOTA_EXCEEDED",
+              "segment_budget_exceeded",
+            );
+          }
+          out.set(value, total);
+          total += value.byteLength;
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      // Retain the full backing allocation until batch cleanup, even when
+      // only a prefix contains useful bytes.
+      return out.subarray(0, total);
     }
 
     const reader = response.body.getReader();
@@ -288,6 +351,7 @@ export async function fetchSegmentBytes(
     signal?: AbortSignal | undefined;
     /** Internal shared byte budget used by fetchSegmentsOrdered. */
     _sharedBudget?: InFlightByteBudget | undefined;
+    _directBuffer?: boolean | undefined;
   },
 ): Promise<Uint8Array> {
   const checked = validateMediaUrl(url, options?.urlPolicy);
@@ -368,6 +432,7 @@ export async function fetchSegmentBytes(
           expectedRangeLength ?? maxSegmentBytes,
           undefined,
           options?._sharedBudget,
+          options?._directBuffer,
         );
         if (
           expectedRangeLength !== null &&
@@ -397,6 +462,7 @@ export async function fetchSegmentBytes(
         maxSegmentBytes,
         undefined,
         options?._sharedBudget,
+        options?._directBuffer,
       );
     } catch (err) {
       lastError = err;
@@ -455,13 +521,14 @@ export async function fetchSegmentsOrdered(
       DEFAULT_VIDEO_BUDGET.maxConcurrentSegmentFetches,
     ),
   );
-  const maxInFlightBytes =
-    options.maxInFlightBytes ?? DEFAULT_VIDEO_BUDGET.maxInMemoryBufferBytes;
+  const maxInFlightBytes = Math.min(
+    options.maxInFlightBytes ?? DEFAULT_VIDEO_BUDGET.maxInMemoryBufferBytes,
+    DEFAULT_VIDEO_BUDGET.maxInMemoryBufferBytes,
+  );
   const maxSegmentBytes = Math.min(
     options.maxSegmentBytes ?? maxInFlightBytes,
     maxInFlightBytes,
   );
-  const total = segments.length;
   const startedAt = Date.now();
   let downloadedBytes = 0;
   let completedSegments = 0;
@@ -477,7 +544,9 @@ export async function fetchSegmentsOrdered(
     }
   }
 
+  const total = uniqueSegments.length;
   let effectiveConcurrency = maxConcurrency;
+  let directBuffer = false;
   let index = 0;
 
   while (index < uniqueSegments.length) {
@@ -488,6 +557,7 @@ export async function fetchSegmentsOrdered(
       GLOBAL_VIDEO_IN_FLIGHT_BUDGET,
     );
 
+    const releaseTurn = await acquireBatchTurn(options.signal);
     const batchController = new AbortController();
     const onParentAbort = () => batchController.abort(options.signal?.reason);
     options.signal?.addEventListener("abort", onParentAbort, { once: true });
@@ -501,6 +571,7 @@ export async function fetchSegmentsOrdered(
     }> = [];
 
     try {
+      options.signal?.throwIfAborted();
       const settled = await Promise.allSettled(
         batch.map(async (seg, slot) => {
           try {
@@ -512,6 +583,7 @@ export async function fetchSegmentsOrdered(
               urlPolicy: options.urlPolicy,
               signal: batchController.signal,
               _sharedBudget: sharedBudget,
+              _directBuffer: directBuffer,
             });
             completedItems.push({ slot, seg, bytes });
           } catch (err) {
@@ -526,74 +598,71 @@ export async function fetchSegmentsOrdered(
         }),
       );
 
-      // If batch-level shared budget overflowed while running >1 concurrent fetch,
-      // release completed buffers, drop concurrency, and retry this slice cleanly.
+      // A terminal error must not be hidden by simultaneous budget contention.
+      if (firstFatalError) throw firstFatalError;
+
       if (batchBudgetExhausted && effectiveConcurrency > 1) {
-        for (const item of completedItems) {
-          sharedBudget.release(item.bytes.byteLength);
-        }
         effectiveConcurrency = Math.max(
           1,
           Math.floor(effectiveConcurrency / 2),
         );
         continue;
       }
-
-      if (firstFatalError) {
-        for (const item of completedItems) {
-          sharedBudget.release(item.bytes.byteLength);
-        }
-        throw firstFatalError;
+      if (batchBudgetExhausted && !directBuffer) {
+        directBuffer = true;
+        continue;
       }
 
       const rejected = settled.find((r) => r.status === "rejected");
       if (rejected && rejected.status === "rejected") {
-        for (const item of completedItems) {
-          sharedBudget.release(item.bytes.byteLength);
+        if (isBatchBudgetError(rejected.reason)) {
+          throw createVideoError(
+            "STORAGE_QUOTA_EXCEEDED",
+            "segment_working_memory_exceeded",
+          );
         }
         throw rejected.reason;
       }
+
+      index += batch.length;
+      completedItems.sort((a, b) => a.slot - b.slot);
+
+      if (
+        sharedBudget.getReserved() > maxInFlightBytes / 2 &&
+        effectiveConcurrency > 1
+      ) {
+        effectiveConcurrency = Math.max(1, Math.floor(effectiveConcurrency / 2));
+      }
+
+      // Capture byteLength before ownership transfer. Retain all reservations
+      // until the batch finishes, including any larger direct-buffer backing.
+      for (const item of completedItems) {
+        options.signal?.throwIfAborted();
+        const segByteLength = item.bytes.byteLength;
+        await onSegment(item.seg, item.bytes);
+        downloadedBytes += segByteLength;
+        completedSegments++;
+        const elapsedSec = Math.max(0.05, (Date.now() - startedAt) / 1000);
+        const rate = Math.round(downloadedBytes / elapsedSec);
+        const remainingSegs = total - completedSegments;
+        const eta =
+          completedSegments > 0 && remainingSegs > 0
+            ? Math.round((remainingSegs * elapsedSec) / completedSegments)
+            : 0;
+        options.onProgress?.({
+          completedSegments,
+          totalSegments: total,
+          downloadedBytes,
+          transferRateBytesPerSec: rate,
+          estimatedRemainingSeconds: eta,
+        });
+      }
+      directBuffer = false;
     } finally {
       options.signal?.removeEventListener("abort", onParentAbort);
-    }
-
-    index += batch.length;
-    completedItems.sort((a, b) => a.slot - b.slot);
-
-    // Proactively halve concurrency if this batch used >50% of the shared budget.
-    if (
-      sharedBudget.getReserved() > maxInFlightBytes / 2 &&
-      effectiveConcurrency > 1
-    ) {
-      effectiveConcurrency = Math.max(1, Math.floor(effectiveConcurrency / 2));
-    }
-
-    // Deliver strictly in order; capture byteLength BEFORE onSegment in case
-    // ownership is transferred to a Worker and the ArrayBuffer becomes detached.
-    for (const item of completedItems) {
-      options.signal?.throwIfAborted();
-      const segByteLength = item.bytes.byteLength;
-      try {
-        await onSegment(item.seg, item.bytes);
-      } finally {
-        sharedBudget.release(segByteLength);
-      }
-      downloadedBytes += segByteLength;
-      completedSegments++;
-      const elapsedSec = Math.max(0.05, (Date.now() - startedAt) / 1000);
-      const rate = Math.round(downloadedBytes / elapsedSec);
-      const remainingSegs = total - completedSegments;
-      const eta =
-        completedSegments > 0 && remainingSegs > 0
-          ? Math.round((remainingSegs * elapsedSec) / completedSegments)
-          : 0;
-      options.onProgress?.({
-        completedSegments,
-        totalSegments: total,
-        downloadedBytes,
-        transferRateBytesPerSec: rate,
-        estimatedRemainingSeconds: eta,
-      });
+      completedItems.length = 0;
+      sharedBudget.release(sharedBudget.getReserved());
+      releaseTurn();
     }
   }
 

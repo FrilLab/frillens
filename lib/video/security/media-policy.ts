@@ -49,6 +49,8 @@ export interface UrlPolicyOptions {
   allowLocalhost?: boolean;
   /** Document-scoped authorized origins (active page origin + observed manifest/CDN origins). */
   authorizedOrigins?: ReadonlySet<string> | undefined;
+  /** Rechecks the current document inventory without replacing active managers. */
+  isOriginAuthorized?: ((origin: string) => boolean) | undefined;
 }
 
 export function createVideoError(
@@ -147,9 +149,9 @@ export function validateMediaUrl(
   }
   parsed.hash = "";
   if (
-    options.authorizedOrigins &&
-    options.authorizedOrigins.size > 0 &&
-    !options.authorizedOrigins.has(parsed.origin)
+    (options.authorizedOrigins &&
+      !options.authorizedOrigins.has(parsed.origin)) ||
+    (options.isOriginAuthorized && !options.isOriginAuthorized(parsed.origin))
   ) {
     return {
       ok: false,

@@ -177,15 +177,17 @@ export function useVideoDownloadController({
     >
   >(new Map());
 
-  const authorizedOrigins = useMemo(
-    () => buildDocumentAuthorizedOrigins(scope, session),
-    [scope, session],
-  );
   const urlPolicy = useMemo<UrlPolicyOptions>(
     () => ({
-      ...(authorizedOrigins ? { authorizedOrigins } : {}),
+      isOriginAuthorized: (origin) => {
+        const current = session?.documentScope() ?? null;
+        if (!current || documentScopeKey(current) !== scopeKey) return false;
+        return (
+          buildDocumentAuthorizedOrigins(current, session)?.has(origin) ?? false
+        );
+      },
     }),
-    [authorizedOrigins],
+    [scopeKey, session],
   );
 
   // Maintain one view-owned VideoDownloadManager strictly bound to the full document scope.

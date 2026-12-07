@@ -512,6 +512,131 @@ describe("Final Product Integration & Hardening", () => {
     expect(result.completedSegments).toBe(4);
   });
 
+  it("releases every batch reservation after callback failure or cancellation", async () => {
+    const size = 6 * 1024 * 1024;
+    const segments = [0, 1].map((i) => ({
+      index: i,
+      sequenceNumber: i,
+      url: `https://cdn.example.com/recovery_${i}.ts`,
+      duration: 2,
+    }));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      return new Response(new Uint8Array(size));
+    });
+    await expect(
+      fetchSegmentsOrdered(
+        segments,
+        async () => {
+          throw new Error("worker_failed");
+        },
+        { concurrency: 2, maxRetries: 0 },
+      ),
+    ).rejects.toThrow("worker_failed");
+
+    const controller = new AbortController();
+    await expect(
+      fetchSegmentsOrdered(
+        segments,
+        async () => {
+          controller.abort(new Error("cancelled"));
+        },
+        { concurrency: 2, maxRetries: 0, signal: controller.signal },
+      ),
+    ).rejects.toThrow("cancelled");
+
+    const result = await fetchSegmentsOrdered(segments, async () => {}, {
+      concurrency: 2,
+      maxRetries: 0,
+    });
+    expect(result.downloadedBytes).toBe(size * 2);
+  });
+
+  it("acquires a multi-chunk segment larger than half its working budget", async () => {
+    const chunk = new Uint8Array(5 * 1024).fill(7);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      return new Response(streamFromChunks([chunk, chunk]));
+    });
+    const result = await fetchSegmentsOrdered(
+      [
+        {
+          index: 0,
+          sequenceNumber: 0,
+          url: "https://cdn.example.com/multi.ts",
+          duration: 2,
+        },
+      ],
+      async (_seg, bytes) => {
+        expect(bytes.byteLength).toBe(10 * 1024);
+        expect(bytes.every((byte) => byte === 7)).toBe(true);
+      },
+      { concurrency: 1, maxInFlightBytes: 16 * 1024, maxRetries: 0 },
+    );
+    expect(result.downloadedBytes).toBe(10 * 1024);
+  });
+
+  it("queues competing batches and cancels a waiting job without blocking its successor", async () => {
+    const segments = [
+      {
+        index: 0,
+        sequenceNumber: 0,
+        url: "https://cdn.example.com/queued.ts",
+        duration: 2,
+      },
+    ];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      return new Response(new Uint8Array(1024));
+    });
+    let entered!: () => void;
+    const firstEntered = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const first = fetchSegmentsOrdered(segments, async () => {
+      entered();
+      await held;
+    });
+    await firstEntered;
+    const controller = new AbortController();
+    const cancelled = fetchSegmentsOrdered(segments, async () => {}, {
+      signal: controller.signal,
+    });
+    const rejection = expect(cancelled).rejects.toThrow("queued_cancel");
+    const next = vi.fn().mockResolvedValue(undefined);
+    const successor = fetchSegmentsOrdered(segments, next);
+    try {
+      controller.abort(new Error("queued_cancel"));
+      await rejection;
+      expect(next).not.toHaveBeenCalled();
+    } finally {
+      release();
+    }
+    await first;
+    await successor;
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it("rechecks changing observed origins and fails closed after authorization is revoked", () => {
+    const origins = new Set(["https://app.example.com"]);
+    const policy = {
+      isOriginAuthorized: (origin: string) => origins.has(origin),
+    };
+    const url = "https://cdn.example.com/seg.ts";
+    expect(assertMediaDownloadAllowed(url, "none", undefined, policy).ok).toBe(
+      false,
+    );
+    origins.add("https://cdn.example.com");
+    expect(assertMediaDownloadAllowed(url, "none", undefined, policy).ok).toBe(
+      true,
+    );
+    origins.clear();
+    expect(assertMediaDownloadAllowed(url, "none", undefined, policy).ok).toBe(
+      false,
+    );
+  });
+
   it("rejects known insufficient OPFS quota instead of converting it to unlimited or memory fallback", async () => {
     const origStorage = navigator.storage;
     const mockDir = {
