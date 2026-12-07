@@ -1,4 +1,7 @@
 {
+  "embeddedFramesNotInspected": {
+    "message": "Embedded frames skipped in last scan: $1. Some assets may be missing."
+  },
   "filterExpand": { "message": "Show all categories" },
   "filterCollapse": { "message": "Show available categories" },
   "materialPreviewTitle": { "message": "Material Preview" },

@@ -85,6 +85,8 @@ export function collectDocumentAssets(
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const containerIds = new WeakMap<Element, string>();
   let nextContainerId = 0;
+  let snapshotSrcObjId = 0;
+  const frameTimingDocuments = new Set<Document>();
   const cleanText = (value: string | null | undefined, max: number) => {
     if (!value) return undefined;
     const collapsed = value.replace(/\s+/g, " ").trim();
@@ -389,9 +391,11 @@ export function collectDocumentAssets(
       }
       if (isHtml && (tag === "video" || tag === "audio")) {
         const video = node as HTMLMediaElement;
-        if (video instanceof HTMLVideoElement && video.poster)
+        // DOM constructors differ between frames, even at the same origin.
+        const visual = tag === "video" ? (node as HTMLVideoElement) : null;
+        if (visual?.poster)
           add(
-            video.poster,
+            visual.poster,
             "dom",
             baseUri,
             undefined,
@@ -420,7 +424,6 @@ export function collectDocumentAssets(
             };
           }
         ).__frillensQuickObservationV1?.elementIds;
-        let snapshotSrcObjId = 0;
         if (video.srcObject && !candidates.some(({ url }) => url)) {
           candidates.push({ url: "", type: "" });
         }
@@ -456,19 +459,15 @@ export function collectDocumentAssets(
               ? { duration: video.duration }
               : {}),
             ...(type ? { type: type.slice(0, 128) } : {}),
-            ...(url === video.currentSrc &&
-            video instanceof HTMLVideoElement &&
-            video.poster
-              ? { poster: video.poster }
+            ...(url === video.currentSrc && visual?.poster
+              ? { poster: visual.poster }
               : {}),
             ...(status ? { status } : {}),
-            ...(video instanceof HTMLVideoElement &&
-            video.videoWidth &&
-            video.videoHeight
+            ...(visual?.videoWidth && visual.videoHeight
               ? {
                   dimensions: {
-                    width: video.videoWidth,
-                    height: video.videoHeight,
+                    width: visual.videoWidth,
+                    height: visual.videoHeight,
                   },
                 }
               : {}),
@@ -677,6 +676,15 @@ export function collectDocumentAssets(
         try {
           const frameDoc = (node as HTMLIFrameElement).contentDocument;
           if (frameDoc?.documentElement) {
+            if (
+              frameDoc !== document &&
+              frameDoc.location?.origin === location.origin &&
+              frameTimingDocuments.size < 8 &&
+              depth < 8 &&
+              scannedElements < 3000
+            ) {
+              frameTimingDocuments.add(frameDoc);
+            }
             scanRoot(frameDoc.documentElement, frameDoc, depth + 1);
           } else {
             skippedCrossOriginFrames += 1;
@@ -709,7 +717,36 @@ export function collectDocumentAssets(
   scanRoot(root, document, 0);
   // Resource Timing provides URL metadata only. "img" is the only initiator
   // that proves image usage without guessing from arbitrary fetch requests.
-  const resourceEntries = performance.getEntriesByType("resource").slice(-1000);
+  const topResourceEntries = performance
+    .getEntriesByType("resource")
+    .slice(-1000);
+  const frameResourceEntries: PerformanceEntry[] = [];
+  // Same-origin, already accessible documents only. The existing scan
+  // session can safely use advisory non-media metadata for these URLs.
+  // Do not promote child media requests to the top-document download scope.
+  for (const frameDoc of frameTimingDocuments) {
+    try {
+      if (frameDoc.location?.origin !== location.origin) continue;
+      const entries = frameDoc.defaultView?.performance
+        .getEntriesByType("resource")
+        .slice(-32);
+      for (const entry of entries ?? []) {
+        const resource = entry as PerformanceResourceTiming;
+        const url = new URL(entry.name);
+        if (url.origin !== location.origin) continue;
+        if (
+          resource.initiatorType === "img" ||
+          /\.(glb|gltf|ktx2|hdr|ttf|otf|woff2?)$/i.test(url.pathname)
+        ) {
+          frameResourceEntries.push(entry);
+        }
+      }
+    } catch {
+      // The frame may have navigated or no longer be accessible.
+    }
+  }
+  const resourceEntries = [...topResourceEntries, ...frameResourceEntries];
+  const topTimingEntries = new Set(topResourceEntries);
   let advanced = 0;
   for (const entry of resourceEntries) {
     if (advanced >= 30) break;
@@ -902,7 +939,7 @@ export function collectDocumentAssets(
       resource.contentType.length <= 128
         ? resource.contentType.split(";", 1)[0]?.trim().toLowerCase()
         : undefined;
-    for (const item of media) {
+    for (const item of topTimingEntries.has(entry) ? media : []) {
       if (item.url !== resource.name) continue;
       const isManifest =
         /\.m3u8$|\.mpd$/i.test(item.url.split("?")[0] ?? "") ||
@@ -1184,21 +1221,20 @@ function parseCoverage(value: unknown): DomCoverage | undefined {
     return undefined;
   }
   const c = value as Record<string, unknown>;
-  if (typeof c.scannedElements !== "number") return undefined;
+  if (
+    typeof c.scannedElements !== "number" ||
+    !Number.isFinite(c.scannedElements)
+  )
+    return undefined;
+  const count = (value: unknown) =>
+    typeof value === "number" && Number.isFinite(value)
+      ? Math.max(0, Math.min(10000, Math.trunc(value)))
+      : 0;
   return {
-    scannedElements: Math.max(
-      0,
-      Math.min(10000, Math.trunc(c.scannedElements)),
-    ),
+    scannedElements: count(c.scannedElements),
     truncated: c.truncated === true,
-    skippedCrossOriginFrames:
-      typeof c.skippedCrossOriginFrames === "number"
-        ? Math.max(0, Math.trunc(c.skippedCrossOriginFrames))
-        : 0,
-    skippedClosedShadow:
-      typeof c.skippedClosedShadow === "number"
-        ? Math.max(0, Math.trunc(c.skippedClosedShadow))
-        : 0,
+    skippedCrossOriginFrames: count(c.skippedCrossOriginFrames),
+    skippedClosedShadow: count(c.skippedClosedShadow),
   };
 }
 

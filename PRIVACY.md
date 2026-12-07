@@ -10,7 +10,7 @@ FrilLens uses and transfers user data only for the disclosed asset inspection an
 
 ## Local inspection and limits
 
-Popup and Side Panel inspect the active HTTP(S) tab after the user turns detection ON. Discovery covers observable DOM and CSS references, suitable Resource Timing entries, bounded local Data/Blob URLs and inline SVG. Opaque response bodies available only in Chrome DevTools records are outside the Quick Profile’s coverage.
+Popup and Side Panel inspect the active HTTP(S) tab after the user turns detection ON. Discovery covers observable DOM and CSS references, suitable Resource Timing entries, bounded local Data/Blob URLs and inline SVG. Opaque response bodies available only in Chrome DevTools records are outside the Quick Profile’s coverage. The on-demand scan can include bounded same-origin image, font, model and texture timing metadata from accessible embedded documents, and displays a count of skipped embedded frames. It does not request additional frame permissions or collect cross-origin frame contents, peer payloads or response bodies.
 
 Quick Mode accounts for up to 64 MiB of retained plus pending payloads, with up to 32 MiB pending and four concurrent reads. Observed same-origin Blob URLs can be read in the current document through a short-lived job that is polled and removed. The Blob read makes no HTTP request. Inline SVG source and derived variants stay in bounded memory. Parsed font thumbnails use bounded, static local PNG samples, and detail previews use an isolated, script-disabled document. Batch downloads monitor only the Chrome IDs initiated by that batch.
 
