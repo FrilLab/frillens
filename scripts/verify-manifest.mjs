@@ -43,6 +43,13 @@ for (const file of files) {
   if (/^assets\/_frillens_(?:basis|draco)-/.test(file)) {
     assert.doesNotMatch(source, /\b(?:eval|Function)\s*\(|\bnew\s+Function\b|\bimportScripts\s*\(/,
       `Dynamic executable decoder binding: ${file}`);
+    assert.doesNotMatch(source, /\brequire\s*\(\s*["'](?:fs|path)["']\s*\)|__vite-browser-external/,
+      `Unresolved Node.js dependency in decoder bundle: ${file}`);
+  }
+  assert.ok(!/^assets\/__vite-browser-external-/.test(file), `Unexpected browser external shim: ${file}`);
+  if (/^assets\/esm-bundle-/.test(file)) {
+    assert.doesNotMatch(source, /new\s+URL\s*\(\s*["']MediaInfoModule\.wasm["']\s*,\s*import\.meta\.url\s*\)/,
+      `Unresolved MediaInfo WASM URL fallback: ${file}`);
   }
   assert.doesNotMatch(source, /(?:\b(?:import|importScripts|Worker|SharedWorker)\s*\(\s*|\bfrom\s*)["'](?:https?:)?\/\//, `Remote executable reference: ${file}`);
 }

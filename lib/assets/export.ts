@@ -7,7 +7,7 @@ import { inspectFontBlob, isFontFormat } from "./font";
 import { imageFormat } from "./local";
 import { assertPlayableMedia, isMediaFile } from "./media";
 import { validateMediaBlob } from "./media-processing";
-import { inspectModel, modelFormat } from "./model";
+import { modelFormat } from "./model-container";
 import { matchesRasterSignature } from "./signatures";
 import { resolveSvgExportArtifact } from "./svg/export";
 import { prepareSvgPipelineFromSource } from "./svg/preview";
@@ -56,9 +56,10 @@ export async function assertExportable(blob: Blob): Promise<void> {
   }
   const model = modelFormat(blob.type);
   if (model) {
-    if (typeof Worker === "undefined")
+    if (typeof Worker === "undefined") {
+      const { inspectModel } = await import("./model");
       inspectModel(new Uint8Array(await blob.arrayBuffer()), model);
-    else
+    } else
       await assetWorker.run({
         operation: "model.inspect",
         blob,
