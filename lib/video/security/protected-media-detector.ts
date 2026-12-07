@@ -69,9 +69,15 @@ export function hasMp4ProtectionBoxes(bytes: Uint8Array): boolean {
       type === "minf" ||
       type === "stbl" ||
       type === "moof" ||
-      type === "traf"
+      type === "traf" ||
+      type === "schi" ||
+      type === "udta" ||
+      type === "edts"
     ) {
       offset += headerSize;
+    } else if (type === "meta") {
+      // FullBox meta has 4-byte version/flags before child boxes.
+      offset += headerSize + 4;
     } else if (type === "stsd") {
       // stsd has 4-byte version/flags + 4-byte entry_count before child boxes
       offset += headerSize + 8;

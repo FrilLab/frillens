@@ -78,6 +78,7 @@ export class VideoDownloadManager {
   private activeCount = 0;
   private disposed = false;
   private readonly committing = new Set<string>();
+  private readonly blockedAssets = new Set<string>();
   private readonly maxConcurrent: number;
   private readonly listeners = new Set<DownloadJobListener>();
   private readonly urlPolicy: UrlPolicyOptions;
@@ -196,12 +197,20 @@ export class VideoDownloadManager {
           : (asset.sourceUrl ?? "");
 
     // Enforce policy at the service layer before queuing
-    const policy = assertMediaDownloadAllowed(
-      targetUrl,
-      asset.protectionStatus,
-      asset.pageUrl,
-      this.urlPolicy,
-    );
+    const policy = this.blockedAssets.has(asset.id)
+      ? ({
+          ok: false,
+          error: createVideoError(
+            "PROTECTED_MEDIA",
+            "late_protection_detected",
+          ),
+        } as const)
+      : assertMediaDownloadAllowed(
+          targetUrl,
+          asset.protectionStatus,
+          asset.pageUrl,
+          this.urlPolicy,
+        );
 
     const variant = options.variantId
       ? asset.variants.find((v) => v.id === options.variantId)
@@ -282,6 +291,38 @@ export class VideoDownloadManager {
     }
 
     return job;
+  }
+
+  /**
+   * Blocks an asset when late protection evidence (e.g. EME encrypted event or
+   * mediaKeys) arrives after initial discovery. Cancels queued/active jobs and
+   * prevents future retries or enqueues for this asset.
+   */
+  blockAsset(assetId: string, reason = "late_protection_detected"): void {
+    this.blockedAssets.add(assetId);
+    for (let i = this.pendingQueue.length - 1; i >= 0; i--) {
+      const queued = this.pendingQueue[i];
+      if (queued && queued.asset.id === assetId) {
+        this.pendingQueue.splice(i, 1);
+        this.updateJob(queued.jobId, {
+          status: "failed",
+          error: createVideoError("PROTECTED_MEDIA", reason),
+        });
+      }
+    }
+    for (const job of this.jobs.values()) {
+      if (job.assetId !== assetId || isTerminalJob(job)) continue;
+      if (this.committing.has(job.id)) continue;
+      const controller = this.controllers.get(job.id);
+      if (controller) {
+        controller.abort();
+        this.controllers.delete(job.id);
+      }
+      this.updateJob(job.id, {
+        status: "failed",
+        error: createVideoError("PROTECTED_MEDIA", reason),
+      });
+    }
   }
 
   cancel(jobId: string): void {
@@ -403,6 +444,27 @@ export class VideoDownloadManager {
     options: DownloadJobOptions,
     fileHandle?: FileSystemFileHandle,
   ): Promise<void> {
+    if (this.blockedAssets.has(asset.id)) {
+      this.updateJob(jobId, {
+        status: "failed",
+        error: createVideoError("PROTECTED_MEDIA", "late_protection_detected"),
+      });
+      return;
+    }
+    const targetUrl =
+      asset.protocol === "hls" || asset.protocol === "dash"
+        ? (asset.manifestUrl ?? asset.sourceUrl ?? "")
+        : (asset.sourceUrl ?? "");
+    const recheck = assertMediaDownloadAllowed(
+      targetUrl,
+      asset.protectionStatus,
+      asset.pageUrl,
+      this.urlPolicy,
+    );
+    if (!recheck.ok) {
+      this.updateJob(jobId, { status: "failed", error: recheck.error });
+      return;
+    }
     const controller = new AbortController();
     this.controllers.set(jobId, controller);
 
