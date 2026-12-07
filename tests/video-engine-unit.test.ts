@@ -13,6 +13,12 @@ import {
 } from "../lib/video/preview/thumbnail-generator";
 import { evaluateCodecCompatibility } from "../lib/video/processing/codec-compat";
 import {
+  mp4Box,
+  mp4FullBox,
+  rewriteFmp4Segment,
+  writeUint32BE,
+} from "../lib/video/processing/mp4-boxes";
+import {
   parseDashManifest,
   parseIso8601Duration,
 } from "../lib/video/protocols/dash/dash-parser";
@@ -506,5 +512,36 @@ describe("Download Manager & Thumbnail Cache", () => {
     expect(cache.get("b")).toBeDefined();
     cache.clear();
     expect(cache.sizeBytes).toBe(0);
+  });
+});
+
+describe("Fragmented MP4 parser work limits", () => {
+  function fragment(count: number, flags = 0, samples = new Uint8Array(0)) {
+    return mp4Box(
+      "moof",
+      mp4Box(
+        "traf",
+        mp4FullBox("tfhd", 0, 8, writeUint32BE(1), writeUint32BE(100)),
+        mp4FullBox("tfdt", 0, 0, writeUint32BE(0)),
+        mp4FullBox("trun", 0, flags, writeUint32BE(count), samples),
+      ),
+    );
+  }
+
+  it("rejects excessive counts and truncated per-sample data", () => {
+    expect(() =>
+      rewriteFmp4Segment(fragment(0xffffffff), { sequenceNumber: 1 }),
+    ).toThrow("invalid_mp4_sample_table");
+    expect(() =>
+      rewriteFmp4Segment(fragment(2, 0x100, writeUint32BE(100)), {
+        sequenceNumber: 1,
+      }),
+    ).toThrow("invalid_mp4_sample_table");
+  });
+
+  it("uses default duration without a per-sample loop", () => {
+    expect(
+      rewriteFmp4Segment(fragment(500), { sequenceNumber: 1 }).endDecodeTime,
+    ).toBe(50_000);
   });
 });

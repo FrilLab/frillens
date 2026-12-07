@@ -277,6 +277,17 @@ export function mergeInitSegments(
   };
 }
 
+// Per-fragment work budget, not a total media size limit.
+const MAX_FRAGMENT_SAMPLES = 1_000_000;
+
+function completeBoxes(bytes: Uint8Array): Mp4Box[] {
+  const boxes = parseTopLevelBoxes(bytes);
+  if (boxes.reduce((size, box) => size + box.size, 0) !== bytes.byteLength) {
+    throw new Error("invalid_mp4_box_boundary");
+  }
+  return boxes;
+}
+
 /**
  * Rewrites a media segment's moof+mdat boxes with a new sequence_number,
  * track_ID, and optional baseMediaDecodeTime offset (for discontinuity alignment).
@@ -293,7 +304,8 @@ export function rewriteFmp4Segment(
   baseDecodeTime?: number | undefined;
   endDecodeTime?: number | undefined;
 } {
-  const boxes = parseTopLevelBoxes(segmentBytes);
+  const boxes = completeBoxes(segmentBytes);
+  let fragmentSamples = 0;
   const outChunks: Uint8Array[] = [];
   let seq = options.sequenceNumber;
   let firstBaseTime: number | undefined;
@@ -307,20 +319,26 @@ export function rewriteFmp4Segment(
     if (box.type === "moof") {
       const moof = new Uint8Array(box.data);
       const view = new DataView(moof.buffer, moof.byteOffset, moof.byteLength);
-      const children = parseTopLevelBoxes(moof.subarray(8));
+      const children = completeBoxes(moof.subarray(box.headerSize));
       for (const child of children) {
-        const absBody = 8 + child.offset + child.headerSize;
-        if (child.type === "mfhd" && absBody + 8 <= moof.byteLength) {
+        const absBody = box.headerSize + child.offset + child.headerSize;
+        const childEnd = box.headerSize + child.offset + child.size;
+        if (child.type === "mfhd" && absBody + 8 <= childEnd) {
           view.setUint32(absBody + 4, seq >>> 0, false);
           seq++;
         } else if (child.type === "traf") {
-          const trafChildren = parseTopLevelBoxes(
-            moof.subarray(absBody, 8 + child.offset + child.size),
-          );
+          const trafChildren = completeBoxes(moof.subarray(absBody, childEnd));
           let defaultSampleDur = 0;
           for (const tc of trafChildren) {
             const tcBody = absBody + tc.offset + tc.headerSize;
-            if (tc.type === "tfhd" && tcBody + 8 <= moof.byteLength) {
+            const tcEnd = absBody + tc.offset + tc.size;
+            if (
+              ["tfhd", "tfdt", "trun"].includes(tc.type) &&
+              tcBody + 8 > tcEnd
+            ) {
+              throw new Error("truncated_mp4_fragment_box");
+            }
+            if (tc.type === "tfhd") {
               if (options.trackId !== undefined) {
                 view.setUint32(tcBody + 4, options.trackId >>> 0, false);
               }
@@ -331,12 +349,21 @@ export function rewriteFmp4Segment(
               let cursor = tcBody + 8;
               if (flags & 0x000001) cursor += 8; // base_data_offset
               if (flags & 0x000002) cursor += 4; // sample_description_index
-              if (flags & 0x000008 && cursor + 4 <= moof.byteLength) {
+              const required =
+                cursor +
+                (flags & 0x000008 ? 4 : 0) +
+                (flags & 0x000010 ? 4 : 0) +
+                (flags & 0x000020 ? 4 : 0);
+              if (required > tcEnd) throw new Error("truncated_mp4_tfhd");
+              if (flags & 0x000008) {
                 defaultSampleDur = view.getUint32(cursor, false);
               }
-            } else if (tc.type === "tfdt" && tcBody + 8 <= moof.byteLength) {
+            } else if (tc.type === "tfdt") {
               const ver = moof[tcBody] ?? 0;
-              if (ver === 1 && tcBody + 12 <= moof.byteLength) {
+              if (ver > 1 || (ver === 1 && tcBody + 12 > tcEnd)) {
+                throw new Error("invalid_mp4_tfdt");
+              }
+              if (ver === 1) {
                 const orig = Number(view.getBigUint64(tcBody + 4, false));
                 const adjusted = Math.max(0, orig + (options.tfdtOffset ?? 0));
                 if (firstBaseTime === undefined) firstBaseTime = adjusted;
@@ -355,7 +382,7 @@ export function rewriteFmp4Segment(
                   view.setUint32(tcBody + 4, adjusted >>> 0, false);
                 }
               }
-            } else if (tc.type === "trun" && tcBody + 8 <= moof.byteLength) {
+            } else if (tc.type === "trun") {
               const flags =
                 ((moof[tcBody + 1] ?? 0) << 16) |
                 ((moof[tcBody + 2] ?? 0) << 8) |
@@ -364,21 +391,27 @@ export function rewriteFmp4Segment(
               let cursor = tcBody + 8;
               if (flags & 0x000001) cursor += 4; // data_offset
               if (flags & 0x000004) cursor += 4; // first_sample_flags
-              let totalDur = 0;
               const hasDur = Boolean(flags & 0x000100);
-              const hasSize = Boolean(flags & 0x000200);
-              const hasFlags = Boolean(flags & 0x000400);
-              const hasCto = Boolean(flags & 0x000800);
-              for (let s = 0; s < sampleCount; s++) {
-                if (hasDur && cursor + 4 <= moof.byteLength) {
+              const stride =
+                (hasDur ? 4 : 0) +
+                (flags & 0x000200 ? 4 : 0) +
+                (flags & 0x000400 ? 4 : 0) +
+                (flags & 0x000800 ? 4 : 0);
+              fragmentSamples += sampleCount;
+              if (
+                fragmentSamples > MAX_FRAGMENT_SAMPLES ||
+                cursor + sampleCount * stride > tcEnd
+              ) {
+                throw new Error("invalid_mp4_sample_table");
+              }
+              let totalDur = hasDur ? 0 : defaultSampleDur * sampleCount;
+              if (hasDur) {
+                for (let s = 0; s < sampleCount; s++, cursor += stride) {
                   totalDur += view.getUint32(cursor, false);
-                  cursor += 4;
-                } else {
-                  totalDur += defaultSampleDur;
                 }
-                if (hasSize) cursor += 4;
-                if (hasFlags) cursor += 4;
-                if (hasCto) cursor += 4;
+              }
+              if (!Number.isSafeInteger(totalDur)) {
+                throw new Error("invalid_mp4_duration");
               }
               if (firstBaseTime !== undefined && totalDur > 0) {
                 lastEndTime = firstBaseTime + totalDur;

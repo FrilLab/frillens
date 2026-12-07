@@ -18,6 +18,7 @@ let nextRequestId = 1;
 let nextSessionSeq = 1;
 let workerUnavailable = false;
 const pending = new Map<number, PendingRequest>();
+const WORKER_REQUEST_TIMEOUT_MS = 30_000;
 
 function transferableOf(...arrays: readonly Uint8Array[]): ArrayBuffer[] {
   const seen = new Set<ArrayBuffer>();
@@ -57,7 +58,12 @@ function getOrCreateWorker(): Worker | null {
       "message",
       (event: MessageEvent<VideoWorkerResponse>) => {
         const res = event.data;
-        if (!res || typeof res !== "object" || typeof res.id !== "number") {
+        if (
+          sharedWorker !== worker ||
+          !res ||
+          typeof res !== "object" ||
+          typeof res.id !== "number"
+        ) {
           return;
         }
         const entry = pending.get(res.id);
@@ -71,12 +77,14 @@ function getOrCreateWorker(): Worker | null {
       },
     );
     worker.addEventListener("error", () => {
+      if (sharedWorker !== worker) return;
       sharedWorker = null;
       workerUnavailable = true;
       rejectAllPending("video_worker_error");
       worker.terminate();
     });
     worker.addEventListener("messageerror", () => {
+      if (sharedWorker !== worker) return;
       sharedWorker = null;
       workerUnavailable = true;
       rejectAllPending("video_worker_message_error");
@@ -99,27 +107,41 @@ function callWorker<T>(
   if (signal?.aborted) {
     return Promise.reject(new DOMException("Aborted", "AbortError"));
   }
+  if (sharedWorker !== worker) {
+    return Promise.reject(new Error("worker_session_disposed"));
+  }
   return new Promise<T>((resolve, reject) => {
     const id = request.id;
+    // Keep the watchdog after local cancellation: a synchronous worker may
+    // still be running. Never silently strand another session behind it.
     const onAbort = () => {
-      pending.delete(id);
       reject(new DOMException("Aborted", "AbortError"));
+    };
+    const timer = setTimeout(() => {
+      if (sharedWorker !== worker) return;
+      sharedWorker = null;
+      worker.terminate();
+      rejectAllPending("video_worker_timeout");
+    }, WORKER_REQUEST_TIMEOUT_MS);
+    const cleanup = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
     };
     signal?.addEventListener("abort", onAbort, { once: true });
     pending.set(id, {
       resolve: (value) => {
-        signal?.removeEventListener("abort", onAbort);
+        cleanup();
         resolve(value as T);
       },
       reject: (err) => {
-        signal?.removeEventListener("abort", onAbort);
+        cleanup();
         reject(err);
       },
     });
     try {
       worker.postMessage(request, transfer);
     } catch (err) {
-      signal?.removeEventListener("abort", onAbort);
+      cleanup();
       pending.delete(id);
       reject(
         err instanceof Error ? err : new Error("worker_post_message_failed"),
@@ -177,6 +199,9 @@ export async function createStreamingTsMuxer(options?: {
 }): Promise<StreamingTsMuxerSession> {
   const worker = getOrCreateWorker();
   if (!worker) {
+    if (typeof Worker !== "undefined") {
+      throw new Error("video_worker_unavailable");
+    }
     const local = new IncrementalTsToFmp4Muxer({
       audioOnly: options?.audioOnly,
       videoOnly: options?.videoOnly,
@@ -253,6 +278,9 @@ export async function createStreamingFmp4Muxer(
 ): Promise<StreamingFmp4MuxerSession> {
   const worker = getOrCreateWorker();
   if (!worker) {
+    if (typeof Worker !== "undefined") {
+      throw new Error("video_worker_unavailable");
+    }
     const local = new IncrementalFmp4AvMuxer();
     return {
       runsInWorker: false,
