@@ -10,6 +10,7 @@ import {
   parseRasterDimensions,
 } from "../../lib/assets/dimensions";
 import { imageFormat } from "../../lib/assets/local";
+import { selectAcquisitionStrategy } from "../../lib/assets/processing-policy";
 import { canReadAsset } from "../../lib/assets/resource";
 import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import {
@@ -182,9 +183,13 @@ export function AssetThumbnail({
   const [failedFallback, setFailedFallback] = useState<string | null>(null);
   const readable = canReadAsset(asset);
   const withinLimit = withinAutomaticPreviewLimit(asset);
+  const streamEligible =
+    selectAcquisitionStrategy(asset) === "stream" &&
+    asset.category !== "video" &&
+    asset.category !== "audio";
   const automatic =
     readable &&
-    withinLimit &&
+    (withinLimit || streamEligible) &&
     hasPreviewEvidence(asset) &&
     assetTrust(asset) !== "unsafe";
   const id = asset.id;
@@ -336,7 +341,10 @@ export function QuickAssetThumbnail({
       onDimensions={onDimensions}
       onDecoded={onDecoded}
       fallbackSource={
-        asset.status === "source_unavailable" && assetTrust(asset) !== "unsafe"
+        (asset.status === "source_unavailable" ||
+          (!withinAutomaticPreviewLimit(asset) &&
+            assetTrust(asset) === "verified")) &&
+        assetTrust(asset) !== "unsafe"
           ? source
           : null
       }
