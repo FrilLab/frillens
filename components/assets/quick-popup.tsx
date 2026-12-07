@@ -896,9 +896,7 @@ export function QuickAssetExplorer({
         setHandoffMessage("operationHandoffReady");
         return;
       }
-      if (intent.exportConfig?.safeMode !== undefined) {
-        setSafeMode(intent.exportConfig.safeMode);
-      }
+      const restoredSafeMode = intent.exportConfig?.safeMode ?? safeMode;
       setRestoredExportConfig(intent.exportConfig ?? null);
       const wanted = new Set(intent.sources);
       const matches: Asset[] = [];
@@ -919,7 +917,7 @@ export function QuickAssetExplorer({
         wanted.size ||
         matches.some(
           (asset) =>
-            !assetAllowedInMode(asset, safeMode) ||
+            !assetAllowedInMode(asset, restoredSafeMode) ||
             (!canReadAsset(asset) &&
               !instance.canDownloadOriginal(asset) &&
               asset.mediaStatus !== "stream_manifest"),
@@ -928,6 +926,7 @@ export function QuickAssetExplorer({
         setHandoffMessage("operationHandoffStale");
         return;
       }
+      setSafeMode(restoredSafeMode);
       if (intent.operation === "archive" && intent.sequence) {
         const descriptor = intent.sequence;
         const frames = intent.sources.flatMap((hash, index) => {
