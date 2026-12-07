@@ -22,6 +22,7 @@ import { LiveStreamRecorder } from "../lib/video/download/live-recorder";
 import {
   fetchSegmentBytes,
   fetchSegmentsOrdered,
+  hasOwnedSegmentBacking,
 } from "../lib/video/processing/segment-fetcher";
 import { fetchBoundedManifestText } from "../lib/video/protocols/manifest-fetcher";
 import {
@@ -568,6 +569,10 @@ describe("Final Product Integration & Hardening", () => {
       async (_seg, bytes) => {
         expect(bytes.byteLength).toBe(10 * 1024);
         expect(bytes.every((byte) => byte === 7)).toBe(true);
+        expect(hasOwnedSegmentBacking(bytes)).toBe(true);
+        const cloned = structuredClone(bytes, { transfer: [bytes.buffer] });
+        expect(bytes.byteLength).toBe(0);
+        expect(cloned.byteLength).toBe(10 * 1024);
       },
       { concurrency: 1, maxInFlightBytes: 16 * 1024, maxRetries: 0 },
     );

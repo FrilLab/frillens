@@ -73,6 +73,14 @@ const GLOBAL_VIDEO_IN_FLIGHT_BUDGET = new InFlightByteBudget(
   DEFAULT_VIDEO_BUDGET.maxInMemoryBufferBytes,
 );
 
+// Only direct acquisition views created here own their complete backing
+// allocation. A Worker can transfer that allocation even for a short prefix.
+const ownedSegmentViews = new WeakSet<Uint8Array>();
+
+export function hasOwnedSegmentBacking(bytes: Uint8Array): boolean {
+  return ownedSegmentViews.has(bytes);
+}
+
 // A batch owns acquisition capacity until its ordered consumer settles. Queue
 // other jobs instead of treating temporary contention as an invalid segment.
 let batchActive = false;
@@ -275,7 +283,9 @@ async function readBoundedStream(
       }
       // Retain the full backing allocation until batch cleanup, even when
       // only a prefix contains useful bytes.
-      return out.subarray(0, total);
+      const view = out.subarray(0, total);
+      ownedSegmentViews.add(view);
+      return view;
     }
 
     const reader = response.body.getReader();
@@ -631,7 +641,10 @@ export async function fetchSegmentsOrdered(
         sharedBudget.getReserved() > maxInFlightBytes / 2 &&
         effectiveConcurrency > 1
       ) {
-        effectiveConcurrency = Math.max(1, Math.floor(effectiveConcurrency / 2));
+        effectiveConcurrency = Math.max(
+          1,
+          Math.floor(effectiveConcurrency / 2),
+        );
       }
 
       // Capture byteLength before ownership transfer. Retain all reservations

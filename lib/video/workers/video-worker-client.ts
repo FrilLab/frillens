@@ -2,6 +2,7 @@ import {
   IncrementalFmp4AvMuxer,
   IncrementalTsToFmp4Muxer,
 } from "../processing/fmp4-muxer";
+import { hasOwnedSegmentBacking } from "../processing/segment-fetcher";
 import type {
   VideoWorkerRequest,
   VideoWorkerResponse,
@@ -24,8 +25,9 @@ function transferableOf(...arrays: readonly Uint8Array[]): ArrayBuffer[] {
   for (const bytes of arrays) {
     if (
       bytes.buffer instanceof ArrayBuffer &&
-      bytes.byteOffset === 0 &&
-      bytes.byteLength === bytes.buffer.byteLength &&
+      ((bytes.byteOffset === 0 &&
+        bytes.byteLength === bytes.buffer.byteLength) ||
+        hasOwnedSegmentBacking(bytes)) &&
       !seen.has(bytes.buffer)
     ) {
       seen.add(bytes.buffer);
