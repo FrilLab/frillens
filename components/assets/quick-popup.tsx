@@ -43,6 +43,11 @@ import {
 } from "../../lib/assets/batch";
 import type { BinaryDetails } from "../../lib/assets/binary-inspection";
 import { classifyAssetMimeType } from "../../lib/assets/classify";
+import {
+  ALL_DISCOVERY_GROUPS,
+  didDiscoveryScopeChange,
+  readDiscoveryMask,
+} from "../../lib/assets/discovery-scope";
 import { exportName, prepareAssetExport } from "../../lib/assets/export";
 import { extendedFormat } from "../../lib/assets/extended-formats";
 import {
@@ -52,12 +57,10 @@ import {
   supportsFileDestination,
 } from "../../lib/assets/file-destination";
 import { fontFamilyCards } from "../../lib/assets/font-family";
-import { groupImageSequences } from "../../lib/assets/image-sequence";
 import {
   isKnownLargeRaster,
   isRasterBufferLimitError,
 } from "../../lib/assets/large-raster";
-import { groupMaterialAssets } from "../../lib/assets/material-group";
 import { materialThumbnailKey } from "../../lib/assets/material-thumbnail-policy";
 import { isMediaCategory } from "../../lib/assets/media";
 import {
@@ -82,6 +85,10 @@ import {
   type PreviewBackground,
 } from "../../lib/assets/preview-background";
 import { inspectQuickBinaryDetails } from "../../lib/assets/quick-binary-details";
+import {
+  scopedMaterialGroups,
+  scopedSequences,
+} from "../../lib/assets/quick-derived-groups";
 import {
   detectionKey,
   detectionOrigin,
@@ -151,6 +158,7 @@ import { AssetFilterBar } from "./asset-filter-bar";
 import { previewErrorKey, statusMessageKey } from "./asset-thumbnail";
 import { AudioPreview } from "./audio-preview";
 import { BatchDownload } from "./batch-download";
+import { DetectionScopePicker } from "./detection-scope-picker";
 import { DownloadsPanel } from "./downloads-panel";
 import { MaterialGroupPanel } from "./material-group-panel";
 import { OperationHandoff } from "./operation-handoff";
@@ -188,6 +196,7 @@ export function QuickAssetExplorer({
   });
   const [busy, setBusy] = useState(false);
   const [enabled, setEnabled] = useState(false);
+  const [discoveryMask, setDiscoveryMask] = useState(ALL_DISCOVERY_GROUPS);
   const [controlBusy, setControlBusy] = useState(true);
   const [tabAccess, setTabAccess] = useState<QuickTabAccess>("unsupported");
   const [activationError, setActivationError] = useState("");
@@ -222,14 +231,8 @@ export function QuickAssetExplorer({
   const sequences = useMemo(() => {
     const instance = session.current;
     if (!instance || !document || !enabled) return [];
-    return groupImageSequences(
-      state.assets.flatMap((asset) => {
-        if (!assetAllowedInMode(asset, safeMode)) return [];
-        const source = instance.sequenceSource(asset);
-        return source ? [source] : [];
-      }),
-    );
-  }, [state.assets, document, enabled, safeMode]);
+    return scopedSequences(instance, state.assets, safeMode, discoveryMask);
+  }, [state.assets, document, enabled, safeMode, discoveryMask]);
   const sequence = restoredSequence?.frames.every(
     ({ assetId, revision: frameRevision }) => {
       const item = state.assets.find(
@@ -253,20 +256,8 @@ export function QuickAssetExplorer({
   const materialGroups = useMemo(() => {
     const current = session.current;
     if (!current || !enabled) return [];
-    return groupMaterialAssets(
-      state.assets
-        .filter((asset) => assetAllowedInMode(asset, safeMode))
-        .map((asset) => {
-          const url = current.sourceDetails(asset)?.url;
-          const domContext = current.domContext(asset.id);
-          return {
-            asset,
-            ...(url ? { url } : {}),
-            ...(domContext ? { domContext } : {}),
-          };
-        }),
-    );
-  }, [state.assets, enabled, safeMode]);
+    return scopedMaterialGroups(current, state.assets, safeMode, discoveryMask);
+  }, [state.assets, enabled, safeMode, discoveryMask]);
   const materialGroup = materialGroups.find(({ id }) => id === materialGroupId);
   useEffect(() => {
     if (materialGroupId && !materialGroup) setMaterialGroupId(null);
@@ -548,7 +539,9 @@ export function QuickAssetExplorer({
           host.supported && tab?.id !== undefined
             ? await requestQuickDetection(tab.id, "status")
             : false;
+        const mask = await readDiscoveryMask(active ? tab?.id : undefined);
         if (disposed || current !== controlRevision.current) return;
+        setDiscoveryMask(mask);
         setEnabled(active);
         setControlBusy(false);
         if (active && tab?.id !== undefined) {
@@ -608,8 +601,12 @@ export function QuickAssetExplorer({
       const tabId = tabIdRef.current;
       if (area !== "session" || tabId === null) return;
       const change = changes[detectionKey(tabId)];
-      if (!change || change.oldValue === change.newValue) return;
-      if (!change.newValue) setEnabled(false);
+      if (
+        (!change || change.oldValue === change.newValue) &&
+        !didDiscoveryScopeChange(changes, tabId)
+      )
+        return;
+      if (change && !change.newValue) setEnabled(false);
       void sync();
     }
 
@@ -1065,6 +1062,7 @@ export function QuickAssetExplorer({
         tabId,
         next ? "start" : "stop",
         origin,
+        next ? discoveryMask : undefined,
       );
       if (control !== controlRevision.current) return;
       setEnabled(active);
@@ -1882,10 +1880,12 @@ export function QuickAssetExplorer({
         </p>
       )}
 
-      {tabAccess === "available" && state.supported && !enabled && (
-        <p className="py-6 text-center text-xs text-muted">
-          {msg("popupPaused")}
-        </p>
+      {!showingDetail && tabAccess !== "unsupported" && (
+        <DetectionScopePicker
+          value={discoveryMask}
+          onChange={setDiscoveryMask}
+          disabled={enabled || controlBusy || busy}
+        />
       )}
       {enabled && busy && (
         <p role="status" className="py-4 text-center text-xs text-muted">

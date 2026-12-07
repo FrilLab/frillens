@@ -161,6 +161,41 @@ describe("DOM asset metadata", () => {
     }
   });
 
+  it("skips image styling and non-media resources in media-only scans", () => {
+    const dom = new JSDOM(
+      '<img src="/photo.png"><svg></svg><video src="/clip.mp4"></video>',
+      { url: "https://example.test/" },
+    );
+    const style = vi.fn(() => {
+      throw new Error("Disabled image styling must not run");
+    });
+    vi.stubGlobal("document", dom.window.document);
+    vi.stubGlobal("location", dom.window.location);
+    vi.stubGlobal("NodeFilter", dom.window.NodeFilter);
+    vi.stubGlobal("getComputedStyle", style);
+    vi.stubGlobal("performance", {
+      getEntriesByType: () => [],
+      timeOrigin: 1,
+    });
+    try {
+      const result = collectDocumentAssets([], DOM_SCAN_LIMITS, false, true, {
+        images: false,
+        media: true,
+        models: false,
+        fonts: false,
+      });
+      expect(result.urls).toEqual([]);
+      expect(result.svgs).toEqual([]);
+      expect(result.media).toMatchObject([
+        { url: "https://example.test/clip.mp4" },
+      ]);
+      expect(style).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      dom.window.close();
+    }
+  });
+
   it("bounds and sanitizes frame coverage", () => {
     expect(
       parseDomSnapshot({

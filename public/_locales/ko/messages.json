@@ -1,4 +1,12 @@
 {
+  "detectionScopeLabel": { "message": "탐지 범위" },
+  "detectionScopeImages": { "message": "이미지 / SVG" },
+  "detectionScopeMedia": { "message": "영상 / 오디오" },
+  "detectionScopeModels": { "message": "모델 / 텍스처" },
+  "detectionScopeFonts": { "message": "폰트" },
+  "detectionScopePausedHint": {
+    "message": "탐지를 끄면 범위를 변경할 수 있습니다."
+  },
   "embeddedFramesNotInspected": {
     "message": "최근 검사에서 제외된 하위 프레임: $1개. 일부 에셋이 누락될 수 있습니다."
   },

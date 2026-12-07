@@ -1,4 +1,12 @@
 {
+  "detectionScopeLabel": { "message": "検出範囲" },
+  "detectionScopeImages": { "message": "画像 / SVG" },
+  "detectionScopeMedia": { "message": "動画 / 音声" },
+  "detectionScopeModels": { "message": "モデル / テクスチャ" },
+  "detectionScopeFonts": { "message": "フォント" },
+  "detectionScopePausedHint": {
+    "message": "検出をオフにすると範囲を変更できます。"
+  },
   "embeddedFramesNotInspected": {
     "message": "前回のスキャンで未検査のフレーム: $1 件。一部のアセットが表示されない場合があります。"
   },
