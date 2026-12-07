@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   assetTrust,
   hasPreviewEvidence,
+  hasStreamValidatedRaster,
   withinAutomaticPreviewLimit,
 } from "../../lib/assets/asset-trust";
 import {
@@ -172,7 +173,7 @@ export function AssetThumbnail({
   fallbackSource,
 }: {
   asset: Asset;
-  read: (asset: Asset) => Promise<Blob>;
+  read: (asset: Asset) => Promise<Blob | null>;
   onDimensions?: DimensionsReporter | undefined;
   onDecoded?: DecodedReporter | undefined;
   fallbackSource?: string | null | undefined;
@@ -189,6 +190,7 @@ export function AssetThumbnail({
     asset.category !== "audio";
   const automatic =
     readable &&
+    !hasStreamValidatedRaster(asset) &&
     (withinLimit || streamEligible) &&
     hasPreviewEvidence(asset) &&
     assetTrust(asset) !== "unsafe";
@@ -216,7 +218,8 @@ export function AssetThumbnail({
           return;
         try {
           const blob = await read(latest.current);
-          if (cancelled || latest.current.revision !== revision) return;
+          if (!blob || cancelled || latest.current.revision !== revision)
+            return;
           const sprite =
             blob.type === "image/svg+xml"
               ? inspectSvgSprite(await blob.text())
@@ -277,7 +280,9 @@ export function AssetThumbnail({
             setFailed("statusRenderingFailed");
           }}
         />
-      ) : failed && fallbackSource && failedFallback !== fallbackSource ? (
+      ) : (failed || hasStreamValidatedRaster(asset)) &&
+        fallbackSource &&
+        failedFallback !== fallbackSource ? (
         <img
           src={fallbackSource}
           alt=""
@@ -325,11 +330,12 @@ export function QuickAssetThumbnail({
   source: string | null;
   onDimensions?: DimensionsReporter | undefined;
   onDecoded?: DecodedReporter | undefined;
-  verifyPreview: (asset: Asset) => Promise<void>;
+  verifyPreview: (asset: Asset) => Promise<Asset | undefined>;
 }) {
   const prepare = useCallback(
     async (item: Asset) => {
-      await verifyPreview(item);
+      const current = await verifyPreview(item);
+      if (current && hasStreamValidatedRaster(current)) return null;
       return read(item);
     },
     [read, verifyPreview],
@@ -342,8 +348,7 @@ export function QuickAssetThumbnail({
       onDecoded={onDecoded}
       fallbackSource={
         (asset.status === "source_unavailable" ||
-          (!withinAutomaticPreviewLimit(asset) &&
-            assetTrust(asset) === "verified")) &&
+          hasStreamValidatedRaster(asset)) &&
         assetTrust(asset) !== "unsafe"
           ? source
           : null

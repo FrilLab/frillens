@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   assetTrust,
+  hasStreamValidatedRaster,
   needsPreviewVerification,
   withinAutomaticPreviewLimit,
 } from "../lib/assets/asset-trust";
@@ -326,6 +327,11 @@ describe("Final Product Integration & Hardening", () => {
     expect(valid.status).toBe("ready");
     expect(valid.formatConfidence).toBe("inferred");
     expect(assetTrust(valid)).toBe("unverified");
+    expect(hasStreamValidatedRaster(valid)).toBe(true);
+    expect(valid.originalDownloadState).toBe("unverified_allowed");
+    expect(
+      hasStreamValidatedRaster({ ...valid, status: "rendering_failed" }),
+    ).toBe(false);
     expect(valid.dimensions).toEqual({ width: 4096, height: 2048 });
   });
 

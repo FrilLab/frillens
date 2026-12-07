@@ -32,7 +32,10 @@ import {
   availableAssetFilters,
   matchesAssetFilter,
 } from "../../lib/assets/asset-filter";
-import { assetTrust } from "../../lib/assets/asset-trust";
+import {
+  assetTrust,
+  hasStreamValidatedRaster,
+} from "../../lib/assets/asset-trust";
 import {
   assetAllowedInMode,
   orderBatchAssets,
@@ -50,6 +53,7 @@ import {
 } from "../../lib/assets/file-destination";
 import { fontFamilyCards } from "../../lib/assets/font-family";
 import { groupImageSequences } from "../../lib/assets/image-sequence";
+import { streamRasterFormat } from "../../lib/assets/large-raster";
 import { groupMaterialAssets } from "../../lib/assets/material-group";
 import { isMediaCategory } from "../../lib/assets/media";
 import {
@@ -72,6 +76,7 @@ import {
   PREVIEW_BACKGROUNDS,
   type PreviewBackground,
 } from "../../lib/assets/preview-background";
+import { completeBufferLimitForFormat } from "../../lib/assets/processing-policy";
 import { inspectQuickBinaryDetails } from "../../lib/assets/quick-binary-details";
 import {
   detectionKey,
@@ -1213,6 +1218,18 @@ export function QuickAssetExplorer({
         await inspectGlb();
         return;
       }
+      if (
+        streamRasterFormat(asset.format) &&
+        (hasStreamValidatedRaster(asset) ||
+          (displayAssetSize(asset) ?? 0) >
+            completeBufferLimitForFormat(asset.format))
+      ) {
+        const verified = await instance.verifyPreview(asset);
+        if (current !== revision.current || signal.aborted) return;
+        if (verified && hasStreamValidatedRaster(verified)) return;
+        setPreviewError("statusSourceUnavailable");
+        return;
+      }
       const blob = await instance.read(asset);
       const classification = classifyAssetMimeType(blob.type) ?? asset;
       if (isAdvancedAsset(classification)) {
@@ -1274,6 +1291,14 @@ export function QuickAssetExplorer({
     } catch (error) {
       if (current === revision.current) {
         setPreviewError(previewErrorKey(error));
+        if (
+          streamRasterFormat(asset.format) &&
+          error instanceof SvgStageError &&
+          error.diagnostic.status === "size_limit_exceeded"
+        ) {
+          await instance.verifyPreview(asset);
+          return;
+        }
         if (asset.format === "glb") {
           try {
             if (attemptedRanges) throw error;
@@ -1692,6 +1717,7 @@ export function QuickAssetExplorer({
     enabled &&
     !nativeFailed &&
     (isMediaCategory(selected.category) ||
+      hasStreamValidatedRaster(selected) ||
       (!previewLoading &&
         selected.status === "source_unavailable" &&
         assetTrust(selected) !== "unsafe" &&

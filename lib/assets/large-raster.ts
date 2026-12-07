@@ -65,6 +65,8 @@ export function applyLargeRasterResult(
       // The checked response is not retained. A later native preview or
       // download can receive different bytes from the same URL.
       formatConfidence: "inferred",
+      validationStage: "container_validated",
+      originalDownloadState: "unverified_allowed",
       ...(size !== null ? { size } : {}),
       ...(dimensions ? { dimensions } : {}),
       ...(animated
@@ -143,7 +145,11 @@ export async function verifyObservedAssetPreview(params: {
     !canReadAsset(asset) ||
     !canPreviewNative(asset) ||
     isMediaCategory(asset.category) ||
-    !needsPreviewVerification(asset) ||
+    (!needsPreviewVerification(asset) &&
+      !(
+        asset.status === "size_limit_exceeded" &&
+        streamRasterFormat(asset.format) !== null
+      )) ||
     attempts.has(asset.id)
   ) {
     return;

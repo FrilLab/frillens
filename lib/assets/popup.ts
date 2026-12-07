@@ -167,7 +167,7 @@ export interface PopupSession {
     bytes: number,
     evict: () => void,
   ) => (() => void) | null;
-  verifyPreview: (asset: Asset) => Promise<void>;
+  verifyPreview: (asset: Asset) => Promise<Asset | undefined>;
   probeMediaMetadata: (asset: Asset) => Promise<void>;
   hasCachedSvg: (asset: Asset) => boolean;
   inspectSvg: (asset: Asset) => Promise<SvgPipelineResult | null>;
@@ -2424,7 +2424,7 @@ export function createPopupSession(
     return () => budget.evict(key);
   }
 
-  async function verifyPreview(asset: Asset): Promise<void> {
+  async function verifyPreview(asset: Asset): Promise<Asset | undefined> {
     const op = scope.begin();
     const currentScope = documentScope;
     await verifyObservedAssetPreview({
@@ -2446,6 +2446,7 @@ export function createPopupSession(
         emit({ assets: [...assets.values()] });
       },
     });
+    return op.isCurrent() ? assets.get(asset.id) : undefined;
   }
 
   async function inspectSvg(asset: Asset): Promise<SvgPipelineResult | null> {
