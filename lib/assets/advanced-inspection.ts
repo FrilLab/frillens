@@ -4,6 +4,7 @@ import type { ModelDetails, TextureMetadata } from "../../types/model";
 import { assetWorker } from "../workers/client";
 import { inspectFontBlob, isFontFormat } from "./font";
 import type { DependencyResolutionRequest } from "./model";
+import { resolveQuickGltfRenderBlob } from "./quick-gltf";
 
 export type AdvancedPreview =
   | {
@@ -26,6 +27,7 @@ export async function inspectAdvancedAsset(
   blob: Blob,
   format: AssetFormat,
   signal?: AbortSignal,
+  context?: { url?: string | null; origin?: string | null },
 ): Promise<AdvancedPreview> {
   signal?.throwIfAborted();
   const cached = results.get(blob);
@@ -33,11 +35,20 @@ export async function inspectAdvancedAsset(
 
   let value: AdvancedPreview;
   if (format === "glb" || format === "gltf") {
+    const inspectBlob =
+      format === "gltf" && context?.url && context?.origin
+        ? await resolveQuickGltfRenderBlob(
+            blob,
+            context.url,
+            context.origin,
+            signal,
+          )
+        : blob;
     const { details, dependencies } = await assetWorker.run(
-      { operation: "model.inspect", blob, format },
+      { operation: "model.inspect", blob: inspectBlob, format },
       signal,
     );
-    value = { kind: "model", details, blob, format, dependencies };
+    value = { kind: "model", details, blob: inspectBlob, format, dependencies };
   } else if (format === "ktx2" || format === "hdr") {
     const details = await assetWorker.run(
       { operation: "texture.inspect", blob, format },
