@@ -457,4 +457,278 @@ describe("Resource-budget migration across representative sizes (1 MiB -> 1 GiB 
     });
     await expect(inspectFontBlob(hugeFakeFont, "ttf")).rejects.toThrow();
   });
+
+  it("deduplicates repeated/overlapping BufferViews, enforces cumulative compact assembly budget, remaps Meshopt, rejects malformed offsets, and honors cancellation", async () => {
+    function buildSyntheticGlb(
+      jsonObj: Record<string, unknown>,
+      bin: Uint8Array,
+    ): Uint8Array {
+      const rawJson = new TextEncoder().encode(JSON.stringify(jsonObj));
+      const paddedJsonLen = Math.ceil(rawJson.length / 4) * 4;
+      const paddedBinLen = Math.ceil(bin.length / 4) * 4;
+      const total = 12 + 8 + paddedJsonLen + 8 + paddedBinLen;
+      const out = new Uint8Array(total);
+      const v = new DataView(out.buffer);
+      v.setUint32(0, 0x46546c67, true);
+      v.setUint32(4, 2, true);
+      v.setUint32(8, total, true);
+      v.setUint32(12, paddedJsonLen, true);
+      v.setUint32(16, 0x4e4f534a, true);
+      out.set(rawJson, 20);
+      out.fill(0x20, 20 + rawJson.length, 20 + paddedJsonLen);
+      const binPos = 20 + paddedJsonLen;
+      v.setUint32(binPos, paddedBinLen, true);
+      v.setUint32(binPos + 4, 0x004e4942, true);
+      out.set(bin, binPos + 8);
+      return out;
+    }
+
+    function makeMockRangeFetcher(glb: Uint8Array, etag = '"test-etag"') {
+      let calls = 0;
+      const fetchRange = async (
+        start: number,
+        length: number,
+        expectedTag: string | null,
+      ) => {
+        calls++;
+        if (expectedTag && expectedTag !== etag) return null;
+        return {
+          tag: etag,
+          total: glb.length,
+          body: Buffer.from(glb.subarray(start, start + length)).toString(
+            "base64",
+          ),
+        };
+      };
+      return { fetchRange, getCalls: () => calls };
+    }
+
+    // 1) Repeated & overlapping BufferViews: 200 views sharing the same 64 KiB
+    //    geometry slice (naive assembly would allocate 12.8 MiB > budget).
+    const binLen = 2 * MiB;
+    const sharedBin = new Uint8Array(binLen);
+    // Write a valid triangle (3 Vec3 floats = 36 bytes) at offset 1 MiB.
+    const triOffset = 1 * MiB;
+    const triView = new DataView(sharedBin.buffer, triOffset, 36);
+    triView.setFloat32(0, 0, true);
+    triView.setFloat32(4, 0, true);
+    triView.setFloat32(8, 0, true);
+    triView.setFloat32(12, 1, true);
+    triView.setFloat32(16, 0, true);
+    triView.setFloat32(20, 0, true);
+    triView.setFloat32(24, 0, true);
+    triView.setFloat32(28, 1, true);
+    triView.setFloat32(32, 0, true);
+
+    const repeatedViews = Array.from({ length: 200 }, (_, i) => ({
+      buffer: 0,
+      byteOffset: triOffset + (i % 2 === 0 ? 0 : 12),
+      byteLength: 64 * 1024 - (i % 2 === 0 ? 0 : 12),
+    }));
+    const repeatedAccessors = repeatedViews.map((_, i) => ({
+      bufferView: i,
+      componentType: 5126,
+      count: 3,
+      type: "VEC3",
+      min: [0, 0, 0],
+      max: [1, 1, 0],
+    }));
+    const repeatedGlb = buildSyntheticGlb(
+      {
+        asset: { version: "2.0" },
+        scenes: [{ nodes: [0] }],
+        nodes: [{ mesh: 0 }],
+        meshes: [
+          {
+            primitives: repeatedAccessors.slice(0, 200).map((_, i) => ({
+              attributes: { POSITION: i },
+            })),
+          },
+        ],
+        accessors: repeatedAccessors,
+        bufferViews: repeatedViews,
+        buffers: [{ byteLength: binLen }],
+      },
+      sharedBin,
+    );
+
+    const mockRepeated = makeMockRangeFetcher(repeatedGlb);
+    const dedupResult = await acquireGlbGeometryThumbnail(
+      mockRepeated.fetchRange,
+      new AbortController().signal,
+      256 * 1024, // 256 KiB cumulative budget (naive 12.8 MiB would fail!)
+    );
+    expect(dedupResult.blob.size).toBeLessThanOrEqual(256 * 1024);
+    const dedupBytes = new Uint8Array(await dedupResult.blob.arrayBuffer());
+    expect(modelRenderAdmission(dedupBytes, "glb", true)).toEqual({
+      allowed: true,
+    });
+
+    // 2) Oversized compact output (header + JSON + BIN > budget) rejects BEFORE
+    //    fetching any BIN ranges.
+    const smallBin = new Uint8Array(4096);
+    const tightGlb = buildSyntheticGlb(
+      {
+        asset: { version: "2.0" },
+        scenes: [{ nodes: [0] }],
+        nodes: [{ mesh: 0 }],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+        accessors: [
+          {
+            bufferView: 0,
+            componentType: 5126,
+            count: 3,
+            type: "VEC3",
+            min: [0, 0, 0],
+            max: [1, 1, 0],
+          },
+        ],
+        bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 4096 }],
+        buffers: [{ byteLength: 4096 }],
+      },
+      smallBin,
+    );
+    const mockTight = makeMockRangeFetcher(tightGlb);
+    // Budget 4096 allows raw BIN (4096) but NOT header+JSON+BIN (>4096).
+    await expect(
+      acquireGlbGeometryThumbnail(
+        mockTight.fetchRange,
+        new AbortController().signal,
+        4096,
+      ),
+    ).rejects.toThrow(RangeError);
+    // Only header + 2 chunk headers + JSON chunk were read (4 calls), 0 BIN reads.
+    expect(mockTight.getCalls()).toBe(4);
+
+    // 3) Malformed BufferView offset (> binDataLength) rejects before BIN fetch.
+    const badOffsetGlb = buildSyntheticGlb(
+      {
+        asset: { version: "2.0" },
+        scenes: [{ nodes: [0] }],
+        nodes: [{ mesh: 0 }],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+        accessors: [
+          { bufferView: 0, componentType: 5126, count: 3, type: "VEC3" },
+        ],
+        bufferViews: [{ buffer: 0, byteOffset: 999_999, byteLength: 36 }],
+        buffers: [{ byteLength: 4096 }],
+      },
+      smallBin,
+    );
+    const mockBad = makeMockRangeFetcher(badOffsetGlb);
+    await expect(
+      acquireGlbGeometryThumbnail(
+        mockBad.fetchRange,
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow(/range invalid/i);
+    expect(mockBad.getCalls()).toBe(4);
+
+    // 4) Meshopt compressed & decoded BufferView remapping.
+    const meshoptBin = new Uint8Array(128 * 1024);
+    const compressedOffset = 96 * 1024;
+    const compressedBytes = new Uint8Array([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+    ]);
+    meshoptBin.set(compressedBytes, compressedOffset);
+    const meshoptGlb = buildSyntheticGlb(
+      {
+        asset: { version: "2.0" },
+        extensionsUsed: ["EXT_meshopt_compression"],
+        extensionsRequired: ["EXT_meshopt_compression"],
+        scenes: [{ nodes: [0] }],
+        nodes: [{ mesh: 0 }],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+        accessors: [
+          {
+            bufferView: 0,
+            componentType: 5126,
+            count: 3,
+            type: "VEC3",
+            min: [0, 0, 0],
+            max: [1, 1, 0],
+          },
+        ],
+        bufferViews: [
+          {
+            buffer: 0,
+            byteOffset: 64 * 1024,
+            byteLength: 36, // decoded: 3 * 12
+            byteStride: 12,
+            extensions: {
+              EXT_meshopt_compression: {
+                buffer: 0,
+                byteOffset: compressedOffset,
+                byteLength: compressedBytes.length,
+                byteStride: 12,
+                count: 3,
+                mode: "ATTRIBUTES",
+              },
+            },
+          },
+        ],
+        buffers: [{ byteLength: meshoptBin.length }],
+      },
+      meshoptBin,
+    );
+    const mockMeshopt = makeMockRangeFetcher(meshoptGlb);
+    const meshoptResult = await acquireGlbGeometryThumbnail(
+      mockMeshopt.fetchRange,
+      new AbortController().signal,
+    );
+    const meshoptOut = new Uint8Array(await meshoptResult.blob.arrayBuffer());
+    expect(modelRenderAdmission(meshoptOut, "glb", true)).toEqual({
+      allowed: true,
+      meshopt: true,
+    });
+    // Verify remapped JSON offsets and exact compressed payload bytes.
+    const outView = new DataView(meshoptOut.buffer);
+    const outJsonLen = outView.getUint32(12, true);
+    const outJson = JSON.parse(
+      new TextDecoder().decode(meshoptOut.subarray(20, 20 + outJsonLen)),
+    ) as {
+      buffers: Array<{ byteLength: number }>;
+      bufferViews: Array<{
+        byteOffset: number;
+        byteLength: number;
+        extensions: {
+          EXT_meshopt_compression: { byteOffset: number; byteLength: number };
+        };
+      }>;
+    };
+    const bv0 = outJson.bufferViews[0];
+    expect(bv0?.byteOffset).toBe(0);
+    expect(bv0?.byteLength).toBe(36);
+    expect(outJson.buffers[0]?.byteLength).toBeGreaterThanOrEqual(36);
+    const remappedExtOffset =
+      bv0?.extensions.EXT_meshopt_compression.byteOffset ?? -1;
+    expect(remappedExtOffset).toBe(0);
+    const outBinStart = 20 + outJsonLen + 8;
+    expect(
+      Array.from(
+        meshoptOut.subarray(
+          outBinStart + remappedExtOffset,
+          outBinStart + remappedExtOffset + compressedBytes.length,
+        ),
+      ),
+    ).toEqual(Array.from(compressedBytes));
+
+    // 5) Cancellation aborts cleanly without extra Range requests.
+    const abortController = new AbortController();
+    let cancelCalls = 0;
+    await expect(
+      acquireGlbGeometryThumbnail(async (start, length) => {
+        cancelCalls++;
+        if (cancelCalls === 2) abortController.abort();
+        return {
+          tag: '"cancel-etag"',
+          total: repeatedGlb.length,
+          body: Buffer.from(
+            repeatedGlb.subarray(start, start + length),
+          ).toString("base64"),
+        };
+      }, abortController.signal),
+    ).rejects.toThrow();
+    expect(cancelCalls).toBe(2);
+  });
 });
