@@ -27,6 +27,7 @@
     "fixture": "node scripts/asset-fixture.mjs",
     "test:e2e": "node scripts/verify-chromium-e2e.mjs",
     "test:e2e:full": "node scripts/verify-chromium-e2e.mjs full",
+    "test:e2e:video": "node scripts/verify-video-chromium.mjs",
     "test:processing": "node scripts/verify-processing-chromium.mjs"
   },
   "dependencies": {

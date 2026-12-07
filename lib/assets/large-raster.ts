@@ -34,7 +34,10 @@ export async function validateLargeRasterUrl(
     referrerPolicy: "no-referrer",
     signal,
   });
-  if (!response.ok || !response.body) return null;
+  if (!response.ok || !response.body) {
+    await response.body?.cancel().catch(() => {});
+    return null;
+  }
   const headerLen = Number(response.headers.get("content-length") ?? "");
   const size = Number.isFinite(headerLen) && headerLen > 0 ? headerLen : null;
   return await assetWorker.run(
@@ -108,7 +111,7 @@ export async function runLargeRasterVerification(
   url: string | undefined,
   signal: AbortSignal,
 ): Promise<Asset | null> {
-  if (!url || selectAcquisitionStrategy(asset) !== "stream") return null;
+  if (!url) return null;
   const fmt = streamRasterFormat(asset.format);
   if (!fmt) return null;
   const result = await validateLargeRasterUrl(url, fmt, signal);
@@ -122,10 +125,14 @@ export async function verifyObservedAssetPreview(params: {
   activeOrigin: string | null;
   observed: { url: string; dom?: boolean } | undefined;
   attempts: Set<number>;
+  signal: AbortSignal;
+  isCurrent: () => boolean;
+  verifyDocumentScope?: (() => Promise<void>) | undefined;
   readComplete: (asset: Asset) => Promise<unknown>;
+  getLatestAsset?: (id: number) => Asset | undefined;
   applyUpdate: (updated: Asset, expectedRevision: number | undefined) => void;
 }): Promise<void> {
-  const { asset, scanned, activeOrigin, observed, attempts } = params;
+  const { asset, scanned, activeOrigin, observed, attempts, signal } = params;
   if (
     !scanned ||
     !activeOrigin ||
@@ -146,20 +153,49 @@ export async function verifyObservedAssetPreview(params: {
     knownBytes > completeBufferLimitForFormat(asset.format) &&
     selectAcquisitionStrategy(asset) === "stream" &&
     streamRasterFormat(asset.format) !== null;
+
   try {
     if (isKnownLargeStream) {
+      await params.verifyDocumentScope?.();
+      if (!params.isCurrent() || signal.aborted) return;
       const updated = await runLargeRasterVerification(
         asset,
         observed.url,
-        new AbortController().signal,
+        signal,
       );
-      if (updated) {
-        params.applyUpdate(updated, asset.revision);
-      }
+      if (!updated || !params.isCurrent() || signal.aborted) return;
+      await params.verifyDocumentScope?.();
+      if (!params.isCurrent() || signal.aborted) return;
+      params.applyUpdate(updated, asset.revision);
       return;
     }
+
     await params.readComplete(asset);
   } catch {
-    // Keep the native preview and the shared reader's diagnostic.
+    // If an unknown-size streamable raster hit the 5 MiB complete-buffer limit,
+    // fall back to bounded Rust/WASM streaming validation instead of leaving it unverified.
+    if (!params.isCurrent() || signal.aborted) return;
+    const latest = params.getLatestAsset?.(asset.id);
+    if (
+      latest &&
+      latest.status === "size_limit_exceeded" &&
+      streamRasterFormat(latest.format) !== null
+    ) {
+      try {
+        await params.verifyDocumentScope?.();
+        if (!params.isCurrent() || signal.aborted) return;
+        const updated = await runLargeRasterVerification(
+          latest,
+          observed.url,
+          signal,
+        );
+        if (!updated || !params.isCurrent() || signal.aborted) return;
+        await params.verifyDocumentScope?.();
+        if (!params.isCurrent() || signal.aborted) return;
+        params.applyUpdate(updated, latest.revision);
+      } catch {
+        // Keep the existing size_limit_exceeded diagnostic and eligible original download.
+      }
+    }
   }
 }

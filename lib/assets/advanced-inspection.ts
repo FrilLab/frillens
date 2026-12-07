@@ -27,7 +27,12 @@ export async function inspectAdvancedAsset(
   blob: Blob,
   format: AssetFormat,
   signal?: AbortSignal,
-  context?: { url?: string | null; origin?: string | null },
+  context?: {
+    url?: string | null;
+    origin?: string | null;
+    observedUrls?: ReadonlySet<string> | null;
+    verifyDocumentScope?: () => Promise<void>;
+  },
 ): Promise<AdvancedPreview> {
   signal?.throwIfAborted();
   const cached = results.get(blob);
@@ -36,12 +41,17 @@ export async function inspectAdvancedAsset(
   let value: AdvancedPreview;
   if (format === "glb" || format === "gltf") {
     const inspectBlob =
-      format === "gltf" && context?.url && context?.origin
+      format === "gltf" &&
+      context?.url &&
+      context?.origin &&
+      context?.observedUrls
         ? await resolveQuickGltfRenderBlob(
             blob,
             context.url,
             context.origin,
+            context.observedUrls,
             signal,
+            context.verifyDocumentScope,
           )
         : blob;
     const { details, dependencies } = await assetWorker.run(

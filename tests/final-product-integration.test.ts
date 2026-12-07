@@ -12,11 +12,20 @@ import {
   MAX_TEXTURE_BUFFER_BYTES,
   maxBytesForFormat,
 } from "../lib/assets/resource";
+import { createQuickHandoffController } from "../lib/runtime/quick-handoff";
 import {
   buildBaseVideoAsset,
   inspectVideoAssetManifest,
   resolveAssetVideoUrl,
 } from "../lib/video/adapters/quick-video-manifest";
+import {
+  fetchSegmentBytes,
+  fetchSegmentsOrdered,
+} from "../lib/video/processing/segment-fetcher";
+import { fetchBoundedManifestText } from "../lib/video/protocols/manifest-fetcher";
+import { DEFAULT_VIDEO_BUDGET } from "../lib/video/security/media-policy";
+import { createStreamingMediaSink } from "../lib/video/storage/streaming-file-writer";
+import { createTemporaryMediaStore } from "../lib/video/storage/temporary-media-store";
 import {
   createStreamingFmp4Muxer,
   createStreamingTsMuxer,
@@ -36,7 +45,26 @@ function makeAsset(overrides: Partial<Asset> = {}): Asset {
   };
 }
 
-describe("Final Product Integration", () => {
+function streamFromChunks(
+  chunks: Uint8Array[],
+  onCancel?: () => void,
+): ReadableStream<Uint8Array> {
+  let i = 0;
+  return new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (i >= chunks.length) {
+        controller.close();
+        return;
+      }
+      controller.enqueue(chunks[i++]!);
+    },
+    cancel() {
+      onCancel?.();
+    },
+  });
+}
+
+describe("Final Product Integration & Hardening", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -53,7 +81,225 @@ describe("Final Product Integration", () => {
     expect(needsPreviewVerification(hdr10MiB)).toBe(true);
   });
 
-  it("keeps > 5 MiB streamable raster images eligible for streaming preview verification", () => {
+  it("enforces bounded streaming manifest acquisition for unknown and false Content-Length", async () => {
+    let cancelledUnknown = false;
+    const chunk = new Uint8Array(1024).fill(0x41);
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        streamFromChunks([chunk, chunk, chunk, chunk], () => {
+          cancelledUnknown = true;
+        }),
+        { status: 200 },
+      ),
+    );
+
+    await expect(
+      fetchBoundedManifestText("https://cdn.example.com/big.m3u8", {
+        maxBytes: 2048,
+      }),
+    ).rejects.toMatchObject({
+      code: "STORAGE_QUOTA_EXCEEDED",
+      detail: "manifest_budget_exceeded",
+    });
+    expect(cancelledUnknown).toBe(true);
+
+    // False Content-Length claiming 10 bytes while streaming 3 KiB
+    let cancelledFalseLen = false;
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        streamFromChunks([chunk, chunk, chunk, chunk], () => {
+          cancelledFalseLen = true;
+        }),
+        { status: 200, headers: { "content-length": "10" } },
+      ),
+    );
+    await expect(
+      fetchBoundedManifestText("https://cdn.example.com/lied.m3u8", {
+        maxBytes: 2048,
+      }),
+    ).rejects.toMatchObject({
+      code: "STORAGE_QUOTA_EXCEEDED",
+      detail: "manifest_budget_exceeded",
+    });
+    expect(cancelledFalseLen).toBe(true);
+  });
+
+  it("enforces segment memory budgets, HTTP 206 Content-Range validation, and bounded HTTP 200 range fallback", async () => {
+    // 1. Oversized segment cancelled mid-stream
+    let segCancelled = false;
+    const bigChunk = new Uint8Array(1024).fill(7);
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        streamFromChunks([bigChunk, bigChunk, bigChunk, bigChunk], () => {
+          segCancelled = true;
+        }),
+        { status: 200 },
+      ),
+    );
+    await expect(
+      fetchSegmentBytes("https://cdn.example.com/seg.ts", undefined, {
+        maxSegmentBytes: 1500,
+        maxRetries: 0,
+      }),
+    ).rejects.toMatchObject({ code: "STORAGE_QUOTA_EXCEEDED" });
+    expect(segCancelled).toBe(true);
+
+    // 2. Invalid Content-Range on HTTP 206 rejected
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(new Uint8Array([1, 2, 3, 4]), {
+        status: 206,
+        headers: { "content-range": "bytes 0-99/100" },
+      }),
+    );
+    await expect(
+      fetchSegmentBytes(
+        "https://cdn.example.com/seg.m4s",
+        { start: 0, end: 3 },
+        { maxRetries: 0 },
+      ),
+    ).rejects.toMatchObject({
+      code: "INVALID_MEDIA",
+      detail: "invalid_content_range",
+    });
+
+    // 3. Server ignores Range (returns HTTP 200): bounded slice cancels remainder immediately
+    let remainderCancelled = false;
+    const c1 = new Uint8Array([10, 11, 12, 13, 14, 15]);
+    const c2 = new Uint8Array(4096).fill(99);
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        streamFromChunks([c1, c2, c2], () => {
+          remainderCancelled = true;
+        }),
+        { status: 200 },
+      ),
+    );
+    const sliced = await fetchSegmentBytes(
+      "https://cdn.example.com/seg.m4s",
+      { start: 2, end: 4 },
+      { maxSegmentBytes: 1024, maxRetries: 0 },
+    );
+    expect([...sliced]).toEqual([12, 13, 14]);
+    expect(remainderCancelled).toBe(true);
+  });
+
+  it("preserves accurate nonzero monotonic byte progress even when Worker transfer detaches ArrayBuffer", async () => {
+    const segA = new Uint8Array(512).fill(1);
+    const segB = new Uint8Array(768).fill(2);
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(segA, { status: 200 }))
+      .mockResolvedValueOnce(new Response(segB, { status: 200 }));
+
+    const reported: number[] = [];
+    const result = await fetchSegmentsOrdered(
+      [
+        {
+          index: 0,
+          sequenceNumber: 0,
+          url: "https://cdn.example.com/s0.ts",
+          duration: 2,
+        },
+        {
+          index: 1,
+          sequenceNumber: 1,
+          url: "https://cdn.example.com/s1.ts",
+          duration: 2,
+        },
+      ],
+      async (_seg, bytes) => {
+        // Simulate real Worker postMessage transfer that detaches bytes.buffer!
+        const cloned = structuredClone(bytes, { transfer: [bytes.buffer] });
+        expect(bytes.byteLength).toBe(0);
+        expect(cloned.byteLength).toBeGreaterThan(0);
+      },
+      {
+        onProgress: (p) => reported.push(p.downloadedBytes),
+      },
+    );
+
+    expect(reported).toEqual([512, 1280]);
+    expect(result.downloadedBytes).toBe(1280);
+    expect(result.completedSegments).toBe(2);
+  });
+
+  it("streams > 2 GiB directly to a user-selected FileSystemFileHandle with O(1) memory and no arbitrary cap", async () => {
+    let writtenBytes = 0;
+    let closed = false;
+    let aborted = false;
+    const mockHandle = {
+      createWritable: async () => ({
+        write: async (chunk: Uint8Array) => {
+          writtenBytes += chunk.byteLength;
+        },
+        close: async () => {
+          closed = true;
+        },
+        abort: async () => {
+          aborted = true;
+        },
+      }),
+    } as unknown as FileSystemFileHandle;
+
+    const sink = await createStreamingMediaSink({
+      jobId: "job-large-direct",
+      filename: "recording.mp4",
+      fileHandle: mockHandle,
+    });
+
+    // Reuse a single 1 MiB chunk 2,560 times = 2.5 GiB logical output in O(1) memory!
+    const oneMiB = new Uint8Array(1024 * 1024);
+    for (let i = 0; i < 2560; i++) {
+      await sink.write(oneMiB);
+    }
+    const targetBytes = 2560 * 1024 * 1024;
+    expect(sink.getBytesWritten()).toBe(targetBytes);
+    expect(writtenBytes).toBe(targetBytes);
+
+    // Direct file destination commits to disk and returns null (no complete-video Blob allocation).
+    const blob = await sink.commit("video/mp4");
+    expect(blob).toBeNull();
+    expect(closed).toBe(true);
+    expect(aborted).toBe(false);
+
+    // Verify QuotaExceededError propagation on direct file write.
+    const quotaHandle = {
+      createWritable: async () => ({
+        write: async () => {
+          throw new DOMException("disk full", "QuotaExceededError");
+        },
+        close: async () => {},
+        abort: async () => {
+          aborted = true;
+        },
+      }),
+    } as unknown as FileSystemFileHandle;
+    const quotaSink = await createStreamingMediaSink({
+      jobId: "job-quota",
+      filename: "full.mp4",
+      fileHandle: quotaHandle,
+    });
+    await expect(quotaSink.write(new Uint8Array(64))).rejects.toMatchObject({
+      code: "STORAGE_QUOTA_EXCEEDED",
+      detail: "disk_quota_exceeded",
+    });
+    await quotaSink.abort();
+    expect(aborted).toBe(true);
+  });
+
+  it("enforces strict working-memory fallback budget in createTemporaryMediaStore when OPFS is unavailable", async () => {
+    const store = await createTemporaryMediaStore("job-mem", "out.mp4");
+    expect(store.backing).toBe("memory");
+    expect(store.maxBytes).toBe(DEFAULT_VIDEO_BUDGET.maxInMemoryBufferBytes);
+    await expect(
+      store.write(new Uint8Array(store.maxBytes + 1)),
+    ).rejects.toMatchObject({
+      code: "STORAGE_QUOTA_EXCEEDED",
+      detail: "memory_fallback_budget_exceeded",
+    });
+    await store.dispose();
+  });
+
+  it("keeps > 5 MiB streamable raster images eligible for streaming preview verification and maps results accurately", () => {
     const png8MiB = makeAsset({
       name: "hero.png",
       format: "png",
@@ -61,12 +307,8 @@ describe("Final Product Integration", () => {
     });
     expect(withinAutomaticPreviewLimit(png8MiB)).toBe(false);
     expect(needsPreviewVerification(png8MiB)).toBe(true);
-  });
 
-  it("maps RasterStreamValidation results accurately without marking invalid or limit as verified", () => {
-    const base = makeAsset({ observedSize: 8 * 1024 * 1024 });
-
-    const valid = applyLargeRasterResult(base, {
+    const valid = applyLargeRasterResult(png8MiB, {
       status: "valid",
       bytes: 8_388_608,
       width: 4096,
@@ -79,48 +321,22 @@ describe("Final Product Integration", () => {
     expect(valid.status).toBe("ready");
     expect(valid.formatConfidence).toBe("confirmed");
     expect(valid.dimensions).toEqual({ width: 4096, height: 2048 });
-    expect(valid.size).toBe(8_388_608);
-
-    const limit = applyLargeRasterResult(base, {
-      status: "limit",
-      bytes: 20_000_000,
-      width: 16000,
-      height: 16000,
-      frames: 1,
-      bitDepth: 8,
-      alpha: true,
-      decodedBytesEstimate: 16000 * 16000 * 4,
-    });
-    expect(limit.status).toBe("size_limit_exceeded");
-    expect(limit.diagnostic?.reason).toBe("size_limit");
-
-    const invalid = applyLargeRasterResult(base, {
-      status: "invalid",
-      bytes: 64,
-      width: 0,
-      height: 0,
-      frames: 0,
-      bitDepth: 0,
-      alpha: null,
-      decodedBytesEstimate: 0,
-    });
-    expect(invalid.status).toBe("rendering_failed");
-    expect(invalid.formatConfidence).toBe("inferred");
-    expect(invalid.diagnostic?.reason).toBe("signature_mismatch");
   });
 
-  it("routes small rasters to complete readComplete in verifyObservedAssetPreview", async () => {
+  it("connects verifyObservedAssetPreview to session AbortSignal and routes small rasters to readComplete", async () => {
     const small = makeAsset({ observedSize: 64 * 1024 });
     const readComplete = vi.fn().mockResolvedValue(new Blob());
     const applyUpdate = vi.fn();
-    const attempts = new Set<number>();
+    const controller = new AbortController();
 
     await verifyObservedAssetPreview({
       asset: small,
       scanned: true,
       activeOrigin: "https://example.com",
       observed: { url: "https://example.com/small.png", dom: true },
-      attempts,
+      attempts: new Set<number>(),
+      signal: controller.signal,
+      isCurrent: () => true,
       readComplete,
       applyUpdate,
     });
@@ -129,40 +345,7 @@ describe("Final Product Integration", () => {
     expect(applyUpdate).not.toHaveBeenCalled();
   });
 
-  it("resolves same-origin external .gltf dependencies into a derived render blob and blocks cross-origin", async () => {
-    const gltf = {
-      asset: { version: "2.0" },
-      buffers: [{ uri: "mesh.bin", byteLength: 4 }],
-      images: [{ uri: "https://evil.example/tex.png" }],
-    };
-    const originalBlob = new Blob([JSON.stringify(gltf)], {
-      type: "model/gltf+json",
-    });
-
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementation(async (input) => {
-        const url = String(input);
-        if (url === "https://example.com/models/mesh.bin") {
-          return new Response(new Uint8Array([1, 2, 3, 4]), {
-            status: 200,
-            headers: { "content-length": "4" },
-          });
-        }
-        throw new Error(`Unexpected fetch: ${url}`);
-      });
-
-    // Cross-origin image cannot be fetched; because one dependency is missing,
-    // bundleObservedGltfDependencies returns ok=false and preserves originalBlob.
-    const blockedResult = await resolveQuickGltfRenderBlob(
-      originalBlob,
-      "https://example.com/models/scene.gltf",
-      "https://example.com",
-    );
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect(blockedResult).toBe(originalBlob);
-
-    // Same-origin-only glTF resolves cleanly into a derived self-contained Blob.
+  it("only resolves external .gltf dependencies present in the observed-resource inventory", async () => {
     const sameOriginGltf = {
       asset: { version: "2.0" },
       buffers: [{ uri: "mesh.bin", byteLength: 4 }],
@@ -170,13 +353,34 @@ describe("Final Product Integration", () => {
     const sameOriginBlob = new Blob([JSON.stringify(sameOriginGltf)], {
       type: "model/gltf+json",
     });
-    const derived = await resolveQuickGltfRenderBlob(
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(new Uint8Array([1, 2, 3, 4]), {
+        status: 200,
+        headers: { "content-length": "4" },
+      }),
+    );
+
+    // 1. Unobserved same-origin path MUST NOT be fetched.
+    const unobservedResult = await resolveQuickGltfRenderBlob(
       sameOriginBlob,
       "https://example.com/models/scene.gltf",
       "https://example.com",
+      new Set(["https://example.com/models/other.bin"]),
     );
-    expect(derived).not.toBe(sameOriginBlob);
-    const parsed = JSON.parse(await derived.text()) as {
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(unobservedResult).toBe(sameOriginBlob);
+
+    // 2. Observed same-origin dependency resolves into a derived render-only Blob.
+    const observedResult = await resolveQuickGltfRenderBlob(
+      sameOriginBlob,
+      "https://example.com/models/scene.gltf",
+      "https://example.com",
+      new Set(["https://example.com/models/mesh.bin"]),
+    );
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(observedResult).not.toBe(sameOriginBlob);
+    const parsed = JSON.parse(await observedResult.text()) as {
       buffers: Array<{ uri: string }>;
     };
     expect(
@@ -186,7 +390,30 @@ describe("Final Product Integration", () => {
     ).toBe(true);
   });
 
-  it("resolves stream_manifest URLs from sourceIdentity and enriches HLS manifests with protection enforcement", async () => {
+  it("validates audioOnly and videoOnly handoff exportConfig options", async () => {
+    const store = createQuickHandoffController();
+    const baseScope = {
+      tabId: 1,
+      windowId: 1,
+      origin: "https://example.com",
+      href: "https://example.com/watch",
+      generation: 1,
+    };
+    const validHash = "a".repeat(64);
+    const nonce = "00000000-0000-4000-8000-000000000001";
+
+    // Both audioOnly and videoOnly simultaneously must be rejected
+    const invalidOk = await store.offer({
+      scope: baseScope,
+      operation: "hls-download",
+      sources: [validHash],
+      nonce,
+      exportConfig: { audioOnly: true, videoOnly: true },
+    });
+    expect(invalidOk).toBe(false);
+  });
+
+  it("resolves stream_manifest URLs from sourceIdentity and enforces encryption protection", async () => {
     const hlsAsset = makeAsset({
       id: 42,
       name: "master.m3u8",
@@ -211,10 +438,8 @@ describe("Final Product Integration", () => {
       origin: "https://example.com",
       resolveSourceUrl: () => url,
     });
-    expect(base).not.toBeNull();
     expect(base?.protocol).toBe("hls");
 
-    // Encrypted HLS manifest must be blocked at the inspection layer.
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(
         [

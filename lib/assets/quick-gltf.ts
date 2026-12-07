@@ -42,6 +42,45 @@ function mimeForExtension(ext: string): string {
   }
 }
 
+function matchesExpectedMagic(ext: string, bytes: Uint8Array): boolean {
+  if (ext === "bin") return bytes.byteLength > 0;
+  if (ext === "png") {
+    return (
+      bytes.byteLength >= 8 &&
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47
+    );
+  }
+  if (ext === "jpg" || ext === "jpeg") {
+    return bytes.byteLength >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8;
+  }
+  if (ext === "webp") {
+    return (
+      bytes.byteLength >= 12 &&
+      bytes[0] === 0x52 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x46 &&
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x45 &&
+      bytes[10] === 0x42 &&
+      bytes[11] === 0x50
+    );
+  }
+  if (ext === "ktx2") {
+    return (
+      bytes.byteLength >= 12 &&
+      bytes[0] === 0xab &&
+      bytes[1] === 0x4b &&
+      bytes[2] === 0x54 &&
+      bytes[3] === 0x58
+    );
+  }
+  return false;
+}
+
 async function fetchBoundedDependency(
   url: string,
   maxBytes: number,
@@ -54,9 +93,15 @@ async function fetchBoundedDependency(
     referrerPolicy: "no-referrer",
     signal: signal ?? null,
   });
-  if (!response.ok || !response.body) return null;
+  if (!response.ok || !response.body) {
+    await response.body?.cancel().catch(() => {});
+    return null;
+  }
   const headerLen = Number(response.headers.get("content-length") ?? "0");
-  if (Number.isFinite(headerLen) && headerLen > maxBytes) return null;
+  if (Number.isFinite(headerLen) && headerLen > maxBytes) {
+    await response.body.cancel().catch(() => {});
+    return null;
+  }
 
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -88,16 +133,41 @@ async function fetchBoundedDependency(
 
 /**
  * Resolves external relative .bin and texture URIs for an observed same-origin
- * .gltf model into a derived render-only Blob without altering the original
- * downloadable .gltf bytes or expanding host permissions.
+ * .gltf model into a derived render-only Blob strictly from URLs present in
+ * the active document's observed-resource inventory.
+ *
+ * Never fetches arbitrary unobserved paths, never expands host permissions,
+ * accounts for Base64 expansion in the aggregate budget, and never alters the
+ * original downloadable .gltf Blob.
  */
+export function collectObservedUrls(
+  observedHttp: ReadonlyMap<number, { url: string }>,
+  sourceIdentities: ReadonlyMap<number, string>,
+): ReadonlySet<string> {
+  const urls = new Set<string>();
+  for (const entry of observedHttp.values()) urls.add(entry.url);
+  for (const id of sourceIdentities.values()) {
+    if (id.startsWith("resource:")) urls.add(id.slice("resource:".length));
+    else if (id.startsWith("media:")) urls.add(id.slice("media:".length));
+  }
+  return urls;
+}
+
 export async function resolveQuickGltfRenderBlob(
   originalBlob: Blob,
   modelUrl: string | null | undefined,
   activeOrigin: string | null | undefined,
+  observedUrls: ReadonlySet<string> | null | undefined,
   signal?: AbortSignal,
+  verifyDocumentScope?: () => Promise<void>,
 ): Promise<Blob> {
-  if (!modelUrl || !activeOrigin || originalBlob.size > MAX_GLTF_JSON_BYTES) {
+  if (
+    !modelUrl ||
+    !activeOrigin ||
+    !observedUrls ||
+    observedUrls.size === 0 ||
+    originalBlob.size > MAX_GLTF_JSON_BYTES
+  ) {
     return originalBlob;
   }
   let baseUrl: URL;
@@ -130,7 +200,8 @@ export async function resolveQuickGltfRenderBlob(
   }
 
   const observedByUrl = new Map<string, ObservedDependencyRecord>();
-  let remainingBytes = MAX_AGGREGATE_BYTES - gltfBytes.byteLength;
+  // Account for ~4/3 Base64 expansion + JSON overhead in derived self-contained Blob.
+  let remainingEncodedBudget = MAX_AGGREGATE_BYTES - gltfBytes.byteLength;
 
   for (const rawUri of rawUris) {
     signal?.throwIfAborted();
@@ -138,26 +209,34 @@ export async function resolveQuickGltfRenderBlob(
     if ("error" in resolved) continue;
     if (observedByUrl.has(resolved.url)) continue;
 
-    // Enforce strict same-origin boundary (no implicit host-permission expansion).
+    // Require BOTH same-origin AND explicit presence in the document's observed-resource inventory.
     let depOrigin: string;
     try {
       depOrigin = new URL(resolved.url).origin;
     } catch {
       continue;
     }
-    if (depOrigin !== activeOrigin) continue;
+    if (depOrigin !== activeOrigin || !observedUrls.has(resolved.url)) {
+      continue;
+    }
 
-    const perDepBudget = Math.min(MAX_MODEL_BYTES, remainingBytes);
+    const maxRawForBudget = Math.floor((remainingEncodedBudget * 3) / 4);
+    const perDepBudget = Math.min(MAX_MODEL_BYTES, maxRawForBudget);
     if (perDepBudget <= 0) break;
 
     try {
+      await verifyDocumentScope?.();
       const bytes = await fetchBoundedDependency(
         resolved.url,
         perDepBudget,
         signal,
       );
-      if (!bytes) continue;
-      remainingBytes -= bytes.byteLength;
+      if (!bytes || !matchesExpectedMagic(resolved.extension, bytes)) continue;
+      await verifyDocumentScope?.();
+
+      const encodedCost = Math.ceil((bytes.byteLength * 4) / 3) + 64;
+      if (encodedCost > remainingEncodedBudget) break;
+      remainingEncodedBudget -= encodedCost;
       observedByUrl.set(resolved.url, {
         url: resolved.url,
         mime: mimeForExtension(resolved.extension),

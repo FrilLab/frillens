@@ -64,6 +64,7 @@ import { processAdvancedBody } from "./popup-advanced";
 import { completeBufferLimitForFormat } from "./processing-policy";
 import { detectionKey } from "./quick-detection";
 import { quickDownloadKey } from "./quick-download-state";
+import { collectObservedUrls } from "./quick-gltf";
 import { quickDocumentIdentity, quickMediaSnapshot } from "./quick-observer";
 import {
   assetFilename,
@@ -176,6 +177,7 @@ export interface PopupSession {
   permissionOrigin: (asset: Asset) => string | null;
   previewSource: (asset: Asset) => string | null;
   sourceDetails: (asset: Asset) => AssetSourceDetails | null;
+  observedUrls: () => ReadonlySet<string>;
   reportDimensions: (id: number, width: number, height: number) => void;
   canDownloadOriginal: (asset: Asset) => boolean;
   downloadOriginal: (asset: Asset) => Promise<number>;
@@ -2423,13 +2425,21 @@ export function createPopupSession(
   }
 
   async function verifyPreview(asset: Asset): Promise<void> {
+    const op = scope.begin();
+    const currentScope = documentScope;
     await verifyObservedAssetPreview({
       asset: assets.get(asset.id),
       scanned: state.scanned,
       activeOrigin,
       observed: observedHttp.get(asset.id),
       attempts: previewVerificationAttempts,
+      signal: op.signal,
+      isCurrent: op.isCurrent,
+      verifyDocumentScope: currentScope
+        ? () => assertCurrentDocument(currentScope, op.signal)
+        : undefined,
       readComplete: read,
+      getLatestAsset: (id) => assets.get(id),
       applyUpdate: (updated, expectedRevision) => {
         if (assets.get(asset.id)?.revision !== expectedRevision) return;
         assets.set(asset.id, updated);
@@ -3080,6 +3090,7 @@ export function createPopupSession(
         ? assetSourceDetails(current, observedHttp.get(asset.id)?.url ?? null)
         : null;
     },
+    observedUrls: () => collectObservedUrls(observedHttp, sourceIdentities),
     reportDimensions,
     canDownloadOriginal,
     downloadOriginal,
