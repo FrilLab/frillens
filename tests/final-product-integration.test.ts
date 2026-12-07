@@ -407,7 +407,12 @@ describe("Final Product Integration & Hardening", () => {
     for (const format of ["hls", "dash"] as const) {
       const url = "https://cdn.example.com/opaque?quality=hd";
       const asset = mergeObservedMediaAsset(
-        makeAsset({ name: "opaque", format: "unknown", category: "video", readable: false }),
+        makeAsset({
+          name: "opaque",
+          format: "unknown",
+          category: "video",
+          readable: false,
+        }),
         { url, format, category: "video", status: "stream_manifest" },
         undefined,
       );

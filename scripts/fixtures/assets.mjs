@@ -810,6 +810,14 @@ export function createCompressedFixtures() {
   };
 }
 
+export function createMaterialCardFixture() {
+  return {
+    "material-card/paint_albedo.png": ["image/png", encodePngRgba(72, 72, (x, y) => [180 + x % 60, 45 + y % 30, 30, 255])],
+    "material-card/paint_normalgl.png": ["image/png", encodePngRgba(72, 72, () => [128, 128, 255, 255])],
+    "material-card/paint_roughness.png": ["image/png", encodePngRgba(72, 72, () => [160, 160, 160, 255])],
+  };
+}
+
 export function createSequenceFixture() {
   const frames = {};
   const add = (name, value, width = 72) => {

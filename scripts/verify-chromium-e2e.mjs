@@ -1951,10 +1951,53 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         fileBackedZip: { name: partialZip.name, size: partialZip.size, header: partialZip.header, entries: partialNames.length },
       };
 
+      await website.goto(`${primaryOrigin}/material-card.html`);
+      for (const [surface, view] of [["popup", popup], ["sidepanel", sidePanel]]) {
+        await view.bringToFront();
+        const filter = (name) => view.getByRole("button", { name, exact: true });
+        await filter("Materials").click();
+        const thumbnail = view.locator("[data-material-thumbnail]").first();
+        await thumbnail.waitFor();
+        const image = await thumbnail.evaluate(async (img) => {
+          await img.decode();
+          const canvas = new OffscreenCanvas(img.naturalWidth, img.naturalHeight);
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0);
+          const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+          return {
+            width: canvas.width,
+            height: canvas.height,
+            colored: data.some((value, i) => i % 4 === 0 && value !== data[i + 1] && data[i + 3] > 0),
+            bytes: (await (await fetch(img.src)).blob()).size,
+          };
+        });
+        assert.equal(image.width, 192);
+        assert.equal(image.height, 112);
+        assert.ok(image.colored && image.bytes > 0 && image.bytes <= 128 * 1024);
+        await view.waitForFunction(() => window.__frillensRenderCounters.active === 0);
+        assert.equal(await view.locator("canvas").count(), 0);
+        const cached = await thumbnail.getAttribute("src");
+        await filter("Images").click();
+        await filter("Materials").click();
+        assert.equal(await thumbnail.getAttribute("src"), cached, "Material cache survives filter switch");
+        const bar = view.locator("[data-asset-filters]");
+        const tops = await bar.locator("button").evaluateAll((buttons) =>
+          buttons.map((button) => Math.round(button.getBoundingClientRect().top)),
+        );
+        assert.equal(new Set(tops).size, 1, "Sparse filters fit in one row");
+        assert.equal(await filter("Video").count(), 0);
+        await filter("Show all categories").click();
+        assert.equal(await filter("Video").isDisabled(), true);
+        await filter("Show available categories").click();
+        assert.equal(await filter("Video").count(), 0);
+        advancedMilestone[surface].materialThumbnail = image;
+      }
       await popupSwitch.evaluate((node) => node.click());
       await popup.getByRole("searchbox").waitFor({ state: "detached" });
       await sidePanel.getByRole("searchbox").waitFor({ state: "detached" });
       assert.equal(await popup.locator("[data-advanced-thumbnail]").count(), 0);
+      assert.equal(await popup.locator("[data-material-thumbnail]").count(), 0);
+      assert.equal(await sidePanel.locator("[data-material-thumbnail]").count(), 0);
       assert.equal(await sidePanel.locator("[data-advanced-thumbnail]").count(), 0);
     }
     assert.deepEqual(errors.flat(), [], "Packaged Quick surfaces must not throw");

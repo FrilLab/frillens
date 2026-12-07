@@ -121,3 +121,19 @@ jobs:
           if-no-files-found: error
           retention-days: 3
           include-hidden-files: true
+      - name: Retain verified public Quick ZIP and provenance
+        run: |
+          version=$(node -p "JSON.parse(require('node:fs').readFileSync('package.json','utf8')).version")
+          archive="frillens-${version}-chrome.zip"
+          mkdir -p .output/store-submission
+          cp ".output/$archive" ".output/store-submission/$archive"
+          cp .output/chrome-mv3.inventory.json .output/store-submission/
+          printf '%s\n' "$GITHUB_SHA" > .output/store-submission/commit.txt
+          (cd .output/store-submission && sha256sum "$archive" > SHA256SUMS)
+      - name: Upload verified public Quick submission candidate
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frillens-quick-store-candidate
+          path: .output/store-submission/
+          if-no-files-found: error
+          retention-days: 14

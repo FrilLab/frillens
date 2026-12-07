@@ -1,6 +1,6 @@
 {
   "name": "frillens",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "packageManager": "pnpm@12.21.0",
   "private": true,
   "license": "MIT",

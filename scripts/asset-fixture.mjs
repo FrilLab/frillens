@@ -1,7 +1,7 @@
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
-import { createCompressedFixtures, createFixtureAssets, createSequenceArchiveFixture, createSequenceFixture, makeLargeFixtureGlb, sha256 } from "./fixtures/assets.mjs";
+import { createCompressedFixtures, createFixtureAssets, createMaterialCardFixture, createSequenceArchiveFixture, createSequenceFixture, makeLargeFixtureGlb, sha256 } from "./fixtures/assets.mjs";
 
 const svg =
   '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="#1186ce"/></svg>';
@@ -89,6 +89,7 @@ export function startFixtureServers(options = {}) {
   const primaryPort = options.primaryPort ?? 4178;
   const secondaryPort = options.secondaryPort ?? 4179;
   const assets = createFixtureAssets();
+  const materials = createMaterialCardFixture();
   const pngB64 = assets.images["fixture.png"][1].toString("base64");
   const gifB64 = assets.images["fixture.gif"][1].toString("base64");
   const embeddedRasterSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><rect width="48" height="48" rx="8" fill="#171717"/><image href="data:image/png;base64,${pngB64}" x="8" y="8" width="32" height="32"/></svg>`;
@@ -487,6 +488,22 @@ window.__runGraphicsChecks = async () => {
       response.writeHead(200, { "Content-Type": "text/html" });
       response.end(`<!doctype html><title>Sequence file destination</title>
 ${Object.keys(archiveFrames).map((name) => `<img src="/${name}" alt="">`).join("")}`);
+      return;
+    }
+    if (path === "/material-card.html") {
+      response.writeHead(200, { "Content-Type": "text/html" });
+      response.end(`<!doctype html><title>Painted metal material</title>
+<section><h1>Painted metal material</h1>
+<img src="/material-card/paint_albedo.png" alt="Albedo">
+<img src="/material-card/paint_normalgl.png" alt="Normal Map">
+<img src="/material-card/paint_roughness.png" alt="Roughness">
+</section>`);
+      return;
+    }
+    if (Object.hasOwn(materials, path.slice(1))) {
+      const [mime, bytes] = materials[path.slice(1)];
+      response.writeHead(200, { "Content-Type": mime, "Content-Length": bytes.length });
+      response.end(bytes);
       return;
     }
     if (path === "/advanced-empty.html") {

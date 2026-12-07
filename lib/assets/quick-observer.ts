@@ -314,8 +314,7 @@ export function quickObserver(
         (!resource.responseStatus ||
           resource.responseStatus === 200 ||
           resource.responseStatus === 304) &&
-        (item ||
-          (media.size < 50 && mediaRetained + href.length <= 131072))
+        (item || (media.size < 50 && mediaRetained + href.length <= 131072))
       ) {
         if (!item) mediaRetained += href.length;
         manifestUrls.add(href);

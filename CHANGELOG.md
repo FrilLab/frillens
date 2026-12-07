@@ -2,9 +2,13 @@
 
 ## [Unreleased]
 
+## [1.0.0] — Release candidate
+
+- Display viewport-gated, cached material sphere snapshots or actual texture fallbacks; hide empty asset categories by default with an accessible expand/collapse control.
+
 - Harden MP4 fragment parsing and Worker timeouts, enforce selected HLS/DASH track integrity, protect live recording commit boundaries, and recover orphaned OPFS staging files without deleting active outputs in another view.
 - Retain active operations and bound terminal history to 50 entries; release obsolete retry callbacks, progress trackers and abort listeners. Load streaming muxing and preview processing on demand.
-- Prepare the public FrilLens – Image & Asset Downloader title and localized descriptions, and verify package/manifest version parity. The release version remains pending maintainer approval.
+- Prepare the public FrilLens – Image & Asset Downloader title and localized descriptions, and verify package/manifest version parity. Public publication remains pending maintainer approval and exact-candidate QA.
 
 - **Final Product Integration & Release Candidate Hardening:**
   - Integrate Video Downloader into the public Quick interface (`QuickAssetExplorer` in Popup and Side Panel): lazy HLS/DASH manifest inspection, variant/audio selection via `VideoDownloadPanel`, MSE streaming preview (`attachStreamingPreview`), incremental TS→fMP4 and dual-track fMP4 A/V muxing offloaded to `media-processing.worker.ts` with transferable buffers, user-initiated live HLS recording, and unified operation progress/cancellation/retry via `OperationClient`.
