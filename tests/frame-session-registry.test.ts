@@ -371,7 +371,7 @@ describe("Independent Frame Session Registry (#163)", () => {
           ],
         },
       },
-      // Cross-origin frame WITHOUT permission (must be skipped!)
+      // Cross-origin frame WITH browser host permission but WITHOUT explicit user consent (must be skipped!)
       {
         frameId: 3,
         documentId: "child-unapproved-1",
@@ -390,7 +390,8 @@ describe("Independent Frame Session Registry (#163)", () => {
         },
       },
     ]);
-    const contains = vi.fn().mockResolvedValue(false);
+    // Even if browser host permission already exists, lack of explicit user consent blocks admission
+    const contains = vi.fn().mockResolvedValue(true);
     vi.stubGlobal("chrome", {
       scripting: { executeScript },
       permissions: { contains },

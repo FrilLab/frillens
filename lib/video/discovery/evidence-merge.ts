@@ -235,13 +235,47 @@ export function mergeMediaEvidence(
   const incomingSecuritySignal =
     incomingProtected || incoming.access === "access_denied";
 
-  // Never discard late-arriving protection or access-denial evidence merely
-  // because its observation timestamp is older than existing.observedAt.
-  if (incoming.updatedAt < existing.observedAt && !incomingSecuritySignal) {
+  // Compare incoming timestamp against the last accepted update (existing.updatedAt).
+  const isStaleTimestamp = incoming.updatedAt < existing.updatedAt;
+
+  // Reject delayed ordinary updates so stale metadata never overwrites current values.
+  if (isStaleTimestamp && !incomingSecuritySignal) {
     return {
       merged: freezeEvidence(existing),
       accepted: false,
       rejectionReason: "stale_timestamp",
+    };
+  }
+
+  // Late protection or access-denial evidence is processed monotonically WITHOUT
+  // allowing unrelated stale ordinary metadata to overwrite current values.
+  if (isStaleTimestamp && incomingSecuritySignal) {
+    const protection = existingProtected
+      ? existing.protection
+      : incomingProtected
+        ? incoming.protection
+        : existing.protection;
+    const isNowProtected = isEvidenceProtected(protection.status);
+    const access: MediaAccessState = isNowProtected
+      ? "protected"
+      : ACCESS_RANK[incoming.access] > ACCESS_RANK[existing.access]
+        ? incoming.access
+        : existing.access;
+    const validation: VideoValidationStatus = isNowProtected
+      ? "blocked"
+      : existing.validation;
+
+    return {
+      merged: freezeEvidence({
+        ...existing,
+        provenance: mergeProvenance(existing.provenance, incoming.provenance),
+        protection,
+        access,
+        validation,
+        observedAt: Math.min(existing.observedAt, incoming.observedAt),
+        updatedAt: existing.updatedAt,
+      }),
+      accepted: true,
     };
   }
 

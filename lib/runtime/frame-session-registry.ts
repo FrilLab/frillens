@@ -448,15 +448,25 @@ interface RawChildFramePayload {
 }
 
 /**
- * Self-contained isolated-world function executed only in already-authorized
- * child frames. Returns strictly metadata-only media diagnostics (zero URLs,
- * query strings, tokens, headers, or bodies). Top document returns null.
+ * Self-contained isolated-world function executed only in child frames whose
+ * origin is explicitly in `allowedOrigins` (same-origin parent by default,
+ * plus any explicitly user-consented child origins). Returns strictly
+ * metadata-only media diagnostics (zero URLs, query strings, tokens, headers,
+ * or bodies). Top document and unapproved origins return null immediately.
  */
-export function collectChildFrameDiagnostics(): RawChildFramePayload | null {
+export function collectChildFrameDiagnostics(
+  allowedOrigins: readonly string[],
+): RawChildFramePayload | null {
   try {
     if (window === window.top) return null;
     const origin = location.origin;
-    if (!/^https?:\/\//i.test(origin)) return null;
+    if (
+      !/^https?:\/\//i.test(origin) ||
+      !Array.isArray(allowedOrigins) ||
+      !allowedOrigins.includes(origin)
+    ) {
+      return null;
+    }
     const nodes = document.querySelectorAll("video, audio");
     const media: FrameMediaDiagnosticSummary[] = [];
     const limit = Math.min(nodes.length, 16);
@@ -500,10 +510,12 @@ export function collectChildFrameDiagnostics(): RawChildFramePayload | null {
  * Synchronizes browser-verified child-frame metadata diagnostics into a
  * `FrameSessionRegistry` for the active parent document scope.
  *
+ * Security & consent invariants:
  * - Never requests permissions (`chrome.permissions.request` is never called).
  * - Uses browser-returned `frameId` and `documentId` from `executeScript`.
- * - Cross-origin child frames are admitted only if `hasExplicitOriginPermission`
- *   already holds; unapproved frames are ignored.
+ * - Browser host permission alone does NOT establish independent user consent:
+ *   cross-origin child frames require BOTH explicit user consent in
+ *   `explicitlyConsentedOrigins` AND an already-granted browser host permission.
  * - Removed frames are pruned; navigated child frames abort prior work.
  */
 export async function syncAuthorizedChildFrames(params: {
@@ -512,13 +524,21 @@ export async function syncAuthorizedChildFrames(params: {
   coverage?:
     | { sameOriginFrames?: number; skippedCrossOriginFrames?: number }
     | undefined;
+  /** Origins explicitly consented by the user for frame diagnostics in this session. */
+  explicitlyConsentedOrigins?: ReadonlySet<string> | undefined;
   signal: AbortSignal;
 }): Promise<void> {
-  const { registry, parentScope, coverage, signal } = params;
+  const {
+    registry,
+    parentScope,
+    coverage,
+    explicitlyConsentedOrigins,
+    signal,
+  } = params;
   if (
     coverage &&
     (coverage.sameOriginFrames ?? 0) === 0 &&
-    (coverage.skippedCrossOriginFrames ?? 0) === 0
+    (!explicitlyConsentedOrigins || explicitlyConsentedOrigins.size === 0)
   ) {
     registry.retainOnlyFrames(new Set());
     return;
@@ -531,12 +551,18 @@ export async function syncAuthorizedChildFrames(params: {
     return;
   }
 
+  const allowedOrigins = [
+    parentScope.origin,
+    ...(explicitlyConsentedOrigins ? [...explicitlyConsentedOrigins] : []),
+  ];
+
   let results: chrome.scripting.InjectionResult<RawChildFramePayload | null>[];
   try {
     results = await chrome.scripting.executeScript({
       target: { tabId: parentScope.tabId, allFrames: true },
       world: "ISOLATED",
       func: collectChildFrameDiagnostics,
+      args: [allowedOrigins],
     });
   } catch {
     return;
@@ -563,9 +589,13 @@ export async function syncAuthorizedChildFrames(params: {
     let authorization: FrameAuthorizationMode;
     if (origin === parentScope.origin) {
       authorization = "same_origin_observed";
-    } else if (await hasExplicitOriginPermission(origin)) {
+    } else if (
+      explicitlyConsentedOrigins?.has(origin) &&
+      (await hasExplicitOriginPermission(origin))
+    ) {
       authorization = "explicitly_consented";
     } else {
+      // Browser host permission alone never establishes independent user consent.
       continue;
     }
     if (signal.aborted) return;

@@ -1475,5 +1475,8 @@
   "mediaState_protected_media": { "message": "Protected media" },
   "mediaState_access_denied": { "message": "Access denied" },
   "mediaState_unsupported_source": { "message": "Unsupported source" },
-  "mediaConfidenceAdvisory": { "message": "advisory" }
+  "mediaConfidenceAdvisory": { "message": "advisory" },
+  "embeddedFramesInspected": {
+    "message": "Same-origin embedded frames inspected: $1"
+  }
 }

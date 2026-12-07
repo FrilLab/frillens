@@ -1469,5 +1469,6 @@
   "mediaState_protected_media": { "message": "보호된 미디어" },
   "mediaState_access_denied": { "message": "접근 거부됨" },
   "mediaState_unsupported_source": { "message": "지원되지 않는 소스" },
-  "mediaConfidenceAdvisory": { "message": "추정" }
+  "mediaConfidenceAdvisory": { "message": "추정" },
+  "embeddedFramesInspected": { "message": "검사된 동일 출처 임베드 프레임: $1" }
 }

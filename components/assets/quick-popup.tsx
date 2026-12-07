@@ -1934,6 +1934,15 @@ export function QuickAssetExplorer({
               }}
             />
 
+            {(state.frameDiagnostics?.frames.length ?? 0) > 0 && (
+              <p role="status" className="text-[11px] text-muted">
+                {msg(
+                  "embeddedFramesInspected",
+                  String(state.frameDiagnostics?.frames.length ?? 0),
+                )}
+              </p>
+            )}
+
             {(state.skippedCrossOriginFrames ?? 0) > 0 && (
               <p role="status" className="text-[11px] text-muted">
                 {msg(

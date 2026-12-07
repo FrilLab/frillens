@@ -178,36 +178,79 @@ describe("Media Transport & Playback Awareness (strict anti-false-positive rules
 });
 
 describe("Unified MediaEvidence merging & correctness hardening (P0-4)", () => {
-  it("never discards late protection or access-denial evidence even when its timestamp is older", () => {
+  it("uses last accepted update for temporal precedence and keeps late protection monotonic without overwriting current metadata", () => {
+    const identity = {
+      tabId: 1,
+      frameId: 0,
+      origin: "https://example.test",
+      sourceKey: "https://example.test/stream.m3u8",
+    };
+
+    // Initial observation at 1000
     const initial = buildMediaEvidence({
-      identity: {
-        tabId: 1,
-        frameId: 0,
-        origin: "https://example.test",
-        sourceKey: "https://example.test/stream.m3u8",
-      },
+      identity,
       source: {
         url: "https://example.test/stream.m3u8",
         contentType: "application/vnd.apple.mpegurl",
       },
-      now: 5000,
+      duration: 10,
+      dimensions: { width: 640, height: 360 },
+      now: 1000,
     });
 
-    // Protection signal arrives with an older timestamp (e.g. buffered EME event)
-    const olderProtected = buildMediaEvidence({
-      identity: initial.identity,
+    // Accepted update at 3000
+    const updated = buildMediaEvidence({
+      identity,
+      source: {
+        url: "https://example.test/stream.m3u8",
+        contentType: "application/vnd.apple.mpegurl",
+      },
+      duration: 25,
+      dimensions: { width: 1280, height: 720 },
+      now: 3000,
+    });
+    const at3000 = mergeMediaEvidence(initial, updated);
+    expect(at3000.accepted).toBe(true);
+    expect(at3000.merged.metadata.duration).toBe(25);
+    expect(at3000.merged.metadata.width).toBe(1280);
+
+    // Delayed ordinary observation at 2000 must be rejected; current metadata stays intact
+    const delayedOrdinary = buildMediaEvidence({
+      identity,
+      source: {
+        url: "https://example.test/stream.m3u8",
+        contentType: "application/vnd.apple.mpegurl",
+      },
+      duration: 12,
+      dimensions: { width: 320, height: 180 },
+      now: 2000,
+    });
+    const afterDelayed = mergeMediaEvidence(at3000.merged, delayedOrdinary);
+    expect(afterDelayed.accepted).toBe(false);
+    expect(afterDelayed.rejectionReason).toBe("stale_timestamp");
+    expect(afterDelayed.merged.metadata.duration).toBe(25);
+    expect(afterDelayed.merged.metadata.width).toBe(1280);
+
+    // Late protection signal at 2000 still blocks the source WITHOUT overwriting current metadata
+    const lateProtected = buildMediaEvidence({
+      identity,
       source: {
         url: "https://example.test/stream.m3u8",
         hasMediaKeys: true,
       },
-      now: 1000,
+      duration: 5,
+      dimensions: { width: 160, height: 90 },
+      now: 2000,
     });
-
-    const result = mergeMediaEvidence(initial, olderProtected);
-    expect(result.accepted).toBe(true);
-    expect(result.merged.protection.status).toBe("eme_protected");
-    expect(result.merged.access).toBe("protected");
-    expect(result.merged.validation).toBe("blocked");
+    const afterLateProtect = mergeMediaEvidence(at3000.merged, lateProtected);
+    expect(afterLateProtect.accepted).toBe(true);
+    expect(afterLateProtect.merged.protection.status).toBe("eme_protected");
+    expect(afterLateProtect.merged.access).toBe("protected");
+    expect(afterLateProtect.merged.validation).toBe("blocked");
+    // Current metadata from t=3000 must remain untouched
+    expect(afterLateProtect.merged.metadata.duration).toBe(25);
+    expect(afterLateProtect.merged.metadata.width).toBe(1280);
+    expect(afterLateProtect.merged.updatedAt).toBe(3000);
   });
 
   it("rejects merges with missing identity fields or conflicting elementIds", () => {

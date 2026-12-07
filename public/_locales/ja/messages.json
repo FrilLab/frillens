@@ -1481,5 +1481,8 @@
   "mediaState_protected_media": { "message": "保護されたメディア" },
   "mediaState_access_denied": { "message": "アクセス拒否" },
   "mediaState_unsupported_source": { "message": "未対応ソース" },
-  "mediaConfidenceAdvisory": { "message": "参考" }
+  "mediaConfidenceAdvisory": { "message": "参考" },
+  "embeddedFramesInspected": {
+    "message": "検査済みの同一オリジン埋め込みフレーム: $1"
+  }
 }
