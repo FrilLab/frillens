@@ -729,6 +729,7 @@ describe("DownloadsPanel UI and 10-second Popup handoff prompt", () => {
     });
     const client = new OperationClient();
     const abortController = new AbortController();
+    const retry = vi.fn();
     const op = client.start({
       name: "textures.zip",
       kind: "zip-export",
@@ -737,11 +738,14 @@ describe("DownloadsPanel UI and 10-second Popup handoff prompt", () => {
       unit: "files",
       signal: abortController.signal,
       onCancel: () => abortController.abort(),
+      onRetry: retry,
     });
     expect(client.get(op.id)?.stage).toBe("compressing");
     await client.cancel(op.id);
     expect(abortController.signal.aborted).toBe(true);
     expect(client.get(op.id)?.stage).toBe("cancelled");
+    expect(client.retry(op.id)).toBe(true);
+    expect(retry).toHaveBeenCalledTimes(1);
     client.dispose();
   });
 });

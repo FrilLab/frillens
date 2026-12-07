@@ -281,9 +281,7 @@ export async function createStreamingFmp4Muxer(
     if (typeof Worker !== "undefined") {
       throw new Error("video_worker_unavailable");
     }
-    const { IncrementalFmp4AvMuxer } = await import(
-      "../processing/fmp4-muxer"
-    );
+    const { IncrementalFmp4AvMuxer } = await import("../processing/fmp4-muxer");
     signal?.throwIfAborted();
     const local = new IncrementalFmp4AvMuxer();
     return {

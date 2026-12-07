@@ -181,7 +181,15 @@ export class OperationClient {
       const onAbort = () => {
         const current = this.operations.get(id);
         if (current?.cancellable && isActiveOperationStage(current.stage)) {
-          this.update(id, { stage: "cancelled", cancellable: false }, true);
+          this.update(
+            id,
+            {
+              stage: "cancelled",
+              cancellable: false,
+              retryable: this.localRetryHandlers.has(id),
+            },
+            true,
+          );
         }
       };
       signal.addEventListener("abort", onAbort, { once: true });
@@ -328,6 +336,7 @@ export class OperationClient {
         ...existing,
         stage: "cancelled",
         cancellable: false,
+        retryable: this.localRetryHandlers.has(id),
         updatedAt: Date.now(),
       });
       this.operations.set(id, cancelled);
@@ -451,10 +460,16 @@ export class OperationClient {
         this.localCancelHandlers.delete(op.id);
         handler?.();
       }
+      const current = this.operations.get(op.id);
       const merged =
-        prev && prev.updatedAt > op.updatedAt && op.stage !== "cancelled"
-          ? prev
-          : mergeOperationUpdate(prev, op);
+        current &&
+        current.updatedAt > op.updatedAt &&
+        isActiveOperationStage(op.stage)
+          ? current
+          : mergeOperationUpdate(current, op);
+      if (merged.stage === "cancelled" && this.localRetryHandlers.has(op.id)) {
+        merged.retryable = true;
+      }
       nextMap.set(op.id, merged);
       this.releaseTerminalResources(merged);
     }

@@ -256,6 +256,7 @@ export function useVideoDownloadController({
         operationClient.releaseRetry(id);
       }
       for (const job of nextJobs) {
+        if (manager.getJob(job.id) !== job) continue;
         if (job.status === "completed") {
           jobAssetsRef.current.delete(job.id);
           operationClient.releaseRetry(job.id);
