@@ -7,7 +7,7 @@ import type {
 import { assetTrust } from "./asset-trust";
 import { isWithinRasterBounds, parseRasterDimensions } from "./dimensions";
 import { imageFormat } from "./local";
-import { MAX_ASSET_BYTES, sanitizeLeafFilename } from "./resource";
+import { sanitizeLeafFilename } from "./resource";
 import { matchesRasterSignature } from "./signatures";
 
 export function isSequenceFormat(
@@ -25,48 +25,53 @@ export function eligibleSequenceAsset(asset: Asset) {
   );
 }
 
-// A bounded complete chunk walk rules out APNG or animated WebP even when
-// their animation metadata is beyond the generic dimension parser's prefix.
-function staticContainer(bytes: Uint8Array, format: SequenceFormat) {
-  if (format === "jpeg") return bytes.at(-2) === 0xff && bytes.at(-1) === 0xd9;
+// A bounded chunk-header walk via Blob.slice() rules out APNG or animated WebP
+// in O(1) memory without allocating a full-file ArrayBuffer.
+async function staticContainerBlob(blob: Blob, format: SequenceFormat) {
+  if (format === "jpeg") {
+    if (blob.size < 4) return false;
+    const tail = new Uint8Array(
+      await blob.slice(blob.size - 2, blob.size).arrayBuffer(),
+    );
+    return tail[0] === 0xff && tail[1] === 0xd9;
+  }
   const png = format === "png";
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let offset = png ? 8 : 12;
-  if (
-    !png &&
-    (bytes.length < 12 || view.getUint32(4, true) !== bytes.length - 8)
-  )
-    return false;
-  for (let chunks = 0; offset + 8 <= bytes.length && chunks < 4096; chunks++) {
-    const tag = view.getUint32(offset + (png ? 4 : 0), false);
-    const length = view.getUint32(offset + (png ? 0 : 4), !png);
+  if (!png) {
+    if (blob.size < 12) return false;
+    const head = new DataView(await blob.slice(0, 12).arrayBuffer());
+    if (head.getUint32(4, true) !== blob.size - 8) return false;
+  }
+  for (let chunks = 0; offset + 8 <= blob.size && chunks < 4096; chunks++) {
+    const view = new DataView(
+      await blob.slice(offset, offset + 8).arrayBuffer(),
+    );
+    const tag = view.getUint32(png ? 4 : 0, false);
+    const length = view.getUint32(png ? 0 : 4, !png);
     const next = offset + (png ? 12 : 8) + length + (png ? 0 : length % 2);
-    if (next > bytes.length) return false;
+    if (next > blob.size) return false;
     // acTL / fcTL / fdAT / ANIM / ANMF
     if (
       [0x6163544c, 0x6663544c, 0x66644154, 0x414e494d, 0x414e4d46].includes(tag)
     )
       return false;
-    if (png && tag === 0x49454e44) return length === 0 && next === bytes.length;
+    if (png && tag === 0x49454e44) return length === 0 && next === blob.size;
     offset = next;
   }
-  return !png && offset === bytes.length;
+  return !png && offset === blob.size;
 }
 
 export async function sequenceDimensions(blob: Blob, format: SequenceFormat) {
-  if (
-    imageFormat(blob.type) !== format ||
-    !blob.size ||
-    blob.size > MAX_ASSET_BYTES
-  )
-    return null;
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  const dimensions = parseRasterDimensions(bytes, format);
+  if (imageFormat(blob.type) !== format || !blob.size) return null;
+  const prefix = new Uint8Array(
+    await blob.slice(0, Math.min(blob.size, 256 * 1024)).arrayBuffer(),
+  );
+  const dimensions = parseRasterDimensions(prefix, format);
   return dimensions &&
     !dimensions.animated &&
     isWithinRasterBounds(dimensions) &&
-    matchesRasterSignature(bytes, format) &&
-    staticContainer(bytes, format)
+    matchesRasterSignature(prefix, format) &&
+    (await staticContainerBlob(blob, format))
     ? dimensions
     : null;
 }

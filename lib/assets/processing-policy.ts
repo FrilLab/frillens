@@ -31,16 +31,8 @@ export const OPERATION_CEILINGS = {
   completeTextureBufferBytes: MAX_TEXTURE_BUFFER_BYTES,
   /** Maximum complete-body read for in-memory media buffers. */
   completeMediaBufferBytes: MAX_MEDIA_BYTES,
-  /** Maximum source bytes for streaming/worker texture inspection (HDR/KTX2). */
-  textureInspectStreamBytes: 64 * 1024 * 1024,
-  /** Maximum source bytes for streaming container validation (ISO/WAV/MP3/raster). */
-  streamValidationBytes: 512 * 1024 * 1024,
-  /** Maximum GLB container size for bounded range/prefix metadata inspection. */
-  glbMetadataBytes: 256 * 1024 * 1024,
-  /** Maximum GLB JSON chunk size. */
+  /** Maximum GLB JSON chunk working-memory size. */
   glbJsonBytes: 2 * 1024 * 1024,
-  /** Automatic visible thumbnail source cap. */
-  autoThumbnailSourceBytes: MAX_ASSET_BYTES,
   /** Maximum decoded raster pixels for full-frame raster inspection. */
   maxDecodedRasterPixels: 40_000_000,
   /** Maximum single raster axis dimension. */
@@ -98,6 +90,9 @@ const PREFIX_INSPECTABLE_FORMATS = new Set<AssetFormat>([
 export function completeBufferLimitForFormat(format: AssetFormat): number {
   if (format === "glb" || format === "gltf") {
     return OPERATION_CEILINGS.completeModelBufferBytes;
+  }
+  if (format === "hdr" || format === "ktx2") {
+    return OPERATION_CEILINGS.completeTextureBufferBytes;
   }
   if (
     format === "mp4" ||

@@ -23,10 +23,7 @@ export function parseResourceMetadataList(
         : undefined;
     records.set(url, {
       url,
-      ...(typeof size === "number" &&
-      Number.isSafeInteger(size) &&
-      size > 0 &&
-      size <= 1024 * 1024 * 1024
+      ...(typeof size === "number" && Number.isSafeInteger(size) && size > 0
         ? { observedSize: size }
         : {}),
       ...(mime &&

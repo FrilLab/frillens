@@ -1632,6 +1632,13 @@ export function QuickAssetExplorer({
       .includes(query.trim().toLowerCase()),
   );
   const showingDetail = Boolean(selected || sequence || materialGroup);
+  const selectedThumbnailKey = selected ? thumbnailKey(selected) : "";
+  const handleModelSnapshot = useCallback(
+    (png: Blob) => {
+      if (selectedThumbnailKey) thumbnails.seed(selectedThumbnailKey, png);
+    },
+    [selectedThumbnailKey, thumbnails],
+  );
   const visible = orderBatchAssets(
     state.assets.filter(
       (asset) =>
@@ -2218,6 +2225,7 @@ export function QuickAssetExplorer({
                   {advancedPreview && (
                     <AdvancedAssetPreview
                       beforeModelRender={thumbnails.whenIdle}
+                      onModelSnapshot={handleModelSnapshot}
                       key={selected.id}
                       value={advancedPreview}
                       name={selected.name}

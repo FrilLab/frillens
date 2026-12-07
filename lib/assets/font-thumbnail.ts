@@ -1,9 +1,7 @@
 import type { Asset, FontFormat } from "../../types/asset";
 import { assetTrust } from "./asset-trust";
 import { inspectFontBlob, isFontFormat } from "./font";
-import { canReadAsset, MAX_ASSET_BYTES } from "./resource";
-
-export const MAX_AUTO_FONT_THUMBNAIL_BYTES = MAX_ASSET_BYTES;
+import { canReadAsset, MAX_MODEL_BYTES } from "./resource";
 
 import {
   createThumbnailQueue,
@@ -33,17 +31,13 @@ export function canAutoVerifyFont(
       asset.status === "ready") &&
     (size === undefined || size === null
       ? allowUnknownSize && asset.sources.includes("dom")
-      : Number.isSafeInteger(size) && size > 0 && size <= MAX_ASSET_BYTES)
+      : Number.isSafeInteger(size) && size > 0)
   );
 }
 
 export function canAutoPreviewFont(asset: Asset): boolean {
   const size = asset.size ?? asset.observedSize;
-  return (
-    canAutoVerifyFont(asset) &&
-    typeof size === "number" &&
-    size <= MAX_AUTO_FONT_THUMBNAIL_BYTES
-  );
+  return canAutoVerifyFont(asset) && typeof size === "number" && size > 0;
 }
 
 /** Choose only glyphs reported by the validated font's cmap. */
@@ -170,7 +164,7 @@ export async function makeFontThumbnail(
   cache = true,
 ): Promise<string> {
   signal.throwIfAborted();
-  if (blob.size <= 0 || blob.size > MAX_AUTO_FONT_THUMBNAIL_BYTES)
+  if (blob.size <= 0 || blob.size > MAX_MODEL_BYTES)
     throw new Error("font thumbnail limit exceeded");
   const cached = cache ? thumbnails.get(blob) : undefined;
   if (cached?.format === format) return cached.src;

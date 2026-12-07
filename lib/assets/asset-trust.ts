@@ -1,6 +1,6 @@
 import type { Asset } from "../../types/asset";
 import { extendedFormat } from "./extended-formats";
-import { MAX_ASSET_BYTES, maxBytesForFormat } from "./resource";
+import { maxBytesForFormat } from "./resource";
 import type { SvgDiagnostic } from "./svg/types";
 
 export type AssetTrust = "verified" | "unverified" | "unsafe";
@@ -87,14 +87,6 @@ export function advancedPreviewIssue(asset: Asset) {
   if (asset.advancedThumbnailStatus === "limit") return "advancedPreviewLimit";
   if (asset.advancedThumbnailStatus === "unavailable")
     return "advancedPreviewUnavailable";
-  if (
-    (asset.category === "model" ||
-      asset.format === "hdr" ||
-      asset.format === "ktx2") &&
-    !asset.advancedMetadata &&
-    (asset.size ?? asset.observedSize ?? 0) > MAX_ASSET_BYTES
-  )
-    return "advancedPreviewLimit";
   return undefined;
 }
 

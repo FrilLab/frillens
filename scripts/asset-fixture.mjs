@@ -477,6 +477,9 @@ window.__runGraphicsChecks = async () => {
   const archiveFrames = createSequenceArchiveFixture();
   const advancedRequests = {};
   let largeQuickGlb;
+  let sixMibGlb;
+  let twentyMibRangeGlb;
+  const rangeTransferBytes = {};
   const mainServer = createServer((request, response) => {
     const reqUrl = new URL(request.url || "/", `http://127.0.0.1:${primaryPort}`);
     const path = reqUrl.pathname;
@@ -515,7 +518,8 @@ document.querySelector("#add-frame").onclick = () => {
   document.querySelector("#frames").append(image);
 };
 Promise.all(["fixture.glb", "embedded-fixture.gltf", "fixture.gltf", "fixture.ktx2",
-  "compressed.ktx2", "fixture.hdr", "fixture.woff2", "large-quick.glb"].map(async (name) => {
+  "compressed.ktx2", "fixture.hdr", "fixture.woff2", "large-quick.glb",
+  "six-mib.glb", "twenty-mib-range.glb"].map(async (name) => {
     const response = await fetch("/" + name + "?advanced");
     await response.arrayBuffer();
 })).then(() => { document.body.dataset.advancedReady = "true"; });
@@ -524,7 +528,7 @@ Promise.all(["fixture.glb", "embedded-fixture.gltf", "fixture.gltf", "fixture.kt
     }
     if (path === "/advanced-requests.json") {
       response.writeHead(200, { "Content-Type": "application/json" });
-      response.end(JSON.stringify(advancedRequests));
+      response.end(JSON.stringify({ ...advancedRequests, rangeTransferBytes }));
       return;
     }
     if (reqUrl.search === "?advanced") advancedRequests[path] = (advancedRequests[path] ?? 0) + 1;
@@ -539,6 +543,44 @@ Promise.all(["fixture.glb", "embedded-fixture.gltf", "fixture.gltf", "fixture.kt
       largeQuickGlb ??= makeLargeFixtureGlb(assets.models["fixture.glb"][1], 24 * 1024 * 1024);
       response.writeHead(200, { "Content-Type": "model/gltf-binary", "Content-Length": largeQuickGlb.length });
       response.end(largeQuickGlb);
+      return;
+    }
+    if (path === "/six-mib.glb") {
+      sixMibGlb ??= makeLargeFixtureGlb(assets.models["fixture.glb"][1], 6 * 1024 * 1024);
+      response.writeHead(200, { "Content-Type": "model/gltf-binary", "Content-Length": sixMibGlb.length });
+      response.end(sixMibGlb);
+      return;
+    }
+    if (path === "/twenty-mib-range.glb") {
+      twentyMibRangeGlb ??= makeLargeFixtureGlb(assets.models["fixture.glb"][1], 20 * 1024 * 1024);
+      const etag = '"frillens-twenty-mib-glb"';
+      const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range ?? "");
+      if (range) {
+        if (request.headers["if-match"] && request.headers["if-match"] !== etag) {
+          response.writeHead(412).end();
+          return;
+        }
+        const start = Number(range[1]);
+        const end = Number(range[2]);
+        const slice = twentyMibRangeGlb.subarray(start, end + 1);
+        rangeTransferBytes[path] = (rangeTransferBytes[path] ?? 0) + slice.length;
+        response.writeHead(206, {
+          "Content-Type": "model/gltf-binary",
+          ETag: etag,
+          "Accept-Ranges": "bytes",
+          "Content-Range": `bytes ${start}-${end}/${twentyMibRangeGlb.length}`,
+          "Content-Length": slice.length,
+        });
+        response.end(slice);
+        return;
+      }
+      response.writeHead(200, {
+        "Content-Type": "model/gltf-binary",
+        ETag: etag,
+        "Accept-Ranges": "bytes",
+        "Content-Length": twentyMibRangeGlb.length,
+      });
+      response.end(twentyMibRangeGlb);
       return;
     }
     if (path === "/large-media.html") {

@@ -9,7 +9,13 @@ export async function validateMediaBlob(
   format: MediaFormat,
   signal?: AbortSignal,
 ) {
-  if (blob.size > MAX_MEDIA_BYTES)
+  const streamable =
+    format === "mp4" ||
+    format === "mov" ||
+    format === "m4a" ||
+    format === "wav" ||
+    format === "mp3";
+  if (!streamable && blob.size > MAX_MEDIA_BYTES)
     throw new SvgStageError(
       "oversize",
       "decoding",
@@ -18,6 +24,13 @@ export async function validateMediaBlob(
     );
   signal?.throwIfAborted();
   if (typeof Worker === "undefined") {
+    if (blob.size > MAX_MEDIA_BYTES)
+      throw new SvgStageError(
+        "oversize",
+        "decoding",
+        "size_limit_exceeded",
+        "media_bytes_exceeded",
+      );
     assertMediaStructure(new Uint8Array(await blob.arrayBuffer()), format);
     signal?.throwIfAborted();
     return;

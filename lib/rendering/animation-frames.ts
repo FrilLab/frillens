@@ -1,5 +1,5 @@
 import { parseRasterDimensions } from "../assets/dimensions";
-import { MAX_ASSET_BYTES } from "../assets/resource";
+import { MAX_MEDIA_BYTES } from "../assets/resource";
 import { matchesRasterSignature } from "../assets/signatures";
 
 // The native decoder composites partial frames and applies disposal.
@@ -88,15 +88,17 @@ export async function openAnimationFrames(
   const unavailable = { frames: null, fallback: true };
   if (!isAnimationCandidate(blob.type))
     return { frames: null, fallback: false };
-  if (blob.size > MAX_ASSET_BYTES) return unavailable;
+  if (blob.size <= 0) return unavailable;
   const format = animationFormats[blob.type];
   const type = format === "png" ? "image/png" : blob.type;
   signal.throwIfAborted();
-  const data = await blob.arrayBuffer();
+  const prefix = new Uint8Array(
+    await blob.slice(0, Math.min(blob.size, 256 * 1024)).arrayBuffer(),
+  );
   signal.throwIfAborted();
-  const bytes = new Uint8Array(data);
-  const dimensions = parseRasterDimensions(bytes, format);
-  if (!matchesRasterSignature(bytes, format) || !dimensions) return unavailable;
+  const dimensions = parseRasterDimensions(prefix, format);
+  if (!matchesRasterSignature(prefix, format) || !dimensions)
+    return unavailable;
   if (dimensions.animated === false) return { frames: null, fallback: false };
   if (
     dimensions.animated !== true ||
@@ -108,6 +110,9 @@ export async function openAnimationFrames(
     )
   )
     return unavailable;
+  if (blob.size > MAX_MEDIA_BYTES) return unavailable;
+  const data = await blob.arrayBuffer();
+  signal.throwIfAborted();
 
   const Decoder = (
     globalThis as unknown as {

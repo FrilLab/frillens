@@ -186,7 +186,7 @@ export function httpBinarySource(
 ): BinarySource {
   const fetchFn = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? 8000;
-  const maxTotalBytes = options.maxTotalBytes ?? 512 * 1024 * 1024;
+  const maxTotalBytes = options.maxTotalBytes ?? Number.MAX_SAFE_INTEGER;
   const mode = options.mode ?? "same-origin";
   let knownLength: number | null = null;
   let knownEtag: string | null = null;

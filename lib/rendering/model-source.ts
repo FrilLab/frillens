@@ -24,6 +24,7 @@ import type { DracoPrimitive } from "../../types/local-decoder";
 import { base64Bytes } from "../assets/base64";
 import { basisTextureLayout } from "../assets/basis-texture";
 import type { RenderAdmission } from "../assets/model";
+import { MAX_MEDIA_BYTES } from "../assets/resource";
 import {
   compressedTextureMinFilter,
   type GpuTextureCapabilities,
@@ -36,6 +37,32 @@ import { localDecoder } from "./local-decoder";
 export interface LocalModelLoadOptions {
   gpuCapabilities?: GpuTextureCapabilities;
   maxTextureDimension?: number;
+  geometryOnly?: boolean;
+}
+
+function stripTexturesForGeometryOnly(model: Record<string, unknown>) {
+  model.images = [];
+  model.textures = [];
+  if (Array.isArray(model.materials)) {
+    for (const raw of model.materials) {
+      if (!raw || typeof raw !== "object") continue;
+      const mat = raw as Record<string, unknown>;
+      delete mat.normalTexture;
+      delete mat.occlusionTexture;
+      delete mat.emissiveTexture;
+      if (
+        mat.pbrMetallicRoughness &&
+        typeof mat.pbrMetallicRoughness === "object"
+      ) {
+        const pbr = mat.pbrMetallicRoughness as Record<string, unknown>;
+        delete pbr.baseColorTexture;
+        delete pbr.metallicRoughnessTexture;
+      }
+      if (mat.extensions && typeof mat.extensions === "object") {
+        delete mat.extensions;
+      }
+    }
+  }
 }
 
 function disposeModel(resources: Iterable<unknown>) {
@@ -147,8 +174,11 @@ export async function loadLocalModel(
   options?: LocalModelLoadOptions,
 ) {
   const urls = new Set<string>();
+  const geometryOnly = Boolean(options?.geometryOnly || admission.geometryOnly);
   const compressed =
-    admission.draco || admission.basis ? localDecoder(signal) : null;
+    admission.draco || (admission.basis && !geometryOnly)
+      ? localDecoder(signal)
+      : null;
   const dracoPlans = new WeakMap<ArrayBuffer, DracoPrimitive>();
   let textureFailed = false;
   const pending = new Set<Promise<unknown>>();
@@ -192,7 +222,7 @@ export async function loadLocalModel(
       };
       loader.setDRACOLoader(adapter as unknown as DRACOLoader);
     }
-    if (compressed && admission.basis) {
+    if (compressed && admission.basis && !geometryOnly) {
       const { maxPixels } = admission.basis;
       const fail = (onError: (reason: unknown) => void, error: unknown) => {
         textureFailed = true;
@@ -296,6 +326,9 @@ export async function loadLocalModel(
     // Track parser dependencies through settlement before freeing local URLs
     // or letting the thumbnail lane start another decode.
     loader.register((parser) => {
+      if (geometryOnly) {
+        stripTexturesForGeometryOnly(parser.json as Record<string, unknown>);
+      }
       localizeModelResources(parser.json, urls);
       const original = parser.getDependency.bind(parser);
       const tracked = new WeakSet<Promise<unknown>>();
@@ -340,6 +373,9 @@ export async function loadLocalModel(
       signal.throwIfAborted();
       if (!MeshoptDecoder.supported) throw new Error("Meshopt unavailable");
       loader.setMeshoptDecoder(MeshoptDecoder);
+    }
+    if (blob.size <= 0 || blob.size > MAX_MEDIA_BYTES) {
+      throw new RangeError("model buffer budget");
     }
     const bytes = await blob.arrayBuffer();
     signal.throwIfAborted();

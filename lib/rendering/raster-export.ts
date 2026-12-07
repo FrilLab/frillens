@@ -1,7 +1,7 @@
 import type { AssetFormat } from "../../types/asset";
 import { parseRasterDimensions } from "../assets/dimensions";
 import { imageFormat } from "../assets/local";
-import { MAX_ASSET_BYTES, sanitizeLeafFilename } from "../assets/resource";
+import { sanitizeLeafFilename } from "../assets/resource";
 import { isRasterFormat, matchesRasterSignature } from "../assets/signatures";
 
 export const RASTER_EXPORT_PIXELS = 12_000_000;
@@ -147,14 +147,15 @@ export async function encodeRasterExport(
     !Object.hasOwn(rasterExportFormats, format) ||
     !rasterExportSize(original, output) ||
     !source.size ||
-    source.size > MAX_ASSET_BYTES ||
     (format !== "png" &&
       (!Number.isFinite(quality) || quality < 0 || quality > 1))
   )
     throw new Error("Raster export settings are unavailable");
 
   const inputFormat = imageFormat(source.type);
-  const bytes = new Uint8Array(await source.arrayBuffer());
+  const bytes = new Uint8Array(
+    await source.slice(0, Math.min(source.size, 256 * 1024)).arrayBuffer(),
+  );
   signal.throwIfAborted();
   if (
     !inputFormat ||

@@ -72,12 +72,7 @@ export async function inspectBinaryDetails(
   blob: Blob,
   signal?: AbortSignal,
 ): Promise<BinaryDetails> {
-  if (
-    !blob.size ||
-    blob.size > MAX_MEDIA_BYTES ||
-    blob.type === "image/svg+xml"
-  )
-    return {};
+  if (!blob.size || blob.type === "image/svg+xml") return {};
   if (
     !/^(image|audio|video)\//.test(blob.type) &&
     blob.type !== "application/mxf"

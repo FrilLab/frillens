@@ -74,10 +74,9 @@ export function canPreviewNative(asset: Asset): boolean {
   const { width, height } = asset.dimensions ?? { width: 0, height: 0 };
   return (
     (asset.status !== "size_limit_exceeded" ||
-      isMediaCategory(asset.category)) &&
-    (asset.size === null ||
       isMediaCategory(asset.category) ||
-      asset.size <= maxBytesForFormat(asset.format)) &&
+      asset.category === "image" ||
+      asset.category === "animation") &&
     width <= 16_384 &&
     height <= 16_384 &&
     width * height <= 40_000_000 &&

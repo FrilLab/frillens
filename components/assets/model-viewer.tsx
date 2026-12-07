@@ -13,12 +13,16 @@ export default function ModelViewer({
   blob,
   format,
   beforeRender,
+  onSnapshot,
 }: {
   blob: Blob;
   format: ModelFormat;
   beforeRender?: (() => Promise<void>) | undefined;
+  onSnapshot?: ((png: Blob) => void) | undefined;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const onSnapshotRef = useRef(onSnapshot);
+  onSnapshotRef.current = onSnapshot;
   const [viewer, setViewer] = useState<Viewer | null>(null);
   const [error, setError] = useState("");
   const [wireframe, setWireframe] = useState(false);
@@ -68,6 +72,15 @@ export default function ModelViewer({
           setMesh(0);
           setHidden(new Set());
           setViewer(instance);
+          const deliverSnapshot = onSnapshotRef.current;
+          if (deliverSnapshot) {
+            void instance
+              .captureSnapshot()
+              .then((png) => {
+                if (png && !signal.aborted) deliverSnapshot(png);
+              })
+              .catch(() => {});
+          }
         }
       } catch {
         if (!signal.aborted) setError("modelViewerUnavailable");

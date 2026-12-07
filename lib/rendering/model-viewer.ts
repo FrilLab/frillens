@@ -16,6 +16,7 @@ import {
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { RenderAdmission } from "../assets/model";
+import { THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from "../assets/thumbnail-queue";
 import { detectGpuTextureCapabilities } from "./gpu-formats";
 import { loadLocalModel, modelBounds } from "./model-source";
 
@@ -289,6 +290,34 @@ export async function createModelViewer(
         else mesh.layers.disable(0);
       }
       requestFrame();
+    },
+    async captureSnapshot(): Promise<Blob | null> {
+      if (
+        disposed ||
+        renderer.getContext().isContextLost() ||
+        canvas.width <= 0 ||
+        canvas.height <= 0
+      )
+        return null;
+      renderer.render(scene, camera);
+      const target = document.createElement("canvas");
+      target.width = THUMBNAIL_WIDTH;
+      target.height = THUMBNAIL_HEIGHT;
+      const ctx = target.getContext("2d");
+      if (!ctx) return null;
+      // Preserve rendered aspect ratio (contain-fit centered in 192x112).
+      const scale = Math.min(
+        THUMBNAIL_WIDTH / canvas.width,
+        THUMBNAIL_HEIGHT / canvas.height,
+      );
+      const drawW = Math.max(1, Math.round(canvas.width * scale));
+      const drawH = Math.max(1, Math.round(canvas.height * scale));
+      const dx = Math.floor((THUMBNAIL_WIDTH - drawW) / 2);
+      const dy = Math.floor((THUMBNAIL_HEIGHT - drawH) / 2);
+      ctx.drawImage(canvas, dx, dy, drawW, drawH);
+      return await new Promise<Blob | null>((resolve) =>
+        target.toBlob(resolve, "image/png"),
+      );
     },
   };
 }

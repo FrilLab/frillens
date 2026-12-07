@@ -1,5 +1,4 @@
 const MAX_MOVIE_METADATA: usize = 2 * 1024 * 1024;
-const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_BOXES: usize = 4096;
 const MAX_NESTED_BOXES: usize = 16384;
 const MAX_CHUNK_OFFSETS: usize = 65536;
@@ -109,7 +108,6 @@ impl IsoValidator {
         self.bytes = self
             .bytes
             .checked_add(bytes.len() as u64)
-            .filter(|count| *count <= MAX_FILE_BYTES)
             .ok_or(Status::Limit)?;
         while !bytes.is_empty() {
             if let Some(payload) = self.payload.as_mut() {
@@ -153,7 +151,12 @@ impl IsoValidator {
             }
             let BoxHeader { kind, payload } = parse_header(&self.header[..self.used])?;
             self.boxes += 1;
-            if self.boxes > MAX_BOXES || payload.is_some_and(|size| size > MAX_FILE_BYTES) {
+            let start = self.bytes - bytes.len() as u64;
+            if self.boxes > MAX_BOXES
+                || payload.is_some_and(|size| {
+                    start.checked_add(size).is_none_or(|end| end > (1u64 << 53))
+                })
+            {
                 return Err(Status::Limit);
             }
             if matches!(&kind, b"moof" | b"pssh") {
@@ -164,7 +167,7 @@ impl IsoValidator {
                 kind,
                 remaining: payload,
                 length: 0,
-                start: self.bytes - bytes.len() as u64,
+                start,
             });
             if payload == Some(0) {
                 self.close_box()?;

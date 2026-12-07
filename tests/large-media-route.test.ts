@@ -3,7 +3,6 @@ import { assetTrust } from "../lib/assets/asset-trust";
 import { assetAllowedInMode } from "../lib/assets/batch";
 import { MAX_MEDIA_BYTES } from "../lib/assets/resource";
 import { largeMediaRoute } from "../lib/assets/stream-media";
-import { MAX_STREAM_MEDIA_BYTES } from "../lib/wasm/iso";
 import type { Asset } from "../types/asset";
 
 const media = (overrides: Partial<Asset> = {}): Asset => ({
@@ -17,17 +16,13 @@ const media = (overrides: Partial<Asset> = {}): Asset => ({
 });
 
 describe("large media routing", () => {
-  it("keeps the complete-body cap and streams only within the larger cap", () => {
+  it("selects complete-body within buffer budget and streams arbitrarily large streamable media", () => {
     expect(largeMediaRoute(media({ size: MAX_MEDIA_BYTES }))).toBe("body");
     expect(largeMediaRoute(media({ size: MAX_MEDIA_BYTES + 1 }))).toBe(
       "stream",
     );
-    expect(largeMediaRoute(media({ size: MAX_STREAM_MEDIA_BYTES }))).toBe(
-      "stream",
-    );
-    expect(largeMediaRoute(media({ size: MAX_STREAM_MEDIA_BYTES + 1 }))).toBe(
-      "original",
-    );
+    expect(largeMediaRoute(media({ size: 512 * 1024 * 1024 }))).toBe("stream");
+    expect(largeMediaRoute(media({ size: 1024 * 1024 * 1024 }))).toBe("stream");
   });
 
   it("routes advisory sizes and previously rejected complete bodies", () => {
@@ -53,7 +48,7 @@ describe("large media routing", () => {
 
   it("keeps oversized media unverified and visible in Safe mode", () => {
     const asset = media({
-      size: MAX_STREAM_MEDIA_BYTES + 1,
+      size: 1024 * 1024 * 1024,
       status: "size_limit_exceeded",
       diagnostic: {
         stage: "decoding",

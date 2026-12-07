@@ -122,10 +122,11 @@ describe("network image metadata", () => {
     expect(networkImage({ ...entry, getContent: undefined })).toBeNull();
   });
 
-  it("limits body reads to known positive sizes", () => {
-    expect(canReadAsset({ size: null })).toBe(false);
+  it("does not reject unknown or large sizes in canReadAsset; rejects empty or explicitly unreadable assets", () => {
+    expect(canReadAsset({ size: null })).toBe(true);
     expect(canReadAsset({ size: 0 })).toBe(false);
-    expect(canReadAsset({ size: MAX_ASSET_BYTES + 1 })).toBe(false);
+    expect(canReadAsset({ size: MAX_ASSET_BYTES + 1 })).toBe(true);
     expect(canReadAsset({ size: MAX_ASSET_BYTES })).toBe(true);
+    expect(canReadAsset({ size: 1024, readable: false })).toBe(false);
   });
 });

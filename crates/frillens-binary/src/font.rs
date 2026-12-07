@@ -2,7 +2,6 @@ use read_fonts::TableProvider;
 use skrifa::{FontRef, MetadataProvider, string::StringId};
 use std::{borrow::Cow, collections::BTreeSet};
 
-const MAX_FONT: usize = 5 * 1024 * 1024;
 const MAX_SFNT: usize = 8 * 1024 * 1024;
 const MAX_TABLES: usize = 96;
 
@@ -212,9 +211,6 @@ fn fallback_sample(mappings: impl Iterator<Item = (u32, u32)>, glyphs: u16) -> S
 }
 
 pub fn inspect_font(bytes: &[u8]) -> Result<FontDetails, FontError> {
-    if bytes.len() > MAX_FONT {
-        return Err(FontError::Limit);
-    }
     let (data, format) = if bytes.starts_with(b"wOFF") {
         (Cow::Owned(unzip_woff(bytes)?), "woff")
     } else if bytes.starts_with(b"wOF2") {

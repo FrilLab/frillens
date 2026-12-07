@@ -1,7 +1,10 @@
 import { basisTextureLayout } from "../assets/basis-texture";
 import { parseRasterDimensions } from "../assets/dimensions";
 import { imageFormat } from "../assets/local";
-import { sanitizeLeafFilename } from "../assets/resource";
+import {
+  MAX_TEXTURE_BUFFER_BYTES,
+  sanitizeLeafFilename,
+} from "../assets/resource";
 import {
   inspectTexture,
   sniffTextureFormat,
@@ -17,7 +20,6 @@ import { localDecoder } from "./local-decoder";
 
 const MAX_PIXELS = 2_000_000;
 const MAX_SOURCE_RASTER_PIXELS = 40_000_000;
-const MAX_TEXTURE_SOURCE_BYTES = 64 * 1024 * 1024;
 
 export type TextureChannel = "rgb" | "red" | "green" | "blue" | "alpha";
 
@@ -46,8 +48,7 @@ export async function texturePixels(
   level: number | { width: number; height: number },
   signal: AbortSignal,
 ): Promise<TexturePixels> {
-  if (blob.size <= 0 || blob.size > MAX_TEXTURE_SOURCE_BYTES)
-    throw new RangeError("texture bytes");
+  if (blob.size <= 0) throw new RangeError("texture bytes");
   signal.throwIfAborted();
   let special = textureFormat(blob.type);
   if (
@@ -142,9 +143,12 @@ export async function texturePixels(
         : {}),
     };
   }
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  signal.throwIfAborted();
   if (special) {
+    if (blob.size > MAX_TEXTURE_BUFFER_BYTES) {
+      throw new RangeError("texture buffer budget");
+    }
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    signal.throwIfAborted();
     const thumbnail = typeof level !== "number";
     // Decouple thumbnail mode from strict complete-payload validation.
     const texture = inspectTexture(bytes, special, false);
@@ -275,8 +279,14 @@ export async function texturePixels(
     };
   }
   const format = imageFormat(blob.type);
+  const headerBytes = new Uint8Array(
+    await blob.slice(0, Math.min(blob.size, 256 * 1024)).arrayBuffer(),
+  );
+  signal.throwIfAborted();
   const dimensions =
-    format && format !== "svg" ? parseRasterDimensions(bytes, format) : null;
+    format && format !== "svg"
+      ? parseRasterDimensions(headerBytes, format)
+      : null;
   if (!dimensions) throw new Error("texture dimensions unavailable");
   if (
     dimensions.width < 1 ||

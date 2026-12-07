@@ -1,6 +1,5 @@
 import { BINARY_CHUNK_BYTES, blobSource } from "../assets/binary-source";
 import { loadCore } from "./loader";
-export const MAX_STREAM_MEDIA_BYTES = 512 * BINARY_CHUNK_BYTES;
 export type StreamMediaFormat = "mp4" | "mov" | "m4a" | "wav" | "mp3";
 export type IsoStatus =
   | "valid"
@@ -41,10 +40,7 @@ export async function inspectMediaContainer(
     for await (const chunk of chunks) {
       signal.throwIfAborted();
       bytes += chunk.byteLength;
-      if (
-        chunk.byteLength > BINARY_CHUNK_BYTES ||
-        bytes > MAX_STREAM_MEDIA_BYTES
-      )
+      if (chunk.byteLength > BINARY_CHUNK_BYTES)
         return { status: "limit", bytes };
       const status = statusFor(validator.push(chunk));
       if (status !== "valid") return { status, bytes };

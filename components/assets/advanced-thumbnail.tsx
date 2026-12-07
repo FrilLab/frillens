@@ -93,7 +93,7 @@ export function AdvancedThumbnail({
       ref={ref}
       className="asset-preview-background relative flex aspect-[3/2] w-full shrink-0 items-center justify-center overflow-hidden rounded-sm text-xs text-muted"
     >
-      {eligible && src ? (
+      {src ? (
         <>
           <img
             src={src}

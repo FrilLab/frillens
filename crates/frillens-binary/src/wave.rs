@@ -1,7 +1,5 @@
 use crate::Status;
 
-const MAX_BYTES: u64 = 512 * 1024 * 1024;
-
 struct Chunk {
     kind: [u8; 4],
     remaining: u64,
@@ -39,7 +37,6 @@ impl WaveValidator {
         self.received = self
             .received
             .checked_add(input.len() as u64)
-            .filter(|size| *size <= MAX_BYTES)
             .ok_or(Status::Limit)?;
         if self.declared.is_none() {
             let count = input.len().min(12 - self.used);
@@ -55,9 +52,6 @@ impl WaveValidator {
             let size =
                 u32::from_le_bytes(self.prefix[4..8].try_into().map_err(|_| Status::Invalid)?);
             let total = u64::from(size) + 8;
-            if total > MAX_BYTES {
-                return Err(Status::Limit);
-            }
             if total < 44 {
                 return Err(Status::Invalid);
             }

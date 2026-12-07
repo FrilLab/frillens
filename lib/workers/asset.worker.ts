@@ -7,25 +7,20 @@ import {
   type DependencyResolutionRequest,
   extractEmbeddedModelTextures,
   inspectModel,
-  MAX_RENDER_GLB_BYTES,
   modelRenderAdmission,
 } from "../assets/model";
 import {
-  MAX_ASSET_BYTES,
   MAX_MEDIA_BYTES,
   MAX_MODEL_BYTES,
+  MAX_TEXTURE_BUFFER_BYTES,
 } from "../assets/resource";
 import { analyzeTexturePixels } from "../assets/semantic-classify";
 import { SvgStageError } from "../assets/svg/types";
-import { inspectTexture, MAX_TEXTURE_INSPECT_BYTES } from "../assets/texture";
+import { inspectTexture } from "../assets/texture";
 import { MAX_BATCH_BYTES, MAX_BATCH_FILES } from "../assets/zip";
 import { inspectFontCore } from "../wasm/font";
 import { glbHeaders, readGlbMetadata, verifySampledGlb } from "../wasm/glb";
-import {
-  blobChunks,
-  inspectMediaContainer,
-  MAX_STREAM_MEDIA_BYTES,
-} from "../wasm/iso";
+import { blobChunks, inspectMediaContainer } from "../wasm/iso";
 import {
   decodeHdrStream,
   inspectHdrStream,
@@ -140,8 +135,7 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
           job.size === null ||
           (typeof job.size === "number" &&
             Number.isSafeInteger(job.size) &&
-            job.size >= 0 &&
-            job.size <= MAX_STREAM_MEDIA_BYTES)
+            job.size >= 0)
         )
       ) {
         send({ id, session, kind: "error", code: "limit" });
@@ -161,7 +155,7 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
             session,
             kind: "progress",
             completed,
-            total: Math.max(completed, size ?? MAX_STREAM_MEDIA_BYTES),
+            total: Math.max(completed, size ?? completed),
           });
         },
       );
@@ -240,8 +234,7 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       "targetHeight" in job &&
       typeof job.targetWidth === "number" &&
       typeof job.targetHeight === "number" &&
-      job.blob.size > 0 &&
-      job.blob.size <= MAX_STREAM_MEDIA_BYTES
+      job.blob.size > 0
     ) {
       const result = await decodeHdrStream(
         blobChunks(job.blob, controller.signal),
@@ -281,8 +274,8 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       "format" in job &&
       (job.format === "ktx2" || job.format === "hdr")
     ) {
-      if (job.blob.size <= 0 || job.blob.size > MAX_TEXTURE_INSPECT_BYTES) {
-        send({ id, session, kind: "error", code: "limit" });
+      if (job.blob.size <= 0) {
+        send({ id, session, kind: "error", code: "invalid" });
         return;
       }
       if (job.format === "hdr") {
@@ -346,21 +339,34 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
         });
         return;
       }
-      // KTX2: validate prefix via Rust/WASM when available, then inspect full structure.
+      // KTX2: validate prefix via Rust/WASM first. Only buffer complete bytes
+      // when within the in-memory texture buffer budget; larger KTX2 files
+      // return bounded header-inspected metadata without full-file buffering.
       try {
         const prefixBytes = new Uint8Array(
           await job.blob.slice(0, Math.min(job.blob.size, 4096)).arrayBuffer(),
         );
         controller.signal.throwIfAborted();
-        await inspectKtx2PrefixWasm(
+        const wasmPrefix = await inspectKtx2PrefixWasm(
           prefixBytes,
           job.blob.size,
           controller.signal,
         );
-        const bytes = new Uint8Array(await job.blob.arrayBuffer());
-        controller.signal.throwIfAborted();
-        const result = inspectTexture(bytes, "ktx2");
-        send({ id, session, kind: "result", result });
+        if (job.blob.size <= MAX_TEXTURE_BUFFER_BYTES) {
+          const bytes = new Uint8Array(await job.blob.arrayBuffer());
+          controller.signal.throwIfAborted();
+          const result = inspectTexture(bytes, "ktx2");
+          send({ id, session, kind: "result", result });
+        } else if (
+          wasmPrefix &&
+          wasmPrefix.width > 0 &&
+          wasmPrefix.height > 0
+        ) {
+          const result = inspectTexture(prefixBytes, "ktx2", false);
+          send({ id, session, kind: "result", result });
+        } else {
+          send({ id, session, kind: "error", code: "invalid" });
+        }
       } catch (err) {
         send(
           controller.signal.aborted
@@ -411,22 +417,21 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       });
       return;
     }
-    if (
-      !("blob" in job) ||
-      !(job.blob instanceof Blob) ||
-      job.blob.size > MAX_MEDIA_BYTES
-    ) {
-      send({ id, session, kind: "error", code: "limit" });
+    if (!("blob" in job) || !(job.blob instanceof Blob) || job.blob.size <= 0) {
+      send({ id, session, kind: "error", code: "invalid" });
       return;
     }
     const blob = job.blob;
     if ("operation" in job && job.operation === "font.inspect") {
       if (
         !("format" in job) ||
-        blob.size > MAX_ASSET_BYTES ||
         !["ttf", "otf", "woff", "woff2"].includes(String(job.format))
       ) {
         send({ id, session, kind: "error", code: "invalid" });
+        return;
+      }
+      if (blob.size > MAX_MODEL_BYTES) {
+        send({ id, session, kind: "error", code: "limit" });
         return;
       }
       const result = await inspectFontCore(
@@ -444,9 +449,12 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       "format" in job &&
       (job.format === "glb" || job.format === "gltf")
     ) {
+      // Bound single ArrayBuffer allocation before complete-buffer parsing.
+      // Large website GLB thumbnails use selective Range geometry-only GLBs.
+      const maxBuffer =
+        job.format === "glb" ? MAX_MEDIA_BYTES : MAX_MODEL_BYTES;
       const result =
-        blob.size >
-        (job.format === "glb" ? MAX_RENDER_GLB_BYTES : MAX_MODEL_BYTES)
+        blob.size > maxBuffer
           ? ({ allowed: false, reason: "budget" } as const)
           : modelRenderAdmission(
               new Uint8Array(await blob.arrayBuffer()),
@@ -462,13 +470,72 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       job.operation === "model.texture" &&
       "format" in job &&
       "imageIndex" in job &&
-      blob.size <= MAX_MODEL_BYTES &&
       (job.format === "glb" || job.format === "gltf") &&
       typeof job.imageIndex === "number" &&
       Number.isSafeInteger(job.imageIndex) &&
       job.imageIndex >= 0 &&
       job.imageIndex < 64
     ) {
+      if (job.format === "glb" && blob.size > MAX_MODEL_BYTES) {
+        // Selective slice extraction for large GLBs: read only JSON (<= 2 MiB)
+        // and the single requested image bufferView (<= 16 MiB).
+        const { jsonBytes } = await readGlbMetadata(blob, controller.signal);
+        const parsed = JSON.parse(
+          new TextDecoder("utf-8", { fatal: true }).decode(jsonBytes),
+        ) as {
+          images?: Array<{ bufferView?: number; mimeType?: string }>;
+          bufferViews?: Array<{
+            buffer?: number;
+            byteOffset?: number;
+            byteLength?: number;
+          }>;
+        };
+        const img = parsed.images?.[job.imageIndex];
+        const bv =
+          typeof img?.bufferView === "number"
+            ? parsed.bufferViews?.[img.bufferView]
+            : undefined;
+        const byteOffset = bv?.byteOffset ?? 0;
+        const byteLength = bv?.byteLength ?? 0;
+        const binStart = 20 + jsonBytes.length + 8;
+        if (
+          bv?.buffer !== 0 ||
+          byteLength <= 0 ||
+          byteLength > MAX_TEXTURE_BUFFER_BYTES ||
+          binStart + byteOffset + byteLength > blob.size
+        ) {
+          send({ id, session, kind: "error", code: "limit" });
+          return;
+        }
+        const slice = new Uint8Array(
+          await blob
+            .slice(binStart + byteOffset, binStart + byteOffset + byteLength)
+            .arrayBuffer(),
+        );
+        controller.signal.throwIfAborted();
+        const mime = img?.mimeType ?? "";
+        const result =
+          mime === "image/ktx2"
+            ? (() => {
+                inspectTexture(slice, "ktx2", false);
+                return new Blob([slice], { type: "image/ktx2" });
+              })()
+            : mime === "image/png" ||
+                mime === "image/jpeg" ||
+                mime === "image/webp"
+              ? validatedImageBlob(
+                  slice,
+                  mime.slice(6) as "png" | "jpeg" | "webp",
+                )
+              : null;
+        if (!result) throw new Error("unsupported embedded texture");
+        send({ id, session, kind: "result", result });
+        return;
+      }
+      if (blob.size > MAX_MODEL_BYTES) {
+        send({ id, session, kind: "error", code: "limit" });
+        return;
+      }
       const [texture] = extractEmbeddedModelTextures(
         new Uint8Array(await blob.arrayBuffer()),
         job.format,
@@ -497,9 +564,26 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       "operation" in job &&
       job.operation === "model.inspect" &&
       "format" in job &&
-      (job.format === "glb" || job.format === "gltf") &&
-      blob.size <= MAX_MODEL_BYTES
+      (job.format === "glb" || job.format === "gltf")
     ) {
+      if (job.format === "glb" && blob.size > MAX_MODEL_BYTES) {
+        const { jsonBytes, binLength } = await readGlbMetadata(
+          blob,
+          controller.signal,
+        );
+        const details = inspectModel(jsonBytes, "glb", undefined, binLength);
+        send({
+          id,
+          session,
+          kind: "result",
+          result: { details, dependencies: [] },
+        });
+        return;
+      }
+      if (blob.size > MAX_MODEL_BYTES) {
+        send({ id, session, kind: "error", code: "limit" });
+        return;
+      }
       if (job.format === "glb") await glbHeaders(blob, controller.signal);
       const dependencies: DependencyResolutionRequest[] = [];
       const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -530,7 +614,8 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
         job.format === "mp4" ||
         job.format === "mov" ||
         job.format === "m4a" ||
-        job.format === "wav"
+        job.format === "wav" ||
+        job.format === "mp3"
       ) {
         let lastReport = -Infinity;
         const result = await inspectMediaContainer(
@@ -562,6 +647,10 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
               ? result.status
               : "invalid",
         });
+        return;
+      }
+      if (job.blob.size > MAX_MEDIA_BYTES) {
+        send({ id, session, kind: "error", code: "limit" });
         return;
       }
       const bytes = new Uint8Array(await job.blob.arrayBuffer());

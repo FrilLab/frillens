@@ -1518,7 +1518,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         });
         let encodedThumbnailBytes = 0;
         for (const [category, fixtures] of [
-          ["3D", [["fixture.glb", "glb"], ["embedded-fixture.gltf", "gltf"]]],
+          ["3D", [["fixture.glb", "glb"], ["embedded-fixture.gltf", "gltf"], ["six-mib.glb", "glb"], ["twenty-mib-range.glb", "glb"]]],
           ["Textures", [["fixture.hdr", "hdr"], ["fixture.ktx2", "ktx2"]]],
           ["Fonts", [["fixture.woff2", "woff2"]]],
         ]) {
@@ -1564,8 +1564,14 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         await view.waitForFunction(() => window.__frillensRenderCounters.active === 0);
         const counters = await view.evaluate(() => ({ ...window.__frillensRenderCounters }));
         assert.equal(counters.peak, 1, "thumbnail contexts must serialize");
-        assert.ok(counters.contexts - reset.contexts <= 2);
+        assert.ok(counters.contexts - reset.contexts <= 4);
         assert.equal(counters.contexts, counters.lost);
+        const requestStats = await (await fetch(`${primaryOrigin}/advanced-requests.json`)).json();
+        const twentyMibRangeBytes = requestStats.rangeTransferBytes?.["/twenty-mib-range.glb"] ?? 0;
+        assert.ok(
+          twentyMibRangeBytes > 0 && twentyMibRangeBytes < 1024 * 1024,
+          `20 MiB GLB thumbnail must use selective Range (<1 MiB), got ${twentyMibRangeBytes} bytes`,
+        );
         await delay(250);
         assert.equal(await view.evaluate(() => window.__frillensRenderCounters.raf), counters.raf);
         advancedMilestone[surface] = { contexts: counters.contexts - reset.contexts, peak: counters.peak, retainedCanvases: 0, retainedContexts: counters.active, idleFramesIn250ms: 0, encodedThumbnailBytes, beforeThumbnailHeapBytes, afterThumbnailHeapBytes: await heap() };
@@ -1698,7 +1704,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       const requestTotals = await website.evaluate(() => fetch("/advanced-requests.json").then((r) => r.json()));
       const requests = Object.fromEntries(Object.entries(requestTotals)
         .map(([name, count]) => [name, count - (requestBaseline[name] ?? 0)]));
-      assert.equal(requests["/large-quick.glb"], 1, "oversized model is only fetched by the fixture page");
+      assert.equal(requests["/large-quick.glb"], 3, "large non-Range GLB attempts one bounded Range probe per view");
       assert.equal(requests["/compressed.ktx2"], 3, "unsupported KTX2 is attempted once per view");
       advancedMilestone.fixtureRequests = requests;
       await popup.getByRole("button", { name: /render_720_720_0.*18 frames/i }).evaluate((node) => node.click());

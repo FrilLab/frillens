@@ -1,4 +1,4 @@
-import { MAX_GLB_INSPECTION_BYTES, MAX_GLB_JSON_BYTES } from "../wasm/glb";
+import { MAX_GLB_CONTAINER_BYTES, MAX_GLB_JSON_BYTES } from "../wasm/glb";
 import { base64Bytes } from "./base64";
 import { BINARY_CHUNK_BYTES } from "./binary-source";
 
@@ -7,6 +7,7 @@ export interface GlbRangeSample {
   prefix: Uint8Array;
   headers: Uint8Array[];
   json: Uint8Array;
+  etag?: string;
   prefixOnly?: true;
 }
 
@@ -115,7 +116,7 @@ export async function sampleGlbRanges(
       !part ||
       !/^"[\x21\x23-\x7e]{1,126}"$/.test(part.tag) ||
       !Number.isSafeInteger(part.total) ||
-      part.total > MAX_GLB_INSPECTION_BYTES ||
+      part.total > MAX_GLB_CONTAINER_BYTES ||
       part.total < offset + length ||
       (tag && (part.tag !== tag || part.total !== size)) ||
       part.body.length > Math.ceil(length / 3) * 4
@@ -159,7 +160,7 @@ export async function sampleGlbRanges(
       ),
       offset,
     );
-  return { size, prefix, headers, json };
+  return { size, prefix, headers, json, ...(tag ? { etag: tag } : {}) };
 }
 
 // Serialized into the same isolated document as the range reader. The
@@ -276,5 +277,441 @@ export function parseGlbPrefix(
     headers: [base64Bytes(reply.header)],
     json: base64Bytes(reply.json),
     prefixOnly: true,
+  };
+}
+
+const MAX_GEOMETRY_THUMBNAIL_BYTES = 12 * 1024 * 1024;
+const MAX_GEOMETRY_RANGE_REQUESTS = 16;
+const COALESCE_GAP_BYTES = 64 * 1024;
+
+function asObj(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function asArr(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function isNonNegInt(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+export interface GlbGeometryThumbnailResult {
+  blob: Blob;
+  sample: GlbRangeSample;
+  sourceBytes: number;
+  fetchedBytes: number;
+}
+
+/**
+ * Selectively acquires only geometry bufferViews (excluding embedded image
+ * textures) from a large same-origin GLB via ETag-pinned HTTP Range requests
+ * and assembles a compact, self-contained geometry-only GLB for thumbnail
+ * rendering. Preserves all same-origin, ETag, Content-Range, and budget checks.
+ */
+export async function acquireGlbGeometryThumbnail(
+  fetchRange: (
+    start: number,
+    length: number,
+    tag: string | null,
+  ) => Promise<RangeReply>,
+  signal: AbortSignal,
+  maxGeometryBytes = MAX_GEOMETRY_THUMBNAIL_BYTES,
+): Promise<GlbGeometryThumbnailResult> {
+  const sample = await sampleGlbRanges(fetchRange, signal);
+  const tag = sample.etag ?? null;
+  if (!tag) throw new Error("GLB range unavailable");
+
+  // Locate the BIN\0 chunk offset and length from validated chunk headers.
+  let offset = 12;
+  let binDataOffset = -1;
+  let binDataLength = 0;
+  for (const header of sample.headers) {
+    const view = new DataView(
+      header.buffer,
+      header.byteOffset,
+      header.byteLength,
+    );
+    const length = view.getUint32(0, true);
+    const type = view.getUint32(4, true);
+    if (type === 0x004e4942) {
+      binDataOffset = offset + 8;
+      binDataLength = length;
+      break;
+    }
+    offset += 8 + length;
+  }
+  if (binDataOffset < 0 || binDataLength <= 0) {
+    throw new Error("GLB binary chunk unavailable");
+  }
+
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(sample.json);
+  const model = asObj(JSON.parse(text));
+  if (asObj(model.asset).version !== "2.0") {
+    throw new Error("unsupported glTF version");
+  }
+  const buffers = asArr(model.buffers);
+  const bufferViews = asArr(model.bufferViews);
+  const accessors = asArr(model.accessors);
+  const meshes = asArr(model.meshes);
+  const skins = asArr(model.skins);
+
+  if (
+    buffers.length === 0 ||
+    asObj(buffers[0]).uri !== undefined ||
+    bufferViews.length > 4096 ||
+    accessors.length > 4096
+  ) {
+    throw new Error("GLB layout unsupported");
+  }
+
+  // Collect only geometry-related bufferView indices (never images[]).
+  const neededAccessors = new Set<number>();
+  const neededViews = new Set<number>();
+
+  for (const rawMesh of meshes) {
+    for (const rawPrim of asArr(asObj(rawMesh).primitives)) {
+      const prim = asObj(rawPrim);
+      if (isNonNegInt(prim.indices)) neededAccessors.add(prim.indices);
+      for (const accIdx of Object.values(asObj(prim.attributes))) {
+        if (isNonNegInt(accIdx)) neededAccessors.add(accIdx);
+      }
+      for (const rawTarget of asArr(prim.targets)) {
+        for (const accIdx of Object.values(asObj(rawTarget))) {
+          if (isNonNegInt(accIdx)) neededAccessors.add(accIdx);
+        }
+      }
+      const draco = asObj(asObj(prim.extensions).KHR_draco_mesh_compression);
+      if (isNonNegInt(draco.bufferView)) neededViews.add(draco.bufferView);
+    }
+  }
+  for (const rawSkin of skins) {
+    const ibm = asObj(rawSkin).inverseBindMatrices;
+    if (isNonNegInt(ibm)) neededAccessors.add(ibm);
+  }
+  for (const accIdx of neededAccessors) {
+    if (accIdx >= accessors.length) {
+      throw new Error("GLB accessor index out of bounds");
+    }
+    const acc = asObj(accessors[accIdx]);
+    if (isNonNegInt(acc.bufferView)) neededViews.add(acc.bufferView);
+    const sparse = asObj(acc.sparse);
+    const sparseIdx = asObj(sparse.indices).bufferView;
+    const sparseVal = asObj(sparse.values).bufferView;
+    if (isNonNegInt(sparseIdx)) neededViews.add(sparseIdx);
+    if (isNonNegInt(sparseVal)) neededViews.add(sparseVal);
+  }
+
+  if (neededViews.size === 0) {
+    throw new Error("GLB geometry unavailable");
+  }
+
+  // Validate every geometry bufferView span before fetching or allocating.
+  interface ViewSpan {
+    viewIndex: number;
+    meshopt: boolean;
+    start: number;
+    length: number;
+    decodedLength: number;
+  }
+  const spans: ViewSpan[] = [];
+  let maxMeshoptDecodedBytes = 0;
+  let totalMeshoptBudget = 0;
+  for (const viewIndex of neededViews) {
+    if (viewIndex >= bufferViews.length) {
+      throw new Error("GLB bufferView index out of bounds");
+    }
+    const bv = asObj(bufferViews[viewIndex]);
+    const meshoptExt = asObj(asObj(bv.extensions).EXT_meshopt_compression);
+    if (Object.keys(meshoptExt).length > 0) {
+      const bufIdx = meshoptExt.buffer;
+      const start =
+        meshoptExt.byteOffset === undefined ? 0 : meshoptExt.byteOffset;
+      const length = meshoptExt.byteLength;
+      const decodedLen = bv.byteLength;
+      const count = meshoptExt.count;
+      const stride = meshoptExt.byteStride;
+      if (
+        bufIdx !== 0 ||
+        !isNonNegInt(start) ||
+        !isNonNegInt(length) ||
+        length === 0 ||
+        start + length > binDataLength ||
+        !isNonNegInt(decodedLen) ||
+        !isNonNegInt(count) ||
+        !isNonNegInt(stride) ||
+        count === 0 ||
+        stride === 0 ||
+        stride > 256 ||
+        count > 1_000_000 ||
+        count * stride !== decodedLen
+      ) {
+        throw new Error("GLB meshopt range invalid");
+      }
+      totalMeshoptBudget += decodedLen + length;
+      if (totalMeshoptBudget > 8 * 1024 * 1024) {
+        throw new RangeError("GLB meshopt budget");
+      }
+      if (decodedLen > maxMeshoptDecodedBytes) {
+        maxMeshoptDecodedBytes = decodedLen;
+      }
+      spans.push({
+        viewIndex,
+        meshopt: true,
+        start,
+        length,
+        decodedLength: decodedLen,
+      });
+    } else {
+      const bufIdx = bv.buffer;
+      const start = bv.byteOffset === undefined ? 0 : bv.byteOffset;
+      const length = bv.byteLength;
+      if (
+        bufIdx !== 0 ||
+        !isNonNegInt(start) ||
+        !isNonNegInt(length) ||
+        length === 0 ||
+        start + length > binDataLength
+      ) {
+        throw new Error("GLB bufferView range invalid");
+      }
+      spans.push({
+        viewIndex,
+        meshopt: false,
+        start,
+        length,
+        decodedLength: 0,
+      });
+    }
+  }
+  spans.sort((a, b) => a.start - b.start || a.length - b.length);
+
+  // Coalesce sorted spans into disjoint, 4-byte-aligned ranges so overlapping
+  // and duplicated BufferViews share the exact same bytes in the compact BIN
+  // chunk with zero amplification and preserved 4-byte alignment.
+  interface MergedRange {
+    start: number;
+    end: number;
+    compactOffset: number;
+  }
+  const merged: MergedRange[] = [];
+  for (const span of spans) {
+    const alignedStart = span.start - (span.start % 4);
+    const spanEnd = span.start + span.length;
+    const prev = merged[merged.length - 1];
+    if (
+      prev &&
+      alignedStart <= prev.end + COALESCE_GAP_BYTES &&
+      Math.max(prev.end, spanEnd) - prev.start <= BINARY_CHUNK_BYTES
+    ) {
+      prev.end = Math.max(prev.end, spanEnd);
+    } else if (prev && alignedStart < prev.end) {
+      // Strictly overlapping span exceeding 1 MiB coalescing window: extend
+      // the same disjoint range (it will be split into <= 1 MiB requests below).
+      prev.end = Math.max(prev.end, spanEnd);
+    } else {
+      merged.push({ start: alignedStart, end: spanEnd, compactOffset: 0 });
+    }
+  }
+
+  // Assign 4-byte-aligned compact offsets for each disjoint merged range and
+  // build bounded <= 1 MiB HTTP Range requests.
+  interface RangeRequest {
+    sourceStart: number;
+    length: number;
+    destOffset: number;
+  }
+  const requests: RangeRequest[] = [];
+  let compactOffset = 0;
+  let totalNetworkBinBytes = 0;
+  for (const range of merged) {
+    range.compactOffset = compactOffset;
+    const rangeLen = range.end - range.start;
+    totalNetworkBinBytes += rangeLen;
+    if (totalNetworkBinBytes > maxGeometryBytes) {
+      throw new RangeError("GLB geometry thumbnail budget");
+    }
+    for (let pos = range.start; pos < range.end; pos += BINARY_CHUNK_BYTES) {
+      const chunkLen = Math.min(BINARY_CHUNK_BYTES, range.end - pos);
+      requests.push({
+        sourceStart: pos,
+        length: chunkLen,
+        destOffset: compactOffset + (pos - range.start),
+      });
+    }
+    compactOffset = Math.ceil((compactOffset + rangeLen) / 4) * 4;
+  }
+  if (requests.length > MAX_GEOMETRY_RANGE_REQUESTS) {
+    throw new RangeError("GLB geometry request budget");
+  }
+
+  // Ensure buffer 0 is large enough for any Meshopt decoded bufferView length
+  // validated by validateModelStructure (byteOffset=0, byteLength=count*stride).
+  const compactBinLength = Math.max(
+    compactOffset,
+    Math.ceil(maxMeshoptDecodedBytes / 4) * 4,
+  );
+
+  // Remap every BufferView onto its enclosing disjoint merged range BEFORE
+  // fetching or allocating the final GLB buffer.
+  const remappedViews = bufferViews.map((raw) => ({ ...asObj(raw) }));
+  for (let i = 0; i < remappedViews.length; i++) {
+    if (!neededViews.has(i)) {
+      remappedViews[i] = { buffer: 0, byteOffset: 0, byteLength: 0 };
+    }
+  }
+
+  let mergedIdx = 0;
+  for (const span of spans) {
+    while (
+      mergedIdx < merged.length &&
+      (merged[mergedIdx]?.end ?? 0) < span.start + span.length
+    ) {
+      mergedIdx++;
+    }
+    const container = merged[mergedIdx];
+    if (
+      !container ||
+      span.start < container.start ||
+      span.start + span.length > container.end
+    ) {
+      throw new Error("GLB geometry range mapping failed");
+    }
+    const destOffset = container.compactOffset + (span.start - container.start);
+    const targetView = remappedViews[span.viewIndex];
+    if (targetView) {
+      if (span.meshopt) {
+        const exts = { ...asObj(targetView.extensions) };
+        exts.EXT_meshopt_compression = {
+          ...asObj(exts.EXT_meshopt_compression),
+          buffer: 0,
+          byteOffset: destOffset,
+          byteLength: span.length,
+        };
+        targetView.buffer = 0;
+        targetView.byteOffset = 0;
+        targetView.byteLength = span.decodedLength;
+        targetView.extensions = exts;
+      } else {
+        targetView.buffer = 0;
+        targetView.byteOffset = destOffset;
+        targetView.byteLength = span.length;
+      }
+    }
+  }
+
+  // Strip textures, images, and animations from the compact geometry-only JSON.
+  const STRIPPED_EXTS = new Set(["KHR_texture_basisu", "EXT_texture_webp"]);
+  const filterExts = (list: unknown) =>
+    asArr(list).filter(
+      (ext): ext is string =>
+        typeof ext === "string" && !STRIPPED_EXTS.has(ext),
+    );
+  const compactMaterials = asArr(model.materials).map((raw) => {
+    const mat = { ...asObj(raw) };
+    delete mat.normalTexture;
+    delete mat.occlusionTexture;
+    delete mat.emissiveTexture;
+    delete mat.extensions;
+    if (
+      mat.pbrMetallicRoughness &&
+      typeof mat.pbrMetallicRoughness === "object"
+    ) {
+      const pbr = { ...asObj(mat.pbrMetallicRoughness) };
+      delete pbr.baseColorTexture;
+      delete pbr.metallicRoughnessTexture;
+      mat.pbrMetallicRoughness = pbr;
+    }
+    return mat;
+  });
+
+  const compactAccessors = accessors.map((raw, idx) => {
+    const acc = { ...asObj(raw) };
+    if (!neededAccessors.has(idx)) {
+      delete acc.bufferView;
+      delete acc.byteOffset;
+      delete acc.sparse;
+      acc.count = 0;
+    }
+    return acc;
+  });
+
+  const compactModel: Record<string, unknown> = {
+    ...model,
+    buffers: [{ byteLength: compactBinLength }],
+    bufferViews: remappedViews,
+    accessors: compactAccessors,
+    images: [],
+    textures: [],
+    animations: [],
+    ...(compactMaterials.length ? { materials: compactMaterials } : {}),
+  };
+  if (model.extensionsUsed !== undefined) {
+    compactModel.extensionsUsed = filterExts(model.extensionsUsed);
+  }
+  if (model.extensionsRequired !== undefined) {
+    compactModel.extensionsRequired = filterExts(model.extensionsRequired);
+  }
+
+  const rawJson = new TextEncoder().encode(JSON.stringify(compactModel));
+  const paddedJsonLen = Math.ceil(rawJson.length / 4) * 4;
+  if (paddedJsonLen > MAX_GLB_JSON_BYTES) {
+    throw new RangeError("GLB compact JSON budget");
+  }
+  const totalLen = 12 + 8 + paddedJsonLen + 8 + compactBinLength;
+  // Enforce cumulative assembly-memory budget (final GLB + alignment padding +
+  // JSON + meshopt headroom) BEFORE allocating the single output buffer.
+  if (totalLen > maxGeometryBytes) {
+    throw new RangeError("GLB compact assembly budget");
+  }
+
+  // Allocate a single output GLB buffer and stream each Range chunk directly
+  // into its destination offset (no intermediate per-BufferView or compactBin
+  // allocations).
+  const glb = new Uint8Array(totalLen);
+  const glbView = new DataView(glb.buffer);
+  glbView.setUint32(0, 0x46546c67, true); // glTF
+  glbView.setUint32(4, 2, true);
+  glbView.setUint32(8, totalLen, true);
+  glbView.setUint32(12, paddedJsonLen, true);
+  glbView.setUint32(16, 0x4e4f534a, true); // JSON
+  glb.set(rawJson, 20);
+  glb.fill(0x20, 20 + rawJson.length, 20 + paddedJsonLen);
+  const binHeaderPos = 20 + paddedJsonLen;
+  glbView.setUint32(binHeaderPos, compactBinLength, true);
+  glbView.setUint32(binHeaderPos + 4, 0x004e4942, true); // BIN\0
+  const binDataStart = binHeaderPos + 8;
+
+  // Fetch geometry ranges with ETag pinning directly into the final GLB buffer.
+  let fetchedBytes = 12 + sample.headers.length * 8 + sample.json.length;
+  for (const req of requests) {
+    signal.throwIfAborted();
+    const part = await fetchRange(
+      binDataOffset + req.sourceStart,
+      req.length,
+      tag,
+    );
+    signal.throwIfAborted();
+    if (
+      !part ||
+      part.tag !== tag ||
+      part.total !== sample.size ||
+      part.body.length > Math.ceil(req.length / 3) * 4
+    ) {
+      throw new Error("GLB range unavailable");
+    }
+    const bytes = base64Bytes(part.body);
+    if (bytes.length !== req.length) throw new Error("GLB short range");
+    glb.set(bytes, binDataStart + req.destOffset);
+    fetchedBytes += req.length;
+  }
+
+  return {
+    blob: new Blob([glb], { type: "model/gltf-binary" }),
+    sample,
+    sourceBytes: sample.size,
+    fetchedBytes,
   };
 }

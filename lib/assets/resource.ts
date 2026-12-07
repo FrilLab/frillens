@@ -416,7 +416,7 @@ export function networkBinaryBufferCandidate(
   }
   url.hash = "";
   const size = observedHarSize(response);
-  if (size !== null && size > MAX_MODEL_BYTES) return null;
+  if (size !== null && size < 0) return null;
   const startedAt =
     typeof entry.startedDateTime === "string"
       ? Date.parse(entry.startedDateTime)
@@ -435,9 +435,6 @@ export function networkBinaryBufferCandidate(
 export function canReadAsset(
   asset: Pick<Asset, "size"> & Partial<Pick<Asset, "readable" | "format">>,
 ): boolean {
-  const limit = maxBytesForFormat(asset.format ?? "unknown");
-  return (
-    asset.readable ??
-    (asset.size !== null && asset.size > 0 && asset.size <= limit)
-  );
+  if (asset.readable !== undefined) return asset.readable;
+  return asset.size === null || asset.size > 0;
 }
