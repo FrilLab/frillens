@@ -74,7 +74,10 @@ export function VideoDownloadPanel({
   onStartDownload: (options: DownloadJobOptions) => void;
   onCancelJob: (jobId: string) => void;
   onRetryJob: (jobId: string) => void;
-  onStartLiveRecording?: () => void;
+  onStartLiveRecording?: (options?: {
+    variantId?: string | undefined;
+    variantUrl?: string | undefined;
+  }) => void;
   onStopLiveRecording?: () => void;
 }) {
   const msg = (key: string) => chrome.i18n.getMessage(key) || key;
@@ -264,7 +267,13 @@ export function VideoDownloadPanel({
               type="button"
               size="sm"
               className="w-full"
-              onClick={onStartLiveRecording}
+              disabled={disabled || missingRestoredVariant}
+              onClick={() =>
+                onStartLiveRecording?.({
+                  variantId: selectedVariant?.id,
+                  variantUrl: selectedVariant?.url,
+                })
+              }
             >
               <Circle className="size-3.5 fill-current" aria-hidden="true" />
               <span>{msg("videoRecordingStart")}</span>

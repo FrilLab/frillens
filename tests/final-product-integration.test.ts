@@ -635,4 +635,122 @@ describe("Final Product Integration & Hardening", () => {
       expect(res.error.code).toBe("PERMISSION_DENIED");
     }
   });
+
+  it("enforces document-scoped authorizedOrigins while allowing legitimate observed CDN origins", () => {
+    const policy = {
+      authorizedOrigins: new Set([
+        "https://app.example.com",
+        "https://cdn.example.com",
+      ]),
+    };
+    const allowed = assertMediaDownloadAllowed(
+      "https://cdn.example.com/hls/seg0.ts",
+      "none",
+      "https://app.example.com/watch",
+      policy,
+    );
+    expect(allowed.ok).toBe(true);
+
+    const unauthorized = assertMediaDownloadAllowed(
+      "https://evil-injected.example/seg0.ts",
+      "none",
+      "https://app.example.com/watch",
+      policy,
+    );
+    expect(unauthorized.ok).toBe(false);
+    if (!unauthorized.ok) {
+      expect(unauthorized.error.code).toBe("PERMISSION_DENIED");
+      expect(unauthorized.error.detail).toBe("unauthorized_media_origin");
+    }
+  });
+
+  it("refuses to silently substitute a missing selected live variant during LiveStreamRecorder.start", async () => {
+    const liveAsset = {
+      id: "live-2",
+      tabId: 1,
+      title: "live",
+      filename: "live.mp4",
+      protocol: "hls" as const,
+      container: "ts" as const,
+      manifestUrl: "https://cdn.example.com/live/master.m3u8",
+      isLive: true,
+      protectionStatus: "none" as const,
+      validationStatus: "unknown" as const,
+      thumbnailStatus: "idle" as const,
+      observedSegmentCount: 0,
+      variants: [],
+      audioTracks: [],
+      subtitleTracks: [],
+      metadata: {},
+      capabilities: {
+        canDiscover: true,
+        canInspectMetadata: true,
+        canPreview: true,
+        canDirectDownload: false,
+        canStreamDownload: false,
+        canMux: true,
+        canExtractAudio: false,
+        canExtractFrames: false,
+        canRecordLive: true,
+        canTranscode: false,
+      },
+      linkedAssetIds: [2],
+      discoveredAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        [
+          "#EXTM3U",
+          "#EXT-X-VERSION:3",
+          "#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=320x240",
+          "/live/240p.m3u8",
+        ].join("\n"),
+        { status: 200 },
+      ),
+    );
+
+    const recorder = new LiveStreamRecorder(liveAsset);
+    await expect(
+      recorder.start(
+        "https://cdn.example.com/live/master.m3u8",
+        "https://cdn.example.com/live/1080p.m3u8",
+      ),
+    ).rejects.toMatchObject({
+      code: "SOURCE_EXPIRED",
+      detail: "selected_live_variant_unavailable",
+    });
+    expect(recorder.getState().status).toBe("failed");
+  });
+
+  it("aborts and cleans up StreamingMediaSink cleanly when commit/close fails", async () => {
+    let abortCalls = 0;
+    const failingHandle = {
+      createWritable: async () => ({
+        write: async () => {},
+        close: async () => {
+          throw new Error("disk_io_commit_failed");
+        },
+        abort: async () => {
+          abortCalls++;
+        },
+      }),
+    } as unknown as FileSystemFileHandle;
+
+    const sink = await createStreamingMediaSink({
+      jobId: "job-commit-fail",
+      filename: "fail.mp4",
+      fileHandle: failingHandle,
+    });
+    await sink.write(new Uint8Array([1, 2, 3, 4]));
+    await expect(sink.commit("video/mp4")).rejects.toThrow(
+      "disk_io_commit_failed",
+    );
+    expect(abortCalls).toBe(1);
+    // Repeated abort/cleanup calls must remain idempotent
+    await sink.abort();
+    await sink.cleanup?.();
+    expect(abortCalls).toBe(1);
+  });
 });

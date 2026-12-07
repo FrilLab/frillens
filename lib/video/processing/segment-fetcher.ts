@@ -43,24 +43,35 @@ class BatchBudgetExceededError extends Error {
 class InFlightByteBudget {
   private reserved = 0;
 
-  constructor(private readonly maxBytes: number) {}
+  constructor(
+    private readonly maxBytes: number,
+    private readonly parent?: InFlightByteBudget,
+  ) {}
 
   tryReserve(bytes: number): boolean {
     if (bytes <= 0) return true;
     if (this.reserved + bytes > this.maxBytes) return false;
+    if (this.parent && !this.parent.tryReserve(bytes)) return false;
     this.reserved += bytes;
     return true;
   }
 
   release(bytes: number): void {
     if (bytes <= 0) return;
-    this.reserved = Math.max(0, this.reserved - bytes);
+    const actual = Math.min(this.reserved, bytes);
+    this.reserved -= actual;
+    this.parent?.release(actual);
   }
 
   getReserved(): number {
     return this.reserved;
   }
 }
+
+/** Shared across concurrent video jobs so parallel downloads cannot multiply working memory. */
+const GLOBAL_VIDEO_IN_FLIGHT_BUDGET = new InFlightByteBudget(
+  DEFAULT_VIDEO_BUDGET.maxInMemoryBufferBytes,
+);
 
 function isBatchBudgetError(err: unknown): err is BatchBudgetExceededError {
   return (
@@ -232,11 +243,31 @@ async function readBoundedStream(
       reader.releaseLock();
     }
 
+    // Zero-copy fast path: single chunk owning its full ArrayBuffer avoids any extra allocation.
+    if (chunks.length === 1) {
+      const only = chunks[0];
+      if (
+        only &&
+        only.byteOffset === 0 &&
+        only.byteLength === only.buffer.byteLength
+      ) {
+        return only;
+      }
+    }
+
+    // Account for the transient contiguous compaction buffer alongside chunks
+    // while copying, then immediately release the chunks' share.
+    reserveOrThrow(total);
     const out = new Uint8Array(total);
     let offset = 0;
     for (const chunk of chunks) {
       out.set(chunk, offset);
       offset += chunk.byteLength;
+    }
+    chunks.length = 0;
+    if (sharedBudget && total > 0) {
+      sharedBudget.release(total);
+      ownReserved = Math.max(0, ownReserved - total);
     }
     return out;
   } catch (err) {
@@ -452,7 +483,10 @@ export async function fetchSegmentsOrdered(
   while (index < uniqueSegments.length) {
     options.signal?.throwIfAborted();
     const batch = uniqueSegments.slice(index, index + effectiveConcurrency);
-    const sharedBudget = new InFlightByteBudget(maxInFlightBytes);
+    const sharedBudget = new InFlightByteBudget(
+      maxInFlightBytes,
+      GLOBAL_VIDEO_IN_FLIGHT_BUDGET,
+    );
 
     const batchController = new AbortController();
     const onParentAbort = () => batchController.abort(options.signal?.reason);

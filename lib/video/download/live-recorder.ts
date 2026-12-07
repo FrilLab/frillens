@@ -70,9 +70,9 @@ export class LiveStreamRecorder {
     playlistUrl: string,
     selectedVariantUrl?: string,
   ): Promise<Blob | null> {
-    const initialUrl = selectedVariantUrl ?? playlistUrl;
+    // Always authorize and inspect the root playlist first (never bypass master-playlist protection checks).
     const policy = assertMediaDownloadAllowed(
-      initialUrl,
+      playlistUrl,
       this.asset.protectionStatus,
       this.asset.pageUrl,
       this.options.urlPolicy,
@@ -112,10 +112,22 @@ export class LiveStreamRecorder {
         }
       }
       if (parsedRoot.kind === "master") {
-        const targetVariant =
-          (selectedVariantUrl
-            ? parsedRoot.variants.find((v) => v.url === selectedVariantUrl)
-            : undefined) ?? parsedRoot.variants[0];
+        let targetVariant = parsedRoot.variants[0];
+        if (selectedVariantUrl) {
+          const matched = parsedRoot.variants.find(
+            (v) => v.url === selectedVariantUrl,
+          );
+          if (!matched) {
+            // Do not silently substitute another variant when the user's selected live variant is missing.
+            const err = createVideoError(
+              "SOURCE_EXPIRED",
+              "selected_live_variant_unavailable",
+            );
+            this.setState({ status: "failed", error: err });
+            throw err;
+          }
+          targetVariant = matched;
+        }
         if (!targetVariant) {
           const err = createVideoError("INVALID_MANIFEST", "no_hls_variants");
           this.setState({ status: "failed", error: err });

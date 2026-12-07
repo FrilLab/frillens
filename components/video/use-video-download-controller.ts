@@ -43,7 +43,26 @@ function documentScopeKey(scope: QuickDocumentScope | null): string {
   return `${scope.tabId}|${scope.windowId}|${scope.documentId ?? ""}|${scope.generation}|${scope.origin}|${scope.href}`;
 }
 
-const PRODUCTION_URL_POLICY: UrlPolicyOptions = {};
+function buildDocumentAuthorizedOrigins(
+  scope: QuickDocumentScope | null,
+  session: PopupSession | null,
+): ReadonlySet<string> | undefined {
+  if (!scope) return undefined;
+  const origins = new Set<string>([scope.origin]);
+  if (session) {
+    for (const rawUrl of session.observedUrls()) {
+      try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+          origins.add(parsed.origin);
+        }
+      } catch {
+        // Ignore unparseable entries
+      }
+    }
+  }
+  return origins;
+}
 
 async function saveLiveBlobWithLifecycle(
   blob: Blob,
@@ -103,7 +122,10 @@ export interface VideoDownloadController {
   startDownload: (options: DownloadJobOptions) => void;
   cancelJob: (jobId: string) => void;
   retryJob: (jobId: string) => void;
-  startLiveRecording: () => void;
+  startLiveRecording: (options?: {
+    variantId?: string | undefined;
+    variantUrl?: string | undefined;
+  }) => void;
   stopLiveRecording: () => void;
   disposeAll: () => void;
 }
@@ -155,7 +177,16 @@ export function useVideoDownloadController({
     >
   >(new Map());
 
-  const urlPolicy = PRODUCTION_URL_POLICY;
+  const authorizedOrigins = useMemo(
+    () => buildDocumentAuthorizedOrigins(scope, session),
+    [scope, session],
+  );
+  const urlPolicy = useMemo<UrlPolicyOptions>(
+    () => ({
+      ...(authorizedOrigins ? { authorizedOrigins } : {}),
+    }),
+    [authorizedOrigins],
+  );
 
   // Maintain one view-owned VideoDownloadManager strictly bound to the full document scope.
   useEffect(() => {
@@ -282,7 +313,7 @@ export function useVideoDownloadController({
       setEnrichedEntry(null);
       disposeVideoWorker();
     };
-  }, [operationClient, surface, scopeKey, session, scope]);
+  }, [operationClient, surface, urlPolicy, scopeKey, session, scope]);
 
   // Clear active video work when Quick mode is turned OFF.
   useEffect(() => {
@@ -415,7 +446,7 @@ export function useVideoDownloadController({
     return () => {
       controller.abort();
     };
-  }, [baseVideoAsset, selected, scope, scopeKey, session]);
+  }, [baseVideoAsset, selected, scope, scopeKey, session, urlPolicy]);
 
   // Prevent stale enriched VideoAsset from leaking onto a newly selected asset.
   const activeAsset = useMemo<VideoAsset | null>(() => {
@@ -582,216 +613,234 @@ export function useVideoDownloadController({
     [scopeKey, scope, session],
   );
 
-  const startLiveRecording = useCallback(() => {
-    if (
-      !activeAsset ||
-      !selected ||
-      !scope ||
-      !activeAsset.capabilities.canRecordLive
-    ) {
-      return;
-    }
-    const playlistUrl = activeAsset.manifestUrl ?? activeAsset.sourceUrl;
-    if (!playlistUrl) return;
-
-    const liveFilename = sanitizeVideoFilename(
-      `${activeAsset.title}-live`,
-      "mp4",
-    );
-
-    const execute = (fileHandle?: FileSystemFileHandle) => {
-      if (recorderRef.current) {
-        recorderRef.current.abort();
-      }
-      liveSaveAbortRef.current?.abort();
-      const saveController = new AbortController();
-      liveSaveAbortRef.current = saveController;
-
-      const recorder = new LiveStreamRecorder(activeAsset, {
-        urlPolicy,
-        fileHandle,
-        onStateChange: (nextState) => {
-          setLiveState(nextState);
-          // Keep live recording in "saving" when mux completes; terminal "completed"
-          // is only reported after Chrome confirms the final file download.
-          const stage =
-            nextState.status === "recording"
-              ? "downloading"
-              : nextState.status === "stopping" ||
-                  nextState.status === "finalizing" ||
-                  nextState.status === "completed"
-                ? "saving"
-                : nextState.status === "cancelled"
-                  ? "cancelled"
-                  : nextState.status === "interrupted"
-                    ? "interrupted"
-                    : nextState.status === "failed"
-                      ? "failed"
-                      : "preparing";
-
-          operationClient.update(
-            nextState.id,
-            {
-              stage,
-              completedBytes: nextState.downloadedBytes,
-              completedUnits: nextState.segmentCount,
-              ...(nextState.transferRate > 0
-                ? { transferRate: nextState.transferRate }
-                : {}),
-              cancellable:
-                nextState.status === "recording" ||
-                nextState.status === "stopping" ||
-                nextState.status === "finalizing",
-              retryable: false,
-              ...(nextState.error?.messageKey
-                ? { error: nextState.error.messageKey }
-                : {}),
-            },
-            true,
-          );
-        },
-      });
-      recorderRef.current = recorder;
-      const recordingId = recorder.getState().id;
-      operationClient.start({
-        id: recordingId,
-        name: sanitizeVideoFilename(`${activeAsset.title}-live`, "mp4"),
-        kind: "live-recording",
-        stage: "preparing",
-        surface,
-        ...(activeAsset.tabId !== undefined
-          ? { tabId: activeAsset.tabId }
-          : {}),
-        unit: "segments",
-        cancellable: true,
-        onCancel: () => {
-          recorder.abort();
-          saveController.abort();
-        },
-      });
-
-      void (async () => {
-        try {
-          if (session) {
-            await session.assertCurrentDocument(scope, saveController.signal);
-          }
-          const blob = await recorder.start(playlistUrl);
-          const finalState = recorder.getState();
-          if (finalState.status === "cancelled") {
-            operationClient.update(
-              recordingId,
-              { stage: "cancelled", cancellable: false },
-              true,
-            );
-            return;
-          }
-          if (finalState.status !== "completed") {
-            operationClient.update(
-              recordingId,
-              {
-                stage:
-                  finalState.status === "failed" ? "failed" : "interrupted",
-                cancellable: false,
-                error:
-                  finalState.error?.messageKey ??
-                  "videoErrorDownloadInterrupted",
-              },
-              true,
-            );
-            return;
-          }
-          if (fileHandle) {
-            const finalBytes = finalState.downloadedBytes;
-            operationClient.complete(recordingId, {
-              completedBytes: finalBytes,
-              totalBytes: finalBytes,
-            });
-            return;
-          }
-          if (!blob || blob.size === 0) {
-            operationClient.update(
-              recordingId,
-              {
-                stage: "interrupted",
-                cancellable: false,
-                error: "videoErrorDownloadInterrupted",
-              },
-              true,
-            );
-            return;
-          }
-          try {
-            await saveLiveBlobWithLifecycle(
-              blob,
-              liveFilename,
-              saveController.signal,
-              (dlId) => {
-                void operationClient.attachBrowserDownload(recordingId, dlId);
-              },
-            );
-            operationClient.complete(recordingId, {
-              completedBytes: blob.size,
-              totalBytes: blob.size,
-            });
-          } finally {
-            await recorder.cleanup();
-          }
-        } catch (err: unknown) {
-          if (saveController.signal.aborted) {
-            operationClient.update(
-              recordingId,
-              { stage: "cancelled", cancellable: false },
-              true,
-            );
-            return;
-          }
-          const message =
-            typeof err === "object" && err !== null && "messageKey" in err
-              ? String((err as { messageKey: unknown }).messageKey)
-              : "videoErrorDownloadInterrupted";
-          operationClient.fail(recordingId, message, false);
-        }
-      })();
-    };
-
-    const startLiveWithOptionalPicker = () => {
-      if (surface === "sidepanel" && supportsFileDestination()) {
-        void chooseFileDestination(liveFilename, { "video/mp4": [".mp4"] })
-          .then((handle) => execute(handle ?? undefined))
-          .catch((err: unknown) => {
-            if (err instanceof DOMException && err.name === "AbortError") {
-              return;
-            }
-            execute(undefined);
-          });
+  const startLiveRecording = useCallback(
+    (liveOptions?: {
+      variantId?: string | undefined;
+      variantUrl?: string | undefined;
+    }) => {
+      if (
+        !activeAsset ||
+        !selected ||
+        !scope ||
+        !activeAsset.capabilities.canRecordLive
+      ) {
         return;
       }
-      execute(undefined);
-    };
+      const playlistUrl = activeAsset.manifestUrl ?? activeAsset.sourceUrl;
+      if (!playlistUrl) return;
+      const selectedVariantUrl =
+        liveOptions?.variantUrl ??
+        (liveOptions?.variantId
+          ? activeAsset.variants.find((v) => v.id === liveOptions.variantId)
+              ?.url
+          : undefined);
 
-    const routed = routeOperation(
-      {
-        operation: "live-recording",
-        assetIds: [selected.id],
-        knownBytes: 0,
-        needsFile: false,
-        exportConfig: { filename: liveFilename },
-      },
-      startLiveWithOptionalPicker,
-    );
+      const liveFilename = sanitizeVideoFilename(
+        `${activeAsset.title}-live`,
+        "mp4",
+      );
 
-    if (!routed) {
-      startLiveWithOptionalPicker();
-    }
-  }, [
-    activeAsset,
-    selected,
-    scope,
-    session,
-    surface,
-    operationClient,
-    routeOperation,
-  ]);
+      const execute = (fileHandle?: FileSystemFileHandle) => {
+        if (recorderRef.current) {
+          recorderRef.current.abort();
+        }
+        liveSaveAbortRef.current?.abort();
+        const saveController = new AbortController();
+        liveSaveAbortRef.current = saveController;
+
+        const recorder = new LiveStreamRecorder(activeAsset, {
+          urlPolicy,
+          fileHandle,
+          onStateChange: (nextState) => {
+            setLiveState(nextState);
+            // Keep live recording in "saving" when mux completes; terminal "completed"
+            // is only reported after Chrome confirms the final file download.
+            const stage =
+              nextState.status === "recording"
+                ? "downloading"
+                : nextState.status === "stopping" ||
+                    nextState.status === "finalizing" ||
+                    nextState.status === "completed"
+                  ? "saving"
+                  : nextState.status === "cancelled"
+                    ? "cancelled"
+                    : nextState.status === "interrupted"
+                      ? "interrupted"
+                      : nextState.status === "failed"
+                        ? "failed"
+                        : "preparing";
+
+            operationClient.update(
+              nextState.id,
+              {
+                stage,
+                completedBytes: nextState.downloadedBytes,
+                completedUnits: nextState.segmentCount,
+                ...(nextState.transferRate > 0
+                  ? { transferRate: nextState.transferRate }
+                  : {}),
+                cancellable:
+                  nextState.status === "recording" ||
+                  nextState.status === "stopping" ||
+                  nextState.status === "finalizing",
+                retryable: false,
+                ...(nextState.error?.messageKey
+                  ? { error: nextState.error.messageKey }
+                  : {}),
+              },
+              true,
+            );
+          },
+        });
+        recorderRef.current = recorder;
+        const recordingId = recorder.getState().id;
+        operationClient.start({
+          id: recordingId,
+          name: sanitizeVideoFilename(`${activeAsset.title}-live`, "mp4"),
+          kind: "live-recording",
+          stage: "preparing",
+          surface,
+          ...(activeAsset.tabId !== undefined
+            ? { tabId: activeAsset.tabId }
+            : {}),
+          unit: "segments",
+          cancellable: true,
+          onCancel: () => {
+            recorder.abort();
+            saveController.abort();
+          },
+        });
+
+        void (async () => {
+          try {
+            if (session) {
+              await session.assertCurrentDocument(scope, saveController.signal);
+            }
+            const blob = await recorder.start(playlistUrl, selectedVariantUrl);
+            const finalState = recorder.getState();
+            if (finalState.status === "cancelled") {
+              operationClient.update(
+                recordingId,
+                { stage: "cancelled", cancellable: false },
+                true,
+              );
+              return;
+            }
+            if (finalState.status !== "completed") {
+              operationClient.update(
+                recordingId,
+                {
+                  stage:
+                    finalState.status === "failed" ? "failed" : "interrupted",
+                  cancellable: false,
+                  error:
+                    finalState.error?.messageKey ??
+                    "videoErrorDownloadInterrupted",
+                },
+                true,
+              );
+              return;
+            }
+            if (fileHandle) {
+              const finalBytes = finalState.downloadedBytes;
+              operationClient.complete(recordingId, {
+                completedBytes: finalBytes,
+                totalBytes: finalBytes,
+              });
+              return;
+            }
+            if (!blob || blob.size === 0) {
+              operationClient.update(
+                recordingId,
+                {
+                  stage: "interrupted",
+                  cancellable: false,
+                  error: "videoErrorDownloadInterrupted",
+                },
+                true,
+              );
+              return;
+            }
+            try {
+              await saveLiveBlobWithLifecycle(
+                blob,
+                liveFilename,
+                saveController.signal,
+                (dlId) => {
+                  void operationClient.attachBrowserDownload(recordingId, dlId);
+                },
+              );
+              operationClient.complete(recordingId, {
+                completedBytes: blob.size,
+                totalBytes: blob.size,
+              });
+            } finally {
+              await recorder.cleanup();
+            }
+          } catch (err: unknown) {
+            if (saveController.signal.aborted) {
+              operationClient.update(
+                recordingId,
+                { stage: "cancelled", cancellable: false },
+                true,
+              );
+              return;
+            }
+            const message =
+              typeof err === "object" && err !== null && "messageKey" in err
+                ? String((err as { messageKey: unknown }).messageKey)
+                : "videoErrorDownloadInterrupted";
+            operationClient.fail(recordingId, message, false);
+          }
+        })();
+      };
+
+      const startLiveWithOptionalPicker = () => {
+        if (surface === "sidepanel" && supportsFileDestination()) {
+          void chooseFileDestination(liveFilename, { "video/mp4": [".mp4"] })
+            .then((handle) => execute(handle ?? undefined))
+            .catch((err: unknown) => {
+              if (err instanceof DOMException && err.name === "AbortError") {
+                return;
+              }
+              execute(undefined);
+            });
+          return;
+        }
+        execute(undefined);
+      };
+
+      const routed = routeOperation(
+        {
+          operation: "live-recording",
+          assetIds: [selected.id],
+          knownBytes: 0,
+          needsFile: false,
+          exportConfig: {
+            filename: liveFilename,
+            ...(liveOptions?.variantId
+              ? { variantId: liveOptions.variantId }
+              : {}),
+          },
+        },
+        startLiveWithOptionalPicker,
+      );
+
+      if (!routed) {
+        startLiveWithOptionalPicker();
+      }
+    },
+    [
+      activeAsset,
+      selected,
+      scope,
+      session,
+      surface,
+      urlPolicy,
+      operationClient,
+      routeOperation,
+    ],
+  );
 
   const stopLiveRecording = useCallback(() => {
     recorderRef.current?.stop();
