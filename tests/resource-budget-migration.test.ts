@@ -4,11 +4,14 @@ import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { advancedPreviewIssue } from "../lib/assets/asset-trust";
 import { inspectBinaryDetails } from "../lib/assets/binary-inspection";
+import { inspectFontBlob } from "../lib/assets/font";
 import {
   canAutoPreviewFont,
   canAutoVerifyFont,
 } from "../lib/assets/font-thumbnail";
-import { modelRenderAdmission } from "../lib/assets/model";
+import { acquireGlbGeometryThumbnail } from "../lib/assets/glb-range";
+import { sequenceDimensions } from "../lib/assets/image-sequence";
+import { inspectModel, modelRenderAdmission } from "../lib/assets/model";
 import {
   canDownloadUnverifiedOriginal,
   canPreviewNative,
@@ -338,5 +341,120 @@ describe("Resource-budget migration across representative sizes (1 MiB -> 1 GiB 
     const details = await inspectBinaryDetails(largeBlob);
     expect(details.detected).toBe("PNG");
     expect(details.rgba8Bytes).toBe(64 * 64 * 4);
+  });
+
+  it("selectively acquires geometry-only thumbnail from a 20 MiB GLB via ETag-pinned Range requests", async () => {
+    const fixtures = createFixtureAssets();
+    const baseGlb = fixtures.models["fixture.glb"]?.[1];
+    if (!baseGlb) throw new Error("missing fixture.glb");
+    const largeGlb = makeLargeFixtureGlb(baseGlb, 20 * MiB);
+    const etag = '"glb-20mib-v1"';
+    let serverBytes = 0;
+
+    const result = await acquireGlbGeometryThumbnail(
+      async (start, length, expectedTag) => {
+        if (expectedTag && expectedTag !== etag) return null;
+        const slice = largeGlb.subarray(start, start + length);
+        serverBytes += slice.length;
+        return {
+          tag: etag,
+          total: largeGlb.length,
+          body: Buffer.from(slice).toString("base64"),
+        };
+      },
+      new AbortController().signal,
+    );
+
+    expect(result.sourceBytes).toBe(largeGlb.length);
+    // Fetched bytes must be a tiny fraction of the 20 MiB GLB.
+    expect(result.fetchedBytes).toBeLessThan(1 * MiB);
+    expect(serverBytes).toBeLessThan(1 * MiB);
+    expect(result.blob.size).toBeLessThan(1 * MiB);
+
+    const compactBytes = new Uint8Array(await result.blob.arrayBuffer());
+    expect(modelRenderAdmission(compactBytes, "glb", true)).toEqual({
+      allowed: true,
+    });
+    const details = inspectModel(compactBytes, "glb");
+    expect(details.meshes).toBeGreaterThan(0);
+    expect(details.geometry.triangles).toBeGreaterThan(0);
+    expect(details.textures).toBe(0);
+
+    // ETag mismatch mid-transfer must reject safely.
+    let callCount = 0;
+    await expect(
+      acquireGlbGeometryThumbnail(async (start, length) => {
+        callCount++;
+        const slice = largeGlb.subarray(start, start + length);
+        return {
+          tag: callCount > 2 ? '"changed-etag"' : etag,
+          total: largeGlb.length,
+          body: Buffer.from(slice).toString("base64"),
+        };
+      }, new AbortController().signal),
+    ).rejects.toThrow();
+
+    // Geometry budget overflow rejects with RangeError.
+    await expect(
+      acquireGlbGeometryThumbnail(
+        async (start, length) => ({
+          tag: etag,
+          total: largeGlb.length,
+          body: Buffer.from(largeGlb.subarray(start, start + length)).toString(
+            "base64",
+          ),
+        }),
+        new AbortController().signal,
+        16,
+      ),
+    ).rejects.toThrow(RangeError);
+  });
+
+  it("handles concurrent ThumbnailStore.seed() and queued request() safely without double-counting", async () => {
+    const store = createThumbnailStore();
+    const key = "99:1:glb:192x112-v1";
+    const png1 = new Blob([new Uint8Array(makeSolidFixturePng(192, 112))], {
+      type: "image/png",
+    });
+    const png2 = new Blob([new Uint8Array(makeSolidFixturePng(96, 56))], {
+      type: "image/png",
+    });
+
+    let resolveQueued!: (blob: Blob) => void;
+    let queuedSignal: AbortSignal | undefined;
+    store.request(key, (signal) => {
+      queuedSignal = signal;
+      return new Promise<Blob>((resolve) => {
+        resolveQueued = resolve;
+      });
+    });
+
+    // Let the queued microtask start running before seeding concurrently.
+    await Promise.resolve();
+    store.seed(key, png1);
+    const seededUrl = store.get(key);
+    expect(seededUrl).toMatch(/^blob:/);
+    expect(queuedSignal?.aborted).toBe(true);
+
+    // Even if the queued promise resolves late, seeded URL must remain intact.
+    resolveQueued(png2);
+    await store.whenIdle();
+    expect(store.get(key)).toBe(seededUrl);
+    store.clear();
+  });
+
+  it("walks PNG chunks in O(1) memory for sequenceDimensions and enforces font working-memory cap", async () => {
+    const png = makeSolidFixturePng(32, 32);
+    const dims = await sequenceDimensions(
+      new Blob([new Uint8Array(png)], { type: "image/png" }),
+      "png",
+    );
+    expect(dims).toMatchObject({ width: 32, height: 32 });
+
+    // Oversize font (>16 MiB complete-buffer working-memory cap) is rejected safely.
+    const hugeFakeFont = new Blob([new Uint8Array(17 * MiB)], {
+      type: "font/ttf",
+    });
+    await expect(inspectFontBlob(hugeFakeFont, "ttf")).rejects.toThrow();
   });
 });

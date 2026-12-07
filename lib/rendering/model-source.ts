@@ -24,6 +24,7 @@ import type { DracoPrimitive } from "../../types/local-decoder";
 import { base64Bytes } from "../assets/base64";
 import { basisTextureLayout } from "../assets/basis-texture";
 import type { RenderAdmission } from "../assets/model";
+import { MAX_MEDIA_BYTES } from "../assets/resource";
 import {
   compressedTextureMinFilter,
   type GpuTextureCapabilities,
@@ -372,6 +373,9 @@ export async function loadLocalModel(
       signal.throwIfAborted();
       if (!MeshoptDecoder.supported) throw new Error("Meshopt unavailable");
       loader.setMeshoptDecoder(MeshoptDecoder);
+    }
+    if (blob.size <= 0 || blob.size > MAX_MEDIA_BYTES) {
+      throw new RangeError("model buffer budget");
     }
     const bytes = await blob.arrayBuffer();
     signal.throwIfAborted();

@@ -17,7 +17,6 @@ import {
   sleepWithSignal,
   withOperationTimeout,
 } from "../runtime/session";
-import { MAX_GLB_CONTAINER_BYTES, MAX_GLB_JSON_BYTES } from "../wasm/glb";
 import type { StreamMediaFormat } from "../wasm/iso";
 import { assetWorker, ProcessingError } from "../workers/client";
 import type { ArchivePart, StreamInspection } from "../workers/protocol";
@@ -47,11 +46,10 @@ import { exportName } from "./export";
 import { extendedFormat } from "./extended-formats";
 import { FileDestinationError } from "./file-destination";
 import {
-  fetchObservedGlbPrefix,
-  fetchObservedGlbRange,
-  parseGlbPrefix,
-  sampleGlbRanges,
-} from "./glb-range";
+  inspectObservedGlbRanges,
+  isOversizeThumbnailError,
+  renderObservedGlbThumbnail,
+} from "./glb-thumbnail";
 import {
   eligibleSequenceAsset,
   isSequenceFormat,
@@ -2133,7 +2131,7 @@ export function createPopupSession(
       const thumbnailBufferLimit = completeBufferLimitForFormat(item.format);
       const knownThumbSize = item.size ?? item.observedSize ?? null;
       const reserveBytes =
-        knownThumbSize !== null && knownThumbSize > 0
+        knownThumbSize && knownThumbSize > 0
           ? Math.min(knownThumbSize, thumbnailBufferLimit)
           : thumbnailBufferLimit;
       let reservation = budget.reserveRead(
@@ -2153,11 +2151,48 @@ export function createPopupSession(
           started = true;
           publish((item) => ({ ...item, advancedThumbnailStatus: "checking" }));
         }
-        const result = cached
-          ? await cached
-          : item.category === "font" && automatic
-            ? await readEntry(item, () => automatic(op.signal))
-            : await automatic?.(signal);
+        const glbRangeUrl =
+          item.format === "glb" ? glbSources.get(asset.id) : undefined;
+        const runSelective = (url: string) =>
+          renderObservedGlbThumbnail({
+            document,
+            url,
+            signal,
+            publish,
+            render,
+            assertDocument: async () => {
+              await assertCurrentDocument(document, signal);
+              current();
+            },
+            onInspected: () => {
+              inspected = true;
+            },
+          });
+        if (
+          !cached &&
+          glbRangeUrl &&
+          (knownThumbSize ?? 0) > thumbnailBufferLimit
+        )
+          return await runSelective(glbRangeUrl);
+        let result: AssetReadResult | undefined;
+        try {
+          result = cached
+            ? await cached
+            : item.category === "font" && automatic
+              ? await readEntry(item, () => automatic(op.signal))
+              : await automatic?.(signal);
+        } catch (readError) {
+          if (
+            isOversizeThumbnailError(readError) &&
+            glbRangeUrl &&
+            !signal.aborted
+          ) {
+            const png = await runSelective(glbRangeUrl).catch(() => null);
+            signal.throwIfAborted();
+            if (png) return png;
+          }
+          throw readError;
+        }
         const blob = result?.blob;
         if (!result || !blob?.size) throw new Error("limit");
         await assertCurrentDocument(document, signal);
@@ -2602,37 +2637,13 @@ export function createPopupSession(
       });
       if (tab?.id !== tabId || isInspectableTabUrl(tab.url).origin !== origin)
         throw new Error("unavailable");
-      const target = { tabId, documentIds: [documentId] };
-      const sample = await sampleGlbRanges(async (start, length, tag) => {
-        const [reply] = await withOperationTimeout(
-          chrome.scripting.executeScript({
-            target,
-            func: fetchObservedGlbRange,
-            args: [url, origin, start, length, tag],
-          }),
-          8000,
-          signal,
-        );
-        return reply?.result ?? null;
-      }, signal).catch(async () => {
-        signal.throwIfAborted();
-        const [reply] = await withOperationTimeout(
-          chrome.scripting.executeScript({
-            target,
-            func: fetchObservedGlbPrefix,
-            args: [url, origin, MAX_GLB_CONTAINER_BYTES, MAX_GLB_JSON_BYTES],
-          }),
-          8000,
-          signal,
-        );
-        signal.throwIfAborted();
-        return parseGlbPrefix(reply?.result ?? null);
-      });
-      const result = await assetWorker.run(
-        { operation: "model.metadata.ranges", sample },
+      return await inspectObservedGlbRanges(
+        tabId,
+        documentId,
+        origin,
+        url,
         signal,
       );
-      return { ...result, sourceBytes: sample.size };
     } finally {
       reservation?.release();
       op.cancel();

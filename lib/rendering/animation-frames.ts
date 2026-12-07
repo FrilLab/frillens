@@ -1,4 +1,5 @@
 import { parseRasterDimensions } from "../assets/dimensions";
+import { MAX_MEDIA_BYTES } from "../assets/resource";
 import { matchesRasterSignature } from "../assets/signatures";
 
 // The native decoder composites partial frames and applies disposal.
@@ -109,6 +110,7 @@ export async function openAnimationFrames(
     )
   )
     return unavailable;
+  if (blob.size > MAX_MEDIA_BYTES) return unavailable;
   const data = await blob.arrayBuffer();
   signal.throwIfAborted();
 

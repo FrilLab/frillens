@@ -528,7 +528,7 @@ describe("Quick Mode popup session", () => {
       await expect(
         session.renderThumbnail(model, signal, render),
       ).rejects.toThrow("body size");
-      expect(executeMock).toHaveBeenLastCalledWith(
+      expect(executeMock).toHaveBeenCalledWith(
         expect.objectContaining({
           target: { tabId: 42, documentIds: ["advanced-doc"] },
           args: [bodyUrl, MAX_MODEL_BYTES, origin, false],

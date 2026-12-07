@@ -1,7 +1,10 @@
 import { basisTextureLayout } from "../assets/basis-texture";
 import { parseRasterDimensions } from "../assets/dimensions";
 import { imageFormat } from "../assets/local";
-import { sanitizeLeafFilename } from "../assets/resource";
+import {
+  MAX_TEXTURE_BUFFER_BYTES,
+  sanitizeLeafFilename,
+} from "../assets/resource";
 import {
   inspectTexture,
   sniffTextureFormat,
@@ -141,6 +144,9 @@ export async function texturePixels(
     };
   }
   if (special) {
+    if (blob.size > MAX_TEXTURE_BUFFER_BYTES) {
+      throw new RangeError("texture buffer budget");
+    }
     const bytes = new Uint8Array(await blob.arrayBuffer());
     signal.throwIfAborted();
     const thumbnail = typeof level !== "number";

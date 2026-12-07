@@ -55,6 +55,16 @@ export function createThumbnailQueue() {
         if (pending.get(key)?.controller === controller) pending.delete(key);
       };
     },
+    cancel(key: string) {
+      const queued = pending.get(key);
+      if (queued) {
+        queued.controller.abort();
+        pending.delete(key);
+      }
+      if (active?.key === key) {
+        active.controller.abort();
+      }
+    },
     clear() {
       for (const { controller } of pending.values()) controller.abort();
       pending.clear();
@@ -95,6 +105,7 @@ export function createThumbnailStore() {
         png.type !== "image/png"
       )
         return;
+      queue.cancel(key);
       if (cache.has(key)) evict(key);
       for (const oldest of cache.keys()) {
         if (bytes + png.size <= MAX_THUMBNAIL_CACHE_BYTES) break;
@@ -129,7 +140,8 @@ export function createThumbnailStore() {
           if (
             !png.size ||
             png.size > MAX_THUMBNAIL_BYTES ||
-            png.type !== "image/png"
+            png.type !== "image/png" ||
+            cache.has(key)
           )
             return;
           for (const oldest of cache.keys()) {

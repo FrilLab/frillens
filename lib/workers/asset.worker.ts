@@ -430,6 +430,10 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
         send({ id, session, kind: "error", code: "invalid" });
         return;
       }
+      if (blob.size > MAX_MODEL_BYTES) {
+        send({ id, session, kind: "error", code: "limit" });
+        return;
+      }
       const result = await inspectFontCore(
         new Uint8Array(await blob.arrayBuffer()),
       );
@@ -445,11 +449,18 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       "format" in job &&
       (job.format === "glb" || job.format === "gltf")
     ) {
-      const result = modelRenderAdmission(
-        new Uint8Array(await blob.arrayBuffer()),
-        job.format,
-        "thumbnail" in job && job.thumbnail === true,
-      );
+      // Bound single ArrayBuffer allocation before complete-buffer parsing.
+      // Large website GLB thumbnails use selective Range geometry-only GLBs.
+      const maxBuffer =
+        job.format === "glb" ? MAX_MEDIA_BYTES : MAX_MODEL_BYTES;
+      const result =
+        blob.size > maxBuffer
+          ? ({ allowed: false, reason: "budget" } as const)
+          : modelRenderAdmission(
+              new Uint8Array(await blob.arrayBuffer()),
+              job.format,
+              "thumbnail" in job && job.thumbnail === true,
+            );
       send({ id, session, kind: "result", result });
       return;
     }
@@ -465,6 +476,66 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       job.imageIndex >= 0 &&
       job.imageIndex < 64
     ) {
+      if (job.format === "glb" && blob.size > MAX_MODEL_BYTES) {
+        // Selective slice extraction for large GLBs: read only JSON (<= 2 MiB)
+        // and the single requested image bufferView (<= 16 MiB).
+        const { jsonBytes } = await readGlbMetadata(blob, controller.signal);
+        const parsed = JSON.parse(
+          new TextDecoder("utf-8", { fatal: true }).decode(jsonBytes),
+        ) as {
+          images?: Array<{ bufferView?: number; mimeType?: string }>;
+          bufferViews?: Array<{
+            buffer?: number;
+            byteOffset?: number;
+            byteLength?: number;
+          }>;
+        };
+        const img = parsed.images?.[job.imageIndex];
+        const bv =
+          typeof img?.bufferView === "number"
+            ? parsed.bufferViews?.[img.bufferView]
+            : undefined;
+        const byteOffset = bv?.byteOffset ?? 0;
+        const byteLength = bv?.byteLength ?? 0;
+        const binStart = 20 + jsonBytes.length + 8;
+        if (
+          bv?.buffer !== 0 ||
+          byteLength <= 0 ||
+          byteLength > MAX_TEXTURE_BUFFER_BYTES ||
+          binStart + byteOffset + byteLength > blob.size
+        ) {
+          send({ id, session, kind: "error", code: "limit" });
+          return;
+        }
+        const slice = new Uint8Array(
+          await blob
+            .slice(binStart + byteOffset, binStart + byteOffset + byteLength)
+            .arrayBuffer(),
+        );
+        controller.signal.throwIfAborted();
+        const mime = img?.mimeType ?? "";
+        const result =
+          mime === "image/ktx2"
+            ? (() => {
+                inspectTexture(slice, "ktx2", false);
+                return new Blob([slice], { type: "image/ktx2" });
+              })()
+            : mime === "image/png" ||
+                mime === "image/jpeg" ||
+                mime === "image/webp"
+              ? validatedImageBlob(
+                  slice,
+                  mime.slice(6) as "png" | "jpeg" | "webp",
+                )
+              : null;
+        if (!result) throw new Error("unsupported embedded texture");
+        send({ id, session, kind: "result", result });
+        return;
+      }
+      if (blob.size > MAX_MODEL_BYTES) {
+        send({ id, session, kind: "error", code: "limit" });
+        return;
+      }
       const [texture] = extractEmbeddedModelTextures(
         new Uint8Array(await blob.arrayBuffer()),
         job.format,
@@ -507,6 +578,10 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
           kind: "result",
           result: { details, dependencies: [] },
         });
+        return;
+      }
+      if (blob.size > MAX_MODEL_BYTES) {
+        send({ id, session, kind: "error", code: "limit" });
         return;
       }
       if (job.format === "glb") await glbHeaders(blob, controller.signal);

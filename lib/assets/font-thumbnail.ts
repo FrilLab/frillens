@@ -1,7 +1,7 @@
 import type { Asset, FontFormat } from "../../types/asset";
 import { assetTrust } from "./asset-trust";
 import { inspectFontBlob, isFontFormat } from "./font";
-import { canReadAsset } from "./resource";
+import { canReadAsset, MAX_MODEL_BYTES } from "./resource";
 
 import {
   createThumbnailQueue,
@@ -164,7 +164,8 @@ export async function makeFontThumbnail(
   cache = true,
 ): Promise<string> {
   signal.throwIfAborted();
-  if (blob.size <= 0) throw new Error("font thumbnail limit exceeded");
+  if (blob.size <= 0 || blob.size > MAX_MODEL_BYTES)
+    throw new Error("font thumbnail limit exceeded");
   const cached = cache ? thumbnails.get(blob) : undefined;
   if (cached?.format === format) return cached.src;
   const details = await inspectFontBlob(blob, format, signal);
