@@ -1,7 +1,19 @@
 import type {
   OutputContainerChoice,
   VideoContainerFormat,
+  VideoProtocol,
 } from "../../../types/video";
+
+/** Only the output containers actually produced by the download engine. */
+export function downloadOutputFormat(
+  protocol: VideoProtocol,
+  audioOnly = false,
+): OutputContainerChoice {
+  if (protocol === "hls" || protocol === "dash") {
+    return audioOnly ? "audio" : "mp4";
+  }
+  return "original";
+}
 
 export interface CodecCompatibility {
   compatibleOutputs: OutputContainerChoice[];

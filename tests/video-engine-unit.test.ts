@@ -396,6 +396,17 @@ describe("Download Manager & Thumbnail Cache", () => {
       validationStatus: "unknown",
     };
 
+    for (const options of [
+      { audioOnly: true },
+      { videoOnly: true },
+      { outputFormat: "webm" as const },
+    ]) {
+      const rejected = manager.enqueue(okAsset, options);
+      expect(rejected.status).toBe("failed");
+      expect(rejected.error?.code).toBe("UNSUPPORTED_CONTAINER");
+    }
+    expect(nativeMock).not.toHaveBeenCalled();
+
     const okJob = manager.enqueue(okAsset);
     await new Promise((r) => setTimeout(r, 20));
     expect(nativeMock).toHaveBeenCalledWith(

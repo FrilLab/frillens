@@ -9,7 +9,10 @@ import {
   TransferRateTracker,
   waitForDownloadCompletion,
 } from "../adapters/asset-bridge";
-import { evaluateCodecCompatibility } from "../processing/codec-compat";
+import {
+  downloadOutputFormat,
+  evaluateCodecCompatibility,
+} from "../processing/codec-compat";
 import {
   runDashVodPipeline,
   runHlsVodPipeline,
@@ -210,9 +213,27 @@ export class VideoDownloadManager {
       audioOnly: options.audioOnly,
     });
 
+    const outputFormat = downloadOutputFormat(
+      asset.protocol,
+      options.audioOnly,
+    );
+    const streaming = asset.protocol === "hls" || asset.protocol === "dash";
+    const optionError =
+      (options.audioOnly && options.videoOnly) ||
+      (!streaming && (options.audioOnly || options.videoOnly)) ||
+      (options.outputFormat !== undefined &&
+        options.outputFormat !== outputFormat)
+        ? createVideoError("UNSUPPORTED_CONTAINER", "unsupported_download_output")
+        : undefined;
+    const error = policy.ok ? optionError : policy.error;
     const filename = sanitizeVideoFilename(
       options.filename || asset.title || asset.filename,
-      compat.recommendedExtension,
+      streaming
+        ? options.audioOnly
+          ? "m4a"
+          : "mp4"
+        : (asset.filename.match(/\.([a-z0-9]{1,8})$/i)?.[1] ??
+          compat.recommendedExtension),
     );
 
     const now = Date.now();
@@ -222,10 +243,10 @@ export class VideoDownloadManager {
       id,
       assetId: asset.id,
       tabId: asset.tabId,
-      status: policy.ok ? "queued" : "failed",
+      status: error ? "failed" : "queued",
       protocol: asset.protocol,
       filename,
-      outputFormat: options.outputFormat ?? compat.recommendedOutput,
+      outputFormat,
       variantLabel: variant?.label,
       audioTrackLabel: options.videoOnly ? undefined : audioTrack?.label,
       downloadedBytes: 0,
@@ -237,7 +258,7 @@ export class VideoDownloadManager {
       canResume: asset.protocol === "progressive",
       createdAt: now,
       updatedAt: now,
-      ...(!policy.ok ? { error: policy.error } : {}),
+      ...(error ? { error } : {}),
     };
 
     this.jobs.set(id, job);
@@ -247,7 +268,7 @@ export class VideoDownloadManager {
       void this.persist();
     }
 
-    if (policy.ok) {
+    if (!error) {
       this.pendingQueue.push({ jobId: id, asset, options, fileHandle });
       this.pump();
     }

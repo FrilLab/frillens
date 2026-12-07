@@ -8,13 +8,12 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { formatAssetBytes } from "../../lib/assets/metadata";
-import { evaluateCodecCompatibility } from "../../lib/video/processing/codec-compat";
+import { downloadOutputFormat } from "../../lib/video/processing/codec-compat";
 import { isProtectionBlocked } from "../../lib/video/security/media-policy";
 import type {
   DownloadJob,
   DownloadJobOptions,
   LiveRecordingState,
-  OutputContainerChoice,
   VideoAsset,
 } from "../../types/video";
 import { Button } from "../ui/button";
@@ -93,10 +92,6 @@ export function VideoDownloadPanel({
           asset.audioTracks[0]?.id ??
           "original"),
   );
-  const [outputFormat, setOutputFormat] = useState<OutputContainerChoice>(
-    (initialSelection?.outputFormat as OutputContainerChoice | undefined) ??
-      "mp4",
-  );
   const [missingRestoredVariant, setMissingRestoredVariant] = useState(false);
 
   useEffect(() => {
@@ -124,9 +119,6 @@ export function VideoDownloadPanel({
     } else if (initialSelection.audioTrackId) {
       setSelectedAudioId(initialSelection.audioTrackId);
     }
-    if (initialSelection.outputFormat) {
-      setOutputFormat(initialSelection.outputFormat as OutputContainerChoice);
-    }
   }, [initialSelection, asset.variants]);
 
   const blocked = isProtectionBlocked(asset.protectionStatus);
@@ -137,15 +129,10 @@ export function VideoDownloadPanel({
     [asset.variants, selectedVariantId],
   );
 
-  const compat = useMemo(
-    () =>
-      evaluateCodecCompatibility({
-        container: asset.container,
-        videoCodec: selectedVariant?.videoCodec ?? asset.metadata.videoCodec,
-        audioCodec: selectedVariant?.audioCodec ?? asset.metadata.audioCodec,
-        audioOnly: selectedAudioId === "audio_only",
-      }),
-    [asset.container, asset.metadata, selectedVariant, selectedAudioId],
+  const streaming = asset.protocol === "hls" || asset.protocol === "dash";
+  const outputFormat = downloadOutputFormat(
+    asset.protocol,
+    selectedAudioId === "audio_only",
   );
 
   const assetJobs = useMemo(
@@ -193,7 +180,7 @@ export function VideoDownloadPanel({
         </label>
       )}
 
-      {(asset.audioTracks.length > 0 || asset.protocol !== "progressive") && (
+      {streaming && !asset.isLive && (
         <label className="flex items-center justify-between gap-2">
           <span className="text-muted-foreground">
             {msg("videoAudioTrack")}
@@ -220,29 +207,15 @@ export function VideoDownloadPanel({
         </label>
       )}
 
-      {compat.compatibleOutputs.length > 1 && (
-        <label className="flex items-center justify-between gap-2">
+      {!asset.isLive && (
+        <div className="flex items-center justify-between gap-2">
           <span className="text-muted-foreground">
             {msg("videoOutputFormat")}
           </span>
-          <select
-            className="rounded-sm border border-border bg-background px-2 py-1 text-xs"
-            value={
-              compat.compatibleOutputs.includes(outputFormat)
-                ? outputFormat
-                : compat.recommendedOutput
-            }
-            onChange={(e) =>
-              setOutputFormat(e.target.value as OutputContainerChoice)
-            }
-          >
-            {compat.compatibleOutputs.map((out) => (
-              <option key={out} value={out}>
-                {out.toUpperCase()}
-              </option>
-            ))}
-          </select>
-        </label>
+          <span>
+            {outputFormat === "audio" ? "M4A" : outputFormat.toUpperCase()}
+          </span>
+        </div>
       )}
 
       <div className="flex items-center gap-2 pt-1">
@@ -287,6 +260,9 @@ export function VideoDownloadPanel({
             disabled={
               disabled ||
               missingRestoredVariant ||
+              (!streaming &&
+                (selectedAudioId === "audio_only" ||
+                  selectedAudioId === "video_only")) ||
               (asset.protocol !== "progressive" &&
                 !asset.capabilities.canStreamDownload)
             }
@@ -301,9 +277,7 @@ export function VideoDownloadPanel({
                     : undefined,
                 videoOnly: selectedAudioId === "video_only",
                 audioOnly: selectedAudioId === "audio_only",
-                outputFormat: compat.compatibleOutputs.includes(outputFormat)
-                  ? outputFormat
-                  : compat.recommendedOutput,
+                outputFormat,
               })
             }
           >

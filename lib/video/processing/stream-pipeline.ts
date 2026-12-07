@@ -17,6 +17,7 @@ import {
   createStreamingFmp4Muxer,
   createStreamingTsMuxer,
 } from "../workers/video-worker-client";
+import { boxBody, parseTopLevelBoxes } from "./mp4-boxes";
 import {
   fetchSegmentBytes,
   fetchSegmentsOrdered,
@@ -46,6 +47,31 @@ export interface StreamPipelineResult {
   mimeType: string;
   extension: string;
   workerOffloaded?: boolean;
+}
+
+/** The single-track muxer preserves tracks rather than extracting them. */
+function assertSingleFmp4Track(
+  init: Uint8Array | undefined,
+  kind: "soun" | "vide",
+): void {
+  const moov = init && parseTopLevelBoxes(init).find((b) => b.type === "moov");
+  const tracks = moov
+    ? parseTopLevelBoxes(boxBody(moov)).filter((b) => b.type === "trak")
+    : [];
+  const track = tracks[0];
+  const mdia =
+    track && parseTopLevelBoxes(boxBody(track)).find((b) => b.type === "mdia");
+  const handler =
+    mdia && parseTopLevelBoxes(boxBody(mdia)).find((b) => b.type === "hdlr");
+  const type = handler
+    ? String.fromCharCode(...boxBody(handler).subarray(8, 12))
+    : "";
+  if (tracks.length !== 1 || type !== kind) {
+    throw createVideoError(
+      "UNSUPPORTED_CONTAINER",
+      "fmp4_track_extraction_requires_separate_track",
+    );
+  }
 }
 
 async function fetchManifestText(
@@ -173,6 +199,15 @@ export async function runHlsVodPipeline(
         )
       : undefined;
 
+    if (options.audioOnly) {
+      assertSingleFmp4Track(
+        audioSegments ? audioInitSegment : videoInitBytes,
+        "soun",
+      );
+    } else if (options.videoOnly) {
+      assertSingleFmp4Track(videoInitBytes, "vide");
+    }
+
     const muxer = await createStreamingFmp4Muxer(options.signal);
     try {
       if (options.audioOnly && audioInitSegment && audioSegments) {
@@ -298,6 +333,13 @@ export async function runHlsVodPipeline(
     }
   }
 
+  if (audioSegments && options.audioOnly) {
+    throw createVideoError(
+      "UNSUPPORTED_CONTAINER",
+      "separate_ts_audio_rendition_unsupported",
+    );
+  }
+
   // MPEG-TS HLS -> Incremental transmux to playable MP4
   const tsMuxer = await createStreamingTsMuxer({
     audioOnly: options.audioOnly,
@@ -418,6 +460,9 @@ export async function runDashVodPipeline(
           { signal: options.signal, urlPolicy: options.urlPolicy },
         )
       : undefined;
+
+    if (options.audioOnly) assertSingleFmp4Track(audioInit, "soun");
+    if (options.videoOnly) assertSingleFmp4Track(videoInit, "vide");
 
     let segmentsProcessed = 0;
 

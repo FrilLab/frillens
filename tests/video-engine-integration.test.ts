@@ -415,6 +415,57 @@ hls_ts_000.ts
       expect(probe.streams.some((s) => s.codecType === "audio")).toBe(true);
     });
 
+    it("rejects mixed fMP4 track-only requests rather than mislabeling output", async () => {
+      for (const options of [{ audioOnly: true }, { videoOnly: true }]) {
+        const sink = await createStreamingMediaSink({
+          jobId: "int-hls-fmp4-track-only",
+          filename: "track.mp4",
+        });
+        try {
+          await expect(
+            runHlsVodPipeline({
+              manifestUrl: `${baseUrl}/hls_fmp4.m3u8`,
+              protocol: "hls",
+              sink,
+              urlPolicy: { allowLocalhost: true },
+              ...options,
+            }),
+          ).rejects.toMatchObject({ code: "UNSUPPORTED_CONTAINER" });
+          expect(sink.getBytesWritten()).toBe(0);
+        } finally {
+          await sink.abort();
+        }
+      }
+    });
+
+    it("writes only the requested DASH track", async () => {
+      for (const audioOnly of [true, false]) {
+        const sink = await createStreamingMediaSink({
+          jobId: `int-dash-track-${audioOnly}`,
+          filename: "track.mp4",
+        });
+        try {
+          const result = await runDashVodPipeline({
+            manifestUrl: `${baseUrl}/dash.mpd`,
+            protocol: "dash",
+            sink,
+            urlPolicy: { allowLocalhost: true },
+            audioOnly,
+            videoOnly: !audioOnly,
+          });
+          const blob = await sink.commit(result.mimeType);
+          if (!blob) throw new Error("expected blob");
+          const outPath = join(workDir, `track.${result.extension}`);
+          writeFileSync(outPath, new Uint8Array(await blob.arrayBuffer()));
+          expect(ffprobeFile(outPath).streams.map((s) => s.codecType)).toEqual([
+            audioOnly ? "audio" : "video",
+          ]);
+        } finally {
+          await sink.cleanup?.();
+        }
+      }
+    });
+
     it("muxes DASH separate video + audio tracks into one playable ffprobe-verified MP4", async () => {
       const sink = await createStreamingMediaSink({
         jobId: "int-dash-av",
