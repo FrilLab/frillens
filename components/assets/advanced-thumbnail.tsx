@@ -7,7 +7,6 @@ import {
 } from "react";
 import { base64Bytes } from "../../lib/assets/base64";
 import { isFontFormat } from "../../lib/assets/font";
-import { makeFontThumbnail } from "../../lib/assets/font-thumbnail";
 import {
   canAutoThumbnail,
   thumbnailKey,
@@ -70,6 +69,10 @@ export function AdvancedThumbnail({
       return read(current, signal, async (blob, lifetime) => {
         lifetime.throwIfAborted();
         if (isFontFormat(format)) {
+          const { makeFontThumbnail } = await import(
+            "../../lib/assets/font-thumbnail"
+          );
+          lifetime.throwIfAborted();
           const src = await makeFontThumbnail(blob, format, lifetime, false);
           const bytes = base64Bytes(src.slice(src.indexOf(",") + 1));
           return new Blob([bytes], { type: "image/png" });

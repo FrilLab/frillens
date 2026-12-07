@@ -33,6 +33,7 @@ import { base64Bytes } from "./base64";
 import { BINARY_CHUNK_BYTES, streamChunks } from "./binary-source";
 import { classifyAssetMimeType } from "./classify";
 import {
+  ALL_DISCOVERY_GROUPS,
   allowsDiscoveryClassification,
   discoveryFlags,
   readDiscoveryMask,
@@ -81,6 +82,7 @@ import {
 } from "./native-download";
 import { observedResourceChunk } from "./observed-stream";
 import { processAdvancedBody } from "./popup-advanced";
+import type { PopupInspectionState } from "./popup-state";
 import { completeBufferLimitForFormat } from "./processing-policy";
 import { detectionKey } from "./quick-detection";
 import { quickDownloadKey } from "./quick-download-state";
@@ -127,6 +129,7 @@ import {
 import { canAutoThumbnail } from "./thumbnail-policy";
 
 export { isInspectableTabUrl } from "./inspectable-tab";
+export type { PopupInspectionState } from "./popup-state";
 
 // Leave four chunks of the existing 32 MiB pending budget for browser
 // transfer and conversion. The default complete-body path keeps its cap.
@@ -139,17 +142,6 @@ type AssetReadResult = {
   advancedMetadata?: Asset["advancedMetadata"];
   modelPreview?: Extract<AdvancedPreview, { kind: "model" }>;
 };
-
-export interface PopupInspectionState {
-  assets: Asset[];
-  host: string;
-  supported: boolean;
-  scanned: boolean;
-  error: string | null;
-  discoveryLimitReached?: boolean;
-  skippedCrossOriginFrames?: number;
-  frameDiagnostics?: FrameSessionSnapshot | null;
-}
 
 export interface PopupSession {
   documentScope: () => QuickDocumentScope | null;
@@ -664,14 +656,22 @@ export function createPopupSession(
     const origin = check.origin;
     allowExternalMedia = external;
     try {
-      const mask = external ? await readDiscoveryMask(tabId) : 15;
+      const mask = external
+        ? await readDiscoveryMask(tabId)
+        : ALL_DISCOVERY_GROUPS;
       if (!op.isCurrent()) return;
       const selected = discoveryFlags(mask);
       const results = await withOperationTimeout(
         chrome.scripting.executeScript({
           target: { tabId },
           func: collectDocumentAssets,
-          args: [[...SVG_VISUAL_PROPERTIES], DOM_SCAN_LIMITS, external, external, selected],
+          args: [
+            [...SVG_VISUAL_PROPERTIES],
+            DOM_SCAN_LIMITS,
+            external,
+            external,
+            selected,
+          ],
         }),
         10000,
         op.signal,
@@ -943,7 +943,7 @@ export function createPopupSession(
         }
       }
 
-      function registerImage(item: DomImage): boolean {
+      function registerImage(item: DomImage, modelLinked = false): boolean {
         if (item.url === documentUrl)
           return suppressImage(item.url, urls.get(item.url));
         const recorded = recordedUrls.get(item.url);
@@ -985,7 +985,11 @@ export function createPopupSession(
           !isMediaCategory(mimeClassification.category)
             ? mimeClassification
             : candidate;
-        if (!allowsDiscoveryClassification(mask, classification)) return false;
+        if (
+          !allowsDiscoveryClassification(mask, classification) &&
+          !(selected.models && modelLinked)
+        )
+          return false;
         const observedSize = item.observedSize ?? recorded?.observedSize;
         const itemSources: AssetSource[] = observed.has(item.url)
           ? [...(item.sources ?? [item.source])]
@@ -1244,7 +1248,7 @@ export function createPopupSession(
             const item = textureCandidates.get(url);
             if (!item || suppressedImages.has(url)) continue;
             observed.add(url);
-            if (registerImage(item)) changed = true;
+            if (registerImage(item, true)) changed = true;
           }
         }
         return changed;
@@ -1626,7 +1630,10 @@ export function createPopupSession(
       const inlineSeen = new Set<string>();
       const resolvedSvgs =
         selected.images && snapshot.svgs.length
-          ? (await import("./svg/resolver")).resolveInlineSvgs(snapshot.svgs, snapshot.svgHints)
+          ? (await import("./svg/resolver")).resolveInlineSvgs(
+              snapshot.svgs,
+              snapshot.svgHints,
+            )
           : [];
       if (!op.isCurrent()) return;
       for (const resolved of resolvedSvgs) {

@@ -797,7 +797,10 @@ export function collectDocumentAssets(
     } catch {}
   }
   for (const entry of resourceEntries) {
-    if (selected.images && (entry as PerformanceResourceTiming).initiatorType === "img") {
+    if (
+      selected.images &&
+      (entry as PerformanceResourceTiming).initiatorType === "img"
+    ) {
       add(entry.name, "dom", document.baseURI);
     }
   }
@@ -903,8 +906,12 @@ export function collectDocumentAssets(
     };
     const current = scope.__frillensQuickObservationV1;
     const observation =
-      current?.selectionKey === undefined ||
-      current.selectionKey === JSON.stringify(selected)
+      (current?.selectionKey === undefined &&
+        selected.images &&
+        selected.media &&
+        selected.models &&
+        selected.fonts) ||
+      current?.selectionKey === JSON.stringify(selected)
         ? current
         : undefined;
     generation = observation?.generation;

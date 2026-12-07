@@ -338,7 +338,11 @@ export function quickObserver(
 
   function scan() {
     timer = undefined;
-    if (stopped || !document.documentElement || (!selected.images && !selected.media))
+    if (
+      stopped ||
+      !document.documentElement ||
+      (!selected.images && !selected.media)
+    )
       return;
     const walker = document.createTreeWalker(
       document.documentElement,
@@ -367,9 +371,9 @@ export function quickObserver(
     if (event.target instanceof HTMLImageElement) {
       if (selected.images) addImage(event.target);
     } else if (
-      selected.media && (
-      event.target instanceof HTMLVideoElement ||
-      (event.target instanceof Element && event.target.localName === "audio"))
+      selected.media &&
+      (event.target instanceof HTMLVideoElement ||
+        (event.target instanceof Element && event.target.localName === "audio"))
     ) {
       const node = event.target as HTMLMediaElement;
       addMedia(node);
@@ -410,13 +414,14 @@ export function quickObserver(
         );
       }
       let item = href ? media.get(href) : undefined;
-      const type = selected.media && href
-        ? manifestType(
-            href,
-            (resource as PerformanceResourceTiming & { contentType?: string })
-              .contentType,
-          )
-        : undefined;
+      const type =
+        selected.media && href
+          ? manifestType(
+              href,
+              (resource as PerformanceResourceTiming & { contentType?: string })
+                .contentType,
+            )
+          : undefined;
       // MIME and URL are advisory evidence, not validated bodies or permission.
       // Never collect opaque fetch URLs or individual segment payloads.
       if (

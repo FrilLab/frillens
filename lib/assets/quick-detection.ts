@@ -119,9 +119,9 @@ export function createQuickDetectionController(
       await inject(tabId, previous, "stop");
     }
     const mask =
-      action === "start"
-        ? (requestedMask ?? ALL_DISCOVERY_GROUPS)
-        : await readDiscoveryMask(tabId);
+      previous === origin
+        ? await readDiscoveryMask(tabId)
+        : (requestedMask ?? ALL_DISCOVERY_GROUPS);
     if (!(await inject(tabId, origin, "start", mask))) {
       // Restricted pages and lost activeTab grants are not silently retried.
       await remove(tabId);

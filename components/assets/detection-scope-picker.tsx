@@ -10,7 +10,10 @@ export function DetectionScopePicker({
   disabled: boolean;
 }) {
   return (
-    <fieldset className="shrink-0 rounded-md border px-2 py-1.5" disabled={disabled}>
+    <fieldset
+      className="shrink-0 rounded-md border px-2 py-1.5"
+      disabled={disabled}
+    >
       <legend className="px-1 text-[11px] text-muted">
         {chrome.i18n.getMessage("detectionScopeLabel")}
       </legend>

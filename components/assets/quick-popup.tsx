@@ -44,7 +44,11 @@ import {
 import type { BinaryDetails } from "../../lib/assets/binary-inspection";
 import { classifyAssetMimeType } from "../../lib/assets/classify";
 import { exportName, prepareAssetExport } from "../../lib/assets/export";
-import { readDiscoveryMask } from "../../lib/assets/discovery-scope";
+import {
+  ALL_DISCOVERY_GROUPS,
+  didDiscoveryScopeChange,
+  readDiscoveryMask,
+} from "../../lib/assets/discovery-scope";
 import { extendedFormat } from "../../lib/assets/extended-formats";
 import {
   chooseFileDestination,
@@ -190,7 +194,7 @@ export function QuickAssetExplorer({
   });
   const [busy, setBusy] = useState(false);
   const [enabled, setEnabled] = useState(false);
-  const [discoveryMask, setDiscoveryMask] = useState(15);
+  const [discoveryMask, setDiscoveryMask] = useState(ALL_DISCOVERY_GROUPS);
   const [controlBusy, setControlBusy] = useState(true);
   const [tabAccess, setTabAccess] = useState<QuickTabAccess>("unsupported");
   const [activationError, setActivationError] = useState("");
@@ -613,8 +617,12 @@ export function QuickAssetExplorer({
       const tabId = tabIdRef.current;
       if (area !== "session" || tabId === null) return;
       const change = changes[detectionKey(tabId)];
-      if (!change || change.oldValue === change.newValue) return;
-      if (!change.newValue) setEnabled(false);
+      if (
+        (!change || change.oldValue === change.newValue) &&
+        !didDiscoveryScopeChange(changes, tabId)
+      )
+        return;
+      if (change && !change.newValue) setEnabled(false);
       void sync();
     }
 
@@ -1889,7 +1897,11 @@ export function QuickAssetExplorer({
       )}
 
       {!showingDetail && tabAccess !== "unsupported" && (
-        <DetectionScopePicker value={discoveryMask} onChange={setDiscoveryMask} disabled={enabled || controlBusy || busy} />
+        <DetectionScopePicker
+          value={discoveryMask}
+          onChange={setDiscoveryMask}
+          disabled={enabled || controlBusy || busy}
+        />
       )}
       {enabled && busy && (
         <p role="status" className="py-4 text-center text-xs text-muted">

@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { discoveryScopeKey } from "../lib/assets/discovery-scope";
 import {
   createQuickDetectionController,
   detectionKey,
   detectionOrigin,
 } from "../lib/assets/quick-detection";
-import { discoveryScopeKey } from "../lib/assets/discovery-scope";
 
 describe("tab-scoped detection intent", () => {
   const storage = new Map<string, unknown>();
@@ -51,7 +51,9 @@ describe("tab-scoped detection intent", () => {
     const controller = createQuickDetectionController();
     expect(await controller.request(1, "start", undefined, 2)).toBe(true);
     expect(storage.get(discoveryScopeKey(1))).toBe(2);
-    expect(await createQuickDetectionController().request(1, "status")).toBe(true);
+    expect(await createQuickDetectionController().request(1, "status")).toBe(
+      true,
+    );
     expect(inject).toHaveBeenLastCalledWith(
       expect.objectContaining({
         args: [

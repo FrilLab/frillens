@@ -61,3 +61,11 @@ export function allowsDiscoveryClassification(
     return flags.models;
   return flags.images;
 }
+
+export function didDiscoveryScopeChange(
+  changes: Record<string, chrome.storage.StorageChange>,
+  tabId: number,
+): boolean {
+  const change = changes[discoveryScopeKey(tabId)];
+  return !!change && change.oldValue !== change.newValue;
+}

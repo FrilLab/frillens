@@ -60,7 +60,9 @@ describe("isolated document URL observer", () => {
       }),
     ).toBe(true);
     expect(scope.__frillensQuickObservationV1?.urls.size).toBe(0);
-    expect(scope.__frillensQuickObservationV1?.media.has(`${origin}/owned.mp4`)).toBe(true);
+    expect(
+      scope.__frillensQuickObservationV1?.media.has(`${origin}/owned.mp4`),
+    ).toBe(true);
   });
 
   it("retains previously observed image URLs and stops without fetching", () => {

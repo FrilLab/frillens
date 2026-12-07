@@ -20,10 +20,20 @@ describe("selective discovery groups", () => {
       models: true,
       fonts: false,
     });
-    expect(allowsDiscoveryClassification(2, { category: "video", format: "mp4" })).toBe(true);
-    expect(allowsDiscoveryClassification(2, { category: "image", format: "png" })).toBe(false);
-    expect(allowsDiscoveryClassification(4, { category: "image", format: "ktx2" })).toBe(true);
-    expect(allowsDiscoveryClassification(1, { category: "image", format: "ktx2" })).toBe(false);
-    expect(allowsDiscoveryClassification(8, { category: "font", format: "woff2" })).toBe(true);
+    expect(
+      allowsDiscoveryClassification(2, { category: "video", format: "mp4" }),
+    ).toBe(true);
+    expect(
+      allowsDiscoveryClassification(2, { category: "image", format: "png" }),
+    ).toBe(false);
+    expect(
+      allowsDiscoveryClassification(4, { category: "image", format: "ktx2" }),
+    ).toBe(true);
+    expect(
+      allowsDiscoveryClassification(1, { category: "image", format: "ktx2" }),
+    ).toBe(false);
+    expect(
+      allowsDiscoveryClassification(8, { category: "font", format: "woff2" }),
+    ).toBe(true);
   });
 });
