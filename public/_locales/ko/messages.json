@@ -1,4 +1,6 @@
 {
+  "filterExpand": { "message": "모든 카테고리 표시" },
+  "filterCollapse": { "message": "에셋이 있는 카테고리만 표시" },
   "materialPreviewTitle": { "message": "재질 미리보기" },
   "materialPreviewMode": { "message": "미리보기 방식" },
   "materialMode_baseColor": { "message": "기본 색상" },

@@ -1779,7 +1779,11 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       await popup.getByAltText("Frame 1 / 18", { exact: true }).waitFor();
       await website.goto(`${primaryOrigin}/advanced-empty.html`);
       for (const view of [popup, sidePanel]) {
+        await view.getByRole("button", { name: "Sequences", exact: true }).waitFor({ state: "detached" });
+        await view.getByRole("button", { name: "All", exact: true }).and(view.locator('[aria-pressed="true"]')).waitFor();
+        await view.getByRole("button", { name: "Show all categories", exact: true }).click();
         await view.getByRole("button", { name: "Sequences", exact: true }).and(view.locator("button:disabled")).waitFor();
+        await view.getByRole("button", { name: "Show available categories", exact: true }).click();
         assert.equal(await view.getByRole("button", { name: "All", exact: true }).getAttribute("aria-pressed"), "true");
         assert.equal(await view.getByRole("region", { name: "Sequence frame" }).count(), 0);
       }
@@ -1938,7 +1942,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       const sequenceHandoff = popup.getByRole("dialog", { name: "Continue in Side Panel?" });
       await sequenceHandoff.waitFor();
       await website.goto(`${primaryOrigin}/advanced-empty.html`);
-      await sidePanel.getByRole("button", { name: "Sequences", exact: true }).and(sidePanel.locator("button:disabled")).waitFor();
+      await sidePanel.getByRole("button", { name: "Sequences", exact: true }).waitFor({ state: "detached" });
       assert.equal(await sidePanel.getByRole("button", { name: "Download sequence ZIP", exact: true }).count(), 0);
       advancedMilestone.sequenceHandoff = {
         freshAction: true,

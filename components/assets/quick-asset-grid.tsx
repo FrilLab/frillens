@@ -139,6 +139,8 @@ export function QuickAssetGrid({
           <MaterialGroupCard
             key={item.id}
             group={item}
+            session={instance}
+            store={thumbnails}
             open={() => openMaterial(item.id)}
           />
         ))}
