@@ -606,7 +606,13 @@ export class VideoDownloadManager {
         : asset.variants[0];
       const audioTrack = options.audioTrackId
         ? asset.audioTracks.find((t) => t.id === options.audioTrackId)
-        : asset.audioTracks[0];
+        : undefined;
+      if (
+        (options.variantId && !variant) ||
+        (options.audioTrackId && !audioTrack)
+      ) {
+        throw createVideoError("SOURCE_EXPIRED", "selected_track_unavailable");
+      }
 
       const runner =
         asset.protocol === "dash" ? runDashVodPipeline : runHlsVodPipeline;

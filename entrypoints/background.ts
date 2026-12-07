@@ -14,6 +14,7 @@ import { setQuickActionIcon } from "../lib/runtime/quick-action-icon";
 import { createQuickHandoffController } from "../lib/runtime/quick-handoff";
 import { QUICK_HANDOFF } from "../lib/runtime/quick-operation";
 import { isQuickViewSender } from "../lib/runtime/tab-controls";
+import { cleanupTemporaryMediaStore } from "../lib/video/storage/temporary-media-store";
 
 export default defineBackground(() => {
   const controller = createQuickDetectionController(setQuickActionIcon);
@@ -22,6 +23,7 @@ export default defineBackground(() => {
   const handoff = createQuickHandoffController();
   const operations = createOperationCoordinator();
   void operations.hydrateAndReconcile().catch(() => {});
+  void cleanupTemporaryMediaStore().catch(() => {});
 
   async function clearQuickRecords(tabId: number) {
     await Promise.all([

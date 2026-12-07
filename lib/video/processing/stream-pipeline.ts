@@ -449,10 +449,25 @@ export async function runDashVodPipeline(
 
   const videoVariant = options.audioOnly
     ? undefined
-    : (options.selectedVariant ?? parsed.variants[0]);
+    : options.selectedVariant
+      ? parsed.variants.find(
+          (v) => v.representationId === options.selectedVariant?.representationId,
+        )
+      : parsed.variants[0];
   const audioTrack = options.videoOnly
     ? undefined
-    : (options.selectedAudioTrack ?? parsed.audioTracks[0]);
+    : options.selectedAudioTrack
+      ? parsed.audioTracks.find(
+          (t) =>
+            t.representationId === options.selectedAudioTrack?.representationId,
+        )
+      : parsed.audioTracks[0];
+  if (
+    (!options.audioOnly && options.selectedVariant && !videoVariant) ||
+    (!options.videoOnly && options.selectedAudioTrack && !audioTrack)
+  ) {
+    throw createVideoError("SOURCE_EXPIRED", "selected_dash_track_unavailable");
+  }
 
   const videoSegs = videoVariant?.representationId
     ? parsed.segmentsByRepId[videoVariant.representationId]

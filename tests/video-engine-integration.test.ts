@@ -647,6 +647,40 @@ hls_ts_000.ts
       const probe = ffprobeFile(outPath);
       expect(probe.formatName).toContain("mp4");
       expect(probe.streams.some((s) => s.codecType === "video")).toBe(true);
+
+      for (const beforeCommit of [true, false]) {
+        livePollCount = 0;
+        let closed = false;
+        let aborted = false;
+        let recording: LiveStreamRecorder;
+        const file = {
+          createWritable: async () => ({
+            write: async () => {},
+            close: async () => {
+              recording.abort();
+              closed = true;
+            },
+            abort: async () => {
+              aborted = true;
+            },
+          }),
+        } as unknown as FileSystemFileHandle;
+        recording = new LiveStreamRecorder(liveAsset, {
+          urlPolicy: { allowLocalhost: true },
+          fileHandle: file,
+          onStateChange: (state) => {
+            if (beforeCommit && state.status === "finalizing") {
+              recording.abort();
+            }
+          },
+        });
+        await recording.start(`${baseUrl}/live.m3u8`);
+        expect(recording.getState().status).toBe(
+          beforeCommit ? "cancelled" : "completed",
+        );
+        expect(closed).toBe(!beforeCommit);
+        expect(aborted).toBe(beforeCommit);
+      }
     });
   },
 );
