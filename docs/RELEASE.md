@@ -6,33 +6,39 @@ This is the preparation checklist for the initial v1.0.0 release. The current re
 
 ### English
 
-**Title** FrilLens
+**Title** FrilLens – Image & Asset Downloader
 
-**Short description** Detect, inspect, and verify frontend rendering resources in Chrome.
+**Short description** Discover, preview, and download images, videos, SVGs, fonts, and 3D assets from the active webpage.
 
 FrilLens helps frontend developers inspect assets used by the active page. Use Quick Mode in the toolbar or Side Panel to view observed images, SVG, media, and supported same-origin models, textures, and fonts.
 
 After turning on inspection, select an asset to view metadata, preview it, or export permitted bytes. Both layouts provide the same inspection and rendering tools: channel analysis, paused-by-default animated frame playback and scrubbing (GIF, WebP, APNG, AVIF), font family grouping, image sequence browsing with current-frame and selective ZIP export, and lightweight static raster Export (PNG, JPEG, WebP with resize and quality controls). For supported large media and ZIPs, choose a file destination where Chrome allows it, or continue in the Side Panel if the Popup needs a compatible picker. Supported previews include common raster formats, GLB/glTF (including locally decoded Meshopt, Draco, and embedded ETC1S/UASTC KTX2), HDR, uncompressed RGBA8 and supported ETC1S/UASTC KTX2, and TTF, OTF, WOFF, and supported WOFF2. A resource or compatibility limit can prevent preview or export. Protected media, remote decoder code, animated re-encoding, and arbitrary external model dependency recovery are unavailable.
 
+Video downloads support authorized progressive originals and compatible unencrypted HLS/DASH streams (MP4/M4A), with variant and track selection, preview, and supported live HLS recording. Unsupported track layouts fail explicitly; protected and restricted-platform media are not supported.
+
 ### 한국어
 
-**제목** FrilLens
+**제목** FrilLens – Image & Asset Downloader
 
-**짧은 설명** Chrome에서 프런트엔드 렌더링 리소스를 탐지하고 검사하고 검증합니다.
+**짧은 설명** 현재 웹페이지에서 이미지, 동영상, SVG, 글꼴 및 3D 에셋을 탐지하고 미리 보고 다운로드하세요.
 
 툴바의 빠른 모드나 사이드 패널에서 현재 탭의 이미지, SVG, 미디어와 지원되는 동일 출처 모델, 텍스처, 글꼴을 확인하세요.
 
 검사를 켜고 에셋을 선택하면 메타데이터와 미리보기를 확인하고 허용된 파일을 저장할 수 있습니다. 두 화면에서 채널 분석, 애니메이션 프레임 재생·탐색(GIF, WebP, APNG, AVIF), 글꼴 패밀리 그룹화, 시퀀스 현재 프레임 및 선택 ZIP 내보내기, 정적 래스터 경량 내보내기(PNG, JPEG, WebP 변환 및 크기·품질 조정)를 동일하게 사용할 수 있습니다. 지원되는 대용량 미디어와 ZIP은 Chrome에서 저장 위치를 선택하거나 사이드 패널에서 계속할 수 있습니다. 일반 래스터 이미지, GLB/glTF(로컬 Meshopt·Draco·내장 ETC1S/UASTC KTX2 포함), HDR, 비압축 RGBA8 및 지원되는 ETC1S/UASTC KTX2, TTF·OTF·WOFF 및 지원되는 WOFF2를 미리 볼 수 있습니다. 보호된 미디어, 원격 디코더 코드, 애니메이션 재인코딩, 임의의 외부 모델 의존성 복구는 지원하지 않습니다.
 
+권한이 있는 직접 재생 미디어 원본 및 호환되는 비암호화 HLS/DASH 스트림(MP4/M4A)의 다운로드, 화질·트랙 선택, 미리보기 및 지원되는 라이브 HLS 녹화를 제공합니다. 지원되지 않는 트랙 구성은 명시적으로 실패하며 보호된 미디어와 제한 플랫폼은 지원하지 않습니다.
+
 ### 日本語
 
-**タイトル** FrilLens
+**タイトル** FrilLens – Image & Asset Downloader
 
-**短い説明** Chrome でフロントエンドのレンダリングリソースを検出・調査・検証します。
+**短い説明** 現在のウェブページの画像、動画、SVG、フォント、3D アセットを検出・プレビュー・ダウンロードできます。
 
 ツールバーのクイックモードやサイドパネルで、現在のタブの画像、SVG、メディア、対応する同一オリジンのモデル、テクスチャ、フォントを調査できます。
 
 検査を開始してアセットを選択すると、メタデータやプレビューを確認し、許可されたファイルを保存できます。どちらの画面でも、チャンネル解析、アニメーション画像のフレーム再生・シーク（GIF・WebP・APNG・AVIF）、フォントファミリーのグループ化、シーケンスの現在フレーム保存と選択 ZIP 出力、静止ラスター画像の軽量書き出し（PNG・JPEG・WebP 変換とサイズ・品質設定）を利用できます。対応する Chrome では大容量メディアと ZIP の保存先を選べ、ポップアップからサイドパネルへ引き継ぐこともできます。一般的なラスター画像、GLB/glTF（ローカル同梱の Meshopt・Draco・内蔵 ETC1S/UASTC KTX2 を含む）、HDR、非圧縮 RGBA8 および対応 ETC1S/UASTC KTX2、TTF・OTF・WOFF・対応 WOFF2 をプレビューできます。保護されたメディア、リモートデコーダー、アニメーションの再エンコード、任意の外部モデル依存関係の取得には対応していません。
+
+許可された直接再生メディアの元ファイルと対応する非暗号化 HLS/DASH ストリーム（MP4/M4A）のダウンロード、画質・トラック選択、プレビュー、対応ライブ HLS の録画を提供します。非対応のトラック構成は明示的に失敗し、保護されたメディアと制限対象プラットフォームには対応しません。
 
 ## Permissions and privacy
 
@@ -55,7 +61,7 @@ Public support uses the [FrilLab issue tracker](https://github.com/FrilLab/frill
 
 ## Release checklist
 
-- Build and verify `.output/frillens-0.1.0-chrome.zip` with the frozen lockfiles and pinned Rust toolchain. Retain manifest verification, dependency audit, and test evidence.
+- After maintainer approval, set `package.json` version to `1.0.0` (WXT derives the manifest version automatically). Build and verify `.output/frillens-1.0.0-chrome.zip` with frozen lockfiles and the pinned Rust toolchain. Run Browser QA on the exact versioned commit. Retain manifest verification, dependency audit, and test evidence.
 - Review the active-tab and optional host disclosures in the extension and publisher dashboard. Check the permission descriptions against the actual Chrome prompt.
 - Exercise the native choose-file dialog from the actual toolbar Popup and the docked Chrome Side Panel for media and ZIP. Confirm Popup handoff if Chrome closes the Popup or blocks its picker. Cover commit, cancellation, denied access, tab switch, navigation, view closure, and pending-file rollback using the [browser acceptance guide](ASSET_TESTING.md).
 - Capture the actual Popup and docked Side Panel using the synthetic fixtures. Check light/dark modes and en/ko/ja. Keep URLs, private browsing data, and personal downloads out of screenshots.
@@ -78,13 +84,18 @@ Known limitations: public Quick Mode covers page-observed assets (recorded-only 
 
 Before publication, dispatch Browser QA against the exact release candidate commit/ref, verify that the run's head SHA matches the release commit, and require successful Quick large-file processing and Quick and Full desktop Chromium E2E results. Fast required PR checks and nightly results for a different commit do not satisfy this gate. Keep native Chrome acceptance separate.
 
+## Release evidence
+
+- P0 hardening: [CI](https://github.com/FrilLab/frillens/actions/runs/47755361659) and [Browser QA](https://github.com/FrilLab/frillens/actions/runs/47755815434) passed at `4c17e2c1c476c25b4ff32ffd47f30d7243f0159be1b37602a9f18f275aa82a55`, whose tree is identical to merged main `810af1567773f67539f43ea61d1a2c5839f212d7ba1f7be64cb430754e43f863`. Evidence covers FFmpeg/ffprobe, large-file processing, Quick/Full Chromium, and video E2E. It does not satisfy the final changed/versioned release SHA or native Chrome manual gate.
+- Record fresh CI and Browser QA evidence for the final candidate; capture actual native toolbar Popup and docked Side Panel screenshots (light/dark and en/ko/ja). Do not substitute generated mockups or claim manual QA from detached test pages.
+
 ## Post-release scope
 
 DevTools development is deferred. Keep the existing internal Full source, tests and issues.
 
 Freeze major feature development after this release candidate. Follow release-blocking failures from the native acceptance checklist and real UX reports. Track expanded model and texture decoder support in [model and texture follow-up #30](https://github.com/FrilLab/frillens/issues/30), diagnostics improvements in [shader and GPU follow-up #28](https://github.com/FrilLab/frillens/issues/28), and shared Rust engine extraction in [#83](https://github.com/FrilLab/frillens/issues/83). Incremental WebM, FLAC and OGG, broader glTF dependency acquisition and the full performance matrix remain post-release work.
 
-The manifest permission list, optional host patterns and script CSP match the prior development build. Quick Mode uses authorized website requests for selected previews and exports and retains bounded metadata locally during the browser session. Production ZIP verification includes local Rust, MediaInfo, Draco, and Basis WASM binaries, `decoder-licenses.txt`, the static Workers, Three.js and Meshopt, icons and all three locales. The review artifact keeps the existing version and branding.
+The manifest permission list, optional host patterns and script CSP match the prior development build. Quick Mode uses authorized website requests for selected previews and exports and retains bounded metadata locally during the browser session. Production ZIP verification includes local Rust, MediaInfo, Draco, and Basis WASM binaries, `decoder-licenses.txt`, the static Workers, Three.js and Meshopt, icons and all three locales. The review artifact keeps version 0.1.0 pending maintainer approval; the proposed localized public title and descriptions are included for review.
 
 
 ## Advanced thumbnail and sequence acceptance

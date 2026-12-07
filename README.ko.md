@@ -1,8 +1,10 @@
-# FrilLens
+# FrilLens – Image & Asset Downloader
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md)
 
 FrilLab의 Chrome 프런트엔드 렌더링 리소스 검사 도구입니다 (**탐지 → 정리 → 검사 → 내보내기**). 공개 릴리스 범위는 툴바 팝업과 사이드 패널의 빠른 모드이며, 일반 이미지·영상 편집기나 웹사이트 복제 도구가 아닙니다. 아직 Chrome 웹 스토어에 배포되지 않았습니다.
+
+**Discover. Inspect. Export.** 현재 웹페이지의 이미지, SVG, 동영상, 글꼴 및 3D 에셋을 탐지하고 검사하며 다운로드합니다. 권한이 있는 직접 재생 미디어와 지원되는 비암호화 HLS/DASH 스트림을 저장할 수 있습니다. 호환되는 스트림의 미리보기, 화질·트랙 선택, 라이브 HLS 녹화를 지원합니다. 지원되지 않는 트랙 구성, 암호화 스트림, DRM 및 제한 플랫폼은 제외합니다.
 
 [개인정보](PRIVACY.md) · [보안](SECURITY.md) · [기여](CONTRIBUTING.md) · [MIT 라이선스](LICENSE)
 

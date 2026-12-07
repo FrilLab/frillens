@@ -19,10 +19,10 @@
   },
   "textureExpectedColorSpace": { "message": "想定カラースペース" },
   "extensionName": {
-    "message": "FrilLens"
+    "message": "FrilLens – Image & Asset Downloader"
   },
   "extensionDescription": {
-    "message": "フロントエンドの描画リソースを検査・デバッグします。"
+    "message": "現在のウェブページの画像、動画、SVG、フォント、3D アセットを検出・プレビュー・ダウンロードできます。"
   },
   "panelDescription": {
     "message": "フロントエンド描画開発者ツール"

@@ -287,7 +287,7 @@ describe("OperationCoordinator native tracking, reconciliation, cancellation, an
         });
       }
       const operations = await coordinator.list();
-      expect(operations).toHaveLength(50);
+      expect(operations).toHaveLength(51);
       expect(operations.some((op) => op.id === "active")).toBe(true);
       expect(operations.some((op) => op.id === "done-1")).toBe(false);
     } finally {
@@ -703,7 +703,7 @@ describe("DownloadsPanel UI and 10-second Popup handoff prompt", () => {
       client.fail(op.id, "failure");
       await vi.advanceTimersByTimeAsync(1);
     }
-    expect(client.list()).toHaveLength(50);
+    expect(client.list()).toHaveLength(51);
     expect(client.get(active.id)).toBeDefined();
     expect(client.canRetry("retry-0")).toBe(false);
     expect(client.canRetry("retry-74")).toBe(true);

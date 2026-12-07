@@ -15,14 +15,15 @@ export const OPERATION_HISTORY_LIMIT = 50;
 export function retainedOperationHistory(
   operations: readonly OperationProgress[],
 ): OperationProgress[] {
-  const sorted = [...operations].sort((a, b) => b.startedAt - a.startedAt);
-  const activeCount = sorted.filter((op) =>
-    isActiveOperationStage(op.stage),
-  ).length;
-  let terminalSlots = Math.max(0, OPERATION_HISTORY_LIMIT - activeCount);
-  return sorted.filter(
-    (op) => isActiveOperationStage(op.stage) || terminalSlots-- > 0,
-  );
+  const terminal = operations
+    .filter((op) => isTerminalOperationStage(op.stage))
+    .reverse()
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, OPERATION_HISTORY_LIMIT);
+  const keep = new Set(terminal.map((op) => op.id));
+  return operations
+    .filter((op) => isActiveOperationStage(op.stage) || keep.has(op.id))
+    .sort((a, b) => b.startedAt - a.startedAt);
 }
 
 const MIN_SAMPLE_WINDOW_MS = 500;

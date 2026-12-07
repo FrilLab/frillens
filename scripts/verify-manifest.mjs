@@ -56,6 +56,7 @@ for (const file of files) {
 for (const { file } of inventory.chunks) verifyFile(file);
 
 assert.equal(manifest.manifest_version, 3);
+assert.equal(manifest.version, version, "Manifest/package version mismatch");
 assert.equal(manifest.default_locale, "en");
 assert.deepEqual(manifest.content_security_policy, {
   extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",

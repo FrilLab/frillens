@@ -4,7 +4,7 @@
   "packageManager": "pnpm@12.21.0",
   "private": true,
   "license": "MIT",
-  "description": "Frontend rendering resource inspector and developer tools.",
+  "description": "Discover, inspect, and download authorized webpage assets.",
   "scripts": {
     "dev": "pnpm wasm:build && wxt",
     "build": "pnpm wasm:build && wxt build",

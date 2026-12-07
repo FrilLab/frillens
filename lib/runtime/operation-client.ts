@@ -191,11 +191,13 @@ export class OperationClient {
     }
 
     this.pendingStarts.add(id);
-    this.notify();
     this.lastSentAt.set(id, now);
-    void sendOperationMessage({ action: "upsert", operation: op }).finally(() => {
-      this.pendingStarts.delete(id);
-    });
+    this.notify();
+    void sendOperationMessage({ action: "upsert", operation: op }).finally(
+      () => {
+        this.pendingStarts.delete(id);
+      },
+    );
     return op;
   }
 
@@ -450,9 +452,7 @@ export class OperationClient {
         handler?.();
       }
       const merged =
-        prev &&
-        prev.updatedAt > op.updatedAt &&
-        op.stage !== "cancelled"
+        prev && prev.updatedAt > op.updatedAt && op.stage !== "cancelled"
           ? prev
           : mergeOperationUpdate(prev, op);
       nextMap.set(op.id, merged);
@@ -462,8 +462,14 @@ export class OperationClient {
     // acknowledged. Do not drop its callbacks or abort listener.
     for (const [id, op] of this.operations) {
       if (nextMap.has(id)) continue;
-      if (this.pendingStarts.has(id)) nextMap.set(id, op);
-      else this.forget(id);
+      if (
+        this.pendingStarts.has(id) ||
+        (isActiveOperationStage(op.stage) && this.localCancelHandlers.has(id))
+      ) {
+        nextMap.set(id, op);
+      } else {
+        this.forget(id);
+      }
     }
     for (const [id, op] of nextMap) this.operations.set(id, op);
     this.notify();

@@ -770,15 +770,12 @@ export class VideoDownloadManager {
   }
 
   private notify(): void {
-    const sorted = this.listJobs();
-    let terminalSlots = Math.max(
-      0,
-      MAX_PERSISTED_JOBS - sorted.filter((job) => !isTerminalJob(job)).length,
-    );
-    for (const job of sorted) {
-      if (isTerminalJob(job) && terminalSlots-- <= 0) {
-        this.jobs.delete(job.id);
-      }
+    const terminal = [...this.jobs.values()]
+      .filter(isTerminalJob)
+      .reverse()
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+    for (const job of terminal.slice(MAX_PERSISTED_JOBS)) {
+      this.jobs.delete(job.id);
     }
     const snapshot = this.listJobs();
     for (const listener of this.listeners) {

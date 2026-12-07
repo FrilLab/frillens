@@ -28,6 +28,7 @@ import {
 } from "../../lib/video/security/media-policy";
 import { disposeVideoWorker } from "../../lib/video/workers/video-worker-client";
 import type { Asset } from "../../types/asset";
+import { isTerminalOperationStage } from "../../types/operation";
 import type {
   DownloadJob,
   DownloadJobOptions,
@@ -340,12 +341,9 @@ export function useVideoDownloadController({
         [...previousTerminal].filter((id) => !retained.has(id)),
       );
       previousTerminal = new Set(
-        operations.filter((op) => !op.cancellable && (
-          op.stage === "completed" ||
-          op.stage === "failed" ||
-          op.stage === "cancelled" ||
-          op.stage === "interrupted"
-        )).map((op) => op.id),
+        operations
+          .filter((op) => isTerminalOperationStage(op.stage))
+          .map((op) => op.id),
       );
       if (removed.size > 0) manager.clearCompleted(removed);
     });
