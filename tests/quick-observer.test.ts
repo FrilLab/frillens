@@ -295,19 +295,18 @@ describe("isolated document URL observer", () => {
         initiatorType: "beacon",
       },
     ];
-    vi.spyOn(performance, "getEntriesByType").mockReturnValue(
-      entries.map(
-        ({ name, ...entry }) =>
-          ({
-            entryType: "resource",
-            initiatorType: "fetch",
-            responseStatus: 200,
-            decodedBodySize: 1000,
-            ...entry,
-            name: origin + name,
-          }) as PerformanceResourceTiming,
-      ),
-    );
+    const timings = entries.map(({ name, ...entry }) => ({
+      entryType: "resource",
+      startTime: 0,
+      duration: 0,
+      toJSON: () => ({}),
+      initiatorType: "fetch",
+      responseStatus: 200,
+      decodedBodySize: 1000,
+      ...entry,
+      name: origin + name,
+    }));
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue(timings);
     const fetch = vi.spyOn(globalThis, "fetch");
     expect(quickObserver("start", origin)).toBe(true);
     const snapshot = parseDomSnapshot(quickMediaSnapshot(origin));
@@ -343,15 +342,17 @@ describe("isolated document URL observer", () => {
 
   it("keeps observed manifest candidates protected after an encrypted MSE event", () => {
     const url = `${origin}/opaque`;
-    vi.spyOn(performance, "getEntriesByType").mockReturnValue([
-      {
-        name: url,
-        entryType: "resource",
-        initiatorType: "fetch",
-        responseStatus: 200,
-        contentType: "application/x-mpegurl",
-      } as PerformanceResourceTiming,
-    ]);
+    const timing = {
+      name: url,
+      entryType: "resource",
+      startTime: 0,
+      duration: 0,
+      toJSON: () => ({}),
+      initiatorType: "fetch",
+      responseStatus: 200,
+      contentType: "application/x-mpegurl",
+    };
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([timing]);
     const video = document.querySelector("video");
     if (!video) throw new Error("missing video");
     video.src = `blob:${origin}/fixture`;
