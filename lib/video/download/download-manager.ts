@@ -334,7 +334,10 @@ export class VideoDownloadManager {
       }
       // Chrome owns already-started direct URL downloads. Detach only their
       // local monitor; view-owned muxing and Blob saves must be cancelled.
-      if (job.protocol === "progressive" && job.browserDownloadId !== undefined) {
+      if (
+        job.protocol === "progressive" &&
+        job.browserDownloadId !== undefined
+      ) {
         this.controllers.get(job.id)?.abort();
       } else {
         this.cancel(job.id);

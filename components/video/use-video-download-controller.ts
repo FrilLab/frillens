@@ -213,7 +213,14 @@ export function useVideoDownloadController({
           );
           if (retried) {
             jobAssetsRef.current.delete(jobId);
-            operationClient.update(jobId, { retryable: false }, true);
+            const previous = operationClient.get(jobId);
+            if (previous) {
+              operationClient.update(
+                jobId,
+                { stage: previous.stage, retryable: false },
+                true,
+              );
+            }
           }
         } catch {
           // Stale document scope; refuse retry.
@@ -610,7 +617,9 @@ export function useVideoDownloadController({
       variantId?: string | undefined;
       variantUrl?: string | undefined;
     }) => {
+      const manager = managerRef.current;
       if (
+        !manager ||
         !activeAsset ||
         !selected ||
         !scope ||
@@ -633,6 +642,7 @@ export function useVideoDownloadController({
       );
 
       const execute = (fileHandle?: FileSystemFileHandle) => {
+        if (managerRef.current !== manager) return;
         if (recorderRef.current) {
           recorderRef.current.abort();
         }
@@ -839,7 +849,9 @@ export function useVideoDownloadController({
   }, []);
 
   const disposeAll = useCallback(() => {
-    managerRef.current?.dispose();
+    const manager = managerRef.current;
+    managerRef.current = null;
+    manager?.dispose();
     if (recorderRef.current) {
       recorderRef.current.abort();
       recorderRef.current = null;
