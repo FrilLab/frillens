@@ -459,8 +459,7 @@ export function collectDocumentAssets(
               ? { duration: video.duration }
               : {}),
             ...(type ? { type: type.slice(0, 128) } : {}),
-            ...(url === video.currentSrc &&
-            visual?.poster
+            ...(url === video.currentSrc && visual?.poster
               ? { poster: visual.poster }
               : {}),
             ...(status ? { status } : {}),

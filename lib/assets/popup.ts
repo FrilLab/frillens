@@ -1725,7 +1725,8 @@ export function createPopupSession(
         supported: true,
         scanned: true,
         error: null,
-        skippedCrossOriginFrames: snapshot.coverage?.skippedCrossOriginFrames ?? 0,
+        skippedCrossOriginFrames:
+          snapshot.coverage?.skippedCrossOriginFrames ?? 0,
       });
     } catch {
       if (op.isCurrent()) {

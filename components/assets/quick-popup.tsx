@@ -1936,7 +1936,10 @@ export function QuickAssetExplorer({
 
             {(state.skippedCrossOriginFrames ?? 0) > 0 && (
               <p role="status" className="text-[11px] text-muted">
-                {msg("embeddedFramesNotInspected", String(state.skippedCrossOriginFrames))}
+                {msg(
+                  "embeddedFramesNotInspected",
+                  String(state.skippedCrossOriginFrames),
+                )}
               </p>
             )}
 
