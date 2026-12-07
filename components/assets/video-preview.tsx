@@ -6,13 +6,18 @@ import {
   SkipBack,
   SkipForward,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   copyFrameBlobToClipboard,
   extractCurrentVideoFrame,
   generateVideoStoryboard,
 } from "../../lib/video/preview/frame-extractor";
-import { sanitizeVideoFilename } from "../../lib/video/security/media-policy";
+import { attachStreamingPreview } from "../../lib/video/preview/mse-controller";
+import {
+  sanitizeVideoFilename,
+  type UrlPolicyOptions,
+} from "../../lib/video/security/media-policy";
+import type { VideoAsset } from "../../types/video";
 import { Button } from "../ui/button";
 
 const PLAYBACK_RATES = [0.5, 1, 1.5, 2] as const;
@@ -28,12 +33,16 @@ function saveLocalBlob(blob: Blob, filename: string) {
 
 export function VideoPreview({
   src,
+  streamAsset,
+  urlPolicy,
   sourceVideoId = "video",
   filename = "video",
   onDimensions,
   onError,
 }: {
-  src: string;
+  src?: string | undefined;
+  streamAsset?: VideoAsset | null | undefined;
+  urlPolicy?: UrlPolicyOptions | undefined;
   sourceVideoId?: string;
   filename?: string;
   onDimensions: (dimensions: string) => void;
@@ -45,6 +54,20 @@ export function VideoPreview({
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [frameError, setFrameError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (src || !streamAsset || !videoRef.current) return;
+    if (streamAsset.protocol !== "hls" && streamAsset.protocol !== "dash") {
+      return;
+    }
+    const handle = attachStreamingPreview(videoRef.current, streamAsset, {
+      urlPolicy,
+      onError: () => onError(),
+    });
+    return () => {
+      handle.dispose();
+    };
+  }, [src, streamAsset, urlPolicy, onError]);
 
   const msg = (key: string) => chrome.i18n.getMessage(key) || key;
 

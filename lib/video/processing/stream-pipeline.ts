@@ -12,7 +12,10 @@ import {
 } from "../security/media-policy";
 import { detectProtectedMedia } from "../security/protected-media-detector";
 import type { StreamingMediaSink } from "../storage/streaming-file-writer";
-import { IncrementalFmp4AvMuxer, IncrementalTsToFmp4Muxer } from "./fmp4-muxer";
+import {
+  createStreamingFmp4Muxer,
+  createStreamingTsMuxer,
+} from "../workers/video-worker-client";
 import {
   fetchSegmentBytes,
   fetchSegmentsOrdered,
@@ -41,6 +44,7 @@ export interface StreamPipelineResult {
   segmentsProcessed: number;
   mimeType: string;
   extension: string;
+  workerOffloaded?: boolean;
 }
 
 async function fetchManifestText(
@@ -184,14 +188,110 @@ export async function runHlsVodPipeline(
         )
       : undefined;
 
-    const muxer = new IncrementalFmp4AvMuxer();
-    if (options.audioOnly && audioInitSegment && audioSegments) {
-      await options.sink.write(muxer.initSingleTrack(audioInitSegment));
+    const muxer = await createStreamingFmp4Muxer(options.signal);
+    try {
+      if (options.audioOnly && audioInitSegment && audioSegments) {
+        await options.sink.write(
+          await muxer.initSingleTrack(audioInitSegment, options.signal),
+        );
+        const res = await fetchSegmentsOrdered(
+          audioSegments,
+          async (seg, bytes) => {
+            await options.sink.write(
+              await muxer.pushVideoSegment(
+                bytes,
+                Boolean(seg.discontinuity),
+                options.signal,
+              ),
+            );
+          },
+          {
+            signal: options.signal,
+            urlPolicy: options.urlPolicy,
+            onProgress: options.onProgress,
+          },
+        );
+        options.onStage?.("finalizing");
+        return {
+          bytesWritten: options.sink.getBytesWritten(),
+          segmentsProcessed: res.completedSegments,
+          mimeType: "audio/mp4",
+          extension: "m4a",
+          workerOffloaded: muxer.runsInWorker,
+        };
+      }
+
+      if (
+        videoInitBytes &&
+        audioInitSegment &&
+        audioSegments &&
+        !options.videoOnly
+      ) {
+        await options.sink.write(
+          await muxer.initDualTrack(
+            videoInitBytes,
+            audioInitSegment,
+            options.signal,
+          ),
+        );
+        const vRes = await fetchSegmentsOrdered(
+          mediaPlaylist.segments,
+          async (seg, bytes) => {
+            await options.sink.write(
+              await muxer.pushVideoSegment(
+                bytes,
+                Boolean(seg.discontinuity),
+                options.signal,
+              ),
+            );
+          },
+          {
+            signal: options.signal,
+            urlPolicy: options.urlPolicy,
+            onProgress: options.onProgress,
+          },
+        );
+        options.onStage?.("muxing");
+        const aRes = await fetchSegmentsOrdered(
+          audioSegments,
+          async (seg, bytes) => {
+            await options.sink.write(
+              await muxer.pushAudioSegment(
+                bytes,
+                Boolean(seg.discontinuity),
+                options.signal,
+              ),
+            );
+          },
+          {
+            signal: options.signal,
+            urlPolicy: options.urlPolicy,
+          },
+        );
+        options.onStage?.("finalizing");
+        return {
+          bytesWritten: options.sink.getBytesWritten(),
+          segmentsProcessed: vRes.completedSegments + aRes.completedSegments,
+          mimeType: "video/mp4",
+          extension: "mp4",
+          workerOffloaded: muxer.runsInWorker,
+        };
+      }
+
+      if (videoInitBytes) {
+        await options.sink.write(
+          await muxer.initSingleTrack(videoInitBytes, options.signal),
+        );
+      }
       const res = await fetchSegmentsOrdered(
-        audioSegments,
+        mediaPlaylist.segments,
         async (seg, bytes) => {
           await options.sink.write(
-            muxer.pushVideoSegment(bytes, Boolean(seg.discontinuity)),
+            await muxer.pushVideoSegment(
+              bytes,
+              Boolean(seg.discontinuity),
+              options.signal,
+            ),
           );
         },
         {
@@ -204,64 +304,37 @@ export async function runHlsVodPipeline(
       return {
         bytesWritten: options.sink.getBytesWritten(),
         segmentsProcessed: res.completedSegments,
-        mimeType: "audio/mp4",
-        extension: "m4a",
+        mimeType: options.audioOnly ? "audio/mp4" : "video/mp4",
+        extension: options.audioOnly ? "m4a" : "mp4",
+        workerOffloaded: muxer.runsInWorker,
       };
+    } finally {
+      muxer.dispose();
     }
+  }
 
-    if (
-      videoInitBytes &&
-      audioInitSegment &&
-      audioSegments &&
-      !options.videoOnly
-    ) {
-      await options.sink.write(
-        muxer.initDualTrack(videoInitBytes, audioInitSegment),
-      );
-      const vRes = await fetchSegmentsOrdered(
-        mediaPlaylist.segments,
-        async (seg, bytes) => {
-          await options.sink.write(
-            muxer.pushVideoSegment(bytes, Boolean(seg.discontinuity)),
-          );
-        },
-        {
-          signal: options.signal,
-          urlPolicy: options.urlPolicy,
-          onProgress: options.onProgress,
-        },
-      );
-      options.onStage?.("muxing");
-      const aRes = await fetchSegmentsOrdered(
-        audioSegments,
-        async (seg, bytes) => {
-          await options.sink.write(
-            muxer.pushAudioSegment(bytes, Boolean(seg.discontinuity)),
-          );
-        },
-        {
-          signal: options.signal,
-          urlPolicy: options.urlPolicy,
-        },
-      );
-      options.onStage?.("finalizing");
-      return {
-        bytesWritten: options.sink.getBytesWritten(),
-        segmentsProcessed: vRes.completedSegments + aRes.completedSegments,
-        mimeType: "video/mp4",
-        extension: "mp4",
-      };
-    }
-
-    if (videoInitBytes) {
-      await options.sink.write(muxer.initSingleTrack(videoInitBytes));
-    }
-    const res = await fetchSegmentsOrdered(
+  // MPEG-TS HLS -> Incremental transmux to playable MP4
+  const tsMuxer = await createStreamingTsMuxer({
+    audioOnly: options.audioOnly,
+    videoOnly: options.videoOnly,
+    signal: options.signal,
+  });
+  let res: { completedSegments: number };
+  try {
+    res = await fetchSegmentsOrdered(
       mediaPlaylist.segments,
       async (seg, bytes) => {
-        await options.sink.write(
-          muxer.pushVideoSegment(bytes, Boolean(seg.discontinuity)),
+        if (seg.isEncrypted) {
+          throw createVideoError("PROTECTED_MEDIA", "encrypted_hls_segment");
+        }
+        const outChunks = await tsMuxer.pushSegment(
+          bytes,
+          Boolean(seg.discontinuity),
+          options.signal,
         );
+        for (const chunk of outChunks) {
+          await options.sink.write(chunk);
+        }
       },
       {
         signal: options.signal,
@@ -269,37 +342,9 @@ export async function runHlsVodPipeline(
         onProgress: options.onProgress,
       },
     );
-    options.onStage?.("finalizing");
-    return {
-      bytesWritten: options.sink.getBytesWritten(),
-      segmentsProcessed: res.completedSegments,
-      mimeType: options.audioOnly ? "audio/mp4" : "video/mp4",
-      extension: options.audioOnly ? "m4a" : "mp4",
-    };
+  } finally {
+    tsMuxer.dispose();
   }
-
-  // MPEG-TS HLS -> Incremental transmux to playable MP4
-  const tsMuxer = new IncrementalTsToFmp4Muxer({
-    audioOnly: options.audioOnly,
-    videoOnly: options.videoOnly,
-  });
-  const res = await fetchSegmentsOrdered(
-    mediaPlaylist.segments,
-    async (seg, bytes) => {
-      if (seg.isEncrypted) {
-        throw createVideoError("PROTECTED_MEDIA", "encrypted_hls_segment");
-      }
-      const outChunks = tsMuxer.pushSegment(bytes, Boolean(seg.discontinuity));
-      for (const chunk of outChunks) {
-        await options.sink.write(chunk);
-      }
-    },
-    {
-      signal: options.signal,
-      urlPolicy: options.urlPolicy,
-      onProgress: options.onProgress,
-    },
-  );
   options.onStage?.("finalizing");
 
   if (options.sink.getBytesWritten() === 0) {
@@ -311,6 +356,7 @@ export async function runHlsVodPipeline(
     segmentsProcessed: res.completedSegments,
     mimeType: options.audioOnly ? "audio/mp4" : "video/mp4",
     extension: options.audioOnly ? "m4a" : "mp4",
+    workerOffloaded: tsMuxer.runsInWorker,
   };
 }
 
@@ -370,114 +416,132 @@ export async function runDashVodPipeline(
   }
 
   options.onStage?.("downloading");
-  const muxer = new IncrementalFmp4AvMuxer();
+  const muxer = await createStreamingFmp4Muxer(options.signal);
+  try {
+    const videoInit = videoSegs?.initSegmentUrl
+      ? await fetchSegmentBytes(
+          videoSegs.initSegmentUrl,
+          videoSegs.initSegmentByteRange,
+          { signal: options.signal, urlPolicy: options.urlPolicy },
+        )
+      : undefined;
+    const audioInit = audioSegs?.initSegmentUrl
+      ? await fetchSegmentBytes(
+          audioSegs.initSegmentUrl,
+          audioSegs.initSegmentByteRange,
+          { signal: options.signal, urlPolicy: options.urlPolicy },
+        )
+      : undefined;
 
-  const videoInit = videoSegs?.initSegmentUrl
-    ? await fetchSegmentBytes(
-        videoSegs.initSegmentUrl,
-        videoSegs.initSegmentByteRange,
+    let segmentsProcessed = 0;
+
+    if (videoInit && audioInit && videoSegs && audioSegs) {
+      // Dual-track A/V muxing
+      await options.sink.write(
+        await muxer.initDualTrack(videoInit, audioInit, options.signal),
+      );
+
+      const totalSegs = videoSegs.segments.length + audioSegs.segments.length;
+      let totalBytes = 0;
+      let completed = 0;
+      const startedAt = Date.now();
+      const reportProgress = (segBytes: number) => {
+        totalBytes += segBytes;
+        completed++;
+        const elapsed = Math.max(0.05, (Date.now() - startedAt) / 1000);
+        options.onProgress?.({
+          completedSegments: completed,
+          totalSegments: totalSegs,
+          downloadedBytes: totalBytes,
+          transferRateBytesPerSec: Math.round(totalBytes / elapsed),
+          estimatedRemainingSeconds: Math.round(
+            ((totalSegs - completed) * elapsed) / completed,
+          ),
+        });
+      };
+
+      const vRes = await fetchSegmentsOrdered(
+        videoSegs.segments,
+        async (_seg, bytes) => {
+          await options.sink.write(
+            await muxer.pushVideoSegment(bytes, false, options.signal),
+          );
+          reportProgress(bytes.byteLength);
+        },
         { signal: options.signal, urlPolicy: options.urlPolicy },
-      )
-    : undefined;
-  const audioInit = audioSegs?.initSegmentUrl
-    ? await fetchSegmentBytes(
-        audioSegs.initSegmentUrl,
-        audioSegs.initSegmentByteRange,
+      );
+
+      options.onStage?.("muxing");
+      const aRes = await fetchSegmentsOrdered(
+        audioSegs.segments,
+        async (_seg, bytes) => {
+          await options.sink.write(
+            await muxer.pushAudioSegment(bytes, false, options.signal),
+          );
+          reportProgress(bytes.byteLength);
+        },
         { signal: options.signal, urlPolicy: options.urlPolicy },
-      )
-    : undefined;
+      );
+      segmentsProcessed = vRes.completedSegments + aRes.completedSegments;
+    } else if (videoSegs?.segments.length) {
+      if (videoInit) {
+        await options.sink.write(
+          await muxer.initSingleTrack(videoInit, options.signal),
+        );
+      }
+      const res = await fetchSegmentsOrdered(
+        videoSegs.segments,
+        async (_seg, bytes) => {
+          await options.sink.write(
+            videoInit
+              ? await muxer.pushVideoSegment(bytes, false, options.signal)
+              : bytes,
+          );
+        },
+        {
+          signal: options.signal,
+          urlPolicy: options.urlPolicy,
+          onProgress: options.onProgress,
+        },
+      );
+      segmentsProcessed = res.completedSegments;
+    } else if (audioSegs?.segments.length) {
+      if (audioInit) {
+        await options.sink.write(
+          await muxer.initSingleTrack(audioInit, options.signal),
+        );
+      }
+      const res = await fetchSegmentsOrdered(
+        audioSegs.segments,
+        async (_seg, bytes) => {
+          await options.sink.write(
+            audioInit
+              ? await muxer.pushVideoSegment(bytes, false, options.signal)
+              : bytes,
+          );
+        },
+        {
+          signal: options.signal,
+          urlPolicy: options.urlPolicy,
+          onProgress: options.onProgress,
+        },
+      );
+      segmentsProcessed = res.completedSegments;
+    }
 
-  let segmentsProcessed = 0;
+    options.onStage?.("finalizing");
+    if (options.sink.getBytesWritten() === 0) {
+      throw createVideoError("MUXING_FAILED", "no_dash_output_bytes");
+    }
 
-  if (videoInit && audioInit && videoSegs && audioSegs) {
-    // Dual-track A/V muxing
-    await options.sink.write(muxer.initDualTrack(videoInit, audioInit));
-
-    const totalSegs = videoSegs.segments.length + audioSegs.segments.length;
-    let totalBytes = 0;
-    let completed = 0;
-    const startedAt = Date.now();
-    const reportProgress = (segBytes: number) => {
-      totalBytes += segBytes;
-      completed++;
-      const elapsed = Math.max(0.05, (Date.now() - startedAt) / 1000);
-      options.onProgress?.({
-        completedSegments: completed,
-        totalSegments: totalSegs,
-        downloadedBytes: totalBytes,
-        transferRateBytesPerSec: Math.round(totalBytes / elapsed),
-        estimatedRemainingSeconds: Math.round(
-          ((totalSegs - completed) * elapsed) / completed,
-        ),
-      });
+    return {
+      bytesWritten: options.sink.getBytesWritten(),
+      segmentsProcessed,
+      mimeType: options.audioOnly ? "audio/mp4" : "video/mp4",
+      extension: options.audioOnly ? "m4a" : "mp4",
+      workerOffloaded: muxer.runsInWorker,
     };
-
-    const vRes = await fetchSegmentsOrdered(
-      videoSegs.segments,
-      async (_seg, bytes) => {
-        await options.sink.write(muxer.pushVideoSegment(bytes));
-        reportProgress(bytes.byteLength);
-      },
-      { signal: options.signal, urlPolicy: options.urlPolicy },
-    );
-
-    options.onStage?.("muxing");
-    const aRes = await fetchSegmentsOrdered(
-      audioSegs.segments,
-      async (_seg, bytes) => {
-        await options.sink.write(muxer.pushAudioSegment(bytes));
-        reportProgress(bytes.byteLength);
-      },
-      { signal: options.signal, urlPolicy: options.urlPolicy },
-    );
-    segmentsProcessed = vRes.completedSegments + aRes.completedSegments;
-  } else if (videoSegs?.segments.length) {
-    if (videoInit) {
-      await options.sink.write(muxer.initSingleTrack(videoInit));
-    }
-    const res = await fetchSegmentsOrdered(
-      videoSegs.segments,
-      async (_seg, bytes) => {
-        await options.sink.write(
-          videoInit ? muxer.pushVideoSegment(bytes) : bytes,
-        );
-      },
-      {
-        signal: options.signal,
-        urlPolicy: options.urlPolicy,
-        onProgress: options.onProgress,
-      },
-    );
-    segmentsProcessed = res.completedSegments;
-  } else if (audioSegs?.segments.length) {
-    if (audioInit) {
-      await options.sink.write(muxer.initSingleTrack(audioInit));
-    }
-    const res = await fetchSegmentsOrdered(
-      audioSegs.segments,
-      async (_seg, bytes) => {
-        await options.sink.write(
-          audioInit ? muxer.pushVideoSegment(bytes) : bytes,
-        );
-      },
-      {
-        signal: options.signal,
-        urlPolicy: options.urlPolicy,
-        onProgress: options.onProgress,
-      },
-    );
-    segmentsProcessed = res.completedSegments;
+  } finally {
+    muxer.dispose();
   }
-
-  options.onStage?.("finalizing");
-  if (options.sink.getBytesWritten() === 0) {
-    throw createVideoError("MUXING_FAILED", "no_dash_output_bytes");
-  }
-
-  return {
-    bytesWritten: options.sink.getBytesWritten(),
-    segmentsProcessed,
-    mimeType: options.audioOnly ? "audio/mp4" : "video/mp4",
-    extension: options.audioOnly ? "m4a" : "mp4",
-  };
 }

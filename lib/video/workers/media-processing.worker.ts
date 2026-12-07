@@ -10,23 +10,84 @@ export type VideoWorkerRequest =
   | { id: number; op: "parse.dash"; text: string; url: string }
   | {
       id: number;
-      op: "mux.ts_segments";
-      segments: Uint8Array[];
-      audioOnly?: boolean;
-      videoOnly?: boolean;
+      op: "ts.create";
+      sessionId: string;
+      audioOnly?: boolean | undefined;
+      videoOnly?: boolean | undefined;
     }
   | {
       id: number;
-      op: "mux.fmp4_av";
+      op: "ts.push";
+      sessionId: string;
+      segment: Uint8Array;
+      discontinuity?: boolean | undefined;
+    }
+  | { id: number; op: "ts.dispose"; sessionId: string }
+  | { id: number; op: "fmp4.create"; sessionId: string }
+  | {
+      id: number;
+      op: "fmp4.init_single";
+      sessionId: string;
       videoInit: Uint8Array;
-      audioInit?: Uint8Array;
-      videoSegments: Uint8Array[];
-      audioSegments?: Uint8Array[];
-    };
+    }
+  | {
+      id: number;
+      op: "fmp4.init_dual";
+      sessionId: string;
+      videoInit: Uint8Array;
+      audioInit: Uint8Array;
+    }
+  | {
+      id: number;
+      op: "fmp4.push_video";
+      sessionId: string;
+      segment: Uint8Array;
+      discontinuity?: boolean | undefined;
+    }
+  | {
+      id: number;
+      op: "fmp4.push_audio";
+      sessionId: string;
+      segment: Uint8Array;
+      discontinuity?: boolean | undefined;
+    }
+  | { id: number; op: "fmp4.dispose"; sessionId: string };
 
 export type VideoWorkerResponse =
   | { id: number; ok: true; result: unknown }
   | { id: number; ok: false; error: string };
+
+const MAX_ACTIVE_SESSIONS = 8;
+const tsMuxers = new Map<string, IncrementalTsToFmp4Muxer>();
+const fmp4Muxers = new Map<string, IncrementalFmp4AvMuxer>();
+
+function transferableBuffers(chunks: readonly Uint8Array[]): ArrayBuffer[] {
+  const seen = new Set<ArrayBuffer>();
+  const out: ArrayBuffer[] = [];
+  for (const chunk of chunks) {
+    if (
+      chunk.buffer instanceof ArrayBuffer &&
+      chunk.byteOffset === 0 &&
+      chunk.byteLength === chunk.buffer.byteLength &&
+      !seen.has(chunk.buffer)
+    ) {
+      seen.add(chunk.buffer);
+      out.push(chunk.buffer);
+    }
+  }
+  return out;
+}
+
+function ownedChunk(chunk: Uint8Array): Uint8Array {
+  if (
+    chunk.buffer instanceof ArrayBuffer &&
+    chunk.byteOffset === 0 &&
+    chunk.byteLength === chunk.buffer.byteLength
+  ) {
+    return chunk;
+  }
+  return chunk.slice();
+}
 
 self.addEventListener("message", (event: MessageEvent<VideoWorkerRequest>) => {
   const req = event.data;
@@ -52,66 +113,131 @@ self.addEventListener("message", (event: MessageEvent<VideoWorkerRequest>) => {
         } satisfies VideoWorkerResponse);
         return;
       }
-      case "mux.ts_segments": {
-        const muxer = new IncrementalTsToFmp4Muxer({
-          audioOnly: req.audioOnly,
-          videoOnly: req.videoOnly,
-        });
-        const chunks: Uint8Array[] = [];
-        for (const seg of req.segments) {
-          chunks.push(...muxer.pushSegment(seg));
+      case "ts.create": {
+        if (tsMuxers.size >= MAX_ACTIVE_SESSIONS) {
+          throw new Error("worker_session_limit_exceeded");
         }
-        let total = 0;
-        for (const c of chunks) total += c.byteLength;
-        const merged = new Uint8Array(total);
-        let pos = 0;
-        for (const c of chunks) {
-          merged.set(c, pos);
-          pos += c.byteLength;
-        }
+        tsMuxers.set(
+          req.sessionId,
+          new IncrementalTsToFmp4Muxer({
+            audioOnly: req.audioOnly,
+            videoOnly: req.videoOnly,
+          }),
+        );
+        self.postMessage({
+          id: req.id,
+          ok: true,
+          result: true,
+        } satisfies VideoWorkerResponse);
+        return;
+      }
+      case "ts.push": {
+        const muxer = tsMuxers.get(req.sessionId);
+        if (!muxer) throw new Error("worker_session_not_found");
+        const chunks = muxer
+          .pushSegment(req.segment, Boolean(req.discontinuity))
+          .map(ownedChunk);
+        const transfer = transferableBuffers(chunks);
         self.postMessage(
           {
             id: req.id,
             ok: true,
-            result: merged,
+            result: chunks,
           } satisfies VideoWorkerResponse,
-          { transfer: [merged.buffer] },
+          { transfer },
         );
         return;
       }
-      case "mux.fmp4_av": {
-        const muxer = new IncrementalFmp4AvMuxer();
-        const chunks: Uint8Array[] = [];
-        if (req.audioInit && req.audioSegments?.length) {
-          chunks.push(muxer.initDualTrack(req.videoInit, req.audioInit));
-          for (const seg of req.videoSegments) {
-            chunks.push(muxer.pushVideoSegment(seg));
-          }
-          for (const seg of req.audioSegments) {
-            chunks.push(muxer.pushAudioSegment(seg));
-          }
-        } else {
-          chunks.push(muxer.initSingleTrack(req.videoInit));
-          for (const seg of req.videoSegments) {
-            chunks.push(muxer.pushVideoSegment(seg));
-          }
+      case "ts.dispose": {
+        tsMuxers.delete(req.sessionId);
+        self.postMessage({
+          id: req.id,
+          ok: true,
+          result: true,
+        } satisfies VideoWorkerResponse);
+        return;
+      }
+      case "fmp4.create": {
+        if (fmp4Muxers.size >= MAX_ACTIVE_SESSIONS) {
+          throw new Error("worker_session_limit_exceeded");
         }
-        let total = 0;
-        for (const c of chunks) total += c.byteLength;
-        const merged = new Uint8Array(total);
-        let pos = 0;
-        for (const c of chunks) {
-          merged.set(c, pos);
-          pos += c.byteLength;
-        }
+        fmp4Muxers.set(req.sessionId, new IncrementalFmp4AvMuxer());
+        self.postMessage({
+          id: req.id,
+          ok: true,
+          result: true,
+        } satisfies VideoWorkerResponse);
+        return;
+      }
+      case "fmp4.init_single": {
+        const muxer = fmp4Muxers.get(req.sessionId);
+        if (!muxer) throw new Error("worker_session_not_found");
+        const chunk = ownedChunk(muxer.initSingleTrack(req.videoInit));
         self.postMessage(
           {
             id: req.id,
             ok: true,
-            result: merged,
+            result: chunk,
           } satisfies VideoWorkerResponse,
-          { transfer: [merged.buffer] },
+          { transfer: transferableBuffers([chunk]) },
         );
+        return;
+      }
+      case "fmp4.init_dual": {
+        const muxer = fmp4Muxers.get(req.sessionId);
+        if (!muxer) throw new Error("worker_session_not_found");
+        const chunk = ownedChunk(
+          muxer.initDualTrack(req.videoInit, req.audioInit),
+        );
+        self.postMessage(
+          {
+            id: req.id,
+            ok: true,
+            result: chunk,
+          } satisfies VideoWorkerResponse,
+          { transfer: transferableBuffers([chunk]) },
+        );
+        return;
+      }
+      case "fmp4.push_video": {
+        const muxer = fmp4Muxers.get(req.sessionId);
+        if (!muxer) throw new Error("worker_session_not_found");
+        const chunk = ownedChunk(
+          muxer.pushVideoSegment(req.segment, Boolean(req.discontinuity)),
+        );
+        self.postMessage(
+          {
+            id: req.id,
+            ok: true,
+            result: chunk,
+          } satisfies VideoWorkerResponse,
+          { transfer: transferableBuffers([chunk]) },
+        );
+        return;
+      }
+      case "fmp4.push_audio": {
+        const muxer = fmp4Muxers.get(req.sessionId);
+        if (!muxer) throw new Error("worker_session_not_found");
+        const chunk = ownedChunk(
+          muxer.pushAudioSegment(req.segment, Boolean(req.discontinuity)),
+        );
+        self.postMessage(
+          {
+            id: req.id,
+            ok: true,
+            result: chunk,
+          } satisfies VideoWorkerResponse,
+          { transfer: transferableBuffers([chunk]) },
+        );
+        return;
+      }
+      case "fmp4.dispose": {
+        fmp4Muxers.delete(req.sessionId);
+        self.postMessage({
+          id: req.id,
+          ok: true,
+          result: true,
+        } satisfies VideoWorkerResponse);
         return;
       }
     }

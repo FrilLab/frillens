@@ -115,7 +115,7 @@ export function VideoDownloadPanel({
           <span className="text-muted-foreground">{msg("videoQuality")}</span>
           <select
             className="rounded-sm border border-border bg-background px-2 py-1 text-xs"
-            value={selectedVariantId}
+            value={selectedVariant?.id ?? ""}
             onChange={(e) => setSelectedVariantId(e.target.value)}
           >
             {asset.variants.map((v) => (

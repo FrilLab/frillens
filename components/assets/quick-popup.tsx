@@ -110,6 +110,7 @@ import {
   type QuickTabAccess,
   quickTabAccess,
 } from "../../lib/runtime/quick-access";
+import { offerRunningOperationHandoff } from "../../lib/runtime/quick-handoff";
 import {
   assetSourceId,
   handoffKey,
@@ -131,6 +132,8 @@ import {
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
+import { QuickVideoSection } from "../video/quick-video-section";
+import { useVideoDownloadController } from "../video/use-video-download-controller";
 import { AdvancedAssetPreview } from "./advanced-asset-preview";
 import { AssetDetailHeader } from "./asset-detail-header";
 import { AssetDetailInfo } from "./asset-detail-info";
@@ -634,6 +637,7 @@ export function QuickAssetExplorer({
       rasterExportSlot.cancelActive();
       quickActionLock.current?.abort();
       detailInspection.current?.abort();
+      videoDisposeRef.current?.();
       operationClient.markLocalNonNativeInterrupted();
       instance.dispose();
     }
@@ -752,36 +756,14 @@ export function QuickAssetExplorer({
   function continueOperationInSidePanel(op: OperationProgress) {
     const windowId = windowIdRef.current;
     if (windowId === null) return;
-    const scope = session.current?.documentScope();
     setSidePanelError(false);
-    if (scope) {
-      const intent: QuickHandoff = {
-        scope,
-        operation: "download-handoff",
-        operationId: op.id,
-        sources: [],
-        nonce: crypto.randomUUID(),
-      };
-      const offered = chrome.runtime.sendMessage({
-        type: QUICK_HANDOFF,
-        action: "offer",
-        intent,
-      });
-      void openQuickSidePanel(windowId).catch(async () => {
-        await offered.catch(() => {});
-        void chrome.runtime
-          .sendMessage({
-            type: QUICK_HANDOFF,
-            action: "cancel",
-            tabId: scope.tabId,
-            nonce: intent.nonce,
-          })
-          .catch(() => {});
-        setSidePanelError(true);
-      });
-    } else {
-      void openQuickSidePanel(windowId).catch(() => setSidePanelError(true));
-    }
+    offerRunningOperationHandoff({
+      windowId,
+      scope: session.current?.documentScope(),
+      operationId: op.id,
+      openSidePanel: openQuickSidePanel,
+      onError: () => setSidePanelError(true),
+    });
   }
 
   function closeHandoff() {
@@ -938,7 +920,9 @@ export function QuickAssetExplorer({
         matches.some(
           (asset) =>
             !assetAllowedInMode(asset, safeMode) ||
-            (!canReadAsset(asset) && !instance.canDownloadOriginal(asset)),
+            (!canReadAsset(asset) &&
+              !instance.canDownloadOriginal(asset) &&
+              asset.mediaStatus !== "stream_manifest"),
         )
       ) {
         setHandoffMessage("operationHandoffStale");
@@ -1232,6 +1216,10 @@ export function QuickAssetExplorer({
           blob,
           classification.format,
           signal,
+          {
+            url: instance.sourceDetails(asset)?.url ?? null,
+            origin: instance.documentScope()?.origin ?? null,
+          },
         );
         if (current === revision.current) {
           setAdvancedPreview(result);
@@ -1633,6 +1621,17 @@ export function QuickAssetExplorer({
   );
   const showingDetail = Boolean(selected || sequence || materialGroup);
   const selectedThumbnailKey = selected ? thumbnailKey(selected) : "";
+  const videoDisposeRef = useRef<(() => void) | null>(null);
+  const videoController = useVideoDownloadController({
+    enabled,
+    surface,
+    selected: selected ?? null,
+    assets: state.assets,
+    session: session.current,
+    operationClient,
+    routeOperation,
+  });
+  videoDisposeRef.current = videoController.disposeAll;
   const handleModelSnapshot = useCallback(
     (png: Blob) => {
       if (selectedThumbnailKey) thumbnails.seed(selectedThumbnailKey, png);
@@ -2314,6 +2313,8 @@ export function QuickAssetExplorer({
                     <VideoPreview
                       key={displayPreview}
                       src={displayPreview}
+                      sourceVideoId={String(selected.id)}
+                      filename={selected.name}
                       onDimensions={setDimensions}
                       onError={() => {
                         if (!preview) setNativeFailed(true);
@@ -2321,6 +2322,15 @@ export function QuickAssetExplorer({
                       }}
                     />
                   )}
+                  <QuickVideoSection
+                    selected={selected}
+                    displayPreview={displayPreview}
+                    controller={videoController}
+                    onDimensions={setDimensions}
+                    onPreviewError={() =>
+                      setPreviewError("statusRenderingFailed")
+                    }
+                  />
                   {displayPreview && selected.category === "audio" && (
                     <AudioPreview
                       key={displayPreview}

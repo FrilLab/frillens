@@ -1,0 +1,341 @@
+import {
+  IncrementalFmp4AvMuxer,
+  IncrementalTsToFmp4Muxer,
+} from "../processing/fmp4-muxer";
+import type {
+  VideoWorkerRequest,
+  VideoWorkerResponse,
+} from "./media-processing.worker";
+
+type PendingRequest = {
+  resolve: (value: unknown) => void;
+  reject: (err: Error) => void;
+};
+
+let sharedWorker: Worker | null = null;
+let nextRequestId = 1;
+let nextSessionSeq = 1;
+let workerUnavailable = false;
+const pending = new Map<number, PendingRequest>();
+
+function transferableOf(bytes: Uint8Array): ArrayBuffer[] {
+  if (
+    bytes.buffer instanceof ArrayBuffer &&
+    bytes.byteOffset === 0 &&
+    bytes.byteLength === bytes.buffer.byteLength
+  ) {
+    return [bytes.buffer];
+  }
+  return [];
+}
+
+function rejectAllPending(reason: string): void {
+  const err = new Error(reason);
+  for (const entry of pending.values()) {
+    entry.reject(err);
+  }
+  pending.clear();
+}
+
+function getOrCreateWorker(): Worker | null {
+  if (workerUnavailable || typeof Worker === "undefined") return null;
+  if (sharedWorker) return sharedWorker;
+  try {
+    const worker = new Worker(
+      new URL("./media-processing.worker.ts", import.meta.url),
+      { type: "module" },
+    );
+    worker.addEventListener(
+      "message",
+      (event: MessageEvent<VideoWorkerResponse>) => {
+        const res = event.data;
+        if (!res || typeof res !== "object" || typeof res.id !== "number") {
+          return;
+        }
+        const entry = pending.get(res.id);
+        if (!entry) return;
+        pending.delete(res.id);
+        if (res.ok) {
+          entry.resolve(res.result);
+        } else {
+          entry.reject(new Error(res.error || "worker_processing_failed"));
+        }
+      },
+    );
+    worker.addEventListener("error", () => {
+      sharedWorker = null;
+      workerUnavailable = true;
+      rejectAllPending("video_worker_error");
+      worker.terminate();
+    });
+    sharedWorker = worker;
+    return worker;
+  } catch {
+    workerUnavailable = true;
+    return null;
+  }
+}
+
+function callWorker<T>(
+  worker: Worker,
+  request: VideoWorkerRequest,
+  transfer: Transferable[] = [],
+  signal?: AbortSignal,
+): Promise<T> {
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException("Aborted", "AbortError"));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const id = request.id;
+    const onAbort = () => {
+      pending.delete(id);
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    pending.set(id, {
+      resolve: (value) => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve(value as T);
+      },
+      reject: (err) => {
+        signal?.removeEventListener("abort", onAbort);
+        reject(err);
+      },
+    });
+    try {
+      worker.postMessage(request, transfer);
+    } catch (err) {
+      signal?.removeEventListener("abort", onAbort);
+      pending.delete(id);
+      reject(
+        err instanceof Error ? err : new Error("worker_post_message_failed"),
+      );
+    }
+  });
+}
+
+export function disposeVideoWorker(): void {
+  if (sharedWorker) {
+    sharedWorker.terminate();
+    sharedWorker = null;
+  }
+  rejectAllPending("video_worker_disposed");
+}
+
+export interface StreamingTsMuxerSession {
+  readonly runsInWorker: boolean;
+  pushSegment(
+    segment: Uint8Array,
+    discontinuity?: boolean,
+    signal?: AbortSignal,
+  ): Promise<Uint8Array[]>;
+  dispose(): void;
+}
+
+export interface StreamingFmp4MuxerSession {
+  readonly runsInWorker: boolean;
+  initSingleTrack(
+    videoInit: Uint8Array,
+    signal?: AbortSignal,
+  ): Promise<Uint8Array>;
+  initDualTrack(
+    videoInit: Uint8Array,
+    audioInit: Uint8Array,
+    signal?: AbortSignal,
+  ): Promise<Uint8Array>;
+  pushVideoSegment(
+    segment: Uint8Array,
+    discontinuity?: boolean,
+    signal?: AbortSignal,
+  ): Promise<Uint8Array>;
+  pushAudioSegment(
+    segment: Uint8Array,
+    discontinuity?: boolean,
+    signal?: AbortSignal,
+  ): Promise<Uint8Array>;
+  dispose(): void;
+}
+
+export async function createStreamingTsMuxer(options?: {
+  audioOnly?: boolean | undefined;
+  videoOnly?: boolean | undefined;
+  signal?: AbortSignal | undefined;
+}): Promise<StreamingTsMuxerSession> {
+  const worker = getOrCreateWorker();
+  if (!worker) {
+    const local = new IncrementalTsToFmp4Muxer({
+      audioOnly: options?.audioOnly,
+      videoOnly: options?.videoOnly,
+    });
+    return {
+      runsInWorker: false,
+      async pushSegment(segment, discontinuity) {
+        return local.pushSegment(segment, Boolean(discontinuity));
+      },
+      dispose() {
+        // Local GC cleans up.
+      },
+    };
+  }
+
+  const sessionId = `ts-${nextSessionSeq++}`;
+  await callWorker<boolean>(
+    worker,
+    {
+      id: nextRequestId++,
+      op: "ts.create",
+      sessionId,
+      audioOnly: options?.audioOnly,
+      videoOnly: options?.videoOnly,
+    },
+    [],
+    options?.signal,
+  );
+  let disposed = false;
+  return {
+    runsInWorker: true,
+    async pushSegment(segment, discontinuity, signal) {
+      if (disposed) throw new Error("worker_session_disposed");
+      return await callWorker<Uint8Array[]>(
+        worker,
+        {
+          id: nextRequestId++,
+          op: "ts.push",
+          sessionId,
+          segment,
+          discontinuity,
+        },
+        transferableOf(segment),
+        signal,
+      );
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      if (sharedWorker === worker) {
+        void callWorker<boolean>(worker, {
+          id: nextRequestId++,
+          op: "ts.dispose",
+          sessionId,
+        }).catch(() => {});
+      }
+    },
+  };
+}
+
+export async function createStreamingFmp4Muxer(
+  signal?: AbortSignal,
+): Promise<StreamingFmp4MuxerSession> {
+  const worker = getOrCreateWorker();
+  if (!worker) {
+    const local = new IncrementalFmp4AvMuxer();
+    return {
+      runsInWorker: false,
+      async initSingleTrack(videoInit) {
+        return local.initSingleTrack(videoInit);
+      },
+      async initDualTrack(videoInit, audioInit) {
+        return local.initDualTrack(videoInit, audioInit);
+      },
+      async pushVideoSegment(segment, discontinuity) {
+        return local.pushVideoSegment(segment, Boolean(discontinuity));
+      },
+      async pushAudioSegment(segment, discontinuity) {
+        return local.pushAudioSegment(segment, Boolean(discontinuity));
+      },
+      dispose() {
+        // Local GC cleans up.
+      },
+    };
+  }
+
+  const sessionId = `fmp4-${nextSessionSeq++}`;
+  await callWorker<boolean>(
+    worker,
+    {
+      id: nextRequestId++,
+      op: "fmp4.create",
+      sessionId,
+    },
+    [],
+    signal,
+  );
+  let disposed = false;
+  return {
+    runsInWorker: true,
+    async initSingleTrack(videoInit, opSignal) {
+      if (disposed) throw new Error("worker_session_disposed");
+      return await callWorker<Uint8Array>(
+        worker,
+        {
+          id: nextRequestId++,
+          op: "fmp4.init_single",
+          sessionId,
+          videoInit,
+        },
+        transferableOf(videoInit),
+        opSignal,
+      );
+    },
+    async initDualTrack(videoInit, audioInit, opSignal) {
+      if (disposed) throw new Error("worker_session_disposed");
+      const transfer = [
+        ...transferableOf(videoInit),
+        ...transferableOf(audioInit),
+      ];
+      return await callWorker<Uint8Array>(
+        worker,
+        {
+          id: nextRequestId++,
+          op: "fmp4.init_dual",
+          sessionId,
+          videoInit,
+          audioInit,
+        },
+        transfer,
+        opSignal,
+      );
+    },
+    async pushVideoSegment(segment, discontinuity, opSignal) {
+      if (disposed) throw new Error("worker_session_disposed");
+      return await callWorker<Uint8Array>(
+        worker,
+        {
+          id: nextRequestId++,
+          op: "fmp4.push_video",
+          sessionId,
+          segment,
+          discontinuity,
+        },
+        transferableOf(segment),
+        opSignal,
+      );
+    },
+    async pushAudioSegment(segment, discontinuity, opSignal) {
+      if (disposed) throw new Error("worker_session_disposed");
+      return await callWorker<Uint8Array>(
+        worker,
+        {
+          id: nextRequestId++,
+          op: "fmp4.push_audio",
+          sessionId,
+          segment,
+          discontinuity,
+        },
+        transferableOf(segment),
+        opSignal,
+      );
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      if (sharedWorker === worker) {
+        void callWorker<boolean>(worker, {
+          id: nextRequestId++,
+          op: "fmp4.dispose",
+          sessionId,
+        }).catch(() => {});
+      }
+    },
+  };
+}

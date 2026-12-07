@@ -6,6 +6,7 @@ import { sanitizeLeafFilename } from "../assets/resource";
 import { MAX_BATCH_FILES } from "../assets/zip";
 import {
   handoffKey,
+  QUICK_HANDOFF,
   type QuickDocumentScope,
   type QuickHandoff,
   type QuickHandoffExportConfig,
@@ -318,4 +319,42 @@ export function createQuickHandoffController() {
       );
     },
   };
+}
+
+export function offerRunningOperationHandoff(params: {
+  windowId: number;
+  scope: QuickDocumentScope | null | undefined;
+  operationId: string;
+  openSidePanel: (windowId: number) => Promise<void>;
+  onError: () => void;
+}): void {
+  const { windowId, scope, operationId, openSidePanel, onError } = params;
+  if (!scope) {
+    void openSidePanel(windowId).catch(onError);
+    return;
+  }
+  const intent: QuickHandoff = {
+    scope,
+    operation: "download-handoff",
+    operationId,
+    sources: [],
+    nonce: crypto.randomUUID(),
+  };
+  const offered = chrome.runtime.sendMessage({
+    type: QUICK_HANDOFF,
+    action: "offer",
+    intent,
+  });
+  void openSidePanel(windowId).catch(async () => {
+    await offered.catch(() => {});
+    void chrome.runtime
+      .sendMessage({
+        type: QUICK_HANDOFF,
+        action: "cancel",
+        tabId: scope.tabId,
+        nonce: intent.nonce,
+      })
+      .catch(() => {});
+    onError();
+  });
 }
