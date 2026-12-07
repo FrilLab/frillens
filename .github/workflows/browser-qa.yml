@@ -73,6 +73,13 @@ jobs:
         run: |
           pnpm exec playwright-core install --with-deps chromium
           sudo apt-get install -y ffmpeg
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
+      - name: Run real FFmpeg/ffprobe video integration suite (no skips allowed)
+        timeout-minutes: 5
+        env:
+          FRILLENS_REQUIRE_FFMPEG: "1"
+        run: pnpm vitest run tests/video-engine-integration.test.ts
       - name: Verify large-file processing in packaged Chromium
         timeout-minutes: 10
         run: pnpm test:processing --phase4

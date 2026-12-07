@@ -39,11 +39,15 @@ lib/video/
     frame-extractor.ts           — Current frame copy/download (PNG/JPEG/WebP) & explicit storyboard contact sheets
     mse-controller.ts            — Incremental MediaSource (MSE) HLS/DASH preview playback
   workers/
-    media-processing.worker.ts   — Dedicated Web Worker for off-main-thread parsing & muxing
+    media-processing.worker.ts   — Dedicated Web Worker for incremental off-main-thread TS/fMP4 muxing
+    video-worker-client.ts       — Transferable-buffer incremental worker client used by stream-pipeline.ts
   adapters/
     asset-bridge.ts              — Adapter bridging FrilLens Asset <-> VideoAsset
+    quick-video-manifest.ts      — Lazy authorized HLS/DASH manifest enrichment & protection enforcement
 components/
-  assets/video-preview.tsx       — Enhanced preview with frame-stepping, speed control, frame export & storyboard
+  assets/video-preview.tsx       — Enhanced preview with MSE streaming support, frame-stepping, speed control, frame export & storyboard
+  video/use-video-download-controller.ts — View-owned React controller uniting VideoDownloadManager, LiveStreamRecorder & OperationClient
+  video/quick-video-section.tsx  — Quick Mode detail integration rendering MSE preview and VideoDownloadPanel
   video/video-download-panel.tsx — Quality/audio/output selection, live recording, and job progress UI
 ```
 

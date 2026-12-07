@@ -82,6 +82,13 @@ function ffprobeFile(filePath: string): ProbeSummary {
 }
 
 const FFMPEG_AVAILABLE = hasFfmpeg();
+const REQUIRE_FFMPEG = process.env.FRILLENS_REQUIRE_FFMPEG === "1";
+
+if (REQUIRE_FFMPEG && !FFMPEG_AVAILABLE) {
+  throw new Error(
+    "FRILLENS_REQUIRE_FFMPEG=1 is set, but ffmpeg and/or ffprobe are not available in PATH.",
+  );
+}
 
 describe.skipIf(!FFMPEG_AVAILABLE)(
   "Video Engine Integration (FFmpeg fixtures + ffprobe output validation)",

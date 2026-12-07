@@ -1548,7 +1548,9 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
             assert.equal(await thumbnail.getAttribute("src"), image.url, "scrolling reuses the cached URL");
           }
           if (category === "3D") {
-            assert.equal(await tile(view, "large-quick.glb").locator("[data-advanced-thumbnail]").count(), 0);
+            const largeQuick = tile(view, "large-quick.glb");
+            await largeQuick.scrollIntoViewIfNeeded();
+            assert.equal(await largeQuick.locator("[data-advanced-thumbnail]").count(), 0);
             assert.equal(await tile(view, "fixture.gltf").locator("[data-advanced-thumbnail]").count(), 0);
           }
           if (category === "Textures") {

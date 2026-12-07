@@ -318,7 +318,7 @@ try {
         mp3StreamResult = await job(213, { operation: "media.stream", format: "mp3", size: null, stream: mp3 }, [mp3]);
       }
       const mismatch = await job(210, { operation: "media.validate", format: "mp4", blob: wave });
-      const overLimit = await job(211, { operation: "media.validate", format: "mp4",
+      const overLimit = await job(211, { operation: "media.validate", format: "webm",
         blob: new Blob([new Uint8Array(32 * 1024 * 1024 + 1)]) });
       const archiveStarted = performance.now();
       let archiveBytes = 0;
