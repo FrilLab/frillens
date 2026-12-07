@@ -8,6 +8,7 @@ import type {
 } from "../../../types/video";
 import { computeMediaCapabilities } from "../inspection/format-detector";
 import { computeAspectRatio } from "../inspection/video-metadata";
+import { containerFileExtension } from "../processing/codec-compat";
 import { sanitizeVideoFilename } from "../security/media-policy";
 import { classifyMediaSourceEvidence } from "./source-resolution";
 
@@ -60,20 +61,20 @@ function filenameFromUrl(url: string, container: VideoContainerFormat): string {
   try {
     const parsed = new URL(url);
     const leaf = decodeURIComponent(parsed.pathname.split("/").pop() ?? "");
-    const ext =
-      container === "hls" ||
-      container === "dash" ||
-      container === "fmp4" ||
-      container === "cmaf"
-        ? "mp4"
-        : container === "webm_audio"
-          ? "webm"
-          : container === "unknown"
-            ? "mp4"
-            : container;
+    const ext = containerFileExtension(container);
+    if (!ext) {
+      // Never fabricate a misleading .mp4 extension when container is unknown.
+      const cleaned = (leaf || "video")
+        .replace(/[^\w.-]+/g, "_")
+        .replace(/^\.+|\.+$/g, "")
+        .slice(0, 96);
+      return cleaned || "video";
+    }
     return sanitizeVideoFilename(leaf || "video", ext);
   } catch {
-    return sanitizeVideoFilename("video", "mp4");
+    return container === "unknown"
+      ? "video"
+      : sanitizeVideoFilename("video", "mp4");
   }
 }
 

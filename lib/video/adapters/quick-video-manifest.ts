@@ -3,6 +3,7 @@ import type { VideoAsset } from "../../../types/video";
 import { detectManifestKind } from "../discovery/manifest-detector";
 import { resolveObservedCandidatePrefix } from "../discovery/source-resolution";
 import { computeMediaCapabilities } from "../inspection/format-detector";
+import { containerFileExtension } from "../processing/codec-compat";
 import { parseDashManifest } from "../protocols/dash/dash-parser";
 import { parseHlsManifest } from "../protocols/hls/hls-parser";
 import { fetchBoundedManifestText } from "../protocols/manifest-fetcher";
@@ -10,6 +11,7 @@ import {
   assertMediaDownloadAllowed,
   createVideoError,
   isProtectionBlocked,
+  sanitizeVideoFilename,
   type UrlPolicyOptions,
 } from "../security/media-policy";
 import { detectProtectedMedia } from "../security/protected-media-detector";
@@ -140,11 +142,20 @@ export async function inspectVideoAssetManifest(
         container: probed.resolution.container,
         protectionStatus: "unknown",
       });
+      const resolvedExt = containerFileExtension(probed.resolution.container);
       return {
         ...targetBase,
         protocol: "progressive",
         container: probed.resolution.container,
         protectionStatus: "unknown",
+        ...(resolvedExt
+          ? {
+              filename: sanitizeVideoFilename(
+                targetBase.title || targetBase.filename,
+                resolvedExt,
+              ),
+            }
+          : {}),
         ...(probed.totalLength !== undefined
           ? { fileSize: probed.totalLength }
           : {}),

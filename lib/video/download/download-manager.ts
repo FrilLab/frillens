@@ -10,6 +10,7 @@ import {
   waitForDownloadCompletion,
 } from "../adapters/asset-bridge";
 import {
+  containerFileExtension,
   downloadOutputFormat,
   evaluateCodecCompatibility,
 } from "../processing/codec-compat";
@@ -243,13 +244,15 @@ export class VideoDownloadManager {
           )
         : undefined;
     const error = policy.ok ? optionError : policy.error;
+    const knownProgressiveExt = containerFileExtension(asset.container);
     const filename = sanitizeVideoFilename(
       options.filename || asset.title || asset.filename,
       streaming
         ? options.audioOnly
           ? "m4a"
           : "mp4"
-        : (asset.filename.match(/\.([a-z0-9]{1,8})$/i)?.[1] ??
+        : (knownProgressiveExt ??
+            asset.filename.match(/\.([a-z0-9]{1,8})$/i)?.[1] ??
             compat.recommendedExtension),
     );
 

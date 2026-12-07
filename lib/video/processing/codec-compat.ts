@@ -28,6 +28,28 @@ const MP4_AUDIO_CODECS = /^(?:mp4a|aac|ac-3|ec-3|opus|flac|alac|mp3)/i;
 const WEBM_VIDEO_CODECS = /^(?:vp8|vp08|vp9|vp09|av01|av1)/i;
 const WEBM_AUDIO_CODECS = /^(?:opus|vorbis)/i;
 
+/**
+ * Maps a known container format to its canonical file extension.
+ * Returns undefined for "unknown" so callers never fabricate a misleading ".mp4".
+ */
+export function containerFileExtension(
+  container: VideoContainerFormat,
+): string | undefined {
+  switch (container) {
+    case "unknown":
+      return undefined;
+    case "hls":
+    case "dash":
+    case "fmp4":
+    case "cmaf":
+      return "mp4";
+    case "webm_audio":
+      return "webm";
+    default:
+      return container;
+  }
+}
+
 export function evaluateCodecCompatibility(params: {
   container: VideoContainerFormat;
   videoCodec?: string | undefined;
@@ -74,6 +96,33 @@ export function evaluateCodecCompatibility(params: {
               : container === "ogg"
                 ? "audio/ogg"
                 : "audio/mp4",
+    };
+  }
+
+  const ORIGINAL_PRESERVED_CONTAINERS: Readonly<
+    Partial<Record<VideoContainerFormat, { ext: string; mime: string }>>
+  > = {
+    mp3: { ext: "mp3", mime: "audio/mpeg" },
+    aac: { ext: "aac", mime: "audio/aac" },
+    m4a: { ext: "m4a", mime: "audio/mp4" },
+    wav: { ext: "wav", mime: "audio/wav" },
+    flac: { ext: "flac", mime: "audio/flac" },
+    ogg: { ext: "ogg", mime: "audio/ogg" },
+    opus: { ext: "opus", mime: "audio/opus" },
+    webm_audio: { ext: "webm", mime: "audio/webm" },
+    mkv: { ext: "mkv", mime: "video/x-matroska" },
+    avi: { ext: "avi", mime: "video/x-msvideo" },
+    mpeg: { ext: "mpeg", mime: "video/mpeg" },
+    ogv: { ext: "ogv", mime: "video/ogg" },
+    "3gp": { ext: "3gp", mime: "video/3gpp" },
+  };
+  const preserved = ORIGINAL_PRESERVED_CONTAINERS[container];
+  if (preserved) {
+    return {
+      compatibleOutputs: ["original"],
+      recommendedOutput: "original",
+      recommendedExtension: preserved.ext,
+      mimeType: preserved.mime,
     };
   }
 
