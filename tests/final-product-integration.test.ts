@@ -18,12 +18,16 @@ import {
   inspectVideoAssetManifest,
   resolveAssetVideoUrl,
 } from "../lib/video/adapters/quick-video-manifest";
+import { LiveStreamRecorder } from "../lib/video/download/live-recorder";
 import {
   fetchSegmentBytes,
   fetchSegmentsOrdered,
 } from "../lib/video/processing/segment-fetcher";
 import { fetchBoundedManifestText } from "../lib/video/protocols/manifest-fetcher";
-import { DEFAULT_VIDEO_BUDGET } from "../lib/video/security/media-policy";
+import {
+  assertMediaDownloadAllowed,
+  DEFAULT_VIDEO_BUDGET,
+} from "../lib/video/security/media-policy";
 import { createStreamingMediaSink } from "../lib/video/storage/streaming-file-writer";
 import { createTemporaryMediaStore } from "../lib/video/storage/temporary-media-store";
 import {
@@ -471,5 +475,164 @@ describe("Final Product Integration & Hardening", () => {
     const fmp4 = await createStreamingFmp4Muxer();
     expect(typeof fmp4.runsInWorker).toBe("boolean");
     fmp4.dispose();
+  });
+
+  it("adaptively reduces concurrency so individually manageable segments (> initial share) succeed", async () => {
+    // 16 KiB shared in-flight budget, concurrency 4 -> initial share is 4 KiB.
+    // Four 6 KiB segments exceed 4 KiB/slot (24 KiB > 16 KiB) but each is <= 16 KiB!
+    const sixKiB = new Uint8Array(6 * 1024).fill(0x55);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      return new Response(
+        streamFromChunks([sixKiB.subarray(0, 3072), sixKiB.subarray(3072)]),
+        { status: 200 },
+      );
+    });
+
+    const received: number[] = [];
+    const result = await fetchSegmentsOrdered(
+      [0, 1, 2, 3].map((i) => ({
+        index: i,
+        sequenceNumber: i,
+        url: `https://cdn.example.com/big_${i}.ts`,
+        duration: 2,
+      })),
+      async (_seg, bytes) => {
+        received.push(bytes.byteLength);
+      },
+      {
+        concurrency: 4,
+        maxInFlightBytes: 16 * 1024,
+        maxSegmentBytes: 16 * 1024,
+        maxRetries: 0,
+      },
+    );
+
+    expect(received).toEqual([6144, 6144, 6144, 6144]);
+    expect(result.downloadedBytes).toBe(24 * 1024);
+    expect(result.completedSegments).toBe(4);
+  });
+
+  it("rejects known insufficient OPFS quota instead of converting it to unlimited or memory fallback", async () => {
+    const origStorage = navigator.storage;
+    const mockDir = {
+      getDirectoryHandle: vi.fn().mockResolvedValue({
+        getFileHandle: vi.fn(),
+        removeEntry: vi.fn(),
+      }),
+    };
+    Object.defineProperty(navigator, "storage", {
+      configurable: true,
+      value: {
+        getDirectory: vi.fn().mockResolvedValue(mockDir),
+        estimate: vi.fn().mockResolvedValue({
+          quota: 10 * 1024 * 1024,
+          usage: 9 * 1024 * 1024,
+        }),
+      },
+    });
+    try {
+      await expect(
+        createTemporaryMediaStore("job-low-quota", "out.mp4"),
+      ).rejects.toMatchObject({ code: "STORAGE_QUOTA_EXCEEDED" });
+    } finally {
+      Object.defineProperty(navigator, "storage", {
+        configurable: true,
+        value: origStorage,
+      });
+    }
+  });
+
+  it("distinguishes LiveStreamRecorder Cancel from Stop, resolves master live playlists, and cleans up on error", async () => {
+    const liveAsset = {
+      id: "live-1",
+      tabId: 1,
+      title: "live",
+      filename: "live.mp4",
+      protocol: "hls" as const,
+      container: "ts" as const,
+      manifestUrl: "https://cdn.example.com/live/master.m3u8",
+      isLive: true,
+      protectionStatus: "none" as const,
+      validationStatus: "unknown" as const,
+      thumbnailStatus: "idle" as const,
+      observedSegmentCount: 0,
+      variants: [],
+      audioTracks: [],
+      subtitleTracks: [],
+      metadata: {},
+      capabilities: {
+        canDiscover: true,
+        canInspectMetadata: true,
+        canPreview: true,
+        canDirectDownload: false,
+        canStreamDownload: false,
+        canMux: true,
+        canExtractAudio: false,
+        canExtractFrames: false,
+        canRecordLive: true,
+        canTranscode: false,
+      },
+      linkedAssetIds: [1],
+      discoveredAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+
+    // Master playlist pointing to an encrypted child playlist must be blocked & abort cleanly
+    let writerAborted = false;
+    const mockFileHandle = {
+      createWritable: async () => ({
+        write: async () => {},
+        close: async () => {},
+        abort: async () => {
+          writerAborted = true;
+        },
+      }),
+    } as unknown as FileSystemFileHandle;
+
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          [
+            "#EXTM3U",
+            "#EXT-X-VERSION:3",
+            "#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=320x240",
+            "/live/variant.m3u8",
+          ].join("\n"),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          [
+            "#EXTM3U",
+            "#EXT-X-VERSION:3",
+            "#EXT-X-TARGETDURATION:2",
+            '#EXT-X-KEY:METHOD=AES-128,URI="https://cdn.example.com/key"',
+            "#EXTINF:2.0,",
+            "/live/seg0.ts",
+          ].join("\n"),
+          { status: 200 },
+        ),
+      );
+
+    const recorder = new LiveStreamRecorder(liveAsset, {
+      fileHandle: mockFileHandle,
+    });
+    await expect(
+      recorder.start("https://cdn.example.com/live/master.m3u8"),
+    ).rejects.toMatchObject({ code: "PROTECTED_MEDIA" });
+    expect(writerAborted).toBe(true);
+    expect(recorder.getState().status).toBe("interrupted");
+  });
+
+  it("enforces production private-network restrictions unconditionally", () => {
+    const res = assertMediaDownloadAllowed(
+      "http://127.0.0.1:8080/master.m3u8",
+      "none",
+    );
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error.code).toBe("PERMISSION_DENIED");
+    }
   });
 });

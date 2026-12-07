@@ -43,11 +43,7 @@ function documentScopeKey(scope: QuickDocumentScope | null): string {
   return `${scope.tabId}|${scope.windowId}|${scope.documentId ?? ""}|${scope.generation}|${scope.origin}|${scope.href}`;
 }
 
-function getTestOnlyUrlPolicy(): UrlPolicyOptions {
-  const testFlag = (globalThis as { __frillensAllowLocalhostMedia?: unknown })
-    .__frillensAllowLocalhostMedia;
-  return testFlag === true ? { allowLocalhost: true } : {};
-}
+const PRODUCTION_URL_POLICY: UrlPolicyOptions = {};
 
 async function saveLiveBlobWithLifecycle(
   blob: Blob,
@@ -159,7 +155,7 @@ export function useVideoDownloadController({
     >
   >(new Map());
 
-  const urlPolicy = useMemo<UrlPolicyOptions>(() => getTestOnlyUrlPolicy(), []);
+  const urlPolicy = PRODUCTION_URL_POLICY;
 
   // Maintain one view-owned VideoDownloadManager strictly bound to the full document scope.
   useEffect(() => {
@@ -286,7 +282,7 @@ export function useVideoDownloadController({
       setEnrichedEntry(null);
       disposeVideoWorker();
     };
-  }, [operationClient, surface, urlPolicy, scopeKey, session, scope]);
+  }, [operationClient, surface, scopeKey, session, scope]);
 
   // Clear active video work when Quick mode is turned OFF.
   useEffect(() => {
@@ -419,7 +415,7 @@ export function useVideoDownloadController({
     return () => {
       controller.abort();
     };
-  }, [baseVideoAsset, selected, scope, scopeKey, session, urlPolicy]);
+  }, [baseVideoAsset, selected, scope, scopeKey, session]);
 
   // Prevent stale enriched VideoAsset from leaking onto a newly selected asset.
   const activeAsset = useMemo<VideoAsset | null>(() => {
@@ -625,11 +621,13 @@ export function useVideoDownloadController({
                   nextState.status === "finalizing" ||
                   nextState.status === "completed"
                 ? "saving"
-                : nextState.status === "interrupted"
-                  ? "interrupted"
-                  : nextState.status === "failed"
-                    ? "failed"
-                    : "preparing";
+                : nextState.status === "cancelled"
+                  ? "cancelled"
+                  : nextState.status === "interrupted"
+                    ? "interrupted"
+                    : nextState.status === "failed"
+                      ? "failed"
+                      : "preparing";
 
           operationClient.update(
             nextState.id,
@@ -678,8 +676,32 @@ export function useVideoDownloadController({
             await session.assertCurrentDocument(scope, saveController.signal);
           }
           const blob = await recorder.start(playlistUrl);
+          const finalState = recorder.getState();
+          if (finalState.status === "cancelled") {
+            operationClient.update(
+              recordingId,
+              { stage: "cancelled", cancellable: false },
+              true,
+            );
+            return;
+          }
+          if (finalState.status !== "completed") {
+            operationClient.update(
+              recordingId,
+              {
+                stage:
+                  finalState.status === "failed" ? "failed" : "interrupted",
+                cancellable: false,
+                error:
+                  finalState.error?.messageKey ??
+                  "videoErrorDownloadInterrupted",
+              },
+              true,
+            );
+            return;
+          }
           if (fileHandle) {
-            const finalBytes = recorder.getState().downloadedBytes;
+            const finalBytes = finalState.downloadedBytes;
             operationClient.complete(recordingId, {
               completedBytes: finalBytes,
               totalBytes: finalBytes,
@@ -698,18 +720,22 @@ export function useVideoDownloadController({
             );
             return;
           }
-          await saveLiveBlobWithLifecycle(
-            blob,
-            liveFilename,
-            saveController.signal,
-            (dlId) => {
-              void operationClient.attachBrowserDownload(recordingId, dlId);
-            },
-          );
-          operationClient.complete(recordingId, {
-            completedBytes: blob.size,
-            totalBytes: blob.size,
-          });
+          try {
+            await saveLiveBlobWithLifecycle(
+              blob,
+              liveFilename,
+              saveController.signal,
+              (dlId) => {
+                void operationClient.attachBrowserDownload(recordingId, dlId);
+              },
+            );
+            operationClient.complete(recordingId, {
+              completedBytes: blob.size,
+              totalBytes: blob.size,
+            });
+          } finally {
+            await recorder.cleanup();
+          }
         } catch (err: unknown) {
           if (saveController.signal.aborted) {
             operationClient.update(
@@ -763,7 +789,6 @@ export function useVideoDownloadController({
     scope,
     session,
     surface,
-    urlPolicy,
     operationClient,
     routeOperation,
   ]);

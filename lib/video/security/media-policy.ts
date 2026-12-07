@@ -14,7 +14,6 @@ export const DEFAULT_VIDEO_BUDGET: VideoResourceBudget = {
   maxConcurrentDownloads: 2,
   maxConcurrentSegmentFetches: 4,
   maxInMemoryBufferBytes: 16 * 1024 * 1024, // 16 MiB sliding buffer
-  maxTemporaryStorageBytes: 2 * 1024 * 1024 * 1024, // 2 GiB OPFS quota guard
   maxWorkerCount: 1,
   maxPreviewCacheEntries: 8,
   maxThumbnailCacheBytes: 8 * 1024 * 1024, // 8 MiB bounded thumbnail store

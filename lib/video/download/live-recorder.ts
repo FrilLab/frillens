@@ -35,6 +35,8 @@ export interface LiveRecorderOptions {
 export class LiveStreamRecorder {
   private state: LiveRecordingState;
   private stopRequested = false;
+  private cancelRequested = false;
+  private finalizing = false;
   private abortController: AbortController | null = null;
   private sink: StreamingMediaSink | null = null;
   private readonly seenKeys = new Set<string>();
@@ -64,9 +66,13 @@ export class LiveStreamRecorder {
    * Starts recording from the current live playlist window.
    * Returns the finalized Blob (or null if written directly to a FileSystemFileHandle).
    */
-  async start(playlistUrl: string): Promise<Blob | null> {
+  async start(
+    playlistUrl: string,
+    selectedVariantUrl?: string,
+  ): Promise<Blob | null> {
+    const initialUrl = selectedVariantUrl ?? playlistUrl;
     const policy = assertMediaDownloadAllowed(
-      playlistUrl,
+      initialUrl,
       this.asset.protectionStatus,
       this.asset.pageUrl,
       this.options.urlPolicy,
@@ -77,10 +83,66 @@ export class LiveStreamRecorder {
     }
 
     this.stopRequested = false;
+    this.cancelRequested = false;
+    this.finalizing = false;
     this.abortController = new AbortController();
     const maxDuration =
       this.options.maxDurationSeconds ??
       DEFAULT_VIDEO_BUDGET.maxLiveRecordingSeconds;
+
+    // Resolve live HLS master playlist to its authorized child media playlist before opening sink.
+    let activePlaylistUrl = policy.url.href;
+    let prefetchedMedia: ReturnType<typeof parseHlsManifest> | null = null;
+    try {
+      const rootText = await fetchBoundedManifestText(activePlaylistUrl, {
+        pageUrl: this.asset.pageUrl,
+        signal: this.abortController.signal,
+        urlPolicy: this.options.urlPolicy,
+        cache: "no-store",
+      });
+      const parsedRoot = parseHlsManifest(rootText, activePlaylistUrl);
+      if (parsedRoot.encryption) {
+        const assessment = detectProtectedMedia({
+          hlsEncryptionMethod: parsedRoot.encryption.method,
+        });
+        if (assessment.blocked) {
+          const err = createVideoError("PROTECTED_MEDIA", assessment.reason);
+          this.setState({ status: "failed", error: err });
+          throw err;
+        }
+      }
+      if (parsedRoot.kind === "master") {
+        const targetVariant =
+          (selectedVariantUrl
+            ? parsedRoot.variants.find((v) => v.url === selectedVariantUrl)
+            : undefined) ?? parsedRoot.variants[0];
+        if (!targetVariant) {
+          const err = createVideoError("INVALID_MANIFEST", "no_hls_variants");
+          this.setState({ status: "failed", error: err });
+          throw err;
+        }
+        const childPolicy = assertMediaDownloadAllowed(
+          targetVariant.url,
+          this.asset.protectionStatus,
+          this.asset.pageUrl,
+          this.options.urlPolicy,
+        );
+        if (!childPolicy.ok) {
+          this.setState({ status: "failed", error: childPolicy.error });
+          throw childPolicy.error;
+        }
+        activePlaylistUrl = childPolicy.url.href;
+      } else {
+        prefetchedMedia = parsedRoot;
+      }
+    } catch (err) {
+      this.abortController = null;
+      if (this.cancelRequested) {
+        this.setState({ status: "cancelled" });
+        return null;
+      }
+      throw err;
+    }
 
     this.sink = await createStreamingMediaSink({
       jobId: this.state.id,
@@ -106,13 +168,18 @@ export class LiveStreamRecorder {
 
     try {
       while (!this.stopRequested && !this.abortController.signal.aborted) {
-        const text = await fetchBoundedManifestText(policy.url.href, {
-          pageUrl: this.asset.pageUrl,
-          signal: this.abortController.signal,
-          urlPolicy: this.options.urlPolicy,
-          cache: "no-store",
-        });
-        const parsed = parseHlsManifest(text, policy.url.href);
+        const parsed =
+          prefetchedMedia ??
+          parseHlsManifest(
+            await fetchBoundedManifestText(activePlaylistUrl, {
+              pageUrl: this.asset.pageUrl,
+              signal: this.abortController.signal,
+              urlPolicy: this.options.urlPolicy,
+              cache: "no-store",
+            }),
+            activePlaylistUrl,
+          );
+        prefetchedMedia = null;
         if (parsed.kind !== "media") {
           throw createVideoError(
             "INVALID_MANIFEST",
@@ -210,6 +277,15 @@ export class LiveStreamRecorder {
         });
       }
 
+      if (this.finalizing) return null;
+      this.finalizing = true;
+
+      if (this.cancelRequested) {
+        await this.sink.abort();
+        this.setState({ status: "cancelled" });
+        return null;
+      }
+
       this.setState({ status: "finalizing" });
       if (this.sink.getBytesWritten() === 0) {
         await this.sink.abort();
@@ -225,10 +301,11 @@ export class LiveStreamRecorder {
       this.setState({ status: "completed" });
       return blob;
     } catch (err) {
-      // If we already recorded valid segments and were interrupted, finalize or mark interrupted
-      const bytes = this.sink.getBytesWritten();
-      if (bytes === 0) {
-        await this.sink.abort();
+      // Always abort and release open file writers / orphan OPFS files on failure or cancel.
+      await this.sink.abort();
+      if (this.cancelRequested) {
+        this.setState({ status: "cancelled" });
+        return null;
       }
       const videoErr =
         typeof err === "object" && err !== null && "code" in err
@@ -246,15 +323,20 @@ export class LiveStreamRecorder {
   }
 
   stop(): void {
-    if (this.state.status === "recording") {
+    if (this.state.status === "recording" && !this.finalizing) {
       this.stopRequested = true;
       this.setState({ status: "stopping" });
     }
   }
 
   abort(): void {
+    this.cancelRequested = true;
     this.stopRequested = true;
     this.abortController?.abort();
+  }
+
+  async cleanup(): Promise<void> {
+    await this.sink?.cleanup?.();
   }
 
   private setState(patch: Partial<LiveRecordingState>): void {

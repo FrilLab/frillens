@@ -1792,6 +1792,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       await partialHandoff.waitFor();
       const beforePartialHandoff = await sidePanel.evaluate(() => window.__frillensDownloadNames.length);
       await partialHandoff.getByRole("button", { name: /open side panel/i }).and(partialHandoff.locator("button:enabled")).evaluate((node) => node.click());
+      await sidePanel.bringToFront();
       await sidePanel.getByText("Selection restored. Use the action below to continue.", { exact: true }).waitFor();
       await sidePanel.getByRole("button", { name: "Download sequence ZIP", exact: true }).waitFor();
       // Confirm no export begins automatically and exactly the 6 selected members are restored.

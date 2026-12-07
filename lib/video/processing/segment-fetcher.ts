@@ -32,6 +32,47 @@ interface ParsedContentRange {
   total: number | null;
 }
 
+class BatchBudgetExceededError extends Error {
+  readonly isBatchBudgetExceeded = true;
+  constructor() {
+    super("batch_budget_exceeded");
+    this.name = "BatchBudgetExceededError";
+  }
+}
+
+class InFlightByteBudget {
+  private reserved = 0;
+
+  constructor(private readonly maxBytes: number) {}
+
+  tryReserve(bytes: number): boolean {
+    if (bytes <= 0) return true;
+    if (this.reserved + bytes > this.maxBytes) return false;
+    this.reserved += bytes;
+    return true;
+  }
+
+  release(bytes: number): void {
+    if (bytes <= 0) return;
+    this.reserved = Math.max(0, this.reserved - bytes);
+  }
+
+  getReserved(): number {
+    return this.reserved;
+  }
+}
+
+function isBatchBudgetError(err: unknown): err is BatchBudgetExceededError {
+  return (
+    err instanceof BatchBudgetExceededError ||
+    (typeof err === "object" &&
+      err !== null &&
+      "isBatchBudgetExceeded" in err &&
+      (err as { isBatchBudgetExceeded?: unknown }).isBatchBudgetExceeded ===
+        true)
+  );
+}
+
 function validateByteRange(byteRange: ByteRange, maxBytes: number): number {
   if (
     !Number.isSafeInteger(byteRange.start) ||
@@ -73,103 +114,135 @@ async function readBoundedStream(
   response: Response,
   maxBytes: number,
   byteRange?: { start: number; end: number; fallbackFrom200: boolean },
+  sharedBudget?: InFlightByteBudget,
 ): Promise<Uint8Array> {
-  if (byteRange?.fallbackFrom200) {
-    const endExclusive = byteRange.end + 1;
-    if (endExclusive > maxBytes) {
-      await response.body?.cancel().catch(() => {});
-      throw createVideoError(
-        "STORAGE_QUOTA_EXCEEDED",
-        "range_ignored_budget_exceeded",
-      );
+  let ownReserved = 0;
+  const reserveOrThrow = (delta: number) => {
+    if (!sharedBudget || delta <= 0) return;
+    if (!sharedBudget.tryReserve(delta)) {
+      throw new BatchBudgetExceededError();
     }
-    const expectedLen = endExclusive - byteRange.start;
-    if (!response.body) {
-      const full = new Uint8Array(await response.arrayBuffer());
-      if (full.byteLength < endExclusive) {
+    ownReserved += delta;
+  };
+  const releaseOwn = () => {
+    if (sharedBudget && ownReserved > 0) {
+      sharedBudget.release(ownReserved);
+      ownReserved = 0;
+    }
+  };
+
+  try {
+    if (byteRange?.fallbackFrom200) {
+      const endExclusive = byteRange.end + 1;
+      if (endExclusive > maxBytes) {
+        await response.body?.cancel().catch(() => {});
+        throw createVideoError(
+          "STORAGE_QUOTA_EXCEEDED",
+          "range_ignored_budget_exceeded",
+        );
+      }
+      const expectedLen = endExclusive - byteRange.start;
+      reserveOrThrow(expectedLen);
+      if (!response.body) {
+        const full = new Uint8Array(await response.arrayBuffer());
+        if (full.byteLength < endExclusive) {
+          throw createVideoError("INVALID_MEDIA", "truncated_range_response");
+        }
+        return full.slice(byteRange.start, endExclusive);
+      }
+      const reader = response.body.getReader();
+      const out = new Uint8Array(expectedLen);
+      let streamPos = 0;
+      let outPos = 0;
+      try {
+        while (outPos < expectedLen) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value || value.byteLength === 0) continue;
+          const chunkStart = streamPos;
+          const chunkEnd = streamPos + value.byteLength;
+          streamPos = chunkEnd;
+          if (chunkEnd <= byteRange.start) continue;
+          const copyFrom = Math.max(0, byteRange.start - chunkStart);
+          const copyTo = Math.min(value.byteLength, endExclusive - chunkStart);
+          if (copyTo > copyFrom) {
+            out.set(value.subarray(copyFrom, copyTo), outPos);
+            outPos += copyTo - copyFrom;
+          }
+          if (outPos >= expectedLen) {
+            await reader.cancel().catch(() => {});
+            break;
+          }
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      if (outPos < expectedLen) {
         throw createVideoError("INVALID_MEDIA", "truncated_range_response");
       }
-      return full.slice(byteRange.start, endExclusive);
+      return out;
     }
-    const reader = response.body.getReader();
-    const out = new Uint8Array(expectedLen);
-    let streamPos = 0;
-    let outPos = 0;
-    try {
-      while (outPos < expectedLen) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (!value || value.byteLength === 0) continue;
-        const chunkStart = streamPos;
-        const chunkEnd = streamPos + value.byteLength;
-        streamPos = chunkEnd;
-        if (chunkEnd <= byteRange.start) continue;
-        const copyFrom = Math.max(0, byteRange.start - chunkStart);
-        const copyTo = Math.min(value.byteLength, endExclusive - chunkStart);
-        if (copyTo > copyFrom) {
-          out.set(value.subarray(copyFrom, copyTo), outPos);
-          outPos += copyTo - copyFrom;
-        }
-        if (outPos >= expectedLen) {
-          await reader.cancel().catch(() => {});
-          break;
-        }
-      }
-    } finally {
-      reader.releaseLock();
-    }
-    if (outPos < expectedLen) {
-      throw createVideoError("INVALID_MEDIA", "truncated_range_response");
-    }
-    return out;
-  }
 
-  const declared = Number(response.headers.get("content-length") ?? "");
-  if (Number.isFinite(declared) && declared > 0 && declared > maxBytes) {
-    await response.body?.cancel().catch(() => {});
-    throw createVideoError("STORAGE_QUOTA_EXCEEDED", "segment_budget_exceeded");
-  }
-
-  if (!response.body) {
-    const buf = new Uint8Array(await response.arrayBuffer());
-    if (buf.byteLength > maxBytes) {
+    const declared = Number(response.headers.get("content-length") ?? "");
+    if (Number.isFinite(declared) && declared > 0 && declared > maxBytes) {
+      await response.body?.cancel().catch(() => {});
       throw createVideoError(
         "STORAGE_QUOTA_EXCEEDED",
         "segment_budget_exceeded",
       );
     }
-    return buf;
-  }
 
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value || value.byteLength === 0) continue;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel().catch(() => {});
+    if (!response.body) {
+      const buf = new Uint8Array(await response.arrayBuffer());
+      if (buf.byteLength > maxBytes) {
         throw createVideoError(
           "STORAGE_QUOTA_EXCEEDED",
           "segment_budget_exceeded",
         );
       }
-      chunks.push(value);
+      reserveOrThrow(buf.byteLength);
+      return buf;
     }
-  } finally {
-    reader.releaseLock();
-  }
 
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value || value.byteLength === 0) continue;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          throw createVideoError(
+            "STORAGE_QUOTA_EXCEEDED",
+            "segment_budget_exceeded",
+          );
+        }
+        try {
+          reserveOrThrow(value.byteLength);
+        } catch (err) {
+          await reader.cancel().catch(() => {});
+          throw err;
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      out.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return out;
+  } catch (err) {
+    releaseOwn();
+    throw err;
   }
-  return out;
 }
 
 export async function fetchSegmentBytes(
@@ -182,6 +255,8 @@ export async function fetchSegmentBytes(
     maxSegmentBytes?: number | undefined;
     urlPolicy?: UrlPolicyOptions | undefined;
     signal?: AbortSignal | undefined;
+    /** Internal shared byte budget used by fetchSegmentsOrdered. */
+    _sharedBudget?: InFlightByteBudget | undefined;
   },
 ): Promise<Uint8Array> {
   const checked = validateMediaUrl(url, options?.urlPolicy);
@@ -260,28 +335,44 @@ export async function fetchSegmentBytes(
         const bytes = await readBoundedStream(
           response,
           expectedRangeLength ?? maxSegmentBytes,
+          undefined,
+          options?._sharedBudget,
         );
         if (
           expectedRangeLength !== null &&
           bytes.byteLength !== expectedRangeLength
         ) {
+          options?._sharedBudget?.release(bytes.byteLength);
           throw createVideoError("INVALID_MEDIA", "truncated_range_response");
         }
         return bytes;
       }
 
       if (byteRange && response.status === 200) {
-        return await readBoundedStream(response, maxSegmentBytes, {
-          start: byteRange.start,
-          end: byteRange.end,
-          fallbackFrom200: true,
-        });
+        return await readBoundedStream(
+          response,
+          maxSegmentBytes,
+          {
+            start: byteRange.start,
+            end: byteRange.end,
+            fallbackFrom200: true,
+          },
+          options?._sharedBudget,
+        );
       }
 
-      return await readBoundedStream(response, maxSegmentBytes);
+      return await readBoundedStream(
+        response,
+        maxSegmentBytes,
+        undefined,
+        options?._sharedBudget,
+      );
     } catch (err) {
       lastError = err;
       if (options?.signal?.aborted) throw err;
+      // Batch-budget contention must immediately surface to fetchSegmentsOrdered
+      // so concurrency can adapt downward rather than burning segment retries.
+      if (isBatchBudgetError(err)) throw err;
       if (
         typeof err === "object" &&
         err !== null &&
@@ -316,9 +407,10 @@ export async function fetchSegmentBytes(
 }
 
 /**
- * Fetches segments with bounded concurrency and a shared in-flight byte budget
- * while delivering them strictly in sequence order so in-memory buffers never
- * grow proportional to video length.
+ * Fetches segments with adaptive concurrency and a shared in-flight byte
+ * reservation pool so individually manageable segments (up to maxSegmentBytes)
+ * succeed by reducing concurrency instead of failing against a static
+ * per-concurrency-slot fraction.
  */
 export async function fetchSegmentsOrdered(
   segments: readonly MediaSegmentRef[],
@@ -360,56 +452,98 @@ export async function fetchSegmentsOrdered(
   while (index < uniqueSegments.length) {
     options.signal?.throwIfAborted();
     const batch = uniqueSegments.slice(index, index + effectiveConcurrency);
-    index += batch.length;
+    const sharedBudget = new InFlightByteBudget(maxInFlightBytes);
 
     const batchController = new AbortController();
     const onParentAbort = () => batchController.abort(options.signal?.reason);
     options.signal?.addEventListener("abort", onParentAbort, { once: true });
 
-    const perSegmentCap = Math.max(
-      256 * 1024,
-      Math.floor(maxInFlightBytes / Math.max(1, batch.length)),
-    );
-    const segmentBudget = Math.min(maxSegmentBytes, perSegmentCap);
-    let batchBufferedBytes = 0;
+    let batchBudgetExhausted = false;
+    let firstFatalError: unknown = null;
+    const completedItems: Array<{
+      slot: number;
+      seg: MediaSegmentRef;
+      bytes: Uint8Array;
+    }> = [];
 
-    let fetched: Array<{ seg: MediaSegmentRef; bytes: Uint8Array }>;
     try {
-      fetched = await Promise.all(
-        batch.map(async (seg) => {
+      const settled = await Promise.allSettled(
+        batch.map(async (seg, slot) => {
           try {
             const bytes = await fetchSegmentBytes(seg.url, seg.byteRange, {
               maxRetries: options.maxRetries,
               baseBackoffMs: options.baseBackoffMs,
               timeoutMs: options.timeoutMs,
-              maxSegmentBytes:
-                batch.length === 1 ? maxSegmentBytes : segmentBudget,
+              maxSegmentBytes,
               urlPolicy: options.urlPolicy,
               signal: batchController.signal,
+              _sharedBudget: sharedBudget,
             });
-            batchBufferedBytes += bytes.byteLength;
-            return { seg, bytes };
+            completedItems.push({ slot, seg, bytes });
           } catch (err) {
+            if (isBatchBudgetError(err)) {
+              batchBudgetExhausted = true;
+            } else if (!batchController.signal.aborted && !firstFatalError) {
+              firstFatalError = err;
+            }
             batchController.abort(err);
             throw err;
           }
         }),
       );
+
+      // If batch-level shared budget overflowed while running >1 concurrent fetch,
+      // release completed buffers, drop concurrency, and retry this slice cleanly.
+      if (batchBudgetExhausted && effectiveConcurrency > 1) {
+        for (const item of completedItems) {
+          sharedBudget.release(item.bytes.byteLength);
+        }
+        effectiveConcurrency = Math.max(
+          1,
+          Math.floor(effectiveConcurrency / 2),
+        );
+        continue;
+      }
+
+      if (firstFatalError) {
+        for (const item of completedItems) {
+          sharedBudget.release(item.bytes.byteLength);
+        }
+        throw firstFatalError;
+      }
+
+      const rejected = settled.find((r) => r.status === "rejected");
+      if (rejected && rejected.status === "rejected") {
+        for (const item of completedItems) {
+          sharedBudget.release(item.bytes.byteLength);
+        }
+        throw rejected.reason;
+      }
     } finally {
       options.signal?.removeEventListener("abort", onParentAbort);
     }
 
-    // Dynamically reduce concurrency if a batch consumed >50% of the in-flight byte budget.
-    if (batchBufferedBytes > maxInFlightBytes / 2 && effectiveConcurrency > 1) {
+    index += batch.length;
+    completedItems.sort((a, b) => a.slot - b.slot);
+
+    // Proactively halve concurrency if this batch used >50% of the shared budget.
+    if (
+      sharedBudget.getReserved() > maxInFlightBytes / 2 &&
+      effectiveConcurrency > 1
+    ) {
       effectiveConcurrency = Math.max(1, Math.floor(effectiveConcurrency / 2));
     }
 
     // Deliver strictly in order; capture byteLength BEFORE onSegment in case
     // ownership is transferred to a Worker and the ArrayBuffer becomes detached.
-    for (const item of fetched) {
+    for (const item of completedItems) {
       options.signal?.throwIfAborted();
       const segByteLength = item.bytes.byteLength;
-      await onSegment(item.seg, item.bytes);
+      try {
+        await onSegment(item.seg, item.bytes);
+      } finally {
+        sharedBudget.release(segByteLength);
+      }
       downloadedBytes += segByteLength;
       completedSegments++;
       const elapsedSec = Math.max(0.05, (Date.now() - startedAt) / 1000);

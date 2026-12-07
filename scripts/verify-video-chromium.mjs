@@ -272,7 +272,7 @@ async function main() {
   cpSync(EXTENSION_DIR, testExtensionDir, { recursive: true });
   const testManifestPath = join(testExtensionDir, "manifest.json");
   const testManifest = JSON.parse(readFileSync(testManifestPath, "utf8"));
-  testManifest.host_permissions = ["http://127.0.0.1/*"];
+  testManifest.host_permissions = ["http://frillens-e2e.test/*"];
   writeFileSync(testManifestPath, JSON.stringify(testManifest));
 
   const userDataDir = join(workDir, "profile");
@@ -298,7 +298,7 @@ async function main() {
 
   await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
   const address = server.address();
-  const baseUrl = `http://127.0.0.1:${address.port}`;
+  const baseUrl = `http://frillens-e2e.test:${address.port}`;
 
   const context = await chromium.launchPersistentContext(userDataDir, {
     headless: false,
@@ -306,6 +306,7 @@ async function main() {
     args: [
       `--disable-extensions-except=${testExtensionDir}`,
       `--load-extension=${testExtensionDir}`,
+      "--host-resolver-rules=MAP frillens-e2e.test 127.0.0.1",
       "--no-first-run",
       "--no-default-browser-check",
     ],
@@ -335,7 +336,6 @@ async function main() {
     // lookup to websiteWindow (same pattern as scripts/verify-chromium-e2e.mjs).
     await context.addInitScript((winId) => {
       if (!location.href.startsWith("chrome-extension://")) return;
-      globalThis.__frillensAllowLocalhostMedia = true;
       Object.defineProperty(window, "showSaveFilePicker", {
         configurable: true,
         value: undefined,

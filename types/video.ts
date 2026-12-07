@@ -285,6 +285,7 @@ export type LiveRecordingStatus =
   | "stopping"
   | "finalizing"
   | "completed"
+  | "cancelled"
   | "interrupted"
   | "failed";
 
@@ -326,7 +327,6 @@ export interface VideoResourceBudget {
   maxConcurrentDownloads: number;
   maxConcurrentSegmentFetches: number;
   maxInMemoryBufferBytes: number;
-  maxTemporaryStorageBytes: number;
   maxWorkerCount: number;
   maxPreviewCacheEntries: number;
   maxThumbnailCacheBytes: number;

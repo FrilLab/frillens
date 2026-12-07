@@ -90,15 +90,19 @@ export async function createTemporaryMediaStore(
   const dir = await openOpfsDirectory();
 
   if (dir) {
-    try {
-      const quotaCheck = await checkStorageQuota(OPFS_SAFETY_MARGIN_BYTES);
-      const dynamicLimit =
-        maxOpfsBytes !== undefined
-          ? maxOpfsBytes
-          : quotaCheck.ok && quotaCheck.availableBytes !== undefined
-            ? Math.max(0, quotaCheck.availableBytes - OPFS_SAFETY_MARGIN_BYTES)
-            : Number.POSITIVE_INFINITY;
+    const quotaCheck = await checkStorageQuota(OPFS_SAFETY_MARGIN_BYTES);
+    // Known insufficient storage MUST fail explicitly — never convert to Infinity or memory fallback.
+    if (!quotaCheck.ok) {
+      throw quotaCheck.error;
+    }
+    const dynamicLimit =
+      maxOpfsBytes !== undefined
+        ? maxOpfsBytes
+        : quotaCheck.availableBytes !== undefined
+          ? Math.max(0, quotaCheck.availableBytes - OPFS_SAFETY_MARGIN_BYTES)
+          : Number.POSITIVE_INFINITY;
 
+    try {
       const fileHandle = await dir.getFileHandle(safeName, { create: true });
       const writable = await fileHandle.createWritable();
       let written = 0;
@@ -162,9 +166,20 @@ export async function createTemporaryMediaStore(
           await dir.removeEntry(safeName).catch(() => {});
         },
       };
-    } catch {
-      // Remove partially created OPFS entry before falling back to strict memory budget
+    } catch (err) {
+      // Remove partially created OPFS entry; never swallow known quota errors.
       await dir.removeEntry(safeName).catch(() => {});
+      if (
+        typeof err === "object" &&
+        err !== null &&
+        "code" in err &&
+        (err as { code?: unknown }).code === "STORAGE_QUOTA_EXCEEDED"
+      ) {
+        throw err;
+      }
+      if (err instanceof DOMException && err.name === "QuotaExceededError") {
+        throw createVideoError("STORAGE_QUOTA_EXCEEDED", "opfs_quota_exceeded");
+      }
     }
   }
 
