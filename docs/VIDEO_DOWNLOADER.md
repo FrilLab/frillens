@@ -88,7 +88,7 @@ The parallel Asset Processing branch (`mors119/feat-adaptive-asset-processing`) 
 ## 6. Known Limitations
 
 - Progressive media is downloaded unchanged; no track extraction or container conversion is offered for direct URL downloads.
-- Supported streaming remuxing produces MP4, or M4A for supported audio-only requests. Mixed-track fMP4 cannot yet be split by the existing muxer; track-only requests require a separate matching track and fail explicitly otherwise. MPEG-TS track extraction and separate-track DASH remain supported. Separate MPEG-TS audio rendition extraction is not supported.
+- Supported streaming remuxing produces MP4, or M4A for supported audio-only requests. Mixed-track fMP4 cannot yet be split by the existing muxer; track-only requests require a separate matching track and fail explicitly otherwise. MPEG-TS track extraction and separate-track DASH remain supported. Separate MPEG-TS audio renditions and live HLS with separate audio renditions are not supported; these fail rather than silently omit audio.
 - WebM dual-track (VP9 + Opus) muxing is not yet implemented; WebM progressive files download directly in their original `.webm` container.
 - Low-Latency HLS (LL-HLS), HEVC-in-MPEG-TS transmuxing, and client-side re-encoding/transcoding are deferred to P2.
 - Multi-period DASH manifests with mismatched codec configurations across periods are not concatenated into a single MP4.

@@ -1,8 +1,4 @@
 import type { LiveRecordingState, VideoAsset } from "../../../types/video";
-import {
-  IncrementalFmp4AvMuxer,
-  IncrementalTsToFmp4Muxer,
-} from "../processing/fmp4-muxer";
 import { fetchSegmentBytes } from "../processing/segment-fetcher";
 import { parseHlsManifest } from "../protocols/hls/hls-parser";
 import { fetchBoundedManifestText } from "../protocols/manifest-fetcher";
@@ -17,6 +13,12 @@ import {
   createStreamingMediaSink,
   type StreamingMediaSink,
 } from "../storage/streaming-file-writer";
+import {
+  createStreamingFmp4Muxer,
+  createStreamingTsMuxer,
+  type StreamingFmp4MuxerSession,
+  type StreamingTsMuxerSession,
+} from "../workers/video-worker-client";
 
 export type LiveRecordingListener = (state: LiveRecordingState) => void;
 
@@ -37,6 +39,7 @@ export class LiveStreamRecorder {
   private stopRequested = false;
   private cancelRequested = false;
   private finalizing = false;
+  private committing = false;
   private abortController: AbortController | null = null;
   private sink: StreamingMediaSink | null = null;
   private readonly seenKeys = new Set<string>();
@@ -47,7 +50,7 @@ export class LiveStreamRecorder {
     this.asset = asset;
     this.options = options;
     this.state = {
-      id: `live-${Date.now().toString(36)}`,
+      id: `live-${crypto.randomUUID()}`,
       assetId: asset.id,
       status: "ready",
       recordedDuration: 0,
@@ -85,6 +88,7 @@ export class LiveStreamRecorder {
     this.stopRequested = false;
     this.cancelRequested = false;
     this.finalizing = false;
+    this.committing = false;
     this.abortController = new AbortController();
     const maxDuration =
       this.options.maxDurationSeconds ??
@@ -133,6 +137,20 @@ export class LiveStreamRecorder {
           this.setState({ status: "failed", error: err });
           throw err;
         }
+        const audioGroupId = targetVariant.audioGroupId;
+        if (
+          audioGroupId &&
+          parsedRoot.audioTracks.some(
+            (track) => track.groupId === audioGroupId && track.url,
+          )
+        ) {
+          const err = createVideoError(
+            "UNSUPPORTED_CONTAINER",
+            "separate_live_audio_rendition_unsupported",
+          );
+          this.setState({ status: "failed", error: err });
+          throw err;
+        }
         const childPolicy = assertMediaDownloadAllowed(
           targetVariant.url,
           this.asset.protectionStatus,
@@ -162,8 +180,8 @@ export class LiveStreamRecorder {
       fileHandle: this.options.fileHandle,
     });
 
-    const tsMuxer = new IncrementalTsToFmp4Muxer();
-    const fmp4Muxer = new IncrementalFmp4AvMuxer();
+    let tsMuxer: StreamingTsMuxerSession | undefined;
+    let fmp4Muxer: StreamingFmp4MuxerSession | undefined;
     let fmp4InitWritten = false;
     let lastSequence = -1;
     const startedAt = Date.now();
@@ -230,6 +248,12 @@ export class LiveStreamRecorder {
           });
 
           if (parsed.segmentFormat === "fmp4") {
+            fmp4Muxer ??= await createStreamingFmp4Muxer(
+              this.abortController.signal,
+            );
+            if (!fmp4InitWritten && !seg.initSegmentUrl) {
+              throw createVideoError("INVALID_MEDIA", "missing_live_init");
+            }
             if (!fmp4InitWritten && seg.initSegmentUrl) {
               const initBytes = await fetchSegmentBytes(
                 seg.initSegmentUrl,
@@ -239,16 +263,29 @@ export class LiveStreamRecorder {
                   urlPolicy: this.options.urlPolicy,
                 },
               );
-              await this.sink.write(fmp4Muxer.initSingleTrack(initBytes));
+              await this.sink.write(
+                await fmp4Muxer.initSingleTrack(
+                  initBytes,
+                  this.abortController.signal,
+                ),
+              );
               fmp4InitWritten = true;
             }
             await this.sink.write(
-              fmp4Muxer.pushVideoSegment(segBytes, Boolean(seg.discontinuity)),
+              await fmp4Muxer.pushVideoSegment(
+                segBytes,
+                Boolean(seg.discontinuity),
+                this.abortController.signal,
+              ),
             );
           } else {
-            const outChunks = tsMuxer.pushSegment(
+            tsMuxer ??= await createStreamingTsMuxer({
+              signal: this.abortController.signal,
+            });
+            const outChunks = await tsMuxer.pushSegment(
               segBytes,
               Boolean(seg.discontinuity),
+              this.abortController.signal,
             );
             for (const chunk of outChunks) {
               await this.sink.write(chunk);
@@ -277,15 +314,15 @@ export class LiveStreamRecorder {
           Math.min(6000, Math.round((parsed.targetDuration || 2) * 500)),
         );
         await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, pollMs);
-          this.abortController?.signal.addEventListener(
-            "abort",
-            () => {
-              clearTimeout(timer);
-              resolve();
-            },
-            { once: true },
-          );
+          const signal = this.abortController?.signal;
+          const finish = () => {
+            clearTimeout(timer);
+            signal?.removeEventListener("abort", finish);
+            resolve();
+          };
+          const timer = setTimeout(finish, pollMs);
+          if (signal?.aborted) finish();
+          else signal?.addEventListener("abort", finish, { once: true });
         });
       }
 
@@ -309,8 +346,19 @@ export class LiveStreamRecorder {
         return null;
       }
 
+      // A subscriber may have cancelled synchronously on the finalizing update.
+      this.abortController.signal.throwIfAborted();
+      if (this.options.fileHandle) {
+        this.committing = true;
+        this.setState({ cancellable: false });
+      }
       const blob = await this.sink.commit("video/mp4");
-      this.setState({ status: "completed" });
+      if (this.cancelRequested) {
+        await this.sink.cleanup?.();
+        this.setState({ status: "cancelled", cancellable: false });
+        return null;
+      }
+      this.setState({ status: "completed", cancellable: false });
       return blob;
     } catch (err) {
       // Always abort and release open file writers / orphan OPFS files on failure or cancel.
@@ -330,6 +378,9 @@ export class LiveStreamRecorder {
       this.setState({ status: "interrupted", error: videoErr });
       throw videoErr;
     } finally {
+      tsMuxer?.dispose();
+      fmp4Muxer?.dispose();
+      this.committing = false;
       this.abortController = null;
     }
   }
@@ -342,6 +393,7 @@ export class LiveStreamRecorder {
   }
 
   abort(): void {
+    if (this.committing) return;
     this.cancelRequested = true;
     this.stopRequested = true;
     this.abortController?.abort();

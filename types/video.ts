@@ -294,6 +294,7 @@ export interface LiveRecordingState {
   id: string;
   assetId: string;
   status: LiveRecordingStatus;
+  cancellable?: boolean | undefined;
   recordedDuration: number;
   downloadedBytes: number;
   segmentCount: number;

@@ -18,6 +18,51 @@ export interface TemporaryMediaHandle {
 const OPFS_DIR_NAME = "frillens-video-tmp";
 const OPFS_SAFETY_MARGIN_BYTES = 64 * 1024 * 1024;
 let activeOpfsWrittenBytes = 0;
+const TEMP_FILE_PATTERN = /^(?:vdl|live)-[a-zA-Z0-9_-]+\.bin$/;
+const lockName = (filename: string) => `frillens-video-tmp:${filename}`;
+
+/** Hold a browser-wide lock until the owning view releases the file. */
+async function holdFileLock(filename: string): Promise<() => void> {
+  return new Promise((resolve, reject) => {
+    void navigator.locks
+      .request(
+        lockName(filename),
+        () =>
+          new Promise<void>((release) => {
+            resolve(release);
+          }),
+      )
+      .catch(reject);
+  });
+}
+
+async function cleanUnlockedFiles(
+  dir: FileSystemDirectoryHandle,
+): Promise<number> {
+  if (!navigator.locks) return 0;
+  let removed = 0;
+  const entries = (
+    dir as unknown as { keys?: () => AsyncIterable<string> }
+  ).keys?.();
+  if (!entries) return 0;
+  for await (const name of entries) {
+    if (!TEMP_FILE_PATTERN.test(name)) continue;
+    await navigator.locks.request(
+      lockName(name),
+      { ifAvailable: true },
+      async (lock) => {
+        if (!lock) return;
+        try {
+          await dir.removeEntry(name);
+          removed++;
+        } catch {
+          // Already removed or still inaccessible; retry on next recovery.
+        }
+      },
+    );
+  }
+  return removed;
+}
 
 export async function checkStorageQuota(
   requiredBytes = OPFS_SAFETY_MARGIN_BYTES,
@@ -58,7 +103,9 @@ export async function checkStorageQuota(
   return { ok: true };
 }
 
-async function openOpfsDirectory(): Promise<FileSystemDirectoryHandle | null> {
+async function openOpfsDirectory(
+  create = true,
+): Promise<FileSystemDirectoryHandle | null> {
   try {
     if (
       typeof navigator === "undefined" ||
@@ -68,7 +115,7 @@ async function openOpfsDirectory(): Promise<FileSystemDirectoryHandle | null> {
       return null;
     }
     const root = await navigator.storage.getDirectory();
-    return await root.getDirectoryHandle(OPFS_DIR_NAME, { create: true });
+    return await root.getDirectoryHandle(OPFS_DIR_NAME, { create });
   } catch {
     return null;
   }
@@ -86,10 +133,11 @@ export async function createTemporaryMediaStore(
   maxOpfsBytes?: number,
   maxMemoryFallbackBytes = DEFAULT_VIDEO_BUDGET.maxInMemoryBufferBytes,
 ): Promise<TemporaryMediaHandle> {
-  const safeName = `${jobId.replace(/[^a-zA-Z0-9_-]/g, "_")}.bin`;
+  const safeName = `vdl-${crypto.randomUUID()}.bin`;
   const dir = await openOpfsDirectory();
 
   if (dir) {
+    await cleanUnlockedFiles(dir).catch(() => {});
     const quotaCheck = await checkStorageQuota(OPFS_SAFETY_MARGIN_BYTES);
     // Known insufficient storage MUST fail explicitly — never convert to Infinity or memory fallback.
     if (!quotaCheck.ok) {
@@ -102,83 +150,99 @@ export async function createTemporaryMediaStore(
           ? Math.max(0, quotaCheck.availableBytes - OPFS_SAFETY_MARGIN_BYTES)
           : Number.POSITIVE_INFINITY;
 
-    try {
-      const fileHandle = await dir.getFileHandle(safeName, { create: true });
-      const writable = await fileHandle.createWritable();
-      let written = 0;
-      let closed = false;
-      let released = false;
+    // Without cross-view locks, safe recovery is impossible; use bounded
+    // memory instead of creating a file that could be mistaken for an orphan.
+    if (navigator.locks) {
+      const releaseLock = await holdFileLock(safeName);
+      try {
+        const fileHandle = await dir.getFileHandle(safeName, { create: true });
+        const writable = await fileHandle.createWritable();
+        let written = 0;
+        let closed = false;
+        let released = false;
 
-      const releaseReservation = () => {
-        if (released) return;
-        released = true;
-        activeOpfsWrittenBytes = Math.max(0, activeOpfsWrittenBytes - written);
-      };
+        const releaseReservation = () => {
+          if (released) return;
+          released = true;
+          activeOpfsWrittenBytes = Math.max(
+            0,
+            activeOpfsWrittenBytes - written,
+          );
+        };
 
-      return {
-        jobId,
-        filename,
-        backing: "opfs",
-        maxBytes: dynamicLimit,
-        async write(chunk: Uint8Array) {
-          if (closed)
-            throw createVideoError("DOWNLOAD_INTERRUPTED", "store_closed");
-          if (written + chunk.byteLength > dynamicLimit) {
-            throw createVideoError(
-              "STORAGE_QUOTA_EXCEEDED",
-              "opfs_quota_exceeded",
-            );
-          }
-          try {
-            await writable.write(chunk as Uint8Array<ArrayBuffer>);
-            written += chunk.byteLength;
-            activeOpfsWrittenBytes += chunk.byteLength;
-          } catch (err) {
-            if (
-              err instanceof DOMException &&
-              err.name === "QuotaExceededError"
-            ) {
+        return {
+          jobId,
+          filename,
+          backing: "opfs",
+          maxBytes: dynamicLimit,
+          async write(chunk: Uint8Array) {
+            if (closed)
+              throw createVideoError("DOWNLOAD_INTERRUPTED", "store_closed");
+            if (written + chunk.byteLength > dynamicLimit) {
               throw createVideoError(
                 "STORAGE_QUOTA_EXCEEDED",
                 "opfs_quota_exceeded",
               );
             }
-            throw err;
-          }
-        },
-        getBytesWritten: () => written,
-        async finalizeToBlob(mimeType: string) {
-          if (!closed) {
-            await writable.close();
-            closed = true;
-          }
-          const file = await fileHandle.getFile();
-          return file.type === mimeType
-            ? file
-            : new Blob([file], { type: mimeType });
-        },
-        async dispose() {
-          if (!closed) {
-            closed = true;
-            await writable.abort().catch(() => {});
-          }
-          releaseReservation();
-          await dir.removeEntry(safeName).catch(() => {});
-        },
-      };
-    } catch (err) {
-      // Remove partially created OPFS entry; never swallow known quota errors.
-      await dir.removeEntry(safeName).catch(() => {});
-      if (
-        typeof err === "object" &&
-        err !== null &&
-        "code" in err &&
-        (err as { code?: unknown }).code === "STORAGE_QUOTA_EXCEEDED"
-      ) {
-        throw err;
-      }
-      if (err instanceof DOMException && err.name === "QuotaExceededError") {
-        throw createVideoError("STORAGE_QUOTA_EXCEEDED", "opfs_quota_exceeded");
+            try {
+              await writable.write(chunk as Uint8Array<ArrayBuffer>);
+              written += chunk.byteLength;
+              activeOpfsWrittenBytes += chunk.byteLength;
+            } catch (err) {
+              if (
+                err instanceof DOMException &&
+                err.name === "QuotaExceededError"
+              ) {
+                throw createVideoError(
+                  "STORAGE_QUOTA_EXCEEDED",
+                  "opfs_quota_exceeded",
+                );
+              }
+              throw err;
+            }
+          },
+          getBytesWritten: () => written,
+          async finalizeToBlob(mimeType: string) {
+            if (!closed) {
+              await writable.close();
+              closed = true;
+            }
+            const file = await fileHandle.getFile();
+            return file.type === mimeType
+              ? file
+              : new Blob([file], { type: mimeType });
+          },
+          async dispose() {
+            if (!closed) {
+              closed = true;
+              await writable.abort().catch(() => {});
+            }
+            releaseReservation();
+            try {
+              await dir.removeEntry(safeName).catch(() => {});
+            } finally {
+              releaseLock();
+            }
+          },
+        };
+      } catch (err) {
+        // Remove partially created OPFS entry; never swallow known quota errors.
+        await dir.removeEntry(safeName).catch(() => {});
+        releaseLock();
+        if (
+          typeof err === "object" &&
+          err !== null &&
+          "code" in err &&
+          (err as { code?: unknown }).code === "STORAGE_QUOTA_EXCEEDED"
+        ) {
+          throw err;
+        }
+        if (err instanceof DOMException && err.name === "QuotaExceededError") {
+          throw createVideoError(
+            "STORAGE_QUOTA_EXCEEDED",
+            "opfs_quota_exceeded",
+          );
+        }
       }
     }
   }
@@ -226,18 +290,11 @@ export async function createTemporaryMediaStore(
  * Cleans up any leftover expired temporary files in OPFS.
  */
 export async function cleanupTemporaryMediaStore(): Promise<number> {
-  const dir = await openOpfsDirectory();
+  const dir = await openOpfsDirectory(false);
   if (!dir) return 0;
   let removed = 0;
   try {
-    const entries = (
-      dir as unknown as { keys?: () => AsyncIterable<string> }
-    ).keys?.();
-    if (!entries) return 0;
-    for await (const name of entries) {
-      await dir.removeEntry(name).catch(() => {});
-      removed++;
-    }
+    removed = await cleanUnlockedFiles(dir);
   } catch {
     // ignore cleanup errors
   }

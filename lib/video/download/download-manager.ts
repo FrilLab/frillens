@@ -25,7 +25,6 @@ import {
   type UrlPolicyOptions,
 } from "../security/media-policy";
 import { createStreamingMediaSink } from "../storage/streaming-file-writer";
-import { checkStorageQuota } from "../storage/temporary-media-store";
 
 const JOBS_STORAGE_KEY = "frillens-video-download-jobs-v1";
 const MAX_PERSISTED_JOBS = 50;
@@ -588,12 +587,6 @@ export class VideoDownloadManager {
     const job = this.jobs.get(jobId);
     if (!job) return;
 
-    // Skip OPFS quota checks when streaming directly into a user-selected FileSystemFileHandle.
-    if (!fileHandle) {
-      const quota = await checkStorageQuota();
-      if (!quota.ok) throw quota.error;
-    }
-
     const sink = await createStreamingMediaSink({
       jobId,
       filename: job.filename,
@@ -606,7 +599,13 @@ export class VideoDownloadManager {
         : asset.variants[0];
       const audioTrack = options.audioTrackId
         ? asset.audioTracks.find((t) => t.id === options.audioTrackId)
-        : asset.audioTracks[0];
+        : undefined;
+      if (
+        (options.variantId && !variant) ||
+        (options.audioTrackId && !audioTrack)
+      ) {
+        throw createVideoError("SOURCE_EXPIRED", "selected_track_unavailable");
+      }
 
       const runner =
         asset.protocol === "dash" ? runDashVodPipeline : runHlsVodPipeline;

@@ -70,6 +70,7 @@ async function saveLiveBlobWithLifecycle(
   signal: AbortSignal,
   onDownloadId: (id: number) => void,
 ): Promise<void> {
+  signal.throwIfAborted();
   const objectUrl = URL.createObjectURL(blob);
   try {
     if (typeof chrome !== "undefined" && chrome.downloads?.download) {
@@ -78,6 +79,10 @@ async function saveLiveBlobWithLifecycle(
         filename,
         conflictAction: "uniquify",
       });
+      if (signal.aborted) {
+        void chrome.downloads.cancel(downloadId).catch(() => {});
+        signal.throwIfAborted();
+      }
       onDownloadId(downloadId);
       if (
         typeof chrome.downloads.onChanged !== "undefined" &&
@@ -682,9 +687,11 @@ export function useVideoDownloadController({
                   ? { transferRate: nextState.transferRate }
                   : {}),
                 cancellable:
-                  nextState.status === "recording" ||
-                  nextState.status === "stopping" ||
-                  nextState.status === "finalizing",
+                  nextState.cancellable !== false &&
+                  (nextState.status === "recording" ||
+                    nextState.status === "stopping" ||
+                    nextState.status === "finalizing" ||
+                    nextState.status === "ready"),
                 retryable: false,
                 ...(nextState.error?.messageKey
                   ? { error: nextState.error.messageKey }
@@ -764,6 +771,11 @@ export function useVideoDownloadController({
               return;
             }
             try {
+              operationClient.update(
+                recordingId,
+                { stage: "saving", cancellable: true },
+                true,
+              );
               await saveLiveBlobWithLifecycle(
                 blob,
                 liveFilename,

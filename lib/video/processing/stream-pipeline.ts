@@ -117,22 +117,46 @@ export async function runHlsVodPipeline(
   }
 
   let mediaPlaylistUrl = options.manifestUrl;
-  let audioPlaylistUrl = options.selectedAudioTrack?.url;
+  let audioPlaylistUrl: string | undefined;
   let mediaPlaylist = parsedRoot.kind === "media" ? parsedRoot : undefined;
 
   if (parsedRoot.kind === "master") {
-    const variant = options.selectedVariant ?? parsedRoot.variants[0];
+    const variant = options.selectedVariant
+      ? parsedRoot.variants.find((v) => v.url === options.selectedVariant?.url)
+      : parsedRoot.variants[0];
     if (!variant) {
       throw createVideoError("INVALID_MANIFEST", "no_hls_variants");
     }
     mediaPlaylistUrl = variant.url;
-    if (!audioPlaylistUrl && variant.audioGroupId && !options.videoOnly) {
+    if (options.selectedAudioTrack && !options.videoOnly) {
+      const selectedAudio = parsedRoot.audioTracks.find(
+        (track) =>
+          track.id === options.selectedAudioTrack?.id &&
+          track.url === options.selectedAudioTrack?.url &&
+          track.groupId === variant.audioGroupId,
+      );
+      if (!selectedAudio) {
+        throw createVideoError(
+          "SOURCE_EXPIRED",
+          "selected_hls_audio_unavailable",
+        );
+      }
+      audioPlaylistUrl = selectedAudio.url;
+    }
+    if (
+      !options.selectedAudioTrack &&
+      variant.audioGroupId &&
+      !options.videoOnly
+    ) {
       const groupTrack =
         parsedRoot.audioTracks.find(
           (t) => t.groupId === variant.audioGroupId && t.isDefault,
         ) ??
         parsedRoot.audioTracks.find((t) => t.groupId === variant.audioGroupId);
-      audioPlaylistUrl = groupTrack?.url;
+      if (!groupTrack) {
+        throw createVideoError("INVALID_MANIFEST", "missing_hls_audio_group");
+      }
+      audioPlaylistUrl = groupTrack.url;
     }
     const variantText = await fetchManifestText(
       mediaPlaylistUrl,
@@ -147,6 +171,13 @@ export async function runHlsVodPipeline(
     mediaPlaylist = parsedVariant;
   }
 
+  if (
+    parsedRoot.kind === "media" &&
+    options.selectedAudioTrack &&
+    !options.videoOnly
+  ) {
+    throw createVideoError("SOURCE_EXPIRED", "selected_hls_audio_unavailable");
+  }
   if (!mediaPlaylist || mediaPlaylist.segments.length === 0) {
     throw createVideoError("INVALID_MANIFEST", "empty_hls_playlist");
   }
@@ -171,19 +202,20 @@ export async function runHlsVodPipeline(
       options.urlPolicy,
     );
     const parsedAudio = parseHlsManifest(audioText, audioPlaylistUrl);
-    if (parsedAudio.kind === "media" && parsedAudio.segments.length > 0) {
-      if (parsedAudio.encryption) {
-        throw createVideoError("PROTECTED_MEDIA", "encrypted_hls_audio");
-      }
-      audioSegments = parsedAudio.segments;
-      const firstAudio = audioSegments[0];
-      if (firstAudio?.initSegmentUrl) {
-        audioInitSegment = await fetchSegmentBytes(
-          firstAudio.initSegmentUrl,
-          firstAudio.initSegmentByteRange,
-          { signal: options.signal, urlPolicy: options.urlPolicy },
-        );
-      }
+    if (parsedAudio.kind !== "media" || parsedAudio.segments.length === 0) {
+      throw createVideoError("INVALID_MANIFEST", "missing_hls_audio_segments");
+    }
+    if (parsedAudio.encryption) {
+      throw createVideoError("PROTECTED_MEDIA", "encrypted_hls_audio");
+    }
+    audioSegments = parsedAudio.segments;
+    const firstAudio = audioSegments[0];
+    if (firstAudio?.initSegmentUrl) {
+      audioInitSegment = await fetchSegmentBytes(
+        firstAudio.initSegmentUrl,
+        firstAudio.initSegmentByteRange,
+        { signal: options.signal, urlPolicy: options.urlPolicy },
+      );
     }
   }
 
@@ -199,6 +231,13 @@ export async function runHlsVodPipeline(
         )
       : undefined;
 
+    if (!videoInitBytes && !(options.audioOnly && audioInitSegment)) {
+      throw createVideoError("INVALID_MEDIA", "missing_hls_video_init");
+    }
+    if (audioSegments) {
+      assertSingleFmp4Track(audioInitSegment, "soun");
+      if (!options.audioOnly) assertSingleFmp4Track(videoInitBytes, "vide");
+    }
     if (options.audioOnly) {
       assertSingleFmp4Track(
         audioSegments ? audioInitSegment : videoInitBytes,
@@ -333,7 +372,7 @@ export async function runHlsVodPipeline(
     }
   }
 
-  if (audioSegments && options.audioOnly) {
+  if (audioSegments) {
     throw createVideoError(
       "UNSUPPORTED_CONTAINER",
       "separate_ts_audio_rendition_unsupported",
@@ -422,10 +461,26 @@ export async function runDashVodPipeline(
 
   const videoVariant = options.audioOnly
     ? undefined
-    : (options.selectedVariant ?? parsed.variants[0]);
+    : options.selectedVariant
+      ? parsed.variants.find(
+          (v) =>
+            v.representationId === options.selectedVariant?.representationId,
+        )
+      : parsed.variants[0];
   const audioTrack = options.videoOnly
     ? undefined
-    : (options.selectedAudioTrack ?? parsed.audioTracks[0]);
+    : options.selectedAudioTrack
+      ? parsed.audioTracks.find(
+          (t) =>
+            t.representationId === options.selectedAudioTrack?.representationId,
+        )
+      : parsed.audioTracks[0];
+  if (
+    (!options.audioOnly && options.selectedVariant && !videoVariant) ||
+    (!options.videoOnly && options.selectedAudioTrack && !audioTrack)
+  ) {
+    throw createVideoError("SOURCE_EXPIRED", "selected_dash_track_unavailable");
+  }
 
   const videoSegs = videoVariant?.representationId
     ? parsed.segmentsByRepId[videoVariant.representationId]
@@ -434,7 +489,13 @@ export async function runDashVodPipeline(
     ? parsed.segmentsByRepId[audioTrack.representationId]
     : undefined;
 
-  if (!videoSegs?.segments.length && !audioSegs?.segments.length) {
+  if (
+    (videoVariant &&
+      (!videoSegs?.segments.length || !videoSegs.initSegmentUrl)) ||
+    (audioTrack &&
+      (!audioSegs?.segments.length || !audioSegs.initSegmentUrl)) ||
+    (!videoVariant && !audioTrack)
+  ) {
     throw createVideoError(
       "UNSUPPORTED_CONTAINER",
       videoSegs?.unsupportedReason ??
@@ -461,8 +522,12 @@ export async function runDashVodPipeline(
         )
       : undefined;
 
-    if (options.audioOnly) assertSingleFmp4Track(audioInit, "soun");
-    if (options.videoOnly) assertSingleFmp4Track(videoInit, "vide");
+    if (audioTrack || options.audioOnly) {
+      assertSingleFmp4Track(audioInit, "soun");
+    }
+    if (videoVariant || options.videoOnly) {
+      assertSingleFmp4Track(videoInit, "vide");
+    }
 
     let segmentsProcessed = 0;
 
