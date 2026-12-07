@@ -768,7 +768,8 @@ export function collectDocumentAssets(
       const url = new URL(entry.name);
       const resource = entry as PerformanceResourceTiming;
       const font = selected.fonts && /\.(ttf|otf|woff2?)$/i.test(url.pathname);
-      const model = selected.models && /\.(glb|gltf|ktx2|hdr)$/i.test(url.pathname);
+      const model =
+        selected.models && /\.(glb|gltf|ktx2|hdr)$/i.test(url.pathname);
       const observedFont =
         font &&
         ["css", "link", "font"].includes(resource.initiatorType) &&

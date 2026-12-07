@@ -4,7 +4,9 @@
   "detectionScopeMedia": { "message": "Video / Audio" },
   "detectionScopeModels": { "message": "Models / Textures" },
   "detectionScopeFonts": { "message": "Fonts" },
-  "detectionScopePausedHint": { "message": "Turn detection OFF to change scope." },
+  "detectionScopePausedHint": {
+    "message": "Turn detection OFF to change scope."
+  },
   "embeddedFramesNotInspected": {
     "message": "Embedded frames skipped in last scan: $1. Some assets may be missing."
   },
