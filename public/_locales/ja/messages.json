@@ -1458,5 +1458,31 @@
   "textureMap_environment": { "message": "環境" },
   "textureMap_orm": { "message": "ORM（パック）" },
   "textureMap_packed": { "message": "パックマップ" },
-  "textureMap_unknown_texture": { "message": "不明なテクスチャ" }
+  "textureMap_unknown_texture": { "message": "不明なテクスチャ" },
+  "mediaTransportLabel": { "message": "転送方式" },
+  "mediaPlaybackLabel": { "message": "再生方式" },
+  "mediaTransport_http": { "message": "HTTP" },
+  "mediaTransport_webrtc": { "message": "WebRTC" },
+  "mediaTransport_hybrid": { "message": "ハイブリッド (HTTP + ピア)" },
+  "mediaTransport_unknown": { "message": "不明" },
+  "mediaPlayback_native": { "message": "ネイティブメディア" },
+  "mediaPlayback_ordinary_blob": { "message": "Blob" },
+  "mediaPlayback_potential_mse": { "message": "MSE推定" },
+  "mediaPlayback_confirmed_mse": { "message": "MSE" },
+  "mediaPlayback_media_stream": { "message": "MediaStream" },
+  "mediaPlayback_unknown": { "message": "不明" },
+  "mediaState_source_available": { "message": "ソース利用可能" },
+  "mediaState_manifest_detected": { "message": "マニフェスト検出" },
+  "mediaState_streaming_unresolved": {
+    "message": "ストリーミングソース未特定"
+  },
+  "mediaState_frame_not_inspected": { "message": "埋め込みフレーム未検査" },
+  "mediaState_permission_required": { "message": "権限が必要" },
+  "mediaState_protected_media": { "message": "保護されたメディア" },
+  "mediaState_access_denied": { "message": "アクセス拒否" },
+  "mediaState_unsupported_source": { "message": "未対応ソース" },
+  "mediaConfidenceAdvisory": { "message": "参考" },
+  "embeddedFramesInspected": {
+    "message": "検査済みの同一オリジン埋め込みフレーム: $1"
+  }
 }

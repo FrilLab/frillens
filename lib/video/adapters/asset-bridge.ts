@@ -21,6 +21,10 @@ export { TransferRateTracker } from "../../runtime/operation-progress";
 export function buildVideoAssetsFromFrilLensAssets(params: {
   assets: readonly Asset[];
   tabId: number;
+  windowId?: number | undefined;
+  frameId?: number | undefined;
+  documentId?: string | undefined;
+  generation?: string | undefined;
   pageUrl?: string;
   origin?: string;
   resolveSourceUrl: (asset: Asset) => string | undefined;
@@ -32,9 +36,19 @@ export function buildVideoAssetsFromFrilLensAssets(params: {
     if (!url) continue;
     const contentType =
       asset.observedMime ?? formatToObservedMime(asset.format);
+    const fromDom = asset.sources.includes("dom");
+    const hasHttpResponse = Boolean(
+      asset.observedMime ||
+        asset.observedSize ||
+        asset.acquisition?.some((a) => a.httpStatus !== undefined),
+    );
     records.push({
       url,
       tabId: params.tabId,
+      ...(params.windowId !== undefined ? { windowId: params.windowId } : {}),
+      ...(params.frameId !== undefined ? { frameId: params.frameId } : {}),
+      ...(params.documentId ? { documentId: params.documentId } : {}),
+      ...(params.generation ? { generation: params.generation } : {}),
       pageUrl: params.pageUrl,
       origin: params.origin,
       title: asset.name,
@@ -50,6 +64,8 @@ export function buildVideoAssetsFromFrilLensAssets(params: {
       dimensions: asset.dimensions,
       hasMediaKeys: asset.mediaStatus === "protected",
       ...(asset.mediaStatus ? { mediaStatus: asset.mediaStatus } : {}),
+      fromMediaElement: fromDom,
+      httpResponseObserved: hasHttpResponse,
       linkedAssetId: asset.id,
     });
   }

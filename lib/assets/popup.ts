@@ -9,6 +9,12 @@ import {
   type BudgetSnapshot,
   createAssetSessionBudget,
 } from "../runtime/budget";
+import {
+  createFrameSessionRegistry,
+  type FrameSessionSnapshot,
+  revokeRemovedPermissionOrigins,
+  syncAuthorizedChildFrames,
+} from "../runtime/frame-session-registry";
 import { hostPermissionPattern, httpUrl } from "../runtime/http-url";
 import type { QuickDocumentScope } from "../runtime/quick-operation";
 import { parseResourceMetadataList } from "../runtime/resource-metadata";
@@ -135,10 +141,12 @@ export interface PopupInspectionState {
   error: string | null;
   discoveryLimitReached?: boolean;
   skippedCrossOriginFrames?: number;
+  frameDiagnostics?: FrameSessionSnapshot | null;
 }
 
 export interface PopupSession {
   documentScope: () => QuickDocumentScope | null;
+  frameSessionSnapshot: () => FrameSessionSnapshot | null;
   assertCurrentDocument: (
     document: QuickDocumentScope,
     signal: AbortSignal,
@@ -245,6 +253,7 @@ export function createPopupSession(
 
   const scope = createOperationScope();
   const budget = createAssetSessionBudget();
+  const frameSession = createFrameSessionRegistry();
 
   const assets = new Map<number, Asset>();
   const readers = new Map<number, () => Promise<AssetReadResult>>();
@@ -541,6 +550,7 @@ export function createPopupSession(
 
   function clear() {
     scope.invalidate();
+    frameSession.dispose();
     activeDocumentId = null;
     documentScope = null;
     sourceIdentities.clear();
@@ -570,6 +580,7 @@ export function createPopupSession(
       scanned: false,
       error: null,
       skippedCrossOriginFrames: 0,
+      frameDiagnostics: null,
     });
   }
 
@@ -609,8 +620,13 @@ export function createPopupSession(
     }
   }
 
+  const onPermissionsRemoved = (p: chrome.permissions.Permissions) => {
+    if (revokeRemovedPermissionOrigins(frameSession, p.origins) > 0)
+      emit({ frameDiagnostics: frameSession.snapshot() });
+  };
   chrome.tabs.onUpdated.addListener(onTabUpdated);
   chrome.tabs.onRemoved.addListener(onTabRemoved);
+  chrome.permissions?.onRemoved?.addListener(onPermissionsRemoved);
 
   async function getTabHost(expectedTabId?: number) {
     const op = scope.begin();
@@ -691,11 +707,20 @@ export function createPopupSession(
           href: rawResult.href,
           generation: rawResult.generation,
         };
+        frameSession.reconcileParent(documentScope);
       }
       const target = documentId
         ? { tabId, documentIds: [documentId] }
         : { tabId };
       const snapshot = parseDomSnapshot(rawResult);
+      if (documentScope && snapshot.coverage) {
+        await syncAuthorizedChildFrames({
+          registry: frameSession,
+          parentScope: documentScope,
+          coverage: snapshot.coverage,
+          signal: op.signal,
+        });
+      }
       const documentUrl = htmlDocumentUrl(
         rawResult?.href,
         rawResult?.documentMime,
@@ -1727,6 +1752,7 @@ export function createPopupSession(
         error: null,
         skippedCrossOriginFrames:
           snapshot.coverage?.skippedCrossOriginFrames ?? 0,
+        frameDiagnostics: frameSession.snapshot(),
       });
     } catch {
       if (op.isCurrent()) {
@@ -3023,10 +3049,12 @@ export function createPopupSession(
     scope.dispose();
     chrome.tabs.onUpdated.removeListener(onTabUpdated);
     chrome.tabs.onRemoved.removeListener(onTabRemoved);
+    chrome.permissions?.onRemoved?.removeListener(onPermissionsRemoved);
   }
 
   return {
     documentScope: () => documentScope,
+    frameSessionSnapshot: () => frameSession.snapshot(),
     assertCurrentDocument,
     sourceIdentity: (id) => sourceIdentities.get(id),
     inspect,

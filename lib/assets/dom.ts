@@ -24,6 +24,7 @@ export interface DomCoverage {
   scannedElements: number;
   truncated: boolean;
   skippedCrossOriginFrames: number;
+  sameOriginFrames?: number;
   skippedClosedShadow: number;
 }
 
@@ -1011,6 +1012,7 @@ export function collectDocumentAssets(
       scannedElements,
       truncated,
       skippedCrossOriginFrames,
+      sameOriginFrames: frameTimingDocuments.size,
       skippedClosedShadow,
     },
   };
@@ -1234,6 +1236,9 @@ function parseCoverage(value: unknown): DomCoverage | undefined {
     scannedElements: count(c.scannedElements),
     truncated: c.truncated === true,
     skippedCrossOriginFrames: count(c.skippedCrossOriginFrames),
+    ...(count(c.sameOriginFrames) > 0
+      ? { sameOriginFrames: count(c.sameOriginFrames) }
+      : {}),
     skippedClosedShadow: count(c.skippedClosedShadow),
   };
 }

@@ -62,6 +62,8 @@ export interface MediaSourceResolution {
   /** True only when confirmed from inspected response bytes/body, never MIME alone. */
   validated: boolean;
   evidenceStrength: DiscoveryEvidenceStrength;
+  /** True when advisory MIME and URL extension disagree without byte confirmation. */
+  contradictoryMetadata?: boolean | undefined;
   isSegment: boolean;
   protection: ProtectionAssessment;
 }
@@ -268,8 +270,11 @@ export function classifyMediaSourceEvidence(
   const urlManifest = detectManifestKind({ url: evidence.url });
   const manifestKind = mimeManifest ?? urlManifest;
   if (manifestKind) {
+    const manifestContradiction = Boolean(
+      mimeManifest && urlManifest && mimeManifest !== urlManifest,
+    );
     const evidenceStrength: DiscoveryEvidenceStrength =
-      mimeManifest && urlManifest
+      mimeManifest && urlManifest && !manifestContradiction
         ? "mime_and_extension"
         : mimeManifest
           ? "mime_only"
@@ -286,6 +291,7 @@ export function classifyMediaSourceEvidence(
           : "application/dash+xml"),
       validated: false,
       evidenceStrength,
+      ...(manifestContradiction ? { contradictoryMetadata: true } : {}),
       isSegment: false,
       protection,
     };
@@ -306,9 +312,24 @@ export function classifyMediaSourceEvidence(
   const hasUrlMatch = urlDetected.container !== "unknown";
 
   if (hasMimeMatch || hasUrlMatch) {
+    const containerContradiction = Boolean(
+      hasMimeMatch &&
+        hasUrlMatch &&
+        mimeDetected &&
+        mimeDetected.container !== urlDetected.container &&
+        !(
+          (mimeDetected.container === "mp4" &&
+            (urlDetected.container === "m4v" ||
+              urlDetected.container === "m4a")) ||
+          (mimeDetected.container === "ogg" &&
+            urlDetected.container === "opus") ||
+          (mimeDetected.container === "webm" &&
+            urlDetected.container === "webm_audio")
+        ),
+    );
     const chosen = hasMimeMatch && mimeDetected ? mimeDetected : urlDetected;
     const evidenceStrength: DiscoveryEvidenceStrength =
-      hasMimeMatch && hasUrlMatch
+      hasMimeMatch && hasUrlMatch && !containerContradiction
         ? "mime_and_extension"
         : hasMimeMatch
           ? "mime_only"
@@ -321,6 +342,7 @@ export function classifyMediaSourceEvidence(
       mimeType: chosen.mimeType ?? (mime || undefined),
       validated: false,
       evidenceStrength,
+      ...(containerContradiction ? { contradictoryMetadata: true } : {}),
       isSegment: false,
       protection,
     };
