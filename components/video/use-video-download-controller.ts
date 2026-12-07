@@ -23,6 +23,7 @@ import {
 import { VideoDownloadManager } from "../../lib/video/download/download-manager";
 import { LiveStreamRecorder } from "../../lib/video/download/live-recorder";
 import {
+  isProtectionBlocked,
   sanitizeVideoFilename,
   type UrlPolicyOptions,
 } from "../../lib/video/security/media-policy";
@@ -196,11 +197,27 @@ export function useVideoDownloadController({
     [scopeKey, session],
   );
 
+  const assetsRef = useRef<readonly Asset[]>(assets);
+  assetsRef.current = assets;
+
   const retryJob = useCallback(
     (jobId: string) => {
       const manager = managerRef.current;
       const entry = jobAssetsRef.current.get(jobId);
       if (!manager || !entry || entry.scopeKey !== scopeKey || !scope) return;
+      // Re-check live protection status before retrying; never trust stale retry context.
+      const liveAssets = assetsRef.current;
+      const linkedIds = entry.asset.linkedAssetIds;
+      const nowProtected = linkedIds.some((linkedId) => {
+        const current = liveAssets.find((a) => a.id === linkedId);
+        return !current || current.mediaStatus === "protected";
+      });
+      if (nowProtected || isProtectionBlocked(entry.asset.protectionStatus)) {
+        manager.blockAsset(entry.asset.id, "late_protection_detected");
+        jobAssetsRef.current.delete(jobId);
+        operationClient.releaseRetry(jobId);
+        return;
+      }
       void (async () => {
         try {
           if (session) {
@@ -371,6 +388,28 @@ export function useVideoDownloadController({
     };
   }, [enabled, operationClient, retryJob, surface, urlPolicy, scope]);
 
+  // Invalidate cached manifests and block queued/active jobs when late EME
+  // protection arrives for any asset in the current document.
+  useEffect(() => {
+    const protectedIds = new Set(
+      assets.filter((a) => a.mediaStatus === "protected").map((a) => a.id),
+    );
+    if (protectedIds.size === 0) return;
+    const manager = managerRef.current;
+    for (const [cacheKey, cached] of manifestCacheRef.current) {
+      if (cached.linkedAssetIds.some((id) => protectedIds.has(id))) {
+        manifestCacheRef.current.delete(cacheKey);
+      }
+    }
+    for (const [jobId, entry] of jobAssetsRef.current) {
+      if (entry.asset.linkedAssetIds.some((id) => protectedIds.has(id))) {
+        manager?.blockAsset(entry.asset.id, "late_protection_detected");
+        jobAssetsRef.current.delete(jobId);
+        operationClient.releaseRetry(jobId);
+      }
+    }
+  }, [assets, operationClient]);
+
   // Clear active video work when Quick mode is turned OFF.
   useEffect(() => {
     if (!enabled) {
@@ -418,7 +457,7 @@ export function useVideoDownloadController({
       baseVideoAsset.protocol === "hls" ||
       baseVideoAsset.protocol === "dash" ||
       (baseVideoAsset.protocol === "unknown" &&
-        baseVideoAsset.protectionStatus === "none" &&
+        !isProtectionBlocked(baseVideoAsset.protectionStatus) &&
         Boolean(
           baseVideoAsset.sourceUrl &&
             /^https?:/i.test(baseVideoAsset.sourceUrl),
@@ -441,8 +480,8 @@ export function useVideoDownloadController({
     if (
       cached &&
       !cached.isLive &&
-      (baseVideoAsset.protectionStatus === "none" ||
-        cached.protectionStatus !== "none")
+      (!isProtectionBlocked(baseVideoAsset.protectionStatus) ||
+        isProtectionBlocked(cached.protectionStatus))
     ) {
       setEnrichedEntry({
         assetId: selId,
@@ -514,7 +553,9 @@ export function useVideoDownloadController({
   // Prevent stale enriched VideoAsset from leaking onto a newly selected asset.
   const activeAsset = useMemo<VideoAsset | null>(() => {
     if (!selected || !baseVideoAsset) return null;
-    if (baseVideoAsset.protectionStatus !== "none") return baseVideoAsset;
+    if (isProtectionBlocked(baseVideoAsset.protectionStatus)) {
+      return baseVideoAsset;
+    }
     if (
       enrichedEntry &&
       enrichedEntry.assetId === selected.id &&
@@ -549,7 +590,16 @@ export function useVideoDownloadController({
   const startDownload = useCallback(
     (options: DownloadJobOptions) => {
       const manager = managerRef.current;
-      if (!manager || !activeAsset || !selected || !scope) return;
+      if (
+        !manager ||
+        !activeAsset ||
+        !selected ||
+        !scope ||
+        selected.mediaStatus === "protected" ||
+        isProtectionBlocked(activeAsset.protectionStatus)
+      ) {
+        return;
+      }
 
       const isStreaming =
         activeAsset.protocol === "hls" || activeAsset.protocol === "dash";

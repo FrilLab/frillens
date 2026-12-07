@@ -3,12 +3,15 @@ import type { VideoAsset } from "../../../types/video";
 import { detectManifestKind } from "../discovery/manifest-detector";
 import { resolveObservedCandidatePrefix } from "../discovery/source-resolution";
 import { computeMediaCapabilities } from "../inspection/format-detector";
+import { containerFileExtension } from "../processing/codec-compat";
 import { parseDashManifest } from "../protocols/dash/dash-parser";
 import { parseHlsManifest } from "../protocols/hls/hls-parser";
 import { fetchBoundedManifestText } from "../protocols/manifest-fetcher";
 import {
   assertMediaDownloadAllowed,
   createVideoError,
+  isProtectionBlocked,
+  sanitizeVideoFilename,
   type UrlPolicyOptions,
 } from "../security/media-policy";
 import { detectProtectedMedia } from "../security/protected-media-detector";
@@ -82,7 +85,7 @@ export async function inspectVideoAssetManifest(
     urlPolicy?: UrlPolicyOptions | undefined;
   },
 ): Promise<VideoAsset> {
-  if (base.protectionStatus !== "none") return base;
+  if (isProtectionBlocked(base.protectionStatus)) return base;
   const manifestUrl = base.manifestUrl ?? base.sourceUrl;
   if (!manifestUrl) return base;
 
@@ -132,15 +135,27 @@ export async function inspectVideoAssetManifest(
         manifestUrl,
       };
     } else if (probed.resolution.protocol === "progressive") {
+      // A 64 KiB prefix check cannot prove the entire file is unprotected or
+      // fully valid; preserve protectionStatus="unknown" and partial validation.
       const capabilities = computeMediaCapabilities({
         protocol: "progressive",
         container: probed.resolution.container,
-        protectionStatus: "none",
+        protectionStatus: "unknown",
       });
+      const resolvedExt = containerFileExtension(probed.resolution.container);
       return {
         ...targetBase,
         protocol: "progressive",
         container: probed.resolution.container,
+        protectionStatus: "unknown",
+        ...(resolvedExt
+          ? {
+              filename: sanitizeVideoFilename(
+                targetBase.title || targetBase.filename,
+                resolvedExt,
+              ),
+            }
+          : {}),
         ...(probed.totalLength !== undefined
           ? { fileSize: probed.totalLength }
           : {}),

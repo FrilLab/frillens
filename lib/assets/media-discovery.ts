@@ -1,12 +1,24 @@
-import type { Asset, AssetFormat, MediaStatus } from "../../types/asset";
+import type {
+  AcquisitionAttempt,
+  Asset,
+  AssetFormat,
+  MediaStatus,
+} from "../../types/asset";
 import { classifyAssetMimeType } from "./classify";
 import { classifyExtendedExtension, extendedFormat } from "./extended-formats";
 import { isLocalBlobUrl } from "./local";
 import { isMediaFile, MEDIA_MIME } from "./media";
-import { assetFilename } from "./resource";
+import { assetFilename, MAX_MEDIA_BYTES } from "./resource";
+import {
+  describeRead,
+  processObservedResult,
+  readObservedResource,
+} from "./resource-reader";
 
 export interface DomMedia {
   url: string;
+  /** Document-scoped internal element identity for srcObject media (never a downloadable URL). */
+  elementId?: string;
   format: AssetFormat;
   category: "audio" | "video";
   /** Advisory MIME observed from DOM <source> or Resource Timing (never proof of validity). */
@@ -189,6 +201,14 @@ export function mergeObservedMediaAsset(
   };
 }
 
+export function mediaIdentityKey(
+  item: Pick<DomMedia, "url" | "elementId">,
+): string {
+  if (item.url) return item.url;
+  if (item.elementId) return `element:${item.elementId}`;
+  return "";
+}
+
 export function isNonReadableMediaStatus(
   status: MediaStatus | undefined,
 ): boolean {
@@ -196,6 +216,30 @@ export function isNonReadableMediaStatus(
     status === "protected" ||
     status === "stream_manifest" ||
     status === "unresolved_stream"
+  );
+}
+
+/**
+ * Evaluates whether an observed media item satisfies existing source-admission,
+ * origin, protection, and format policies for local/CORS acquisition.
+ * Never returns true merely because MIME metadata was observed.
+ */
+export function canAttemptMediaAcquisition(params: {
+  format: AssetFormat;
+  mediaStatus: MediaStatus | undefined;
+  url: URL | null;
+  isBlob: boolean;
+  origin: string;
+  external: boolean;
+}): boolean {
+  const { format, mediaStatus, url, isBlob, origin, external } = params;
+  if (isNonReadableMediaStatus(mediaStatus)) return false;
+  if (isBlob) return true;
+  return Boolean(
+    !mediaStatus &&
+      url &&
+      (isMediaFile(format) || extendedFormat(format)) &&
+      (url.origin === origin || external),
   );
 }
 
@@ -240,6 +284,145 @@ export function createObservedMediaAsset(params: {
   };
 }
 
+export function createObservedMediaReader(params: {
+  id: number;
+  item: DomMedia;
+  url: URL | null;
+  isBlob: boolean;
+  origin: string;
+  external: boolean;
+  target: chrome.scripting.InjectionTarget;
+  op: { isCurrent: () => boolean; signal: AbortSignal };
+  assets: Map<number, Asset>;
+  readers: Map<number, unknown>;
+  mediaSources: Map<number, string>;
+  recordedProvider:
+    | {
+        read: (
+          scope: never,
+          request: { url: string; media?: true },
+          signal: AbortSignal,
+        ) => Promise<{
+          mime?: unknown;
+          body?: unknown;
+          reason?: unknown;
+        } | null>;
+      }
+    | undefined;
+  recordedScope: unknown;
+  withTimeout: <T>(
+    promise: Promise<T>,
+    ms: number,
+    signal: AbortSignal,
+  ) => Promise<T>;
+  recordAttempt: (id: number, attempt: AcquisitionAttempt) => void;
+  emitAssets: () => void;
+}) {
+  const {
+    id,
+    item,
+    url,
+    isBlob,
+    origin,
+    external,
+    target,
+    op,
+    assets,
+    readers,
+    mediaSources,
+    recordedProvider,
+    recordedScope,
+    withTimeout,
+    recordAttempt,
+    emitAssets,
+  } = params;
+  return async () => {
+    if (!op.isCurrent()) throw new Error("unavailable");
+    const currentFormat = assets.get(id)?.format ?? item.format;
+    if (isBlob) {
+      const res = await withTimeout(
+        chrome.scripting.executeScript({
+          target,
+          func: readObservedResource,
+          args: [item.url, MAX_MEDIA_BYTES, origin, false],
+        }),
+        10000,
+        op.signal,
+      );
+      if (!op.isCurrent()) throw new Error("unavailable");
+      const blobResult = res[0]?.result;
+      if (
+        downgradeFailedBlobMediaAsset(id, blobResult?.reason, {
+          assets,
+          readers,
+          mediaSources,
+        })
+      )
+        emitAssets();
+      return processObservedResult(
+        blobResult ?? {},
+        currentFormat,
+        "media",
+        op.signal,
+      );
+    }
+    if (!url) throw new Error("unavailable");
+    if (recordedProvider && recordedScope) {
+      const body = await recordedProvider.read(
+        recordedScope as never,
+        { url: url.href, media: true },
+        op.signal,
+      );
+      if (!op.isCurrent()) throw new Error("unavailable");
+      if (body)
+        return processObservedResult(body, currentFormat, "media", op.signal);
+    }
+    const res = await withTimeout(
+      chrome.scripting.executeScript({
+        target,
+        func: readObservedResource,
+        args: [url.href, MAX_MEDIA_BYTES, origin, external],
+      }),
+      10000,
+      op.signal,
+    );
+    if (!op.isCurrent()) throw new Error("unavailable");
+    const data = res[0]?.result;
+    let outcome: AcquisitionAttempt["outcome"] = "unavailable";
+    try {
+      const result = await processObservedResult(
+        data ?? {},
+        currentFormat,
+        "media",
+        op.signal,
+      );
+      outcome = "available";
+      return result;
+    } catch (error) {
+      if (data?.body) outcome = "rejected";
+      throw error;
+    } finally {
+      recordAttempt(id, describeRead("page_cors", outcome, data));
+      const current = assets.get(id);
+      const size =
+        data && "observedSize" in data
+          ? data.observedSize
+          : data?.status === 200 && "size" in data
+            ? data.size
+            : undefined;
+      if (
+        op.isCurrent() &&
+        current &&
+        typeof size === "number" &&
+        Number.isSafeInteger(size) &&
+        size > 0
+      ) {
+        assets.set(id, { ...current, observedSize: size });
+      }
+    }
+  };
+}
+
 export function downgradeFailedBlobMediaAsset(
   id: number,
   reason: unknown,
@@ -265,6 +448,7 @@ export function parseDomMediaList(value: unknown): DomMedia[] {
     if (!item || typeof item !== "object") continue;
     const {
       url: raw,
+      elementId: rawElementId,
       type,
       status,
       dimensions,
@@ -274,6 +458,11 @@ export function parseDomMediaList(value: unknown): DomMedia[] {
       observedSize,
     } = item as Record<string, unknown>;
     if (typeof raw !== "string" || raw.length > 8192) continue;
+    const elementId =
+      typeof rawElementId === "string" &&
+      /^srcobj-(?:snap-)?\d{1,6}$/.test(rawElementId)
+        ? rawElementId
+        : undefined;
     const url = parseHttpMediaUrl(raw) ?? (isLocalBlobUrl(raw) ? raw : "");
     if (
       !url &&
@@ -314,7 +503,8 @@ export function parseDomMediaList(value: unknown): DomMedia[] {
               ? "stream_or_blob"
               : undefined;
 
-    const current = results.get(url);
+    const mapKey = url || (elementId ? `element:${elementId}` : "");
+    const current = results.get(mapKey);
     if (!current && results.size >= 50) continue;
     if (
       current?.status === "protected" ||
@@ -331,9 +521,10 @@ export function parseDomMediaList(value: unknown): DomMedia[] {
     const posterUrl =
       typeof poster === "string" ? parseHttpMediaUrl(poster) : undefined;
     const isManifest = format === "hls" || format === "dash";
-    results.set(url, {
+    results.set(mapKey, {
       ...current,
       url,
+      ...(elementId && !url ? { elementId } : {}),
       format,
       category:
         classification?.category === "audio" ||

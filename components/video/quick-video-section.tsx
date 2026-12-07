@@ -1,3 +1,4 @@
+import { isProtectionBlocked } from "../../lib/video/security/media-policy";
 import type { Asset } from "../../types/asset";
 import { VideoPreview } from "../assets/video-preview";
 import type { VideoDownloadController } from "./use-video-download-controller";
@@ -22,14 +23,15 @@ export function QuickVideoSection({
 
   const isStreaming =
     videoAsset.protocol === "hls" || videoAsset.protocol === "dash";
+  const blocked = isProtectionBlocked(videoAsset.protectionStatus);
   const showMsePreview =
     !displayPreview &&
     isStreaming &&
     videoAsset.capabilities.canPreview &&
-    videoAsset.protectionStatus === "none";
+    !blocked;
   const showPanel =
     isStreaming ||
-    videoAsset.protectionStatus !== "none" ||
+    blocked ||
     (videoAsset.protocol === "progressive" &&
       selected.format === "unknown" &&
       videoAsset.capabilities.canDirectDownload) ||
