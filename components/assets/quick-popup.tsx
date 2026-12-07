@@ -58,6 +58,7 @@ import {
   isRasterBufferLimitError,
 } from "../../lib/assets/large-raster";
 import { groupMaterialAssets } from "../../lib/assets/material-group";
+import { materialThumbnailKey } from "../../lib/assets/material-thumbnail-policy";
 import { isMediaCategory } from "../../lib/assets/media";
 import {
   assetMetadata,
@@ -266,17 +267,10 @@ export function QuickAssetExplorer({
     const current = session.current;
     if (!current || !enabled) return [];
     return groupMaterialAssets(
-      state.assets.flatMap((asset) => {
-        if (!assetAllowedInMode(asset, safeMode)) return [];
+      state.assets.filter((asset) => assetAllowedInMode(asset, safeMode)).map((asset) => {
         const url = current.sourceDetails(asset)?.url;
         const domContext = current.domContext(asset.id);
-        return [
-          {
-            asset,
-            ...(url ? { url } : {}),
-            ...(domContext ? { domContext } : {}),
-          },
-        ];
+        return { asset, ...(url ? { url } : {}), ...(domContext ? { domContext } : {}) };
       }),
     );
   }, [state.assets, enabled, safeMode]);
@@ -402,9 +396,12 @@ export function QuickAssetExplorer({
   const [thumbnails] = useState(createThumbnailStore);
   useEffect(() => {
     thumbnails.retain(
-      new Set(state.assets.filter(canAutoThumbnail).map(thumbnailKey)),
+      new Set([
+        ...state.assets.filter(canAutoThumbnail).map(thumbnailKey),
+        ...materialGroups.map(materialThumbnailKey),
+      ]),
     );
-  }, [state.assets, thumbnails]);
+  }, [state.assets, materialGroups, thumbnails]);
   const previewUrl = useRef<string | null>(null);
   const stopDownloadWatch = useRef<(() => void) | null>(null);
   const revision = useRef(0);

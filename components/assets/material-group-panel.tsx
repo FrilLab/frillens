@@ -1,6 +1,7 @@
 import { Download, Eye, LoaderCircle } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { exportName } from "../../lib/assets/export";
+import { mapTypeToPbrSlot } from "../../lib/assets/material-thumbnail-policy";
 import { waitForDownloadCompletion } from "../../lib/assets/native-download";
 import type { PopupSession } from "../../lib/assets/popup";
 import type { PreviewBackground } from "../../lib/assets/preview-background";
@@ -16,6 +17,7 @@ import type { MaterialGroup, TextureMapType } from "../../types/semantic";
 import { Button } from "../ui/button";
 import { DetailHeader } from "./asset-detail-header";
 import { BatchDownload } from "./batch-download";
+import { MaterialGroupThumbnail } from "./material-group-thumbnail";
 
 const msg = (key: string, values?: string[]) =>
   chrome.i18n.getMessage(key, values);
@@ -24,62 +26,26 @@ function mapTypeLabel(type: TextureMapType): string {
   return msg(`textureMap_${type}`) || type;
 }
 
-function mapTypeToPbrSlot(type: TextureMapType): keyof PbrMaterialMaps | null {
-  switch (type) {
-    case "base_color":
-    case "diffuse":
-      return "baseColor";
-    case "normal":
-      return "normal";
-    case "roughness":
-      return "roughness";
-    case "metalness":
-      return "metalness";
-    case "ambient_occlusion":
-      return "ambientOcclusion";
-    case "displacement":
-    case "height":
-      return "displacement";
-    case "emissive":
-      return "emissive";
-    case "opacity":
-      return "opacity";
-    case "orm":
-    case "packed":
-      return "orm";
-    case "bump":
-      return "bump";
-    default:
-      return null;
-  }
-}
-
 export function MaterialGroupCard({
   group,
   open,
+  session,
+  store,
 }: {
   group: MaterialGroup;
   open: () => void;
+  session: PopupSession;
+  store: import("../../lib/assets/thumbnail-queue").ThumbnailStore;
 }) {
-  const uniqueMapTypes = [...new Set(group.maps.map((m) => m.mapType))];
   const hasPreviewVariant = group.maps.some((m) => m.isPreviewVariant);
   return (
     <li className="flex min-w-0 flex-col rounded-md border border-border p-1.5 hover:bg-accent">
       <button
         type="button"
         onClick={open}
-        className="flex min-w-0 flex-col gap-1 rounded-sm text-left text-xs focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex w-full min-w-0 flex-col gap-1 rounded-sm text-left text-xs focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <div className="flex h-16 w-full flex-wrap content-center justify-center gap-1 overflow-hidden rounded bg-accent/50 p-1.5">
-          {uniqueMapTypes.slice(0, 5).map((type) => (
-            <span
-              key={type}
-              className="rounded border border-border bg-background px-1.5 py-0.5 text-[10px] font-medium"
-            >
-              {mapTypeLabel(type)}
-            </span>
-          ))}
-        </div>
+        <MaterialGroupThumbnail group={group} session={session} store={store} />
         <span className="w-full truncate font-medium" title={group.name}>
           {group.name}
         </span>
