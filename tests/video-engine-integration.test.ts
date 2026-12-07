@@ -480,9 +480,7 @@ hls_ts_000.ts
         try {
           const job = manager.enqueue(asset, {}, file);
           if (cancelBeforeCommit) {
-            await expect
-              .poll(() => aborted, { timeout: 10_000 })
-              .toBe(true);
+            await expect.poll(() => aborted, { timeout: 10_000 }).toBe(true);
             expect(manager.getJob(job.id)?.status).toBe("cancelled");
             expect(closeStarted).toBe(false);
           } else {

@@ -66,6 +66,7 @@ import {
   selectedAssetBytes,
 } from "../../lib/assets/metadata";
 import {
+  canUseNativeDetailPreview,
   waitForDownloadCompletion,
   watchImageDownload,
 } from "../../lib/assets/native-download";
@@ -1697,12 +1698,7 @@ export function QuickAssetExplorer({
     selected &&
     enabled &&
     !nativeFailed &&
-    (isMediaCategory(selected.category) ||
-      hasStreamValidatedRaster(selected) ||
-      (!previewLoading &&
-        selected.status === "source_unavailable" &&
-        assetTrust(selected) !== "unsafe" &&
-        Boolean(previewError)))
+    canUseNativeDetailPreview(selected, previewLoading, Boolean(previewError))
       ? session.current?.previewSource(selected)
       : null;
   const displayPreview = svgDraft.last?.url || preview || nativeSource;

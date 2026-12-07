@@ -31,7 +31,10 @@ export function isKnownLargeRaster(asset: Asset): boolean {
   );
 }
 
-export function isRasterBufferLimitError(asset: Asset, error: unknown): boolean {
+export function isRasterBufferLimitError(
+  asset: Asset,
+  error: unknown,
+): boolean {
   return (
     streamRasterFormat(asset.format) !== null &&
     error instanceof SvgStageError &&
