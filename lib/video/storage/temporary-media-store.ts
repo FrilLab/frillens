@@ -25,9 +25,13 @@ const lockName = (filename: string) => `frillens-video-tmp:${filename}`;
 async function holdFileLock(filename: string): Promise<() => void> {
   return new Promise((resolve, reject) => {
     void navigator.locks
-      .request(lockName(filename), () => new Promise<void>((release) => {
-        resolve(release);
-      }))
+      .request(
+        lockName(filename),
+        () =>
+          new Promise<void>((release) => {
+            resolve(release);
+          }),
+      )
       .catch(reject);
   });
 }
@@ -99,7 +103,9 @@ export async function checkStorageQuota(
   return { ok: true };
 }
 
-async function openOpfsDirectory(): Promise<FileSystemDirectoryHandle | null> {
+async function openOpfsDirectory(
+  create = true,
+): Promise<FileSystemDirectoryHandle | null> {
   try {
     if (
       typeof navigator === "undefined" ||
@@ -109,7 +115,7 @@ async function openOpfsDirectory(): Promise<FileSystemDirectoryHandle | null> {
       return null;
     }
     const root = await navigator.storage.getDirectory();
-    return await root.getDirectoryHandle(OPFS_DIR_NAME, { create: true });
+    return await root.getDirectoryHandle(OPFS_DIR_NAME, { create });
   } catch {
     return null;
   }
@@ -131,6 +137,7 @@ export async function createTemporaryMediaStore(
   const dir = await openOpfsDirectory();
 
   if (dir) {
+    await cleanUnlockedFiles(dir).catch(() => {});
     const quotaCheck = await checkStorageQuota(OPFS_SAFETY_MARGIN_BYTES);
     // Known insufficient storage MUST fail explicitly — never convert to Infinity or memory fallback.
     if (!quotaCheck.ok) {
@@ -146,7 +153,6 @@ export async function createTemporaryMediaStore(
     // Without cross-view locks, safe recovery is impossible; use bounded
     // memory instead of creating a file that could be mistaken for an orphan.
     if (navigator.locks) {
-      await cleanUnlockedFiles(dir).catch(() => {});
       const releaseLock = await holdFileLock(safeName);
       try {
         const fileHandle = await dir.getFileHandle(safeName, { create: true });
@@ -278,7 +284,7 @@ export async function createTemporaryMediaStore(
  * Cleans up any leftover expired temporary files in OPFS.
  */
 export async function cleanupTemporaryMediaStore(): Promise<number> {
-  const dir = await openOpfsDirectory();
+  const dir = await openOpfsDirectory(false);
   if (!dir) return 0;
   let removed = 0;
   try {

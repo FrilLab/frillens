@@ -137,9 +137,11 @@ export class LiveStreamRecorder {
           this.setState({ status: "failed", error: err });
           throw err;
         }
+        const audioGroupId = targetVariant.audioGroupId;
         if (
+          audioGroupId &&
           parsedRoot.audioTracks.some(
-            (track) => track.groupId === targetVariant.audioGroupId && track.url,
+            (track) => track.groupId === audioGroupId && track.url,
           )
         ) {
           const err = createVideoError(

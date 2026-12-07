@@ -88,9 +88,7 @@ export function VideoDownloadPanel({
       ? "audio_only"
       : initialSelection?.videoOnly
         ? "video_only"
-        : (initialSelection?.audioTrackId ??
-          asset.audioTracks[0]?.id ??
-          "original"),
+        : (initialSelection?.audioTrackId ?? "original"),
   );
   const [missingRestoredVariant, setMissingRestoredVariant] = useState(false);
 
@@ -129,6 +127,14 @@ export function VideoDownloadPanel({
     [asset.variants, selectedVariantId],
   );
 
+  const availableAudioTracks = asset.audioTracks.filter(
+    (track) =>
+      asset.protocol !== "hls" || track.groupId === selectedVariant?.audioGroupId,
+  );
+  const missingAudioTrack =
+    !["original", "video_only", "audio_only"].includes(selectedAudioId) &&
+    !availableAudioTracks.some((track) => track.id === selectedAudioId);
+
   const streaming = asset.protocol === "hls" || asset.protocol === "dash";
   const outputFormat = downloadOutputFormat(
     asset.protocol,
@@ -151,7 +157,7 @@ export function VideoDownloadPanel({
 
   return (
     <div className="flex flex-col gap-2 rounded-sm border border-border p-2.5 text-xs">
-      {missingRestoredVariant && (
+      {(missingRestoredVariant || missingAudioTrack) && (
         <p
           role="status"
           className="text-[11px] text-amber-600 dark:text-amber-400"
@@ -190,10 +196,13 @@ export function VideoDownloadPanel({
             value={selectedAudioId}
             onChange={(e) => setSelectedAudioId(e.target.value)}
           >
-            {asset.audioTracks.length === 0 && (
-              <option value="original">{msg("videoAudioOriginal")}</option>
+            <option value="original">{msg("videoAudioOriginal")}</option>
+            {missingAudioTrack && (
+              <option value={selectedAudioId} disabled>
+                {msg("videoErrorExpired")}
+              </option>
             )}
-            {asset.audioTracks.map((t) => (
+            {availableAudioTracks.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.label}
                 {t.language ? ` (${t.language})` : ""}
@@ -240,7 +249,12 @@ export function VideoDownloadPanel({
               type="button"
               size="sm"
               className="w-full"
-              disabled={disabled || missingRestoredVariant}
+              disabled={
+                disabled ||
+                missingRestoredVariant ||
+                liveState?.status === "stopping" ||
+                liveState?.status === "finalizing"
+              }
               onClick={() =>
                 onStartLiveRecording?.({
                   variantId: selectedVariant?.id,
@@ -260,6 +274,7 @@ export function VideoDownloadPanel({
             disabled={
               disabled ||
               missingRestoredVariant ||
+              missingAudioTrack ||
               (!streaming &&
                 (selectedAudioId === "audio_only" ||
                   selectedAudioId === "video_only")) ||

@@ -117,7 +117,7 @@ export async function runHlsVodPipeline(
   }
 
   let mediaPlaylistUrl = options.manifestUrl;
-  let audioPlaylistUrl = options.selectedAudioTrack?.url;
+  let audioPlaylistUrl: string | undefined;
   let mediaPlaylist = parsedRoot.kind === "media" ? parsedRoot : undefined;
 
   if (parsedRoot.kind === "master") {
@@ -140,7 +140,7 @@ export async function runHlsVodPipeline(
       }
       audioPlaylistUrl = selectedAudio.url;
     }
-    if (!audioPlaylistUrl && variant.audioGroupId && !options.videoOnly) {
+    if (!options.selectedAudioTrack && variant.audioGroupId && !options.videoOnly) {
       const groupTrack =
         parsedRoot.audioTracks.find(
           (t) => t.groupId === variant.audioGroupId && t.isDefault,
@@ -164,6 +164,13 @@ export async function runHlsVodPipeline(
     mediaPlaylist = parsedVariant;
   }
 
+  if (
+    parsedRoot.kind === "media" &&
+    options.selectedAudioTrack &&
+    !options.videoOnly
+  ) {
+    throw createVideoError("SOURCE_EXPIRED", "selected_hls_audio_unavailable");
+  }
   if (!mediaPlaylist || mediaPlaylist.segments.length === 0) {
     throw createVideoError("INVALID_MANIFEST", "empty_hls_playlist");
   }
@@ -191,19 +198,17 @@ export async function runHlsVodPipeline(
     if (parsedAudio.kind !== "media" || parsedAudio.segments.length === 0) {
       throw createVideoError("INVALID_MANIFEST", "missing_hls_audio_segments");
     }
-    if (parsedAudio.kind === "media") {
-      if (parsedAudio.encryption) {
-        throw createVideoError("PROTECTED_MEDIA", "encrypted_hls_audio");
-      }
-      audioSegments = parsedAudio.segments;
-      const firstAudio = audioSegments[0];
-      if (firstAudio?.initSegmentUrl) {
-        audioInitSegment = await fetchSegmentBytes(
-          firstAudio.initSegmentUrl,
-          firstAudio.initSegmentByteRange,
-          { signal: options.signal, urlPolicy: options.urlPolicy },
-        );
-      }
+    if (parsedAudio.encryption) {
+      throw createVideoError("PROTECTED_MEDIA", "encrypted_hls_audio");
+    }
+    audioSegments = parsedAudio.segments;
+    const firstAudio = audioSegments[0];
+    if (firstAudio?.initSegmentUrl) {
+      audioInitSegment = await fetchSegmentBytes(
+        firstAudio.initSegmentUrl,
+        firstAudio.initSegmentByteRange,
+        { signal: options.signal, urlPolicy: options.urlPolicy },
+      );
     }
   }
 
