@@ -33,7 +33,7 @@ describe("SVG export security policy & compatibility (real XML DOM + DOMPurify +
     const source =
       '<?xml version="1.0" encoding="UTF-8"?>' +
       '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">' +
-      '<!-- <!DOCTYPE svg> --><title>A &amp; B &#x3C;</title>' +
+      "<!-- <!DOCTYPE svg> --><title>A &amp; B &#x3C;</title>" +
       '<style><![CDATA[.x { fill: red; }]]></style><use xlink:href="#x"/>' +
       '<rect id="x" width="12" height="12"/></svg>';
     const parsed = parseSvgXml(source);
