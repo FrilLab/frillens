@@ -1,5 +1,6 @@
 import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parseDomSnapshot } from "../lib/assets/dom";
 import {
   quickMediaSnapshot,
   quickObserver,
@@ -262,6 +263,108 @@ describe("isolated document URL observer", () => {
     expect(
       scope.__frillensQuickObservationV1?.urls.has(`${origin}/one.mp4`),
     ).toBe(false);
+  });
+
+  it("discovers extensionless manifests from MIME without reading bodies or collecting segments", () => {
+    const entries = [
+      {
+        name: "/opaque-a",
+        contentType: "Application/X-MPEGURL; charset=utf-8",
+      },
+      { name: "/opaque-b", contentType: "application/dash+xml" },
+      { name: "/opaque-c", contentType: "audio/x-mpegurl" },
+      { name: "/standard.m3u8", contentType: "" },
+      { name: "/segment-a", contentType: "video/mp2t" },
+      { name: "/segment-b", contentType: "video/iso.segment" },
+      { name: "/segment-c", contentType: "video/mp4" },
+      { name: "/opaque-api", contentType: "application/json" },
+      { name: "/unknown", contentType: "" },
+      {
+        name: "/failed",
+        contentType: "application/dash+xml",
+        responseStatus: 403,
+      },
+      {
+        name: "/partial",
+        contentType: "application/dash+xml",
+        responseStatus: 206,
+      },
+      {
+        name: "/beacon",
+        contentType: "application/dash+xml",
+        initiatorType: "beacon",
+      },
+    ];
+    const timings = entries.map(({ name, ...entry }) => ({
+      entryType: "resource",
+      startTime: 0,
+      duration: 0,
+      toJSON: () => ({}),
+      initiatorType: "fetch",
+      responseStatus: 200,
+      decodedBodySize: 1000,
+      ...entry,
+      name: origin + name,
+    }));
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue(timings);
+    const fetch = vi.spyOn(globalThis, "fetch");
+    expect(quickObserver("start", origin)).toBe(true);
+    const snapshot = parseDomSnapshot(quickMediaSnapshot(origin));
+    expect(snapshot.media).toEqual([
+      {
+        url: `${origin}/opaque-a`,
+        format: "hls",
+        category: "video",
+        status: "stream_manifest",
+      },
+      {
+        url: `${origin}/opaque-b`,
+        format: "dash",
+        category: "video",
+        status: "stream_manifest",
+      },
+      {
+        url: `${origin}/opaque-c`,
+        format: "hls",
+        category: "video",
+        status: "stream_manifest",
+      },
+      {
+        url: `${origin}/standard.m3u8`,
+        format: "hls",
+        category: "video",
+        status: "stream_manifest",
+      },
+    ]);
+    expect(fetch).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it("keeps observed manifest candidates protected after an encrypted MSE event", () => {
+    const url = `${origin}/opaque`;
+    const timing = {
+      name: url,
+      entryType: "resource",
+      startTime: 0,
+      duration: 0,
+      toJSON: () => ({}),
+      initiatorType: "fetch",
+      responseStatus: 200,
+      contentType: "application/x-mpegurl",
+    };
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([timing]);
+    const video = document.querySelector("video");
+    if (!video) throw new Error("missing video");
+    video.src = `blob:${origin}/fixture`;
+    expect(quickObserver("start", origin)).toBe(true);
+    video.dispatchEvent(new dom.window.Event("encrypted"));
+    expect(parseDomSnapshot(quickMediaSnapshot(origin)).media).toContainEqual({
+      url,
+      format: "hls",
+      category: "video",
+      status: "protected",
+    });
+    vi.restoreAllMocks();
   });
 
   it("clears on pagehide", () => {

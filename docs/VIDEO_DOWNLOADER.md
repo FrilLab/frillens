@@ -93,3 +93,7 @@ The parallel Asset Processing branch (`mors119/feat-adaptive-asset-processing`) 
 - Low-Latency HLS (LL-HLS), HEVC-in-MPEG-TS transmuxing, and client-side re-encoding/transcoding are deferred to P2.
 - Multi-period DASH manifests with mismatched codec configurations across periods are not concatenated into a single MP4.
 - Cross-origin `<video>` frame extraction and storyboards require CORS-accessible sources; canvas tainting is never bypassed.
+
+### Extensionless manifest discovery
+
+The opted-in Quick observer admits HLS/DASH candidates by recognized Resource Timing MIME metadata as well as pathname suffix. It never fetches response bodies during discovery or lists opaque segment requests as standalone videos. Selecting an observed candidate invokes the existing bounded manifest fetcher and parser; MIME alone does not validate content or authorize downloads. The existing protection checks and origin policy apply. When EME is observed without reliable player-to-manifest association, manifest candidates in the document are conservatively marked protected. If MIME is unavailable or generic and the URL has no manifest suffix, Quick may not identify the source. WebRTC-only/P2P payload interception and source guessing are not supported. Browser QA exercises extensionless HLS, DASH and encrypted HLS using synthetic fixtures.

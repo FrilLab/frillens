@@ -37,6 +37,7 @@ import {
   htmlDocumentUrl,
   isExternalSinglePixel,
   MAX_INLINE_TOTAL,
+  mergeObservedMediaAsset,
   parseDomImage,
   parseDomSnapshot,
   parseSuppressedImageUrls,
@@ -1229,21 +1230,11 @@ export function createPopupSession(
         const existing =
           knownId === undefined ? undefined : assets.get(knownId);
         if (existing) {
-          const next: Asset = {
-            ...existing,
-            ...(item.duration ? { duration: item.duration } : {}),
-            ...(item.dimensions ? { dimensions: item.dimensions } : {}),
-            ...(item.poster ? { poster: item.poster } : {}),
-            ...(observedSize ? { observedSize } : {}),
-            ...(item.status === "protected"
-              ? {
-                  mediaStatus: "protected" as const,
-                  readable: false,
-                  status: "source_unavailable" as const,
-                }
-              : {}),
-          };
-          if (item.status === "protected") {
+          const next = mergeObservedMediaAsset(existing, item, observedSize);
+          if (
+            next.mediaStatus === "protected" ||
+            next.mediaStatus === "stream_manifest"
+          ) {
             readers.delete(existing.id);
             mediaSources.delete(existing.id);
             observedHttp.delete(existing.id);

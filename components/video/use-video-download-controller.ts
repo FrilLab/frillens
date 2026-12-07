@@ -507,6 +507,7 @@ export function useVideoDownloadController({
   // Prevent stale enriched VideoAsset from leaking onto a newly selected asset.
   const activeAsset = useMemo<VideoAsset | null>(() => {
     if (!selected || !baseVideoAsset) return null;
+    if (baseVideoAsset.protectionStatus !== "none") return baseVideoAsset;
     if (
       enrichedEntry &&
       enrichedEntry.assetId === selected.id &&
