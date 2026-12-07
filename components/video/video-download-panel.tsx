@@ -233,10 +233,16 @@ export function VideoDownloadPanel({
           <span>
             {msg("mediaPlaybackLabel")}:{" "}
             {msg(`mediaPlayback_${asset.evidence.playback.kind}`)}
+            {asset.evidence.playback.confidence === "advisory"
+              ? ` (${msg("mediaConfidenceAdvisory")})`
+              : ""}
           </span>
           <span>
             {msg("mediaTransportLabel")}:{" "}
             {msg(`mediaTransport_${asset.evidence.transport.kind}`)}
+            {asset.evidence.transport.confidence === "advisory"
+              ? ` (${msg("mediaConfidenceAdvisory")})`
+              : ""}
           </span>
         </div>
       )}

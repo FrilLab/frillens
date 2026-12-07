@@ -1468,5 +1468,6 @@
   "mediaState_permission_required": { "message": "권한 필요" },
   "mediaState_protected_media": { "message": "보호된 미디어" },
   "mediaState_access_denied": { "message": "접근 거부됨" },
-  "mediaState_unsupported_source": { "message": "지원되지 않는 소스" }
+  "mediaState_unsupported_source": { "message": "지원되지 않는 소스" },
+  "mediaConfidenceAdvisory": { "message": "추정" }
 }

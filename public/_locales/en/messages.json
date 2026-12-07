@@ -1474,5 +1474,6 @@
   "mediaState_permission_required": { "message": "Permission required" },
   "mediaState_protected_media": { "message": "Protected media" },
   "mediaState_access_denied": { "message": "Access denied" },
-  "mediaState_unsupported_source": { "message": "Unsupported source" }
+  "mediaState_unsupported_source": { "message": "Unsupported source" },
+  "mediaConfidenceAdvisory": { "message": "advisory" }
 }

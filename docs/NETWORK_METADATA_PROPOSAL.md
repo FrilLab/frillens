@@ -2,26 +2,30 @@
 
 > **Status:** Architecture evaluation & review gate. **Not activated in production.** No manifest permissions (`webRequest`, broad host permissions) or runtime network observers have been added.
 
-## 1. Evaluation of Current Browser-Observable Signals
+## 1. Measured Browser Behavior vs. Architectural Assumptions
 
-Before considering any privileged network API, FrilLens evaluates what is already observable in Quick Profile using only `activeTab`, `scripting`, and optional per-origin HTTP(S) host permissions:
+Before considering any privileged network API, FrilLens evaluates what is observable in Quick Profile using only `activeTab`, `scripting`, and optional per-origin HTTP(S) host permissions.
 
-| Signal Source | What It Reliably Observes | Verified Gaps (Measured in Synthetic Media Test Lab) |
-| --- | --- | --- |
-| **DOM (`<video>`, `<audio>`, `<source>`, `srcObject`)** | Element presence, `currentSrc`, `<source type>`, `duration`, `videoWidth`/`videoHeight`, `poster`, `mediaKeys`, `encrypted` events, `srcObject` presence. | MSE players (`HLS.js`, `DASH.js`, `Shaka`, `Video.js`) bind `blob:` URLs to `<video>`, hiding the manifest URL from the DOM. |
-| **Resource Timing (`PerformanceResourceTiming`)** | Same-origin & CORS/TAO-permitted URLs, `initiatorType`, `responseStatus` (same-origin/CORS), `decodedBodySize` (same-origin/TAO), and `contentType` (Chromium). | 1. **MIME minimization:** Chromium minimizes `application/dash+xml` to `application/xml` in Resource Timing.<br>2. **Cross-origin TAO withholding:** Without `Timing-Allow-Origin`, `decodedBodySize`, `responseStatus`, and `contentType` may be `0` or empty.<br>3. **No `Content-Disposition` or `Content-Range` headers.**<br>4. **Opaque cross-origin iframes:** Top-document Resource Timing does not include child-frame subresources. |
-| **Bounded Same-Origin Frame Diagnostics (`#162` / `#163`)** | Accessible same-origin `<iframe>` elements, skipped cross-origin frame counts, and view-owned independent `FrameDiagnosticScope` cancellation. | Cross-origin iframes cannot be inspected without explicit browser host authorization for that child origin. |
-| **Cooperative Player Diagnostics (Test Lab / Opt-In)** | Aggregate `{ httpBytes, peerBytes }` transport counters and MSE confirmation from owned test players. | Only available from explicitly cooperative pages; never available for arbitrary third-party players. |
-| **Full Profile DevTools Bridge** | Exact HAR metadata & recorded bodies while DevTools is open. | Not shipped in Quick Profile; requires DevTools to be open. |
+### 1.1 Measured Behavior (Verified in Packaged Chromium & Synthetic Media Test Lab)
 
-### Sufficiency Assessment
+- **DOM (`<video>`, `<audio>`, `<source>`, `srcObject`):** Reliably observes element presence, `currentSrc`, `<source type>`, `duration`, `videoWidth`/`videoHeight`, `poster`, `mediaKeys`, `encrypted` events, and `srcObject instanceof MediaStream`. MSE players binding `blob:` URLs hide the underlying manifest URL from DOM attributes.
+- **Resource Timing (`PerformanceResourceTiming`):**
+  - On same-origin and CORS/TAO-permitted requests, Chromium exposes `name`, `initiatorType`, `responseStatus`, `decodedBodySize`, and `contentType`.
+  - **Measured MIME minimization:** Chromium minimizes `application/dash+xml` to `application/xml` in `PerformanceResourceTiming.contentType` (verified in `verify-video-chromium.mjs`).
+  - **Measured cross-origin withholding:** Without `Timing-Allow-Origin`, cross-origin entries report `decodedBodySize === 0` and omit `contentType` / `responseStatus`.
+  - **Measured header omission:** `Content-Disposition` and `Content-Range` are not exposed by Resource Timing.
+- **Bounded Frame Diagnostics (`#162` / `#163`):**
+  - Same-origin `<iframe>` documents are observable with browser-verified `frameId` and `documentId` via `chrome.scripting.executeScript({ target: { tabId, allFrames: true } })` under `activeTab`.
+  - Unapproved cross-origin `<iframe>` documents are skipped and counted in `skippedCrossOriginFrames`; their subresources are not visible in top-document Resource Timing.
+- **Cooperative Test-Player Diagnostics:** Only available when an owned test page explicitly exposes aggregate diagnostic counters; never available on arbitrary third-party websites.
 
-For **80%+ of authorized web media** (same-origin or CORS-configured progressive MP4/WebM/audio, extensionless progressive media via bounded 64 KiB prefix resolution, and HLS/DASH manifests with standard MIME or path tokens), **DOM + Resource Timing + bounded prefix/manifest validation is already sufficient** without adding `webRequest`.
+### 1.2 Architectural Assumptions & Unmeasured Real-World Variance
 
-The primary legitimate discovery gaps that remain are:
-1. **Cross-origin extensionless manifests without `Timing-Allow-Origin`** where Resource Timing strips `contentType` and the URL path has no `.m3u8`/`.mpd` suffix or `dash`/`mpd`/`manifest` token.
-2. **HTTP 401/403 vs. 200 status distinction** on cross-origin resources before a user explicitly attempts inspection.
-3. **`Content-Disposition` filename hints** for extensionless progressive downloads.
+- Real-world CDN header policies (`Timing-Allow-Origin`, `Access-Control-Allow-Origin`, opaque redirects, signed token rotation) vary widely across sites and are **not** quantified by a universal coverage percentage.
+- The legitimate discovery gaps that remain without `webRequest` are:
+  1. Cross-origin extensionless manifests served without `Timing-Allow-Origin` where Resource Timing omits `contentType` and the URL path lacks `.m3u8`/`.mpd` or explicit manifest tokens.
+  2. Distinguishing HTTP `401`/`403` from `200` on cross-origin resources prior to explicit user-initiated inspection.
+  3. Reading `Content-Disposition` filename hints for extensionless progressive media before bounded prefix inspection.
 
 ---
 
@@ -44,18 +48,18 @@ If maintainers later approve closing the gaps above, `chrome.webRequest` should 
 
 ### 2.2 Required Permissions & Chrome API Limitations
 
-- **Manifest permission:** `"webRequest"` (or `"optional_permissions": ["webRequest"]` so Quick Profile users who do not need cross-origin header metadata never grant it).
-- **Host permissions:** `chrome.webRequest.onHeadersReceived` only fires for URLs matching granted host permissions. Without broad host permissions, it only sees origins the user has already explicitly granted via optional host permissions (which aligns with FrilLens's least-privilege policy!).
-- **MV3 Service Worker lifecycle limitation:** Because MV3 Service Workers terminate when idle, an active `webRequest` listener cannot rely on in-memory state across restarts; tab opt-in intent must remain in `chrome.storage.session`, and ephemeral metadata must be discarded cleanly on restart without keep-alives.
-- **No WebRTC / MSE visibility:** `chrome.webRequest` does not observe WebRTC DataChannels, `RTCPeerConnection` media tracks, or `SourceBuffer` appends — which is appropriate because FrilLens intentionally does not intercept peer traffic or decrypted buffers.
+- **Manifest permission:** `"optional_permissions": ["webRequest"]` (preferred over required `"webRequest"` so users who do not opt in never grant it).
+- **Host permissions:** `chrome.webRequest.onHeadersReceived` only fires for URLs matching granted host permissions. Without broad host permissions, it only sees origins the user has already explicitly granted via optional host permissions.
+- **MV3 Service Worker lifecycle limitation:** MV3 Service Workers terminate when idle; ephemeral header metadata cannot persist across restarts without violating FrilLens's no-keep-alive and no-persistent-cache policies.
+- **No WebRTC / MSE visibility:** `chrome.webRequest` does not observe WebRTC DataChannels, `RTCPeerConnection` media tracks, or `SourceBuffer` appends — consistent with FrilLens's policy against peer-traffic or decrypted-buffer capture.
 
 ### 2.3 Privacy & Chrome Web Store Disclosure Impact
 
 Activating `webRequest` in production would require:
 1. Explicit maintainer security review and sign-off.
-2. Updating `PRIVACY.md` and Chrome Web Store permission justifications to explain why `webRequest` is requested (optional, active-tab metadata-only `Content-Type`/`Content-Length` observation during explicit Quick Mode ON).
-3. Potential Chrome Web Store manual review delay due to the `webRequest` permission flag.
+2. Updating `PRIVACY.md` and Chrome Web Store permission justifications to explain active-tab metadata-only header observation during explicit Quick Mode ON.
+3. Additional Chrome Web Store manual review scrutiny associated with `webRequest`.
 
 ### 2.4 Recommendation
 
-**Defer production activation of `chrome.webRequest`.** Keep Quick Profile on its current minimal permission set (`activeTab`, `downloads`, `scripting`, `sidePanel`, `storage`, optional HTTP(S) host permissions), and rely on DOM + Resource Timing + bounded user-initiated prefix/manifest resolution + independent frame sessions (`#163`). Revisit `optional_permissions: ["webRequest"]` only if real-world authorized media workflows demonstrate an unacceptable gap that cannot be solved via bounded prefix inspection.
+**Defer production activation of `chrome.webRequest`.** Keep Quick Profile on its current minimal permission set (`activeTab`, `downloads`, `scripting`, `sidePanel`, `storage`, optional HTTP(S) host permissions), and rely on DOM + Resource Timing + bounded user-initiated prefix/manifest resolution + independent frame sessions (`#163`).

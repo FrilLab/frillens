@@ -31,32 +31,32 @@ export interface FrameMediaDiagnosticSummary {
 }
 
 export interface FrameSessionEntry {
-  identity: FrameDiagnosticIdentity;
-  authorization: FrameAuthorizationMode;
-  diagnostics: readonly FrameMediaDiagnosticSummary[];
-  registeredAt: number;
-  updatedAt: number;
-  expiresAt: number;
+  readonly identity: Readonly<FrameDiagnosticIdentity>;
+  readonly authorization: FrameAuthorizationMode;
+  readonly diagnostics: readonly Readonly<FrameMediaDiagnosticSummary>[];
+  readonly registeredAt: number;
+  readonly updatedAt: number;
+  readonly expiresAt: number;
 }
 
 export interface FrameSessionBudgetSnapshot {
-  activeFrames: number;
-  maxFrames: number;
-  retainedDiagnostics: number;
-  maxDiagnostics: number;
-  retainedMetadataBytes: number;
-  maxMetadataBytes: number;
-  activeTasks: number;
-  maxConcurrentTasks: number;
+  readonly activeFrames: number;
+  readonly maxFrames: number;
+  readonly retainedDiagnostics: number;
+  readonly maxDiagnostics: number;
+  readonly retainedMetadataBytes: number;
+  readonly maxMetadataBytes: number;
+  readonly activeTasks: number;
+  readonly maxConcurrentTasks: number;
 }
 
 export interface FrameSessionSnapshot {
-  parentTabId: number;
-  parentWindowId: number;
-  parentDocumentId: string | null;
-  parentOrigin: string | null;
-  frames: readonly FrameSessionEntry[];
-  budget: FrameSessionBudgetSnapshot;
+  readonly parentTabId: number;
+  readonly parentWindowId: number;
+  readonly parentDocumentId: string | null;
+  readonly parentOrigin: string | null;
+  readonly frames: readonly Readonly<FrameSessionEntry>[];
+  readonly budget: Readonly<FrameSessionBudgetSnapshot>;
 }
 
 export interface FrameSessionBudgets {
@@ -67,11 +67,16 @@ export interface FrameSessionBudgets {
   observationLifetimeMs?: number | undefined;
 }
 
+export type FrameSessionRegistry = ReturnType<
+  typeof createFrameSessionRegistry
+>;
+
 const DEFAULT_MAX_FRAMES = 8;
 const DEFAULT_MAX_DIAGNOSTICS = 64;
 const DEFAULT_MAX_METADATA_BYTES = 16 * 1024;
 const DEFAULT_MAX_CONCURRENT_TASKS = 2;
 const DEFAULT_OBSERVATION_LIFETIME_MS = 30 * 60 * 1000;
+const SAFE_DIAGNOSTIC_ID = /^[a-z0-9][a-z0-9:_-]{0,63}$/i;
 
 function estimateDiagnosticBytes(item: FrameMediaDiagnosticSummary): number {
   return (
@@ -106,10 +111,11 @@ function sameParentScope(
  *   or disposal aborts and discards all child frame sessions immediately.
  * - Child frame navigation (documentId/origin/generation change) aborts prior
  *   frame tasks and discards stale child diagnostics.
- * - Enforces shared tab-level budgets (frame count, total diagnostic entries,
- *   metadata bytes, and concurrent tasks) — never multiplied per frame.
+ * - Enforces real expiration on every access and shared tab-level budgets
+ *   (frame count, total diagnostic entries, metadata bytes, and concurrent tasks).
  * - Metadata-only: never flattens child URLs into top-document acquisition
  *   authority, never requests permissions, and never enables downloads.
+ * - Returns immutable frozen snapshots.
  */
 export function createFrameSessionRegistry(
   initialBudgets: FrameSessionBudgets = {},
@@ -176,6 +182,17 @@ export function createFrameSessionRegistry(
     diagnosticScope?.remove(frameId);
   }
 
+  function pruneExpired(now = Date.now()): number {
+    let pruned = 0;
+    for (const [frameId, entry] of [...frames.entries()]) {
+      if (now >= entry.expiresAt) {
+        removeFrame(frameId);
+        pruned++;
+      }
+    }
+    return pruned;
+  }
+
   function reconcileParent(nextParent: QuickDocumentScope | null) {
     if (sameParentScope(parentScope, nextParent)) return;
     clearAllFrames();
@@ -193,6 +210,7 @@ export function createFrameSessionRegistry(
     authorization: FrameAuthorizationMode,
     now = Date.now(),
   ): AbortSignal | null {
+    pruneExpired(now);
     if (!parentScope || !diagnosticScope) return null;
     if (
       identity.tabId !== parentScope.tabId ||
@@ -221,7 +239,6 @@ export function createFrameSessionRegistry(
       return signal;
     }
 
-    // Frame navigated or observer generation changed: discard stale child data.
     if (existing) {
       totalDiagnostics = Math.max(
         0,
@@ -242,7 +259,11 @@ export function createFrameSessionRegistry(
     return signal;
   }
 
-  function isCurrentFrame(identity: FrameDiagnosticIdentity): boolean {
+  function isCurrentFrame(
+    identity: FrameDiagnosticIdentity,
+    now = Date.now(),
+  ): boolean {
+    pruneExpired(now);
     return Boolean(diagnosticScope?.isCurrent(identity));
   }
 
@@ -251,17 +272,17 @@ export function createFrameSessionRegistry(
     summary: FrameMediaDiagnosticSummary,
     now = Date.now(),
   ): boolean {
-    if (!isCurrentFrame(identity)) return false;
+    pruneExpired(now);
+    if (!diagnosticScope?.isCurrent(identity)) return false;
     const entry = frames.get(identity.frameId);
     if (!entry) return false;
-    if (now > entry.expiresAt) {
+    if (now >= entry.expiresAt) {
       removeFrame(identity.frameId);
       return false;
     }
 
-    const sanitizedId = summary.diagnosticId.slice(0, 64);
-    if (!sanitizedId || /^https?:\/\//i.test(sanitizedId)) {
-      // Never store raw URLs or tokens in diagnostic keys.
+    const sanitizedId = summary.diagnosticId.trim();
+    if (!SAFE_DIAGNOSTIC_ID.test(sanitizedId)) {
       return false;
     }
 
@@ -283,7 +304,6 @@ export function createFrameSessionRegistry(
       return false;
     }
 
-    // Protection is monotonic within a frame diagnostic entry.
     if (prev?.isProtected && !normalized.isProtected) {
       normalized.isProtected = true;
       normalized.accessState = "protected";
@@ -308,22 +328,23 @@ export function createFrameSessionRegistry(
     return removed;
   }
 
-  function pruneExpired(now = Date.now()): number {
-    let pruned = 0;
-    for (const [frameId, entry] of [...frames.entries()]) {
-      if (now >= entry.expiresAt) {
+  function retainOnlyFrames(activeFrameIds: ReadonlySet<number>): number {
+    let removed = 0;
+    for (const frameId of [...frames.keys()]) {
+      if (!activeFrameIds.has(frameId)) {
         removeFrame(frameId);
-        pruned++;
+        removed++;
       }
     }
-    return pruned;
+    return removed;
   }
 
   async function runBoundedTask<T>(
     identity: FrameDiagnosticIdentity,
     task: (signal: AbortSignal) => Promise<T>,
+    now = Date.now(),
   ): Promise<T | null> {
-    if (!isCurrentFrame(identity)) return null;
+    if (!isCurrentFrame(identity, now)) return null;
     if (activeTasks >= maxConcurrentTasks) return null;
     const signal = diagnosticScope?.register(identity);
     if (!signal || signal.aborted) return null;
@@ -331,29 +352,38 @@ export function createFrameSessionRegistry(
     activeTasks++;
     try {
       const result = await task(signal);
-      if (signal.aborted || !isCurrentFrame(identity)) return null;
+      if (signal.aborted || !isCurrentFrame(identity, now)) return null;
       return result;
     } finally {
       activeTasks = Math.max(0, activeTasks - 1);
     }
   }
 
-  function snapshot(): FrameSessionSnapshot | null {
+  function snapshot(now = Date.now()): FrameSessionSnapshot | null {
+    pruneExpired(now);
     if (!parentScope) return null;
-    return {
+    return Object.freeze({
       parentTabId: parentScope.tabId,
       parentWindowId: parentScope.windowId,
       parentDocumentId: parentScope.documentId,
       parentOrigin: parentScope.origin,
-      frames: [...frames.values()].map((entry) => ({
-        identity: { ...entry.identity },
-        authorization: entry.authorization,
-        diagnostics: [...entry.diagnostics.values()],
-        registeredAt: entry.registeredAt,
-        updatedAt: entry.updatedAt,
-        expiresAt: entry.expiresAt,
-      })),
-      budget: {
+      frames: Object.freeze(
+        [...frames.values()].map((entry) =>
+          Object.freeze({
+            identity: Object.freeze({ ...entry.identity }),
+            authorization: entry.authorization,
+            diagnostics: Object.freeze(
+              [...entry.diagnostics.values()].map((d) =>
+                Object.freeze({ ...d }),
+              ),
+            ),
+            registeredAt: entry.registeredAt,
+            updatedAt: entry.updatedAt,
+            expiresAt: entry.expiresAt,
+          }),
+        ),
+      ),
+      budget: Object.freeze({
         activeFrames: frames.size,
         maxFrames,
         retainedDiagnostics: totalDiagnostics,
@@ -362,8 +392,8 @@ export function createFrameSessionRegistry(
         maxMetadataBytes,
         activeTasks,
         maxConcurrentTasks,
-      },
-    };
+      }),
+    });
   }
 
   function dispose() {
@@ -378,6 +408,7 @@ export function createFrameSessionRegistry(
     recordDiagnostic,
     removeFrame,
     revokeOrigin,
+    retainOnlyFrames,
     pruneExpired,
     runBoundedTask,
     snapshot,
@@ -409,4 +440,187 @@ export async function hasExplicitOriginPermission(
   } catch {
     return false;
   }
+}
+
+interface RawChildFramePayload {
+  origin: string;
+  media: FrameMediaDiagnosticSummary[];
+}
+
+/**
+ * Self-contained isolated-world function executed only in already-authorized
+ * child frames. Returns strictly metadata-only media diagnostics (zero URLs,
+ * query strings, tokens, headers, or bodies). Top document returns null.
+ */
+export function collectChildFrameDiagnostics(): RawChildFramePayload | null {
+  try {
+    if (window === window.top) return null;
+    const origin = location.origin;
+    if (!/^https?:\/\//i.test(origin)) return null;
+    const nodes = document.querySelectorAll("video, audio");
+    const media: FrameMediaDiagnosticSummary[] = [];
+    const limit = Math.min(nodes.length, 16);
+    for (let i = 0; i < limit; i++) {
+      const node = nodes[i] as HTMLMediaElement | undefined;
+      if (!node) continue;
+      const category = node.localName === "audio" ? "audio" : "video";
+      const isProtected = Boolean(node.mediaKeys);
+      const src = node.currentSrc || node.getAttribute("src") || "";
+      const isHttp = /^https?:\/\//i.test(src);
+      const isMediaStream =
+        typeof MediaStream !== "undefined" &&
+        node.srcObject instanceof MediaStream;
+      const playbackKind: PlaybackKind = isMediaStream
+        ? "media_stream"
+        : isHttp
+          ? "native"
+          : "unknown";
+      const transportKind: TransportKind = isHttp ? "http" : "unknown";
+      const accessState: MediaAccessState = isProtected
+        ? "protected"
+        : isHttp
+          ? "observed"
+          : "unresolved";
+      media.push({
+        diagnosticId: `media-${i + 1}`,
+        category,
+        playbackKind,
+        transportKind,
+        accessState,
+        isProtected,
+      });
+    }
+    return { origin, media };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Synchronizes browser-verified child-frame metadata diagnostics into a
+ * `FrameSessionRegistry` for the active parent document scope.
+ *
+ * - Never requests permissions (`chrome.permissions.request` is never called).
+ * - Uses browser-returned `frameId` and `documentId` from `executeScript`.
+ * - Cross-origin child frames are admitted only if `hasExplicitOriginPermission`
+ *   already holds; unapproved frames are ignored.
+ * - Removed frames are pruned; navigated child frames abort prior work.
+ */
+export async function syncAuthorizedChildFrames(params: {
+  registry: FrameSessionRegistry;
+  parentScope: QuickDocumentScope;
+  coverage?:
+    | { sameOriginFrames?: number; skippedCrossOriginFrames?: number }
+    | undefined;
+  signal: AbortSignal;
+}): Promise<void> {
+  const { registry, parentScope, coverage, signal } = params;
+  if (
+    coverage &&
+    (coverage.sameOriginFrames ?? 0) === 0 &&
+    (coverage.skippedCrossOriginFrames ?? 0) === 0
+  ) {
+    registry.retainOnlyFrames(new Set());
+    return;
+  }
+  if (
+    signal.aborted ||
+    typeof chrome === "undefined" ||
+    typeof chrome.scripting?.executeScript !== "function"
+  ) {
+    return;
+  }
+
+  let results: chrome.scripting.InjectionResult<RawChildFramePayload | null>[];
+  try {
+    results = await chrome.scripting.executeScript({
+      target: { tabId: parentScope.tabId, allFrames: true },
+      world: "ISOLATED",
+      func: collectChildFrameDiagnostics,
+    });
+  } catch {
+    return;
+  }
+  if (signal.aborted || !Array.isArray(results)) return;
+
+  const seenFrameIds = new Set<number>();
+  const now = Date.now();
+
+  for (const res of results) {
+    if (signal.aborted) return;
+    if (
+      typeof res.frameId !== "number" ||
+      res.frameId <= 0 ||
+      typeof res.documentId !== "string" ||
+      !res.documentId ||
+      !res.result ||
+      typeof res.result.origin !== "string"
+    ) {
+      continue;
+    }
+
+    const origin = res.result.origin;
+    let authorization: FrameAuthorizationMode;
+    if (origin === parentScope.origin) {
+      authorization = "same_origin_observed";
+    } else if (await hasExplicitOriginPermission(origin)) {
+      authorization = "explicitly_consented";
+    } else {
+      continue;
+    }
+    if (signal.aborted) return;
+
+    const identity: FrameDiagnosticIdentity = {
+      tabId: parentScope.tabId,
+      windowId: parentScope.windowId,
+      frameId: res.frameId,
+      documentId: res.documentId,
+      origin,
+      generation: parentScope.generation,
+    };
+
+    const frameSignal = registry.registerFrame(identity, authorization, now);
+    if (!frameSignal || frameSignal.aborted) continue;
+    seenFrameIds.add(res.frameId);
+
+    const list = Array.isArray(res.result.media)
+      ? res.result.media.slice(0, 16)
+      : [];
+    for (const item of list) {
+      if (!item || typeof item !== "object") continue;
+      registry.recordDiagnostic(identity, item, now);
+    }
+  }
+
+  registry.retainOnlyFrames(seenFrameIds);
+}
+
+/**
+ * Revokes all tracked child frames matching any revoked permission origin patterns.
+ */
+export function revokeRemovedPermissionOrigins(
+  registry: FrameSessionRegistry,
+  removedOrigins: readonly string[] | undefined,
+): number {
+  if (!removedOrigins?.length) return 0;
+  let removed = 0;
+  for (const pattern of removedOrigins) {
+    if (pattern === "http://*/*" || pattern === "https://*/*") {
+      const snap = registry.snapshot();
+      const scheme = pattern.startsWith("https:") ? "https:" : "http:";
+      for (const frame of snap?.frames ?? []) {
+        if (frame.identity.origin.startsWith(scheme)) {
+          removed += registry.revokeOrigin(frame.identity.origin);
+        }
+      }
+      continue;
+    }
+    try {
+      const origin = new URL(pattern.replace(/\*$/, "")).origin;
+      removed += registry.revokeOrigin(origin);
+    } catch {
+      // Ignore non-URL patterns
+    }
+  }
+  return removed;
 }

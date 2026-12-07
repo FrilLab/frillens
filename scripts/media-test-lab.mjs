@@ -306,6 +306,203 @@ export async function startMediaTestLab() {
   const primaryOrigin = `http://127.0.0.1:${primaryPort}`;
   const crossOrigin = `http://127.0.0.1:${crossOriginPort}`;
 
+  const addHtml = (pathname, html) => {
+    fixtures.routes.set(pathname, {
+      status: 200,
+      content: Buffer.from(html, "utf8"),
+      mime: "text/html; charset=utf-8",
+    });
+  };
+
+  // Reproducible local scenario dashboard
+  addHtml(
+    "/",
+    `<!doctype html>
+<html><head><meta charset="utf-8"><title>FrilLens Media Test Lab</title></head>
+<body>
+  <h1>FrilLens Deterministic Media Test Lab</h1>
+  <ul>
+    <li><a href="/scenarios/native.html">Native HTML5 Progressive Media (MP4, WebM, WAV, Extensionless)</a></li>
+    <li><a href="/scenarios/adaptive.html">Authorized HLS &amp; DASH Manifests</a></li>
+    <li><a href="/scenarios/blob-and-stream.html">Ordinary Blob, MSE, and MediaStream</a></li>
+    <li><a href="/scenarios/frames.html">Same-Origin, Nested, and Cross-Origin Embedded Frames</a></li>
+    <li><a href="/scenarios/cooperative-hybrid.html">Cooperative Hybrid Transport Diagnostics</a></li>
+    <li><a href="/scenarios/negative.html">Negative Security &amp; Protection Scenarios</a></li>
+  </ul>
+</body></html>`,
+  );
+
+  // 1. Native HTML5 Progressive Media
+  addHtml(
+    "/scenarios/native.html",
+    `<!doctype html>
+<html><head><meta charset="utf-8"><title>Native Media Scenario</title></head>
+<body>
+  <video id="native-mp4" src="/media/progressive.mp4" muted playsinline preload="metadata"></video>
+  <video id="native-webm" src="/media/progressive.webm" muted playsinline preload="metadata"></video>
+  <video id="native-extensionless" src="/media/extensionless-mp4" muted playsinline preload="metadata"></video>
+  <audio id="native-wav" src="/media/audio-only.wav" preload="metadata"></audio>
+  <script>
+    Promise.all(
+      Array.from(document.querySelectorAll("video, audio")).map(
+        (el) =>
+          new Promise((resolve) => {
+            if (el.readyState >= 1) return resolve();
+            el.addEventListener("loadedmetadata", resolve, { once: true });
+            el.addEventListener("error", resolve, { once: true });
+            setTimeout(resolve, 3000);
+          }),
+      ),
+    ).then(() => {
+      document.body.dataset.scenarioReady = "true";
+    });
+  </script>
+</body></html>`,
+  );
+
+  // 2. Authorized HLS & DASH
+  addHtml(
+    "/scenarios/adaptive.html",
+    `<!doctype html>
+<html><head><meta charset="utf-8"><title>Adaptive Streaming Scenario</title></head>
+<body>
+  <video id="mse-adaptive" muted playsinline></video>
+  <script>
+    if (typeof MediaSource !== "undefined") {
+      const ms = new MediaSource();
+      document.getElementById("mse-adaptive").src = URL.createObjectURL(ms);
+    }
+    Promise.all([
+      fetch("/hls/master.m3u8").then((r) => r.text()),
+      fetch("/hls/live.m3u8").then((r) => r.text()),
+      fetch("/dash/manifest.mpd").then((r) => r.text()),
+    ]).then(() => {
+      document.body.dataset.scenarioReady = "true";
+    });
+  </script>
+</body></html>`,
+  );
+
+  // 3. Ordinary Blob, MSE, and MediaStream
+  addHtml(
+    "/scenarios/blob-and-stream.html",
+    `<!doctype html>
+<html><head><meta charset="utf-8"><title>Blob, MSE &amp; MediaStream Scenario</title></head>
+<body>
+  <video id="ordinary-blob" muted playsinline preload="metadata"></video>
+  <video id="mse-blob" muted playsinline></video>
+  <video id="media-stream" muted playsinline autoplay></video>
+  <canvas id="src-canvas" width="64" height="64"></canvas>
+  <script>
+    (async () => {
+      const mp4 = await fetch("/media/progressive.mp4").then((r) => r.blob());
+      const blobEl = document.getElementById("ordinary-blob");
+      blobEl.src = URL.createObjectURL(mp4);
+      if (typeof MediaSource !== "undefined") {
+        const ms = new MediaSource();
+        document.getElementById("mse-blob").src = URL.createObjectURL(ms);
+      }
+      const canvas = document.getElementById("src-canvas");
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.fillStyle = "#2266aa";
+        ctx.fillRect(0, 0, 64, 64);
+      }
+      if (typeof canvas.captureStream === "function") {
+        document.getElementById("media-stream").srcObject = canvas.captureStream(10);
+      }
+      await new Promise((resolve) => {
+        if (blobEl.readyState >= 1) return resolve();
+        blobEl.addEventListener("loadedmetadata", resolve, { once: true });
+        setTimeout(resolve, 3000);
+      });
+      document.body.dataset.scenarioReady = "true";
+    })();
+  </script>
+</body></html>`,
+  );
+
+  // 4. Child frames & Frame Lifecycle Scenario
+  addHtml(
+    "/scenarios/child-video.html",
+    `<!doctype html>
+<html><head><meta charset="utf-8"><title>Child Frame v1</title></head>
+<body>
+  <video id="child-mp4" src="/media/progressive.mp4" muted playsinline preload="metadata"></video>
+</body></html>`,
+  );
+  addHtml(
+    "/scenarios/child-video-v2.html",
+    `<!doctype html>
+<html><head><meta charset="utf-8"><title>Child Frame v2</title></head>
+<body>
+  <video id="child-v2" src="/media/video-only.mp4" muted playsinline preload="metadata"></video>
+</body></html>`,
+  );
+  addHtml(
+    "/scenarios/frames.html",
+    `<!doctype html>
+<html><head><meta charset="utf-8"><title>Embedded Frames Scenario</title></head>
+<body>
+  <video id="top-video" src="/media/progressive.mp4" muted playsinline preload="metadata"></video>
+  <iframe id="same-origin-frame" src="/scenarios/child-video.html"></iframe>
+  <iframe id="cross-origin-frame" src="${crossOrigin}/scenarios/child-video.html"></iframe>
+  <script>
+    window.__navigateSameOriginFrame = () => {
+      document.getElementById("same-origin-frame").src = "/scenarios/child-video-v2.html";
+    };
+    window.__removeSameOriginFrame = () => {
+      document.getElementById("same-origin-frame")?.remove();
+    };
+    window.addEventListener("load", () => {
+      document.body.dataset.scenarioReady = "true";
+    });
+  </script>
+</body></html>`,
+  );
+
+  // 5. Cooperative Hybrid Transport Diagnostic Scenario (explicitly not WebRTC capture)
+  addHtml(
+    "/scenarios/cooperative-hybrid.html",
+    `<!doctype html>
+<html><head><meta charset="utf-8"><title>Cooperative Hybrid Diagnostic</title></head>
+<body>
+  <video id="coop-video" muted playsinline></video>
+  <script>
+    window.__frillensCooperativeTransport = {
+      source: "cooperative_test_player",
+      httpBytes: 12000,
+      peerBytes: 24000,
+      verified: true,
+    };
+    fetch("/hls/master.m3u8")
+      .then((r) => r.text())
+      .then(() => {
+        document.body.dataset.scenarioReady = "true";
+      });
+  </script>
+</body></html>`,
+  );
+
+  // 6. Negative Security Scenarios
+  addHtml(
+    "/scenarios/negative.html",
+    `<!doctype html>
+<html><head><meta charset="utf-8"><title>Negative Security Scenarios</title></head>
+<body>
+  <video id="misleading-mp4" src="/neg/misleading.mp4" muted playsinline></video>
+  <script>
+    Promise.all([
+      fetch("/neg/encrypted.m3u8").then((r) => r.text()).catch(() => {}),
+      fetch("/neg/protected.mpd").then((r) => r.text()).catch(() => {}),
+      fetch("/neg/http-403.mp4").catch(() => {}),
+    ]).then(() => {
+      document.body.dataset.scenarioReady = "true";
+    });
+  </script>
+</body></html>`,
+  );
+
   return {
     primaryOrigin,
     crossOrigin,
@@ -319,4 +516,12 @@ export async function startMediaTestLab() {
       fixtures.cleanup();
     },
   };
+}
+
+if (process.argv.includes("--serve")) {
+  startMediaTestLab().then((lab) => {
+    process.stdout.write(
+      `FrilLens Media Test Lab running:\n  Dashboard:    ${lab.primaryOrigin}/\n  Cross-Origin: ${lab.crossOrigin}/\n`,
+    );
+  });
 }

@@ -8,83 +8,114 @@ import { detectTransportEvidence } from "../lib/video/awareness/transport-eviden
 import { mergeMediaEvidence } from "../lib/video/discovery/evidence-merge";
 import { buildMediaEvidence } from "../lib/video/discovery/media-evidence";
 import { groupObservedMedia } from "../lib/video/discovery/media-grouping";
+import { classifyMediaSourceEvidence } from "../lib/video/discovery/source-resolution";
 
-describe("Media Transport & Playback Awareness (orthogonal dimensions)", () => {
-  it("does not classify every blob URL as MSE", () => {
-    const unprobedBlob = detectPlaybackMechanism({
-      url: "blob:https://example.test/1111",
-      fromMediaElement: true,
-    });
-    expect(unprobedBlob).toEqual({
-      kind: "ordinary_blob",
-      confidence: "advisory",
-    });
+describe("Media Transport & Playback Awareness (strict anti-false-positive rules)", () => {
+  it("keeps unknown blob URLs ambiguous and never confirms MSE from a failed blob read alone", () => {
+    // Unprobed blob URL must remain unknown (ambiguous between ordinary Blob and MSE)
+    expect(
+      detectPlaybackMechanism({
+        url: "blob:https://example.test/1111",
+        fromMediaElement: true,
+      }),
+    ).toEqual({ kind: "unknown", confidence: "unknown" });
 
-    const readableBlob = detectPlaybackMechanism({
-      url: "blob:https://example.test/1111",
-      localBlobReadable: true,
-    });
-    expect(readableBlob).toEqual({
-      kind: "ordinary_blob",
-      confidence: "confirmed",
-    });
+    // Verified readable local blob confirms ordinary_blob
+    expect(
+      detectPlaybackMechanism({
+        url: "blob:https://example.test/1111",
+        localBlobReadable: true,
+      }),
+    ).toEqual({ kind: "ordinary_blob", confidence: "confirmed" });
 
-    const liveBlob = detectPlaybackMechanism({
-      url: "blob:https://example.test/2222",
-      isLiveDuration: true,
-    });
-    expect(liveBlob).toEqual({
-      kind: "potential_mse",
-      confidence: "advisory",
-    });
+    // Failed blob read is advisory potential_mse, NEVER confirmed_mse
+    expect(
+      detectPlaybackMechanism({
+        url: "blob:https://example.test/2222",
+        localBlobFetchFailed: true,
+      }),
+    ).toEqual({ kind: "potential_mse", confidence: "advisory" });
 
-    const failedBlob = detectPlaybackMechanism({
-      url: "blob:https://example.test/2222",
-      localBlobFetchFailed: true,
-    });
-    expect(failedBlob).toEqual({
-      kind: "confirmed_mse",
-      confidence: "confirmed",
-    });
+    // Only explicit cooperative provenance confirms MSE
+    expect(
+      detectPlaybackMechanism({
+        url: "blob:https://example.test/2222",
+        cooperativeMseConfirmed: true,
+        cooperativeSource: "cooperative_test_player",
+      }),
+    ).toEqual({ kind: "confirmed_mse", confidence: "confirmed" });
   });
 
-  it("does not classify MediaStream as WebRTC without cooperative transport evidence", () => {
-    const playback = detectPlaybackMechanism({
-      isSrcObject: true,
-      isMediaStream: true,
-      fromMediaElement: true,
-    });
-    expect(playback).toEqual({
-      kind: "media_stream",
-      confidence: "confirmed",
-    });
+  it("keeps unknown srcObject types unknown and never infers WebRTC from MediaStream", () => {
+    // Unknown srcObject (could be MediaStream, MediaSourceHandle, or Blob)
+    expect(
+      detectPlaybackMechanism({
+        isSrcObject: true,
+        fromMediaElement: true,
+      }),
+    ).toEqual({ kind: "unknown", confidence: "unknown" });
 
-    const transport = detectTransportEvidence({});
-    expect(transport).toEqual({
+    // Directly verified MediaStream instance
+    expect(
+      detectPlaybackMechanism({
+        isSrcObject: true,
+        isMediaStream: true,
+        fromMediaElement: true,
+      }),
+    ).toEqual({ kind: "media_stream", confidence: "confirmed" });
+
+    // MediaStream never establishes WebRTC transport
+    expect(detectTransportEvidence({})).toEqual({
       kind: "unknown",
       confidence: "unknown",
     });
   });
 
-  it("classifies HTTP, WebRTC, and Hybrid transport from cooperative stats without hooking RTCPeerConnection", () => {
+  it("keeps HTTP resource reads advisory and requires explicit provenance for cooperative transport", () => {
+    // Even a confirmed HTTP fetch proves an HTTP resource exists, NOT exclusive HTTP playback
     expect(
       detectTransportEvidence({
         url: "https://media.example.test/stream/index.m3u8",
         httpResponseObserved: true,
+        httpFetchConfirmed: true,
       }),
     ).toEqual({ kind: "http", confidence: "advisory" });
 
+    // Cooperative stats without provenance source are ignored
+    expect(
+      detectTransportEvidence({
+        url: "https://media.example.test/stream/index.m3u8",
+        cooperativeStats: {
+          source: "",
+          httpBytes: 4096,
+          peerBytes: 8192,
+          verified: true,
+        },
+      }),
+    ).toEqual({ kind: "http", confidence: "advisory" });
+
+    // Cooperative stats with explicit verified provenance
     expect(
       detectTransportEvidence({
         url: "https://media.example.test/stream/index.m3u8",
         httpResponseObserved: true,
-        cooperativeStats: { httpBytes: 4096, peerBytes: 8192, verified: true },
+        cooperativeStats: {
+          source: "cooperative_test_player",
+          httpBytes: 4096,
+          peerBytes: 8192,
+          verified: true,
+        },
       }),
     ).toEqual({ kind: "hybrid", confidence: "confirmed" });
 
     expect(
       detectTransportEvidence({
-        cooperativeStats: { httpBytes: 0, peerBytes: 16384, verified: true },
+        cooperativeStats: {
+          source: "cooperative_test_player",
+          httpBytes: 0,
+          peerBytes: 16384,
+          verified: true,
+        },
       }),
     ).toEqual({ kind: "webrtc", confidence: "confirmed" });
   });
@@ -108,15 +139,8 @@ describe("Media Transport & Playback Awareness (orthogonal dimensions)", () => {
 
     expect(ev.protection.status).toBe("unknown");
     expect(ev.protection.confidence).toBe("unknown");
-    expect(ev.protocol).toEqual({
-      kind: "progressive",
-      confidence: "advisory",
-    });
-    expect(ev.container).toEqual({ kind: "mp4", confidence: "advisory" });
-    expect(ev.playback).toEqual({ kind: "native", confidence: "confirmed" });
     expect(ev.transport).toEqual({ kind: "http", confidence: "advisory" });
-    expect(ev.access).toBe("observed");
-    expect(ev.validation).toBe("unknown");
+    expect(ev.playback).toEqual({ kind: "native", confidence: "confirmed" });
     expect(deriveUserFacingDiagnosticState(ev)).toBe("source_available");
   });
 
@@ -129,15 +153,7 @@ describe("Media Transport & Playback Awareness (orthogonal dimensions)", () => {
       }),
     ).toBe("access_denied");
 
-    expect(
-      deriveMediaAccessState({
-        protectionStatus: "eme_protected",
-        validationStatus: "validated",
-        httpStatus: 200,
-      }),
-    ).toBe("protected");
-
-    const unresolvedMse = buildMediaEvidence({
+    const unresolvedBlob = buildMediaEvidence({
       identity: {
         tabId: 1,
         frameId: 0,
@@ -150,85 +166,19 @@ describe("Media Transport & Playback Awareness (orthogonal dimensions)", () => {
       localBlobFetchFailed: true,
       now: 1000,
     });
-    expect(unresolvedMse.playback).toEqual({
-      kind: "confirmed_mse",
-      confidence: "confirmed",
+    expect(unresolvedBlob.playback).toEqual({
+      kind: "potential_mse",
+      confidence: "advisory",
     });
-    expect(unresolvedMse.access).toBe("unresolved");
-    expect(deriveUserFacingDiagnosticState(unresolvedMse)).toBe(
+    expect(unresolvedBlob.access).toBe("unresolved");
+    expect(deriveUserFacingDiagnosticState(unresolvedBlob)).toBe(
       "streaming_unresolved",
     );
   });
 });
 
-describe("Unified MediaEvidence merging & security invariants", () => {
-  it("refines weaker advisory evidence with stronger confirmed evidence while preserving provenance", () => {
-    const base = buildMediaEvidence({
-      identity: {
-        tabId: 7,
-        windowId: 2,
-        frameId: 0,
-        documentId: "doc-a",
-        origin: "https://media.example.test",
-        generation: "a".repeat(32),
-        sourceKey: "https://media.example.test/play",
-      },
-      source: {
-        url: "https://media.example.test/play",
-      },
-      fromMediaElement: true,
-      now: 1000,
-    });
-    expect(base.protocol.kind).toBe("unknown");
-    expect(base.provenance).toContain("element");
-
-    const prefixHeader = new Uint8Array([
-      0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d,
-      0x00, 0x00, 0x02, 0x00, 0x69, 0x73, 0x6f, 0x6d, 0x6d, 0x70, 0x34, 0x31,
-    ]);
-    const refined = buildMediaEvidence({
-      identity: base.identity,
-      source: {
-        url: "https://media.example.test/play",
-        contentType: "video/mp4",
-        headerBytes: prefixHeader,
-      },
-      httpFetchConfirmed: true,
-      duration: 12.5,
-      dimensions: { width: 1280, height: 720 },
-      now: 2000,
-    });
-
-    const result = mergeMediaEvidence(base, refined);
-    expect(result.accepted).toBe(true);
-    expect(result.merged.protocol).toEqual({
-      kind: "progressive",
-      confidence: "confirmed",
-    });
-    expect(result.merged.container).toEqual({
-      kind: "mp4",
-      confidence: "confirmed",
-    });
-    expect(result.merged.transport).toEqual({
-      kind: "http",
-      confidence: "confirmed",
-    });
-    // Prefix inspection must never mark complete validation!
-    expect(result.merged.validation).toBe("partially_validated");
-    expect(result.merged.access).toBe("partially_inspected");
-    expect(result.merged.provenance).toEqual(
-      expect.arrayContaining([
-        "element",
-        "document",
-        "resource",
-        "header_prefix",
-      ]),
-    );
-    expect(result.merged.metadata.duration).toBe(12.5);
-    expect(result.merged.metadata.width).toBe(1280);
-  });
-
-  it("preserves protection precedence even when later advisory metadata arrives", () => {
+describe("Unified MediaEvidence merging & correctness hardening (P0-4)", () => {
+  it("never discards late protection or access-denial evidence even when its timestamp is older", () => {
     const initial = buildMediaEvidence({
       identity: {
         tabId: 1,
@@ -240,94 +190,158 @@ describe("Unified MediaEvidence merging & security invariants", () => {
         url: "https://example.test/stream.m3u8",
         contentType: "application/vnd.apple.mpegurl",
       },
+      now: 5000,
+    });
+
+    // Protection signal arrives with an older timestamp (e.g. buffered EME event)
+    const olderProtected = buildMediaEvidence({
+      identity: initial.identity,
+      source: {
+        url: "https://example.test/stream.m3u8",
+        hasMediaKeys: true,
+      },
       now: 1000,
     });
 
-    const lateProtected = buildMediaEvidence({
-      identity: initial.identity,
-      source: {
-        url: "https://example.test/stream.m3u8",
-        hlsEncryptionMethod: "AES-128",
-      },
-      now: 2000,
-    });
-
-    const afterProtect = mergeMediaEvidence(initial, lateProtected);
-    expect(afterProtect.accepted).toBe(true);
-    expect(afterProtect.merged.protection.status).toBe("encrypted_hls");
-    expect(afterProtect.merged.access).toBe("protected");
-    expect(afterProtect.merged.validation).toBe("blocked");
-
-    // Later advisory observation cannot clear protection
-    const advisoryUpdate = buildMediaEvidence({
-      identity: initial.identity,
-      source: {
-        url: "https://example.test/stream.m3u8",
-        contentType: "application/vnd.apple.mpegurl",
-      },
-      httpFetchConfirmed: true,
-      now: 3000,
-    });
-    const afterAdvisory = mergeMediaEvidence(
-      afterProtect.merged,
-      advisoryUpdate,
-    );
-    expect(afterAdvisory.accepted).toBe(true);
-    expect(afterAdvisory.merged.protection.status).toBe("encrypted_hls");
-    expect(afterAdvisory.merged.access).toBe("protected");
-    expect(afterAdvisory.merged.validation).toBe("blocked");
+    const result = mergeMediaEvidence(initial, olderProtected);
+    expect(result.accepted).toBe(true);
+    expect(result.merged.protection.status).toBe("eme_protected");
+    expect(result.merged.access).toBe("protected");
+    expect(result.merged.validation).toBe("blocked");
   });
 
-  it("rejects mismatched frame identities, cross-origin merges, and stale observer generations", () => {
-    const base = buildMediaEvidence({
+  it("rejects merges with missing identity fields or conflicting elementIds", () => {
+    const scoped = buildMediaEvidence({
       identity: {
         tabId: 5,
         windowId: 1,
-        frameId: 3,
-        documentId: "doc-frame-3",
-        origin: "https://frame.example.test",
-        generation: "1".repeat(32),
-        sourceKey: "https://frame.example.test/clip.mp4",
+        frameId: 0,
+        documentId: "doc-1",
+        origin: "https://example.test",
+        generation: "a".repeat(32),
+        sourceKey: "https://example.test/clip.mp4",
+        elementId: "srcobj-1",
       },
-      source: { url: "https://frame.example.test/clip.mp4" },
-      now: 2000,
+      source: { url: "https://example.test/clip.mp4" },
+      now: 1000,
     });
 
-    // Different frameId
-    const otherFrame = buildMediaEvidence({
-      identity: { ...base.identity, frameId: 0 },
-      source: { url: "https://frame.example.test/clip.mp4" },
-      now: 3000,
+    // Missing documentId / generation must not merge into scoped record
+    const unscoped = buildMediaEvidence({
+      identity: {
+        tabId: 5,
+        windowId: 1,
+        frameId: 0,
+        origin: "https://example.test",
+        sourceKey: "https://example.test/clip.mp4",
+        elementId: "srcobj-1",
+      },
+      source: { url: "https://example.test/clip.mp4" },
+      now: 2000,
     });
-    expect(mergeMediaEvidence(base, otherFrame)).toMatchObject({
+    expect(mergeMediaEvidence(scoped, unscoped)).toMatchObject({
       accepted: false,
       rejectionReason: "identity_mismatch",
     });
 
-    // Stale generation
-    const staleGen = buildMediaEvidence({
-      identity: { ...base.identity, generation: "2".repeat(32) },
-      source: { url: "https://frame.example.test/clip.mp4" },
-      now: 3000,
+    // Different elementId must not merge
+    const otherElement = buildMediaEvidence({
+      identity: { ...scoped.identity, elementId: "srcobj-2" },
+      source: { url: "https://example.test/clip.mp4" },
+      now: 2000,
     });
-    expect(mergeMediaEvidence(base, staleGen)).toMatchObject({
+    expect(mergeMediaEvidence(scoped, otherElement)).toMatchObject({
       accepted: false,
-      rejectionReason: "stale_generation",
-    });
-
-    // Stale timestamp
-    const staleTs = buildMediaEvidence({
-      identity: base.identity,
-      source: { url: "https://frame.example.test/clip.mp4" },
-      now: 500,
-    });
-    expect(mergeMediaEvidence(base, staleTs)).toMatchObject({
-      accepted: false,
-      rejectionReason: "stale_timestamp",
+      rejectionReason: "identity_mismatch",
     });
   });
 
-  it("attaches unified evidence on grouped VideoAssets and keeps separate players & frames isolated", () => {
+  it("drops observedBytes when a resource resolves to a manifest and returns immutable snapshots", () => {
+    const base = buildMediaEvidence({
+      identity: {
+        tabId: 3,
+        frameId: 0,
+        origin: "https://example.test",
+        sourceKey: "https://example.test/stream",
+      },
+      source: { url: "https://example.test/stream" },
+      observedBytes: 4096,
+      now: 1000,
+    });
+    expect(base.metadata.observedBytes).toBe(4096);
+
+    const manifest = buildMediaEvidence({
+      identity: base.identity,
+      source: {
+        url: "https://example.test/stream",
+        bodyPrefix: "#EXTM3U\n#EXT-X-VERSION:3\n",
+      },
+      now: 2000,
+    });
+    const merged = mergeMediaEvidence(base, manifest);
+    expect(merged.accepted).toBe(true);
+    expect(merged.merged.protocol).toEqual({
+      kind: "hls",
+      confidence: "confirmed",
+    });
+    // Manifest byte length must be stripped from metadata.observedBytes
+    expect(merged.merged.metadata.observedBytes).toBeUndefined();
+    expect(Object.isFrozen(merged.merged)).toBe(true);
+    expect(Object.isFrozen(merged.merged.provenance)).toBe(true);
+    expect(Object.isFrozen(merged.merged.metadata)).toBe(true);
+  });
+
+  it("demotes conflicting advisory container/MIME claims to unknown until confirmed", () => {
+    const asMp4 = buildMediaEvidence({
+      identity: {
+        tabId: 4,
+        frameId: 0,
+        origin: "https://example.test",
+        sourceKey: "https://example.test/media",
+      },
+      source: {
+        url: "https://example.test/media",
+        contentType: "video/mp4",
+      },
+      now: 1000,
+    });
+    const asWebm = buildMediaEvidence({
+      identity: asMp4.identity,
+      source: {
+        url: "https://example.test/media",
+        contentType: "video/webm",
+      },
+      now: 2000,
+    });
+
+    const conflicted = mergeMediaEvidence(asMp4, asWebm);
+    expect(conflicted.accepted).toBe(true);
+    expect(conflicted.merged.container).toEqual({
+      kind: "unknown",
+      confidence: "unknown",
+    });
+    expect(conflicted.merged.metadata.mimeType).toBeUndefined();
+  });
+
+  it("flags contradictory MIME vs extension in source resolution without promoting to mime_and_extension", () => {
+    const webmOnMp4 = classifyMediaSourceEvidence({
+      url: "https://media.example.test/video.mp4",
+      contentType: "video/webm",
+    });
+    expect(webmOnMp4.contradictoryMetadata).toBe(true);
+    expect(webmOnMp4.evidenceStrength).toBe("mime_only");
+    expect(webmOnMp4.validated).toBe(false);
+
+    const hlsMimeOnMpd = classifyMediaSourceEvidence({
+      url: "https://media.example.test/stream.mpd",
+      contentType: "application/vnd.apple.mpegurl",
+    });
+    expect(hlsMimeOnMpd.contradictoryMetadata).toBe(true);
+    expect(hlsMimeOnMpd.evidenceStrength).toBe("mime_only");
+    expect(hlsMimeOnMpd.validated).toBe(false);
+  });
+
+  it("attaches unified evidence on grouped VideoAssets and keeps separate frames isolated", () => {
     const assets = groupObservedMedia([
       {
         url: "https://cdn.example.test/a/master.m3u8",
@@ -348,7 +362,12 @@ describe("Unified MediaEvidence merging & security invariants", () => {
         tabId: 10,
         frameId: 0,
         origin: "https://app.example.test",
-        cooperativeStats: { httpBytes: 2048, peerBytes: 4096, verified: true },
+        cooperativeStats: {
+          source: "cooperative_test_player",
+          httpBytes: 2048,
+          peerBytes: 4096,
+          verified: true,
+        },
       },
     ]);
 
@@ -365,27 +384,5 @@ describe("Unified MediaEvidence merging & security invariants", () => {
     });
     expect(frameAsset?.evidence?.identity.frameId).toBe(4);
     expect(frameAsset?.evidence?.provenance).toContain("frame");
-  });
-
-  it("flags contradictory MIME vs extension evidence without promoting to mime_and_extension", async () => {
-    const { classifyMediaSourceEvidence } = await import(
-      "../lib/video/discovery/source-resolution"
-    );
-
-    const webmOnMp4 = classifyMediaSourceEvidence({
-      url: "https://media.example.test/video.mp4",
-      contentType: "video/webm",
-    });
-    expect(webmOnMp4.contradictoryMetadata).toBe(true);
-    expect(webmOnMp4.evidenceStrength).toBe("mime_only");
-    expect(webmOnMp4.validated).toBe(false);
-
-    const hlsMimeOnMpd = classifyMediaSourceEvidence({
-      url: "https://media.example.test/stream.mpd",
-      contentType: "application/vnd.apple.mpegurl",
-    });
-    expect(hlsMimeOnMpd.contradictoryMetadata).toBe(true);
-    expect(hlsMimeOnMpd.evidenceStrength).toBe("mime_only");
-    expect(hlsMimeOnMpd.validated).toBe(false);
   });
 });

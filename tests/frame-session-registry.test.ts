@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { createFrameSessionRegistry } from "../lib/runtime/frame-session-registry";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  createFrameSessionRegistry,
+  revokeRemovedPermissionOrigins,
+  syncAuthorizedChildFrames,
+} from "../lib/runtime/frame-session-registry";
 import type { QuickDocumentScope } from "../lib/runtime/quick-operation";
 
 const GEN_A = "a".repeat(32);
@@ -36,7 +40,7 @@ describe("Independent Frame Session Registry (#163)", () => {
     const signal = registry.registerFrame(frame1, "explicitly_consented", 1000);
     expect(signal).not.toBeNull();
     expect(signal?.aborted).toBe(false);
-    expect(registry.isCurrentFrame(frame1)).toBe(true);
+    expect(registry.isCurrentFrame(frame1, 1050)).toBe(true);
 
     expect(
       registry.recordDiagnostic(
@@ -52,14 +56,14 @@ describe("Independent Frame Session Registry (#163)", () => {
         1100,
       ),
     ).toBe(true);
-    expect(registry.snapshot()?.frames).toHaveLength(1);
+    expect(registry.snapshot(1200)?.frames).toHaveLength(1);
 
     // Parent navigates to a new document -> child signal aborted and diagnostics cleared
     registry.reconcileParent(parentScope({ documentId: "top-doc-2" }));
     expect(signal?.aborted).toBe(true);
-    expect(registry.isCurrentFrame(frame1)).toBe(false);
-    expect(registry.snapshot()?.frames).toHaveLength(0);
-    expect(registry.snapshot()?.budget.retainedDiagnostics).toBe(0);
+    expect(registry.isCurrentFrame(frame1, 1300)).toBe(false);
+    expect(registry.snapshot(1300)?.frames).toHaveLength(0);
+    expect(registry.snapshot(1300)?.budget.retainedDiagnostics).toBe(0);
   });
 
   it("aborts prior work and discards stale diagnostics when a child frame navigates", () => {
@@ -105,8 +109,8 @@ describe("Independent Frame Session Registry (#163)", () => {
 
     expect(firstSignal?.aborted).toBe(true);
     expect(nextSignal?.aborted).toBe(false);
-    expect(registry.isCurrentFrame(first)).toBe(false);
-    expect(registry.isCurrentFrame(navigated)).toBe(true);
+    expect(registry.isCurrentFrame(first, 2050)).toBe(false);
+    expect(registry.isCurrentFrame(navigated, 2050)).toBe(true);
     // Stale write from previous document is rejected
     expect(
       registry.recordDiagnostic(
@@ -122,7 +126,7 @@ describe("Independent Frame Session Registry (#163)", () => {
         2100,
       ),
     ).toBe(false);
-    expect(registry.snapshot()?.frames[0]?.diagnostics).toHaveLength(0);
+    expect(registry.snapshot(2200)?.frames[0]?.diagnostics).toHaveLength(0);
   });
 
   it("revokes only frames belonging to a revoked origin and aborts their tasks", () => {
@@ -151,8 +155,8 @@ describe("Independent Frame Session Registry (#163)", () => {
     expect(registry.revokeOrigin("https://a.example.test")).toBe(1);
     expect(sigA?.aborted).toBe(true);
     expect(sigB?.aborted).toBe(false);
-    expect(registry.snapshot()?.frames).toHaveLength(1);
-    expect(registry.snapshot()?.frames[0]?.identity.frameId).toBe(3);
+    expect(registry.snapshot(1200)?.frames).toHaveLength(1);
+    expect(registry.snapshot(1200)?.frames[0]?.identity.frameId).toBe(3);
   });
 
   it("enforces shared tab-level frame, diagnostic, metadata-byte, and concurrency budgets", async () => {
@@ -266,8 +270,13 @@ describe("Independent Frame Session Registry (#163)", () => {
         new Promise<string>((resolve) => {
           releaseTask = () => resolve("done");
         }),
+      1200,
     );
-    const p2 = registry.runBoundedTask(f2, async () => "blocked-by-budget");
+    const p2 = registry.runBoundedTask(
+      f2,
+      async () => "blocked-by-budget",
+      1200,
+    );
     expect(await p2).toBeNull();
     releaseTask();
     expect(await p1).toBe("done");
@@ -313,16 +322,133 @@ describe("Independent Frame Session Registry (#163)", () => {
       },
       1600,
     );
-    expect(registry.snapshot()?.frames[0]?.diagnostics[0]?.isProtected).toBe(
-      true,
-    );
-    expect(registry.snapshot()?.frames[0]?.diagnostics[0]?.accessState).toBe(
-      "protected",
-    );
+    expect(
+      registry.snapshot(1700)?.frames[0]?.diagnostics[0]?.isProtected,
+    ).toBe(true);
+    expect(
+      registry.snapshot(1700)?.frames[0]?.diagnostics[0]?.accessState,
+    ).toBe("protected");
 
-    // Expiry prunes frame and aborts its signal
-    expect(registry.pruneExpired(7000)).toBe(1);
+    // Expiry is enforced automatically on access without manual pruneExpired()
+    expect(registry.isCurrentFrame(f1, 7000)).toBe(false);
     expect(sig?.aborted).toBe(true);
-    expect(registry.snapshot()?.frames).toHaveLength(0);
+    expect(registry.snapshot(7000)?.frames).toHaveLength(0);
   });
+
+  it("enforces strict diagnosticId sanitization, immutable snapshots, and browser-verified child frame sync", async () => {
+    const registry = createFrameSessionRegistry();
+    const parent = parentScope();
+    registry.reconcileParent(parent);
+
+    // Mock chrome.scripting.executeScript & chrome.permissions.contains
+    const executeScript = vi.fn().mockResolvedValue([
+      // Top frame returns null (ignored)
+      { frameId: 0, documentId: "top-doc-1", result: null },
+      // Same-origin child frame (admitted via activeTab)
+      {
+        frameId: 2,
+        documentId: "child-same-1",
+        result: {
+          origin: parent.origin,
+          media: [
+            {
+              diagnosticId: "media-1",
+              category: "video",
+              playbackKind: "native",
+              transportKind: "http",
+              accessState: "observed",
+              isProtected: false,
+            },
+            // Malicious URL diagnosticId must be rejected by sanitization
+            {
+              diagnosticId: "https://leak.test/a?sig=1",
+              category: "video",
+              playbackKind: "native",
+              transportKind: "http",
+              accessState: "observed",
+              isProtected: false,
+            },
+          ],
+        },
+      },
+      // Cross-origin frame WITHOUT permission (must be skipped!)
+      {
+        frameId: 3,
+        documentId: "child-unapproved-1",
+        result: {
+          origin: "https://unapproved.example.test",
+          media: [
+            {
+              diagnosticId: "media-1",
+              category: "video",
+              playbackKind: "native",
+              transportKind: "http",
+              accessState: "observed",
+              isProtected: false,
+            },
+          ],
+        },
+      },
+    ]);
+    const contains = vi.fn().mockResolvedValue(false);
+    vi.stubGlobal("chrome", {
+      scripting: { executeScript },
+      permissions: { contains },
+    });
+
+    try {
+      const ac = new AbortController();
+      await syncAuthorizedChildFrames({
+        registry,
+        parentScope: parent,
+        signal: ac.signal,
+      });
+
+      const snap = registry.snapshot();
+      expect(snap).not.toBeNull();
+      expect(Object.isFrozen(snap)).toBe(true);
+      expect(Object.isFrozen(snap?.frames)).toBe(true);
+      expect(snap?.frames).toHaveLength(1);
+      expect(snap?.frames[0]?.identity.frameId).toBe(2);
+      expect(snap?.frames[0]?.identity.documentId).toBe("child-same-1");
+      expect(snap?.frames[0]?.diagnostics).toHaveLength(1);
+      expect(snap?.frames[0]?.diagnostics[0]?.diagnosticId).toBe("media-1");
+
+      // Frame removal: next sync omits frameId 2 -> pruned automatically
+      executeScript.mockResolvedValueOnce([
+        { frameId: 0, documentId: "top-doc-1", result: null },
+      ]);
+      await syncAuthorizedChildFrames({
+        registry,
+        parentScope: parent,
+        signal: ac.signal,
+      });
+      expect(registry.snapshot()?.frames).toHaveLength(0);
+
+      // Permission revocation helper revokes matching origin patterns
+      registry.registerFrame(
+        {
+          tabId: parent.tabId,
+          windowId: parent.windowId,
+          frameId: 5,
+          documentId: "child-consented",
+          origin: "https://consented.example.test",
+          generation: parent.generation,
+        },
+        "explicitly_consented",
+      );
+      expect(
+        revokeRemovedPermissionOrigins(registry, [
+          "https://consented.example.test/*",
+        ]),
+      ).toBe(1);
+      expect(registry.snapshot()?.frames).toHaveLength(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });

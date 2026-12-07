@@ -7,16 +7,22 @@ export interface PlaybackObservationInput {
   url?: string | undefined;
   /** True when the media element uses `HTMLMediaElement.srcObject`. */
   isSrcObject?: boolean | undefined;
-  /** True when `srcObject` was directly observed as a `MediaStream` instance. */
+  /** True only when `srcObject instanceof MediaStream` was directly verified. */
   isMediaStream?: boolean | undefined;
   /** True when the element has `duration === Infinity` and `readyState > 0`. */
   isLiveDuration?: boolean | undefined;
   /** True when a local same-origin `blob:` fetch succeeded and returned readable bytes. */
   localBlobReadable?: boolean | undefined;
-  /** True when a local same-origin `blob:` fetch failed (characteristic of MediaSource object URLs). */
+  /**
+   * True when a local same-origin `blob:` fetch failed.
+   * Note: a failed Blob read is advisory only (it may also reflect revocation or
+   * transient errors) and NEVER confirms MSE on its own.
+   */
   localBlobFetchFailed?: boolean | undefined;
-  /** True when an explicitly authorized cooperative diagnostic confirmed MSE usage. */
+  /** True when an explicitly authorized cooperative diagnostic reported MSE usage. */
   cooperativeMseConfirmed?: boolean | undefined;
+  /** Explicit provenance for cooperative MSE confirmation. */
+  cooperativeSource?: string | undefined;
   /** Discovery-level status hint from DOM/observer. */
   mediaStatus?:
     | "protected"
@@ -32,11 +38,12 @@ export interface PlaybackObservationInput {
  * Classifies playback mechanism independently from transport, streaming protocol,
  * container format, and protection state.
  *
- * Rules:
- * - Never classify every `blob:` URL as MSE.
- * - Never classify `MediaStream` as WebRTC (transport is separate).
- * - Confirm MSE only when reliable evidence exists (failed local blob read on a
- *   MediaSource object URL, or verified cooperative diagnostic).
+ * Strict anti-false-positive rules:
+ * - Unknown/unprobed `blob:` URLs remain `unknown` (never assumed ordinary Blob or MSE).
+ * - Failed `blob:` reads yield at most advisory `potential_mse`, NEVER `confirmed_mse`.
+ * - Unknown `srcObject` types remain `unknown` unless `isMediaStream` is directly verified.
+ * - `MediaStream` never establishes WebRTC transport.
+ * - `confirmed_mse` requires verified cooperative diagnostic provenance.
  */
 export function detectPlaybackMechanism(
   input: PlaybackObservationInput,
@@ -49,38 +56,37 @@ export function detectPlaybackMechanism(
     return { kind: "media_stream", confidence: "confirmed" };
   }
 
-  if (input.isSrcObject) {
-    // srcObject may be a MediaStream, MediaSourceHandle, or Blob depending on browser support.
-    // Without direct instance confirmation, treat as advisory media_stream unless MSE is confirmed.
-    if (input.cooperativeMseConfirmed) {
-      return { kind: "confirmed_mse", confidence: "confirmed" };
-    }
-    return { kind: "media_stream", confidence: "advisory" };
+  if (input.cooperativeMseConfirmed) {
+    return {
+      kind: "confirmed_mse",
+      confidence: input.cooperativeSource ? "confirmed" : "advisory",
+    };
   }
 
-  if (input.cooperativeMseConfirmed) {
-    return { kind: "confirmed_mse", confidence: "confirmed" };
+  if (input.isSrcObject) {
+    // srcObject may be a MediaStream, MediaSourceHandle, or Blob.
+    // Without direct MediaStream verification, keep playback unknown.
+    return { kind: "unknown", confidence: "unknown" };
   }
 
   if (isBlobUrl) {
-    if (input.localBlobFetchFailed) {
-      return { kind: "confirmed_mse", confidence: "confirmed" };
-    }
     if (input.localBlobReadable) {
       return { kind: "ordinary_blob", confidence: "confirmed" };
     }
-    if (input.isLiveDuration || input.mediaStatus === "unresolved_stream") {
+    if (
+      input.localBlobFetchFailed ||
+      input.isLiveDuration ||
+      input.mediaStatus === "unresolved_stream"
+    ) {
+      // Failed blob read or live Infinity duration suggests MSE, but cannot confirm it.
       return { kind: "potential_mse", confidence: "advisory" };
     }
-    // An unprobed blob: URL may be an ordinary Blob or a MediaSource URL.
-    return { kind: "ordinary_blob", confidence: "advisory" };
+    // Unprobed blob: URL is ambiguous between ordinary Blob and MediaSource URL.
+    return { kind: "unknown", confidence: "unknown" };
   }
 
   if (isHttpUrl) {
     if (input.mediaStatus === "stream_manifest") {
-      // A manifest resource observed via Resource Timing or DOM is typically
-      // consumed by an MSE player (HLS.js/DASH.js/Shaka) or native HLS (Safari),
-      // so without element-level confirmation, playback mechanism is unknown/advisory.
       if (input.fromMediaElement) {
         return { kind: "native", confidence: "advisory" };
       }

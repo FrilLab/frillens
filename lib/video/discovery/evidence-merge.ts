@@ -50,11 +50,30 @@ export interface MergeEvidenceResult {
     | undefined;
 }
 
+function freezeEvidence(evidence: MediaEvidence): MediaEvidence {
+  return Object.freeze({
+    ...evidence,
+    identity: Object.freeze({ ...evidence.identity }),
+    provenance: Object.freeze([...evidence.provenance]) as EvidenceProvenance[],
+    playback: Object.freeze({ ...evidence.playback }),
+    transport: Object.freeze({ ...evidence.transport }),
+    protocol: Object.freeze({ ...evidence.protocol }),
+    container: Object.freeze({ ...evidence.container }),
+    protection: Object.freeze({ ...evidence.protection }),
+    metadata: Object.freeze({ ...evidence.metadata }),
+  });
+}
+
 /**
  * Verifies whether two observation identities refer to the same scoped media
- * entry in the same tab, frame, document, origin, and generation.
+ * entry in the same tab, window, frame, document, origin, generation, and element.
  *
- * A frame identity can never merge into a different frame or origin.
+ * Strict anti-confusion rules:
+ * - A frame identity can never merge into a different frame or origin.
+ * - A scoped identity (with documentId/generation/origin/windowId) never merges
+ *   with an unscoped identity missing that field, preventing unverified records
+ *   from polluting verified observations.
+ * - Distinct elementIds never merge into a single player record.
  */
 export function isCompatibleObservationIdentity(
   existing: MediaObservationIdentity,
@@ -69,33 +88,32 @@ export function isCompatibleObservationIdentity(
   ) {
     return { ok: false, reason: "identity_mismatch" };
   }
-  if (
-    existing.windowId !== undefined &&
-    incoming.windowId !== undefined &&
-    existing.windowId !== incoming.windowId
-  ) {
+  if (existing.windowId !== incoming.windowId) {
     return { ok: false, reason: "identity_mismatch" };
   }
-  if (
-    existing.origin !== undefined &&
-    incoming.origin !== undefined &&
-    existing.origin !== incoming.origin
-  ) {
+  if (existing.origin !== incoming.origin) {
     return { ok: false, reason: "identity_mismatch" };
   }
-  if (
-    existing.documentId !== undefined &&
-    incoming.documentId !== undefined &&
-    existing.documentId !== incoming.documentId
-  ) {
-    return { ok: false, reason: "stale_generation" };
+  if (existing.elementId !== incoming.elementId) {
+    return { ok: false, reason: "identity_mismatch" };
   }
-  if (
-    existing.generation !== undefined &&
-    incoming.generation !== undefined &&
-    existing.generation !== incoming.generation
-  ) {
-    return { ok: false, reason: "stale_generation" };
+  if (existing.documentId !== incoming.documentId) {
+    return {
+      ok: false,
+      reason:
+        existing.documentId !== undefined && incoming.documentId !== undefined
+          ? "stale_generation"
+          : "identity_mismatch",
+    };
+  }
+  if (existing.generation !== incoming.generation) {
+    return {
+      ok: false,
+      reason:
+        existing.generation !== undefined && incoming.generation !== undefined
+          ? "stale_generation"
+          : "identity_mismatch",
+    };
   }
   return { ok: true };
 }
@@ -116,7 +134,11 @@ function mergeDimension<T extends string>(
   if (incomingRank < existingRank) {
     return existing;
   }
-  // Same confidence level: keep existing deterministically to avoid oscillation.
+  // Equal confidence: if both are advisory and disagree, keep unknown rather
+  // than fabricating certainty from contradictory advisory metadata.
+  if (existing.kind !== incoming.kind && existing.confidence === "advisory") {
+    return { kind: "unknown" as T, confidence: "unknown" };
+  }
   return existing;
 }
 
@@ -124,7 +146,6 @@ function mergePlayback(
   existing: ClassifiedDimension<PlaybackKind>,
   incoming: ClassifiedDimension<PlaybackKind>,
 ): ClassifiedDimension<PlaybackKind> {
-  // Confirmed MSE or confirmed MediaStream always refines provisional blob/potential_mse.
   if (
     incoming.kind === "confirmed_mse" &&
     incoming.confidence === "confirmed"
@@ -137,7 +158,6 @@ function mergePlayback(
   ) {
     return existing;
   }
-  // Never downgrade potential_mse to ordinary_blob via advisory evidence alone.
   if (
     existing.kind === "potential_mse" &&
     incoming.kind === "ordinary_blob" &&
@@ -186,12 +206,13 @@ function mergeProvenance(
  * existing record for the same scoped identity.
  *
  * Security & correctness invariants:
- * - Rejects mismatched tab/frame/origin/document/generation updates.
- * - Rejects stale timestamps (`incoming.updatedAt < existing.observedAt`).
+ * - Rejects mismatched tab/window/frame/origin/document/generation/element updates.
+ * - Rejects stale timestamps EXCEPT for late-arriving protection or access-denial
+ *   evidence, which is NEVER discarded due to an older timestamp.
  * - Preserves protection and access-denial precedence (monotonic).
- * - Allows stronger evidence to refine weaker evidence without allowing
- *   advisory metadata to override confirmed or protected states.
- * - Deduplicates provenance cleanly within bounds.
+ * - Demotes contradictory advisory container/protocol claims to `unknown`.
+ * - Removes `observedBytes` whenever protocol resolves to a manifest (`hls`/`dash`).
+ * - Returns an immutable frozen snapshot.
  */
 export function mergeMediaEvidence(
   existing: MediaEvidence,
@@ -203,22 +224,26 @@ export function mergeMediaEvidence(
   );
   if (!compat.ok) {
     return {
-      merged: existing,
+      merged: freezeEvidence(existing),
       accepted: false,
       rejectionReason: compat.reason,
     };
   }
 
-  if (incoming.updatedAt < existing.observedAt) {
+  const existingProtected = isEvidenceProtected(existing.protection.status);
+  const incomingProtected = isEvidenceProtected(incoming.protection.status);
+  const incomingSecuritySignal =
+    incomingProtected || incoming.access === "access_denied";
+
+  // Never discard late-arriving protection or access-denial evidence merely
+  // because its observation timestamp is older than existing.observedAt.
+  if (incoming.updatedAt < existing.observedAt && !incomingSecuritySignal) {
     return {
-      merged: existing,
+      merged: freezeEvidence(existing),
       accepted: false,
       rejectionReason: "stale_timestamp",
     };
   }
-
-  const existingProtected = isEvidenceProtected(existing.protection.status);
-  const incomingProtected = isEvidenceProtected(incoming.protection.status);
 
   const protection = existingProtected
     ? existing.protection
@@ -254,30 +279,32 @@ export function mergeMediaEvidence(
     ? undefined
     : (incoming.metadata.observedBytes ?? existing.metadata.observedBytes);
 
-  const merged: MediaEvidence = {
-    identity: {
-      ...existing.identity,
-      ...(existing.identity.windowId === undefined &&
-      incoming.identity.windowId !== undefined
-        ? { windowId: incoming.identity.windowId }
-        : {}),
-      ...(existing.identity.documentId === undefined &&
-      incoming.identity.documentId !== undefined
-        ? { documentId: incoming.identity.documentId }
-        : {}),
-      ...(existing.identity.origin === undefined &&
-      incoming.identity.origin !== undefined
-        ? { origin: incoming.identity.origin }
-        : {}),
-      ...(existing.identity.generation === undefined &&
-      incoming.identity.generation !== undefined
-        ? { generation: incoming.identity.generation }
-        : {}),
-      ...(existing.identity.elementId === undefined &&
-      incoming.identity.elementId !== undefined
-        ? { elementId: incoming.identity.elementId }
-        : {}),
-    },
+  const {
+    observedBytes: _droppedBytes,
+    mimeType: existingMime,
+    ...restExistingMeta
+  } = existing.metadata;
+
+  let nextMimeType = existingMime;
+  if (incoming.metadata.mimeType !== undefined) {
+    if (
+      container.kind === "unknown" &&
+      existingMime &&
+      existingMime !== incoming.metadata.mimeType
+    ) {
+      // Conflicting advisory MIME types: clear ambiguous MIME until confirmed.
+      nextMimeType = undefined;
+    } else if (
+      !existingMime ||
+      CONFIDENCE_RANK[container.confidence] >
+        CONFIDENCE_RANK[existing.container.confidence]
+    ) {
+      nextMimeType = incoming.metadata.mimeType;
+    }
+  }
+
+  const merged = freezeEvidence({
+    identity: { ...existing.identity },
     provenance: mergeProvenance(existing.provenance, incoming.provenance),
     playback,
     transport,
@@ -287,7 +314,7 @@ export function mergeMediaEvidence(
     access,
     validation,
     metadata: {
-      ...existing.metadata,
+      ...restExistingMeta,
       ...(incoming.metadata.duration !== undefined
         ? { duration: incoming.metadata.duration }
         : {}),
@@ -301,12 +328,7 @@ export function mergeMediaEvidence(
       ...(nextObservedBytes !== undefined
         ? { observedBytes: nextObservedBytes }
         : {}),
-      ...(incoming.metadata.mimeType !== undefined &&
-      (!existing.metadata.mimeType ||
-        CONFIDENCE_RANK[container.confidence] >=
-          CONFIDENCE_RANK[existing.container.confidence])
-        ? { mimeType: incoming.metadata.mimeType }
-        : {}),
+      ...(nextMimeType !== undefined ? { mimeType: nextMimeType } : {}),
       ...(incoming.metadata.isLive !== undefined
         ? { isLive: incoming.metadata.isLive }
         : {}),
@@ -316,7 +338,7 @@ export function mergeMediaEvidence(
     },
     observedAt: Math.min(existing.observedAt, incoming.observedAt),
     updatedAt: Math.max(existing.updatedAt, incoming.updatedAt),
-  };
+  });
 
   return { merged, accepted: true };
 }

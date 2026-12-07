@@ -12,6 +12,8 @@ import {
 import {
   createFrameSessionRegistry,
   type FrameSessionSnapshot,
+  revokeRemovedPermissionOrigins,
+  syncAuthorizedChildFrames,
 } from "../runtime/frame-session-registry";
 import { hostPermissionPattern, httpUrl } from "../runtime/http-url";
 import type { QuickDocumentScope } from "../runtime/quick-operation";
@@ -139,6 +141,7 @@ export interface PopupInspectionState {
   error: string | null;
   discoveryLimitReached?: boolean;
   skippedCrossOriginFrames?: number;
+  frameDiagnostics?: FrameSessionSnapshot | null;
 }
 
 export interface PopupSession {
@@ -577,6 +580,7 @@ export function createPopupSession(
       scanned: false,
       error: null,
       skippedCrossOriginFrames: 0,
+      frameDiagnostics: null,
     });
   }
 
@@ -616,8 +620,13 @@ export function createPopupSession(
     }
   }
 
+  const onPermissionsRemoved = (p: chrome.permissions.Permissions) => {
+    if (revokeRemovedPermissionOrigins(frameSession, p.origins) > 0)
+      emit({ frameDiagnostics: frameSession.snapshot() });
+  };
   chrome.tabs.onUpdated.addListener(onTabUpdated);
   chrome.tabs.onRemoved.addListener(onTabRemoved);
+  chrome.permissions?.onRemoved?.addListener(onPermissionsRemoved);
 
   async function getTabHost(expectedTabId?: number) {
     const op = scope.begin();
@@ -704,6 +713,14 @@ export function createPopupSession(
         ? { tabId, documentIds: [documentId] }
         : { tabId };
       const snapshot = parseDomSnapshot(rawResult);
+      if (documentScope && snapshot.coverage) {
+        await syncAuthorizedChildFrames({
+          registry: frameSession,
+          parentScope: documentScope,
+          coverage: snapshot.coverage,
+          signal: op.signal,
+        });
+      }
       const documentUrl = htmlDocumentUrl(
         rawResult?.href,
         rawResult?.documentMime,
@@ -1735,6 +1752,7 @@ export function createPopupSession(
         error: null,
         skippedCrossOriginFrames:
           snapshot.coverage?.skippedCrossOriginFrames ?? 0,
+        frameDiagnostics: frameSession.snapshot(),
       });
     } catch {
       if (op.isCurrent()) {
@@ -3031,6 +3049,7 @@ export function createPopupSession(
     scope.dispose();
     chrome.tabs.onUpdated.removeListener(onTabUpdated);
     chrome.tabs.onRemoved.removeListener(onTabRemoved);
+    chrome.permissions?.onRemoved?.removeListener(onPermissionsRemoved);
   }
 
   return {

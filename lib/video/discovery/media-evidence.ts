@@ -29,6 +29,7 @@ export interface BuildMediaEvidenceInput {
   localBlobReadable?: boolean | undefined;
   localBlobFetchFailed?: boolean | undefined;
   cooperativeMseConfirmed?: boolean | undefined;
+  cooperativeSource?: string | undefined;
   cooperativeStats?: CooperativeTransportStats | undefined;
   httpResponseObserved?: boolean | undefined;
   httpFetchConfirmed?: boolean | undefined;
@@ -136,6 +137,7 @@ export function buildMediaEvidence(
     localBlobReadable: input.localBlobReadable,
     localBlobFetchFailed: input.localBlobFetchFailed,
     cooperativeMseConfirmed: input.cooperativeMseConfirmed,
+    cooperativeSource: input.cooperativeSource,
     mediaStatus: input.source.mediaStatus,
     fromMediaElement: input.fromMediaElement,
   });

@@ -101,6 +101,8 @@ export interface MediaObservationIdentity {
  * RTCPeerConnection, DataChannels, ICE candidates, or SDP.
  */
 export interface CooperativeTransportStats {
+  /** Explicit provenance identifying the cooperative diagnostic source. */
+  source: string;
   httpBytes: number;
   peerBytes: number;
   verified?: boolean | undefined;

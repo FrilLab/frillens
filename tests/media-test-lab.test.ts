@@ -242,6 +242,7 @@ describe.skipIf(!runLab)(
         },
         httpResponseObserved: true,
         cooperativeStats: {
+          source: "cooperative_test_player",
           httpBytes: 12000,
           peerBytes: 24000,
           verified: true,

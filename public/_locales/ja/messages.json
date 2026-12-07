@@ -1480,5 +1480,6 @@
   "mediaState_permission_required": { "message": "権限が必要" },
   "mediaState_protected_media": { "message": "保護されたメディア" },
   "mediaState_access_denied": { "message": "アクセス拒否" },
-  "mediaState_unsupported_source": { "message": "未対応ソース" }
+  "mediaState_unsupported_source": { "message": "未対応ソース" },
+  "mediaConfidenceAdvisory": { "message": "参考" }
 }

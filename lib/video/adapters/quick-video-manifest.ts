@@ -55,16 +55,27 @@ export function buildBaseVideoAsset(params: {
   asset: Asset;
   allAssets: readonly Asset[];
   tabId: number;
+  windowId?: number | undefined;
+  frameId?: number | undefined;
+  documentId?: string | undefined;
+  generation?: string | undefined;
   pageUrl?: string | undefined;
   origin?: string | undefined;
   resolveSourceUrl: (asset: Asset) => string | undefined;
 }): VideoAsset | null {
-  const grouped = buildVideoAssetsFromFrilLensAssets({
-    assets: params.allAssets,
+  const shared = {
     tabId: params.tabId,
+    ...(params.windowId !== undefined ? { windowId: params.windowId } : {}),
+    ...(params.frameId !== undefined ? { frameId: params.frameId } : {}),
+    ...(params.documentId ? { documentId: params.documentId } : {}),
+    ...(params.generation ? { generation: params.generation } : {}),
     ...(params.pageUrl ? { pageUrl: params.pageUrl } : {}),
     ...(params.origin ? { origin: params.origin } : {}),
     resolveSourceUrl: params.resolveSourceUrl,
+  };
+  const grouped = buildVideoAssetsFromFrilLensAssets({
+    assets: params.allAssets,
+    ...shared,
   });
   const matched = grouped.find((entry) =>
     entry.linkedAssetIds.includes(params.asset.id),
@@ -73,10 +84,7 @@ export function buildBaseVideoAsset(params: {
 
   const single = buildVideoAssetsFromFrilLensAssets({
     assets: [params.asset],
-    tabId: params.tabId,
-    ...(params.pageUrl ? { pageUrl: params.pageUrl } : {}),
-    ...(params.origin ? { origin: params.origin } : {}),
-    resolveSourceUrl: params.resolveSourceUrl,
+    ...shared,
   });
   return single[0] ?? null;
 }

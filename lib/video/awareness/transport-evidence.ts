@@ -22,13 +22,25 @@ function isValidByteCount(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
+function hasValidCooperativeProvenance(
+  stats: CooperativeTransportStats,
+): boolean {
+  return (
+    typeof stats.source === "string" &&
+    stats.source.trim().length > 0 &&
+    stats.source.length <= 64
+  );
+}
+
 /**
  * Classifies transport independently from playback mechanism, protocol, and container.
  *
- * Rules:
- * - An observed HTTP media response proves an HTTP resource exists, not that all
- *   playback data uses HTTP when cooperative peer stats report peer bytes.
+ * Strict anti-false-positive rules:
+ * - An observed HTTP media response or HTTP fetch proves an HTTP resource exists,
+ *   NOT that all playback bytes use HTTP exclusively -> always `advisory`.
  * - A MediaStream or srcObject without cooperative WebRTC stats remains `unknown`.
+ * - Cooperative transport counters require explicit `source` provenance; only
+ *   explicitly verified cooperative counters can yield `confirmed` transport.
  * - Quick Profile cannot enumerate arbitrary page-owned WebRTC connections.
  */
 export function detectTransportEvidence(
@@ -37,10 +49,11 @@ export function detectTransportEvidence(
   const stats = input.cooperativeStats;
   if (
     stats &&
+    hasValidCooperativeProvenance(stats) &&
     isValidByteCount(stats.httpBytes) &&
     isValidByteCount(stats.peerBytes)
   ) {
-    const confidence = stats.verified ? "confirmed" : "advisory";
+    const confidence = stats.verified === true ? "confirmed" : "advisory";
     if (stats.httpBytes > 0 && stats.peerBytes > 0) {
       return { kind: "hybrid", confidence };
     }
@@ -55,13 +68,9 @@ export function detectTransportEvidence(
   const url = input.url?.trim() ?? "";
   const isHttpUrl = /^https?:\/\//i.test(url);
 
-  if (input.httpFetchConfirmed && isHttpUrl) {
-    return { kind: "http", confidence: "confirmed" };
-  }
-
-  if (input.httpResponseObserved || isHttpUrl) {
-    // Observing an HTTP URL or Resource Timing entry is advisory proof of an
-    // HTTP resource, not proof that all playback bytes are HTTP-only.
+  if (input.httpFetchConfirmed || input.httpResponseObserved || isHttpUrl) {
+    // An HTTP resource read or URL proves an HTTP resource exists,
+    // never exclusive HTTP playback for the whole player session.
     return { kind: "http", confidence: "advisory" };
   }
 
