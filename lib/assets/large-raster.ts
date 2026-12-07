@@ -9,6 +9,7 @@ import {
   selectAcquisitionStrategy,
 } from "./processing-policy";
 import { canReadAsset } from "./resource";
+import { SvgStageError } from "./svg/types";
 
 export function streamRasterFormat(
   format: Asset["format"],
@@ -20,6 +21,22 @@ export function streamRasterFormat(
     format === "avif"
     ? format
     : null;
+}
+
+export function isKnownLargeRaster(asset: Asset): boolean {
+  const size = asset.size ?? asset.observedSize ?? 0;
+  return (
+    streamRasterFormat(asset.format) !== null &&
+    size > completeBufferLimitForFormat(asset.format)
+  );
+}
+
+export function isRasterBufferLimitError(asset: Asset, error: unknown): boolean {
+  return (
+    streamRasterFormat(asset.format) !== null &&
+    error instanceof SvgStageError &&
+    error.diagnostic.status === "size_limit_exceeded"
+  );
 }
 
 export async function validateLargeRasterUrl(
@@ -135,7 +152,7 @@ export async function verifyObservedAssetPreview(params: {
   readComplete: (asset: Asset) => Promise<unknown>;
   getLatestAsset?: (id: number) => Asset | undefined;
   applyUpdate: (updated: Asset, expectedRevision: number | undefined) => void;
-}): Promise<void> {
+}): Promise<Asset | undefined> {
   const { asset, scanned, activeOrigin, observed, attempts, signal } = params;
   if (
     !scanned ||
@@ -152,7 +169,7 @@ export async function verifyObservedAssetPreview(params: {
       )) ||
     attempts.has(asset.id)
   ) {
-    return;
+    return params.isCurrent() && !signal.aborted ? asset : undefined;
   }
   attempts.add(asset.id);
   const knownBytes = asset.size ?? asset.observedSize ?? null;
@@ -175,7 +192,7 @@ export async function verifyObservedAssetPreview(params: {
       await params.verifyDocumentScope?.();
       if (!params.isCurrent() || signal.aborted) return;
       params.applyUpdate(updated, asset.revision);
-      return;
+      return params.getLatestAsset?.(asset.id);
     }
 
     await params.readComplete(asset);
@@ -206,4 +223,7 @@ export async function verifyObservedAssetPreview(params: {
       }
     }
   }
+  return params.isCurrent() && !signal.aborted
+    ? params.getLatestAsset?.(asset.id)
+    : undefined;
 }

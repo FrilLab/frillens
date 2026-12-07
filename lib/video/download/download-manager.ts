@@ -224,7 +224,10 @@ export class VideoDownloadManager {
       (!streaming && (options.audioOnly || options.videoOnly)) ||
       (options.outputFormat !== undefined &&
         options.outputFormat !== outputFormat)
-        ? createVideoError("UNSUPPORTED_CONTAINER", "unsupported_download_output")
+        ? createVideoError(
+            "UNSUPPORTED_CONTAINER",
+            "unsupported_download_output",
+          )
         : undefined;
     const error = policy.ok ? optionError : policy.error;
     const filename = sanitizeVideoFilename(
@@ -234,7 +237,7 @@ export class VideoDownloadManager {
           ? "m4a"
           : "mp4"
         : (asset.filename.match(/\.([a-z0-9]{1,8})$/i)?.[1] ??
-          compat.recommendedExtension),
+            compat.recommendedExtension),
     );
 
     const now = Date.now();

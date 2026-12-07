@@ -53,7 +53,10 @@ import {
 } from "../../lib/assets/file-destination";
 import { fontFamilyCards } from "../../lib/assets/font-family";
 import { groupImageSequences } from "../../lib/assets/image-sequence";
-import { streamRasterFormat } from "../../lib/assets/large-raster";
+import {
+  isKnownLargeRaster,
+  isRasterBufferLimitError,
+} from "../../lib/assets/large-raster";
 import { groupMaterialAssets } from "../../lib/assets/material-group";
 import { isMediaCategory } from "../../lib/assets/media";
 import {
@@ -76,7 +79,6 @@ import {
   PREVIEW_BACKGROUNDS,
   type PreviewBackground,
 } from "../../lib/assets/preview-background";
-import { completeBufferLimitForFormat } from "../../lib/assets/processing-policy";
 import { inspectQuickBinaryDetails } from "../../lib/assets/quick-binary-details";
 import {
   detectionKey,
@@ -89,7 +91,7 @@ import {
 } from "../../lib/assets/quick-download-state";
 import { canReadAsset, MAX_MODEL_BYTES } from "../../lib/assets/resource";
 import { isRasterFormat } from "../../lib/assets/signatures";
-import { largeMediaRoute } from "../../lib/assets/stream-media";
+import { largeMediaRoute, mediaOperation } from "../../lib/assets/stream-media";
 import { editedSvgFilename } from "../../lib/assets/svg/edit";
 import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import { SVG_BUDGETS, SvgStageError } from "../../lib/assets/svg/types";
@@ -779,18 +781,6 @@ export function QuickAssetExplorer({
     setHandoff(null);
   }
 
-  function mediaOperation(
-    asset: Asset,
-    operation: "media-inspect" | "media-save",
-  ): QuickOperationRequest {
-    return {
-      operation,
-      assetIds: [asset.id],
-      knownBytes: displayAssetSize(asset) ?? 0,
-      needsFile: operation === "media-save",
-    };
-  }
-
   function routeOperation(
     request: QuickOperationRequest,
     proceed: () => void,
@@ -1218,12 +1208,7 @@ export function QuickAssetExplorer({
         await inspectGlb();
         return;
       }
-      if (
-        streamRasterFormat(asset.format) &&
-        (hasStreamValidatedRaster(asset) ||
-          (displayAssetSize(asset) ?? 0) >
-            completeBufferLimitForFormat(asset.format))
-      ) {
+      if (isKnownLargeRaster(asset) || hasStreamValidatedRaster(asset)) {
         const verified = await instance.verifyPreview(asset);
         if (current !== revision.current || signal.aborted) return;
         if (verified && hasStreamValidatedRaster(verified)) return;
@@ -1291,11 +1276,7 @@ export function QuickAssetExplorer({
     } catch (error) {
       if (current === revision.current) {
         setPreviewError(previewErrorKey(error));
-        if (
-          streamRasterFormat(asset.format) &&
-          error instanceof SvgStageError &&
-          error.diagnostic.status === "size_limit_exceeded"
-        ) {
+        if (isRasterBufferLimitError(asset, error)) {
           await instance.verifyPreview(asset);
           return;
         }

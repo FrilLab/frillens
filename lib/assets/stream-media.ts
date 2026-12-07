@@ -1,9 +1,23 @@
 import type { Asset } from "../../types/asset";
+import type { QuickOperationRequest } from "../runtime/quick-operation";
 import type { StreamMediaFormat } from "../wasm/iso";
 import { assetWorker } from "../workers/client";
 import { BINARY_CHUNK_BYTES, streamChunks } from "./binary-source";
 import { withFileDestination } from "./file-destination";
+import { displayAssetSize } from "./metadata";
 import { MAX_MEDIA_BYTES } from "./resource";
+
+export function mediaOperation(
+  asset: Asset,
+  operation: "media-inspect" | "media-save",
+): QuickOperationRequest {
+  return {
+    operation,
+    assetIds: [asset.id],
+    knownBytes: displayAssetSize(asset) ?? 0,
+    needsFile: operation === "media-save",
+  };
+}
 
 export function streamMediaFormat(
   format: Asset["format"],

@@ -2427,7 +2427,7 @@ export function createPopupSession(
   async function verifyPreview(asset: Asset): Promise<Asset | undefined> {
     const op = scope.begin();
     const currentScope = documentScope;
-    await verifyObservedAssetPreview({
+    return verifyObservedAssetPreview({
       asset: assets.get(asset.id),
       scanned: state.scanned,
       activeOrigin,
@@ -2446,7 +2446,6 @@ export function createPopupSession(
         emit({ assets: [...assets.values()] });
       },
     });
-    return op.isCurrent() ? assets.get(asset.id) : undefined;
   }
 
   async function inspectSvg(asset: Asset): Promise<SvgPipelineResult | null> {

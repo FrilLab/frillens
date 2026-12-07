@@ -10,6 +10,7 @@ import {
   isWithinRasterBounds,
   parseRasterDimensions,
 } from "../../lib/assets/dimensions";
+import { isKnownLargeRaster } from "../../lib/assets/large-raster";
 import { imageFormat } from "../../lib/assets/local";
 import { selectAcquisitionStrategy } from "../../lib/assets/processing-policy";
 import { canReadAsset } from "../../lib/assets/resource";
@@ -336,6 +337,8 @@ export function QuickAssetThumbnail({
     async (item: Asset) => {
       const current = await verifyPreview(item);
       if (current && hasStreamValidatedRaster(current)) return null;
+      if (current && assetTrust(current) === "unsafe") return null;
+      if (isKnownLargeRaster(current ?? item)) return null;
       return read(item);
     },
     [read, verifyPreview],

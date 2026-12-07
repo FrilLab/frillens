@@ -10,7 +10,9 @@ import { createServer, get, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { VideoDownloadManager } from "../lib/video/download/download-manager";
 import { LiveStreamRecorder } from "../lib/video/download/live-recorder";
+import { computeMediaCapabilities } from "../lib/video/inspection/format-detector";
 import { inspectProgressiveVideoMetadata } from "../lib/video/inspection/video-metadata";
 import {
   runDashVodPipeline,
@@ -413,6 +415,96 @@ hls_ts_000.ts
       expect(probe.duration).toBeGreaterThan(2.0);
       expect(probe.streams.some((s) => s.codecType === "video")).toBe(true);
       expect(probe.streams.some((s) => s.codecType === "audio")).toBe(true);
+    });
+
+    it("cancels before the direct-file commit but not during irreversible close", async () => {
+      for (const cancelBeforeCommit of [true, false]) {
+        const asset: VideoAsset = {
+          id: "commit-test",
+          tabId: 1,
+          filename: "commit.mp4",
+          manifestUrl: `${baseUrl}/hls_ts.m3u8`,
+          protocol: "hls",
+          container: "hls",
+          variants: [],
+          audioTracks: [],
+          subtitleTracks: [],
+          metadata: {},
+          protectionStatus: "none",
+          validationStatus: "unknown",
+          thumbnailStatus: "fallback",
+          capabilities: computeMediaCapabilities({
+            protocol: "hls",
+            container: "hls",
+            protectionStatus: "none",
+          }),
+          linkedAssetIds: [],
+          observedSegmentCount: 0,
+          discoveredAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+        let closed = false;
+        let aborted = false;
+        const manager = new VideoDownloadManager({
+          persistToSession: false,
+          urlPolicy: { allowLocalhost: true },
+        });
+        let releaseClose: () => void = () => {};
+        const closeGate = new Promise<void>((resolve) => {
+          releaseClose = resolve;
+        });
+        let closeStarted = false;
+        const file = {
+          createWritable: async () => ({
+            write: async () => {},
+            close: async () => {
+              closeStarted = true;
+              await closeGate;
+              closed = true;
+            },
+            abort: async () => {
+              aborted = true;
+            },
+          }),
+        } as unknown as FileSystemFileHandle;
+        const unsubscribe = manager.subscribe((jobs) => {
+          const job = jobs[0];
+          if (
+            cancelBeforeCommit &&
+            job?.status === "saving" &&
+            job.cancellable !== false
+          ) {
+            manager.cancel(job.id);
+          }
+        });
+        try {
+          const job = manager.enqueue(asset, {}, file);
+          if (cancelBeforeCommit) {
+            await expect
+              .poll(() => aborted, { timeout: 10_000 })
+              .toBe(true);
+            expect(manager.getJob(job.id)?.status).toBe("cancelled");
+            expect(closeStarted).toBe(false);
+          } else {
+            await expect
+              .poll(() => closeStarted, { timeout: 10_000 })
+              .toBe(true);
+            expect(manager.getJob(job.id)?.cancellable).toBe(false);
+            manager.cancel(job.id);
+            expect(manager.getJob(job.id)?.status).toBe("saving");
+            releaseClose();
+            await expect
+              .poll(() => manager.getJob(job.id)?.status)
+              .toBe("completed");
+            expect(closed).toBe(true);
+            expect(aborted).toBe(false);
+          }
+        } finally {
+          releaseClose();
+          unsubscribe();
+          manager.dispose();
+        }
+      }
     });
 
     it("rejects mixed fMP4 track-only requests rather than mislabeling output", async () => {
