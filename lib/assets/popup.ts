@@ -54,6 +54,11 @@ import {
 import { verifyObservedAssetPreview } from "./large-raster";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
 import { isMediaCategory, isMediaFile, MEDIA_MIME } from "./media";
+import {
+  createObservedMediaAsset,
+  downgradeFailedBlobMediaAsset,
+  isNonReadableMediaStatus,
+} from "./media-discovery";
 import { type AssetSourceDetails, assetSourceDetails } from "./metadata";
 import {
   canDownloadUnverifiedOriginal,
@@ -1231,10 +1236,7 @@ export function createPopupSession(
           knownId === undefined ? undefined : assets.get(knownId);
         if (existing) {
           const next = mergeObservedMediaAsset(existing, item, observedSize);
-          if (
-            next.mediaStatus === "protected" ||
-            next.mediaStatus === "stream_manifest"
-          ) {
+          if (isNonReadableMediaStatus(next.mediaStatus)) {
             readers.delete(existing.id);
             mediaSources.delete(existing.id);
             observedHttp.delete(existing.id);
@@ -1253,8 +1255,7 @@ export function createPopupSession(
           isLocalBlobUrl(item.url) && new URL(item.url).origin === origin;
         const url = httpUrl(item.url);
         const canAttempt =
-          item.status !== "protected" &&
-          item.status !== "stream_manifest" &&
+          !isNonReadableMediaStatus(item.status) &&
           (isBlob ||
             Boolean(
               !item.status &&
@@ -1265,22 +1266,17 @@ export function createPopupSession(
         const id = ++nextId;
         mediaIds.set(item.url, id);
         sourceIdentities.set(id, `media:${item.url}`);
-        assets.set(id, {
+        assets.set(
           id,
-          name: url
-            ? assetFilename(url, item.format)
-            : `${item.category}-${id}`,
-          category: item.category,
-          ...(item.duration ? { duration: item.duration } : {}),
-          format: item.format,
-          size: null,
-          ...(observedSize ? { observedSize } : {}),
-          ...(item.poster ? { poster: item.poster } : {}),
-          readable: canAttempt,
-          ...(item.status ? { mediaStatus: item.status } : {}),
-          ...(item.dimensions ? { dimensions: item.dimensions } : {}),
-          sources: isBlob ? ["dom", "blob"] : ["dom"],
-        });
+          createObservedMediaAsset({
+            id,
+            item,
+            url,
+            isBlob,
+            canAttempt,
+            observedSize,
+          }),
+        );
         if (
           external &&
           url &&
@@ -1305,8 +1301,17 @@ export function createPopupSession(
                 op.signal,
               );
               if (!op.isCurrent()) throw new Error("unavailable");
+              const blobResult = res[0]?.result;
+              if (
+                downgradeFailedBlobMediaAsset(id, blobResult?.reason, {
+                  assets,
+                  readers,
+                  mediaSources,
+                })
+              )
+                emit({ assets: [...assets.values()] });
               return processObservedResult(
-                res[0]?.result ?? {},
+                blobResult ?? {},
                 item.format,
                 "media",
                 op.signal,

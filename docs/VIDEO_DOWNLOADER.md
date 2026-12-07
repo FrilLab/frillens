@@ -17,7 +17,8 @@ lib/video/
     dash/                        — Safe, bounded, XXE-free MPD parser (SegmentTemplate, SegmentTimeline, SegmentList, SegmentBase)
   discovery/
     manifest-detector.ts         — HLS/DASH manifest & segment recognition (supports extensionless URLs)
-    media-grouping.ts            — Logical VideoAsset grouping & segment deduplication
+    media-grouping.ts            — Logical VideoAsset grouping, ambiguous-directory guard & segment deduplication
+    source-resolution.ts         — Bounded source-resolution layer distinguishing progressive, HLS, DASH, Blob, MSE, unresolved & protected media
   inspection/
     format-detector.ts           — Magic-byte + MIME + Content-Disposition + URL detection & independent MediaCapabilities
     video-metadata.ts            — Partial Range MOOV inspection (head + tail) + existing file-type/mediainfo.js reuse
@@ -94,6 +95,20 @@ The parallel Asset Processing branch (`mors119/feat-adaptive-asset-processing`) 
 - Multi-period DASH manifests with mismatched codec configurations across periods are not concatenated into a single MP4.
 - Cross-origin `<video>` frame extraction and storyboards require CORS-accessible sources; canvas tainting is never bypassed.
 
-### Extensionless manifest discovery
+### Extensionless manifest discovery & source resolution
 
-The opted-in Quick observer admits HLS/DASH candidates by recognized Resource Timing MIME metadata as well as pathname suffix. It never fetches response bodies during discovery or lists opaque segment requests as standalone videos. Selecting an observed candidate invokes the existing bounded manifest fetcher and parser; MIME alone does not validate content or authorize downloads. The existing protection checks and origin policy apply. When EME is observed without reliable player-to-manifest association, manifest candidates in the document are conservatively marked protected. If MIME is unavailable or generic and the URL has no manifest suffix, Quick may not identify the source. WebRTC-only/P2P payload interception and source guessing are not supported. Browser QA exercises extensionless HLS, DASH and encrypted HLS using synthetic fixtures.
+The opted-in Quick observer admits HLS/DASH candidates by recognized Resource Timing MIME metadata (`application/vnd.apple.mpegurl`, `application/x-mpegurl`, `audio/mpegurl`, `audio/x-mpegurl`, `application/dash+xml`, plus Chromium's Resource Timing-minimized `application/xml` only for extensionless URLs with explicit `dash`/`mpd`/`manifest` path tokens) as well as pathname suffix (`.m3u8`/`.mpd`). It also propagates advisory `video/*` and `audio/*` MIME types to already-observed DOM `<video>`/`<audio>` elements without admitting arbitrary fetch/XHR requests, JSON APIs, analytics endpoints, or individual streaming segments (`.m4s`, `.m4f`, `.fmp4`, `.ts`, `video/iso.segment`, `audio/iso.segment`, `video/mp2t`).
+
+Discovery evidence is explicitly kept distinct from validated media:
+- MIME and URL metadata are advisory only and never establish content validity or download authorization.
+- Selecting an observed manifest candidate invokes the bounded manifest fetcher and cross-verifies actual manifest syntax (`#EXTM3U` / `<MPD`) from response bytes before parsing.
+- Selecting an observed HTTP(S) DOM media candidate with missing or ambiguous metadata runs a bounded 64 KiB Range prefix check (`resolveObservedCandidatePrefix`) that enforces URL/redirect/protection policies and rejects non-media bodies or individual segments.
+- Document-local `blob:` `<video>`/`<audio>` elements are distinguished between ordinary downloadable Blobs and MSE-backed streams: `srcObject`, live `Infinity`-duration MSE blobs, and MediaSource `blob:` URLs whose local fetch fails transition to the non-downloadable `unresolved_stream` state (*"Streaming media detected. The original media source could not be identified."*) rather than being treated as downloadable files.
+- Existing protection checks and origin policies always take precedence: EME (`mediaKeys` / `encrypted` events) conservatively marks observed manifests and media elements protected and never downgrades them.
+- Independent media players sharing a directory are kept separate; ambiguous directories never guess segment ownership.
+
+#### Supported vs. intentionally unsupported scenarios
+- **Supported:** Native HTML5 progressive `<video>`/`<audio>` (including extensionless URLs with Resource Timing MIME or bounded prefix resolution), ordinary document-local Blob media, HLS.js / DASH.js / Shaka / Video.js streams when an authorized unencrypted HLS or DASH manifest is observed via DOM or Resource Timing, dynamically initialized players, and multiple independent players.
+- **Intentionally unsupported (by security & CWS policy):** DRM/EME-protected media, encrypted HLS (`#EXT-X-KEY` != `NONE`), DASH `ContentProtection`, restricted platforms, global `fetch`/`XMLHttpRequest`/`MediaSource` monkey-patching, `SourceBuffer` payload interception, decrypted frame capture, WebRTC DataChannel / P2P-only payload capture (e.g., P2P Media Loader peers without an observed HTTP(S) manifest), and speculative URL/API probing.
+
+Browser QA (`pnpm test:e2e:video`) exercises extensionless HLS, extensionless DASH (including Chromium's `application/xml` Resource Timing minimization), encrypted HLS, unresolved MSE `<video src="blob:...">`, and JSON analytics exclusion using synthetic fixtures verified with FFmpeg and `ffprobe`.

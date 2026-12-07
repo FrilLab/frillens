@@ -414,10 +414,17 @@ export function useVideoDownloadController({
     const selId = selected.id;
     const selRev = selected.revision;
 
-    if (
-      baseVideoAsset.protocol !== "hls" &&
-      baseVideoAsset.protocol !== "dash"
-    ) {
+    const canLazyResolve =
+      baseVideoAsset.protocol === "hls" ||
+      baseVideoAsset.protocol === "dash" ||
+      (baseVideoAsset.protocol === "unknown" &&
+        baseVideoAsset.protectionStatus === "none" &&
+        Boolean(
+          baseVideoAsset.sourceUrl &&
+            /^https?:/i.test(baseVideoAsset.sourceUrl),
+        ));
+
+    if (!canLazyResolve) {
       setEnrichedEntry({
         assetId: selId,
         revision: selRev,

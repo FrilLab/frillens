@@ -94,6 +94,7 @@ export function needsPreviewVerification(asset: Asset): boolean {
     withinAutomaticPreviewLimit(asset) ||
     (asset.mediaStatus !== "protected" &&
       asset.mediaStatus !== "stream_manifest" &&
+      asset.mediaStatus !== "unresolved_stream" &&
       STREAMABLE_RASTER_FORMATS.has(asset.format));
   return (
     hasPreviewEvidence(asset) &&

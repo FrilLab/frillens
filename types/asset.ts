@@ -25,7 +25,11 @@ export type ModelFormat = "glb" | "gltf";
 
 export type AudioFormat = "mp3" | "wav" | "m4a" | "ogg" | "flac";
 export type MediaFormat = "mp4" | "webm" | "mov" | AudioFormat;
-export type MediaStatus = "protected" | "stream_manifest" | "stream_or_blob";
+export type MediaStatus =
+  | "protected"
+  | "stream_manifest"
+  | "stream_or_blob"
+  | "unresolved_stream";
 export type SemanticTextureRole =
   | "environment"
   | "base_color"
@@ -208,6 +212,8 @@ export interface Asset extends AssetClassification {
   originalDownloadState?: OriginalDownloadState;
   animated?: boolean;
   mediaStatus?: MediaStatus;
+  /** Advisory MIME observed during discovery (never validation proof). */
+  observedMime?: string;
   duration?: number;
   poster?: string;
   readable?: boolean;

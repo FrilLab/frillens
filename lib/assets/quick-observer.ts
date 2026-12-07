@@ -19,7 +19,7 @@ export function quickObserver(
         category: "audio" | "video";
         type?: string;
         duration?: number;
-        status?: "protected";
+        status?: "protected" | "stream_or_blob" | "unresolved_stream";
         poster?: string;
         dimensions?: { width: number; height: number };
         observedSize?: number;
@@ -104,6 +104,39 @@ export function quickObserver(
     }
   }
 
+  function blob(value: string): string | undefined {
+    if (!value || value.length > 8192 || !value.startsWith("blob:"))
+      return undefined;
+    try {
+      const url = new URL(value);
+      if (url.protocol !== "blob:" || url.origin !== expectedOrigin)
+        return undefined;
+      url.hash = "";
+      return url.href;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function progressiveMediaMime(contentType: unknown): string | undefined {
+    const mime =
+      typeof contentType === "string" && contentType.length <= 128
+        ? contentType.split(";", 1)[0]?.trim().toLowerCase()
+        : undefined;
+    if (!mime) return undefined;
+    if (
+      mime === "video/mp2t" ||
+      mime === "video/iso.segment" ||
+      mime === "audio/iso.segment" ||
+      mime === "audio/mpegurl" ||
+      mime === "audio/x-mpegurl"
+    ) {
+      return undefined;
+    }
+    if (mime.startsWith("video/") || mime.startsWith("audio/")) return mime;
+    return undefined;
+  }
+
   // There is no reliable player-to-manifest association for blob/MSE
   // sources. Conservatively block observed manifests when EME is seen.
   function markProtectedManifests() {
@@ -127,9 +160,32 @@ export function quickObserver(
         return "application/vnd.apple.mpegurl";
       case "application/dash+xml":
         return mime;
+      case "application/xml": {
+        // Chromium Resource Timing minimizes `application/dash+xml` to `application/xml`.
+        // Admit only extensionless URLs with explicit DASH/manifest path tokens;
+        // never admit generic XML/RSS/Atom/SVG/API documents.
+        const xmlPath = new URL(url).pathname.toLowerCase();
+        if (
+          !/\.(?:xml|rss|atom|svg|xhtml|xsl|xslt|wsdl)$/i.test(xmlPath) &&
+          /(?:^|[/. _-])(?:dash|mpd|manifest)(?:$|[/. _-])/i.test(xmlPath)
+        ) {
+          return "application/dash+xml";
+        }
+        return undefined;
+      }
       case "video/mp2t":
       case "video/iso.segment":
+      case "audio/iso.segment":
+      case "application/json":
+      case "text/html":
+      case "application/xhtml+xml":
+      case "text/javascript":
+      case "application/javascript":
+      case "text/css":
         return undefined;
+    }
+    if (mime && (mime.startsWith("image/") || mime.startsWith("font/"))) {
+      return undefined;
     }
     const path = new URL(url).pathname;
     if (/\.m3u8$/i.test(path)) return "application/vnd.apple.mpegurl";
@@ -140,10 +196,37 @@ export function quickObserver(
   function addMedia(node: HTMLMediaElement) {
     if (stopped) return;
     if (node.mediaKeys) markProtectedManifests();
-    if (node.srcObject) return;
-    const current = http(
-      node.currentSrc || (node.getAttribute("src")?.trim() ? node.src : ""),
-    );
+    const video = node instanceof HTMLVideoElement ? node : null;
+    const poster = video ? http(video.poster) : undefined;
+    if (node.srcObject) {
+      const previous = media.get("");
+      if (!previous && media.size >= 50) return;
+      media.set("", {
+        ...previous,
+        url: "",
+        category: video ? "video" : "audio",
+        status:
+          previous?.status === "protected" || node.mediaKeys
+            ? "protected"
+            : "unresolved_stream",
+        ...(Number.isFinite(node.duration) && node.duration > 0
+          ? { duration: node.duration }
+          : {}),
+        ...(poster ? { poster } : {}),
+        ...(video?.videoWidth && video.videoHeight
+          ? {
+              dimensions: {
+                width: video.videoWidth,
+                height: video.videoHeight,
+              },
+            }
+          : {}),
+      });
+      return;
+    }
+    const rawCurrent =
+      node.currentSrc || (node.getAttribute("src")?.trim() ? node.src : "");
+    const current = http(rawCurrent) ?? blob(rawCurrent);
     const candidates = [
       { url: node.currentSrc || node.src, type: "" },
       ...Array.from(node.children)
@@ -160,7 +243,7 @@ export function quickObserver(
         ),
     ];
     for (const candidate of candidates) {
-      const url = http(candidate.url);
+      const url = http(candidate.url) ?? blob(candidate.url);
       if (!url) continue;
       const previous = media.get(url);
       if (
@@ -169,8 +252,17 @@ export function quickObserver(
       )
         continue;
       if (!previous) mediaRetained += url.length;
-      const video = node instanceof HTMLVideoElement ? node : null;
-      const poster = video ? http(video.poster) : undefined;
+      const isBlob = url.startsWith("blob:");
+      const isLiveMse =
+        isBlob && !Number.isFinite(node.duration) && node.readyState > 0;
+      const status =
+        previous?.status === "protected" || node.mediaKeys
+          ? ("protected" as const)
+          : previous?.status === "unresolved_stream" || isLiveMse
+            ? ("unresolved_stream" as const)
+            : isBlob
+              ? ("stream_or_blob" as const)
+              : previous?.status;
       media.set(url, {
         ...previous,
         url,
@@ -178,9 +270,7 @@ export function quickObserver(
         ...(candidate.type && !manifestUrls.has(url)
           ? { type: candidate.type.slice(0, 128) }
           : {}),
-        ...(previous?.status === "protected" || node.mediaKeys
-          ? { status: "protected" as const }
-          : {}),
+        ...(status ? { status } : {}),
         ...(url === current &&
         Number.isFinite(node.duration) &&
         node.duration > 0
@@ -265,8 +355,11 @@ export function quickObserver(
       addMedia(node);
       if (event.type === "encrypted") {
         markProtectedManifests();
-        const url = http(node.currentSrc || node.src);
-        const item = url ? media.get(url) : undefined;
+        const url =
+          http(node.currentSrc || node.src) ??
+          blob(node.currentSrc || node.src) ??
+          (node.srcObject ? "" : undefined);
+        const item = url !== undefined ? media.get(url) : undefined;
         if (item) item.status = "protected";
       }
     }
@@ -326,6 +419,15 @@ export function quickObserver(
           ...(protectedMediaSeen ? { status: "protected" as const } : {}),
         };
         media.set(href, item);
+      }
+      // Propagate advisory media MIME to already-observed DOM media elements
+      // without admitting arbitrary fetch/XHR media or segment requests.
+      if (item && href && !manifestUrls.has(href) && !item.type) {
+        const mediaMime = progressiveMediaMime(
+          (resource as PerformanceResourceTiming & { contentType?: string })
+            .contentType,
+        );
+        if (mediaMime) item.type = mediaMime;
       }
       // Only a complete 200 response can give an advisory total. Partial
       // media transfers and TAO-withheld sizes are not full file sizes.

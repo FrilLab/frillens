@@ -56,11 +56,17 @@ export function isLikelyMediaSegmentUrl(
   contentRange?: string,
 ): boolean {
   const mime = (contentType ?? "").split(";", 1)[0]?.trim().toLowerCase() ?? "";
-  if (mime === "video/iso.segment" || mime === "video/mp2t") return true;
+  if (
+    mime === "video/iso.segment" ||
+    mime === "audio/iso.segment" ||
+    mime === "video/mp2t"
+  ) {
+    return true;
+  }
   try {
     const parsed = new URL(url);
     const path = parsed.pathname.toLowerCase();
-    if (/\.(?:m4s|cmfv|cmfa|ts)$/.test(path)) return true;
+    if (/\.(?:m4s|m4f|fmp4|cmfv|cmfa|ts)$/.test(path)) return true;
     if (/(?:^|\/)(?:seg|chunk|frag|segment)[_-]?\d+/i.test(path)) return true;
     if (contentRange && /(?:^|\/)(?:init|chunk|seg)/i.test(path)) {
       return true;

@@ -65,6 +65,9 @@
   "media_stream_or_blob": {
     "message": "ストリームまたはドキュメント内 Blob"
   },
+  "media_unresolved_stream": {
+    "message": "ストリーミングメディアが検出されました。元のメディアソースを特定できませんでした。"
+  },
   "filterImage": {
     "message": "画像"
   },
