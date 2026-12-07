@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  type AssetFilter,
   availableAssetFilters,
   matchesAssetFilter,
+  visibleAssetFilters,
 } from "../lib/assets/asset-filter";
 import type { Asset } from "../types/asset";
 
@@ -80,5 +82,29 @@ describe("asset category filters", () => {
       new Set(["all", "vector"]),
     );
     expect(availableAssetFilters([image], true).has("image")).toBe(true);
+  });
+});
+
+describe("compact filter visibility", () => {
+  const filters: { key: AssetFilter }[] = [
+    { key: "all" },
+    { key: "image" },
+    { key: "video" },
+    { key: "texture" },
+    { key: "materials" },
+  ];
+  it("hides only empty categories and preserves the existing order", () => {
+    const available = new Set<AssetFilter>(["all", "image", "materials"]);
+    expect(visibleAssetFilters(filters, available, false)).toEqual([
+      { key: "all" },
+      { key: "image" },
+      { key: "materials" },
+    ]);
+    expect(visibleAssetFilters(filters, available, true)).toEqual(filters);
+  });
+
+  it("keeps all categories when all have results", () => {
+    const available = new Set(filters.map(({ key }) => key));
+    expect(visibleAssetFilters(filters, available, false)).toEqual(filters);
   });
 });

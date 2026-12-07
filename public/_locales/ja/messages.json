@@ -1,4 +1,6 @@
 {
+  "filterExpand": { "message": "すべてのカテゴリを表示" },
+  "filterCollapse": { "message": "利用可能なカテゴリのみ表示" },
   "materialPreviewTitle": { "message": "マテリアルプレビュー" },
   "materialPreviewMode": { "message": "プレビューモード" },
   "materialMode_baseColor": { "message": "ベースカラー" },

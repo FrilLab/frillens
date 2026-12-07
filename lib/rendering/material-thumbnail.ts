@@ -7,10 +7,7 @@ import {
   WebGLRenderer,
 } from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import {
-  THUMBNAIL_HEIGHT,
-  THUMBNAIL_WIDTH,
-} from "../assets/thumbnail-queue";
+import { THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from "../assets/thumbnail-queue";
 import {
   createPbrMaterialSample,
   createPreviewGeometry,
@@ -50,8 +47,9 @@ export async function renderMaterialSnapshot(
     scene.environment = environment.texture;
     signal.throwIfAborted();
     renderer.render(scene, camera);
+    const canvas = renderer.domElement;
     const png = await new Promise<Blob | null>((resolve) =>
-      renderer?.domElement.toBlob(resolve, "image/png"),
+      canvas.toBlob(resolve, "image/png"),
     );
     signal.throwIfAborted();
     if (!png || renderer.getContext().isContextLost()) {

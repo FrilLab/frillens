@@ -1,4 +1,6 @@
 {
+  "filterExpand": { "message": "Show all categories" },
+  "filterCollapse": { "message": "Show available categories" },
   "materialPreviewTitle": { "message": "Material Preview" },
   "materialPreviewMode": { "message": "Preview mode" },
   "materialMode_baseColor": { "message": "Base Color" },

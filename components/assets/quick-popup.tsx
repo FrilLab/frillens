@@ -147,6 +147,7 @@ import { AdvancedAssetPreview } from "./advanced-asset-preview";
 import { AssetDetailHeader } from "./asset-detail-header";
 import { AssetDetailInfo } from "./asset-detail-info";
 import { AssetDiagnostics } from "./asset-diagnostics";
+import { AssetFilterBar } from "./asset-filter-bar";
 import { previewErrorKey, statusMessageKey } from "./asset-thumbnail";
 import { AudioPreview } from "./audio-preview";
 import { BatchDownload } from "./batch-download";
@@ -161,20 +162,6 @@ import { useSvgDraft } from "./use-svg-draft";
 import { VideoPreview } from "./video-preview";
 
 const TextureViewer = lazy(() => import("./texture-viewer"));
-
-const filters: { key: AssetFilter; label: string }[] = [
-  { key: "all", label: "filterAll" },
-  { key: "image", label: "filterImage" },
-  { key: "animation", label: "filterAnimated" },
-  { key: "vector", label: "filterSvg" },
-  { key: "video", label: "filterVideo" },
-  { key: "audio", label: "filterAudio" },
-  { key: "model", label: "filterModel" },
-  { key: "texture", label: "filterTexture" },
-  { key: "materials", label: "filterMaterials" },
-  { key: "font", label: "filterFont" },
-  { key: "sequences", label: "filterSequences" },
-];
 
 const msg = (key: string, sub?: string) => chrome.i18n.getMessage(key, sub);
 const PREVIEW_BACKGROUND_KEY = "quick-preview-background";
@@ -267,11 +254,17 @@ export function QuickAssetExplorer({
     const current = session.current;
     if (!current || !enabled) return [];
     return groupMaterialAssets(
-      state.assets.filter((asset) => assetAllowedInMode(asset, safeMode)).map((asset) => {
-        const url = current.sourceDetails(asset)?.url;
-        const domContext = current.domContext(asset.id);
-        return { asset, ...(url ? { url } : {}), ...(domContext ? { domContext } : {}) };
-      }),
+      state.assets
+        .filter((asset) => assetAllowedInMode(asset, safeMode))
+        .map((asset) => {
+          const url = current.sourceDetails(asset)?.url;
+          const domContext = current.domContext(asset.id);
+          return {
+            asset,
+            ...(url ? { url } : {}),
+            ...(domContext ? { domContext } : {}),
+          };
+        }),
     );
   }, [state.assets, enabled, safeMode]);
   const materialGroup = materialGroups.find(({ id }) => id === materialGroupId);
@@ -1931,31 +1924,15 @@ export function QuickAssetExplorer({
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-1">
-              {filters.map((item) => (
-                <Button
-                  key={item.key}
-                  type="button"
-                  size="sm"
-                  variant="filter"
-                  className="h-6 px-2 text-xs"
-                  aria-pressed={activeFilter === item.key}
-                  disabled={!availableFilters.has(item.key)}
-                  onClick={() => {
-                    if (
-                      activeFilter === item.key ||
-                      !availableFilters.has(item.key)
-                    )
-                      return;
-                    resetPreview();
-                    setBatchIds([]);
-                    setFilter(item.key);
-                  }}
-                >
-                  {msg(item.label)}
-                </Button>
-              ))}
-            </div>
+            <AssetFilterBar
+              available={availableFilters}
+              active={activeFilter}
+              onSelect={(key) => {
+                resetPreview();
+                setBatchIds([]);
+                setFilter(key);
+              }}
+            />
 
             {state.discoveryLimitReached && !showingDetail && (
               <p

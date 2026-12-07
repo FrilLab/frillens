@@ -23,17 +23,23 @@ const group: MaterialGroup = {
 
 describe("material card thumbnails", () => {
   it("prioritizes actual color and recognized surface maps over unknown maps", () => {
-    expect(materialThumbnailCandidates(group).map((map) => map.assetId)).toEqual(
-      [3, 2, 4, 1],
-    );
+    expect(
+      materialThumbnailCandidates(group).map((map) => map.assetId),
+    ).toEqual([3, 2, 4, 1]);
   });
 
   it("bounds the map count and prefers a non-preview color map", () => {
     const maps = [
-      { ...{ mapType: "base_color" as const, confidence: "confirmed" as const }, assetId: 50, isPreviewVariant: true },
+      {
+        mapType: "base_color" as const,
+        confidence: "confirmed" as const,
+        assetId: 50,
+        isPreviewVariant: true,
+      },
       ...group.maps,
       ...Array.from({ length: 20 }, (_, index) => ({
-        ...{ mapType: "unknown_texture" as const, confidence: "confirmed" as const },
+        mapType: "unknown_texture" as const,
+        confidence: "confirmed" as const,
         assetId: 100 + index,
       })),
     ];
@@ -43,7 +49,9 @@ describe("material card thumbnails", () => {
   });
 
   it("invalidates the snapshot on source revision or map role changes", () => {
-    expect(materialThumbnailKey({ ...group })).toBe(materialThumbnailKey(group));
+    expect(materialThumbnailKey({ ...group })).toBe(
+      materialThumbnailKey(group),
+    );
     expect(
       materialThumbnailKey({
         ...group,

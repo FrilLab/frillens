@@ -39,3 +39,12 @@ export function availableAssetFilters(
   }
   return available;
 }
+
+/** Compact mode omits empty categories; expanded mode keeps the original order. */
+export function visibleAssetFilters<T extends { key: AssetFilter }>(
+  filters: readonly T[],
+  available: ReadonlySet<AssetFilter>,
+  expanded: boolean,
+): readonly T[] {
+  return expanded ? filters : filters.filter(({ key }) => available.has(key));
+}

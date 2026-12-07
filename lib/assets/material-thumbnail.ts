@@ -3,12 +3,13 @@ import type { PbrMaterialMaps } from "../rendering/material-preview";
 import type { TexturePixels } from "../rendering/texture-view";
 import { assetTrust } from "./asset-trust";
 import {
-  mapTypeToPbrSlot,
   MATERIAL_THUMBNAIL_MAP_SIZE,
+  mapTypeToPbrSlot,
   materialThumbnailCandidates,
 } from "./material-thumbnail-policy";
 import type { PopupSession } from "./popup";
-import { canReadAsset, completeBufferLimitForFormat } from "./resource";
+import { completeBufferLimitForFormat } from "./processing-policy";
+import { canReadAsset } from "./resource";
 
 const SUPPORTED = new Set(["png", "jpeg", "webp", "ktx2"]);
 
@@ -101,9 +102,8 @@ export async function buildMaterialThumbnail(
     }
   }
   await session.assertCurrentDocument(scope, signal);
-  const { renderMaterialSnapshot, renderMaterialTextureFallback } = await import(
-    "../rendering/material-thumbnail"
-  );
+  const { renderMaterialSnapshot, renderMaterialTextureFallback } =
+    await import("../rendering/material-thumbnail");
   let result: Blob | undefined;
   // Without real color evidence, use actual maps instead of a generic sphere.
   if (group.previewEligible && maps.baseColor) {
@@ -119,9 +119,10 @@ export async function buildMaterialThumbnail(
   );
   await session.assertCurrentDocument(scope, signal);
   if (
-    group.maps.some(
-      (map) => session.sequenceAsset(map.assetId)?.revision !== map.revision,
-    )
+    group.maps.some((map) => {
+      const current = session.sequenceAsset(map.assetId);
+      return !current || current.revision !== map.revision;
+    })
   ) {
     throw new Error("stale material thumbnail");
   }
