@@ -407,6 +407,69 @@ describe("Download Manager & Thumbnail Cache", () => {
       assertMediaDownloadAllowed("https://cdn.example.com/sample.mp4", "none")
         .ok,
     ).toBe(true);
+
+    // Register the retry context before synchronous subscriber notifications.
+    const retryNative = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("first failure"))
+      .mockRejectedValueOnce(new Error("second failure"))
+      .mockResolvedValueOnce(43);
+    const retryManager = new VideoDownloadManager({
+      downloadNativeUrl: retryNative,
+      persistToSession: false,
+    });
+    const registered = new Set<string>();
+    const register = (job: { id: string }) => {
+      registered.add(job.id);
+    };
+    retryManager.subscribe((jobs) => {
+      for (const job of jobs) expect(registered.has(job.id)).toBe(true);
+    });
+    let attempt = retryManager.enqueue(okAsset, {}, undefined, register);
+    for (let i = 0; i < 2; i++) {
+      await vi.waitFor(() =>
+        expect(retryManager.getJob(attempt.id)?.status).toBe("failed"),
+      );
+      const next = retryManager.retry(
+        attempt.id,
+        okAsset,
+        {},
+        undefined,
+        register,
+      );
+      expect(next).not.toBeNull();
+      if (!next) throw new Error("retry was not registered");
+      expect(next.id).not.toBe(attempt.id);
+      attempt = next;
+    }
+    await vi.waitFor(() =>
+      expect(retryManager.getJob(attempt.id)?.status).toBe("completed"),
+    );
+    retryManager.dispose();
+
+    let finishNative: (id: number) => void = () => {};
+    const pendingNative = vi.fn(
+      () =>
+        new Promise<number>((resolve) => {
+          finishNative = resolve;
+        }),
+    );
+    const pendingManager = new VideoDownloadManager({
+      maxConcurrent: 1,
+      downloadNativeUrl: pendingNative,
+      persistToSession: false,
+    });
+    const active = pendingManager.enqueue(okAsset);
+    const queued = pendingManager.enqueue(okAsset);
+    expect(pendingManager.getJob(queued.id)?.status).toBe("queued");
+    pendingManager.dispose();
+    expect(pendingManager.getJob(active.id)?.status).toBe("cancelled");
+    expect(pendingManager.getJob(queued.id)?.status).toBe("cancelled");
+    finishNative(44);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(pendingManager.getJob(active.id)?.status).toBe("cancelled");
+    expect(pendingNative).toHaveBeenCalledTimes(1);
   });
 
   it("selects non-zero thumbnail timestamps, rejects black frames, and bounds LRU cache", () => {

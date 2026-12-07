@@ -190,9 +190,42 @@ export function useVideoDownloadController({
     [scopeKey, session],
   );
 
+  const retryJob = useCallback(
+    (jobId: string) => {
+      const manager = managerRef.current;
+      const entry = jobAssetsRef.current.get(jobId);
+      if (!manager || !entry || entry.scopeKey !== scopeKey || !scope) return;
+      void (async () => {
+        try {
+          if (session) {
+            await session.assertCurrentDocument(
+              scope,
+              new AbortController().signal,
+            );
+          }
+          if (managerRef.current !== manager) return;
+          const retried = manager.retry(
+            jobId,
+            entry.asset,
+            entry.options,
+            undefined,
+            (job) => jobAssetsRef.current.set(job.id, entry),
+          );
+          if (retried) {
+            jobAssetsRef.current.delete(jobId);
+            operationClient.update(jobId, { retryable: false }, true);
+          }
+        } catch {
+          // Stale document scope; refuse retry.
+        }
+      })();
+    },
+    [operationClient, scopeKey, scope, session],
+  );
+
   // Maintain one view-owned VideoDownloadManager strictly bound to the full document scope.
   useEffect(() => {
-    const scopeGuard = scopeKey;
+    if (!enabled || !scope) return;
     const manager = new VideoDownloadManager({
       urlPolicy,
       persistToSession: false,
@@ -230,31 +263,7 @@ export function useVideoDownloadController({
             onCancel: () => {
               void manager.cancel(job.id);
             },
-            ...(jobEntry
-              ? {
-                  onRetry: () => {
-                    if (
-                      documentScopeKey(session?.documentScope() ?? null) !==
-                      scopeGuard
-                    ) {
-                      return;
-                    }
-                    void (async () => {
-                      try {
-                        if (session && scope) {
-                          await session.assertCurrentDocument(
-                            scope,
-                            new AbortController().signal,
-                          );
-                        }
-                        manager.retry(job.id, jobEntry.asset, jobEntry.options);
-                      } catch {
-                        // Document scope changed; refuse stale retry.
-                      }
-                    })();
-                  },
-                }
-              : {}),
+            ...(jobEntry ? { onRetry: () => retryJob(job.id) } : {}),
           });
         }
 
@@ -300,8 +309,8 @@ export function useVideoDownloadController({
     });
 
     return () => {
-      unsubscribe();
       manager.dispose();
+      unsubscribe();
       if (recorderRef.current) {
         recorderRef.current.abort();
         recorderRef.current = null;
@@ -315,7 +324,7 @@ export function useVideoDownloadController({
       setEnrichedEntry(null);
       disposeVideoWorker();
     };
-  }, [operationClient, surface, urlPolicy, scopeKey, session, scope]);
+  }, [enabled, operationClient, retryJob, surface, urlPolicy, scope]);
 
   // Clear active video work when Quick mode is turned OFF.
   useEffect(() => {
@@ -330,7 +339,7 @@ export function useVideoDownloadController({
       }
       liveSaveAbortRef.current?.abort();
       liveSaveAbortRef.current = null;
-      managerRef.current?.dispose();
+      setJobs([]);
     }
   }, [enabled]);
 
@@ -509,11 +518,13 @@ export function useVideoDownloadController({
           } catch {
             return;
           }
-          const job = manager.enqueue(activeAsset, options, fileHandle);
-          jobAssetsRef.current.set(job.id, {
-            asset: activeAsset,
-            options,
-            scopeKey,
+          if (managerRef.current !== manager) return;
+          manager.enqueue(activeAsset, options, fileHandle, (job) => {
+            jobAssetsRef.current.set(job.id, {
+              asset: activeAsset,
+              options,
+              scopeKey,
+            });
           });
         })();
       };
@@ -593,27 +604,6 @@ export function useVideoDownloadController({
   const cancelJob = useCallback((jobId: string) => {
     void managerRef.current?.cancel(jobId);
   }, []);
-
-  const retryJob = useCallback(
-    (jobId: string) => {
-      const entry = jobAssetsRef.current.get(jobId);
-      if (!entry || entry.scopeKey !== scopeKey || !scope) return;
-      void (async () => {
-        try {
-          if (session) {
-            await session.assertCurrentDocument(
-              scope,
-              new AbortController().signal,
-            );
-          }
-          managerRef.current?.retry(jobId, entry.asset, entry.options);
-        } catch {
-          // Stale document scope; refuse retry.
-        }
-      })();
-    },
-    [scopeKey, scope, session],
-  );
 
   const startLiveRecording = useCallback(
     (liveOptions?: {

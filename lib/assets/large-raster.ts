@@ -62,7 +62,9 @@ export function applyLargeRasterResult(
     return {
       ...rest,
       status: "ready",
-      formatConfidence: "confirmed",
+      // The checked response is not retained. A later native preview or
+      // download can receive different bytes from the same URL.
+      formatConfidence: "inferred",
       ...(size !== null ? { size } : {}),
       ...(dimensions ? { dimensions } : {}),
       ...(animated

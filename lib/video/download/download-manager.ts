@@ -69,6 +69,7 @@ export class VideoDownloadManager {
     fileHandle?: FileSystemFileHandle | undefined;
   }> = [];
   private activeCount = 0;
+  private disposed = false;
   private readonly maxConcurrent: number;
   private readonly listeners = new Set<DownloadJobListener>();
   private readonly urlPolicy: UrlPolicyOptions;
@@ -174,7 +175,9 @@ export class VideoDownloadManager {
     asset: VideoAsset,
     options: DownloadJobOptions = {},
     fileHandle?: FileSystemFileHandle,
+    onCreated?: (job: DownloadJob) => void,
   ): DownloadJob {
+    if (this.disposed) throw new Error("Video download manager disposed");
     const targetUrl =
       asset.protocol === "hls" || asset.protocol === "dash"
         ? (asset.manifestUrl ?? asset.sourceUrl ?? "")
@@ -238,6 +241,7 @@ export class VideoDownloadManager {
     };
 
     this.jobs.set(id, job);
+    onCreated?.(job);
     this.notify();
     if (this.persistToSession) {
       void this.persist();
@@ -282,7 +286,9 @@ export class VideoDownloadManager {
     asset: VideoAsset,
     options: DownloadJobOptions = {},
     fileHandle?: FileSystemFileHandle,
+    onCreated?: (job: DownloadJob) => void,
   ): DownloadJob | null {
+    if (this.disposed) return null;
     const existing = this.jobs.get(jobId);
     if (
       !existing ||
@@ -293,7 +299,7 @@ export class VideoDownloadManager {
       return null;
     }
     this.jobs.delete(jobId);
-    return this.enqueue(asset, options, fileHandle);
+    return this.enqueue(asset, options, fileHandle, onCreated);
   }
 
   clearCompleted(): void {
@@ -314,15 +320,32 @@ export class VideoDownloadManager {
   }
 
   dispose(): void {
-    for (const controller of this.controllers.values()) {
-      controller.abort();
+    if (this.disposed) return;
+    this.disposed = true;
+    this.pendingQueue.length = 0;
+    for (const job of this.jobs.values()) {
+      if (
+        job.status === "completed" ||
+        job.status === "failed" ||
+        job.status === "cancelled" ||
+        job.status === "interrupted"
+      ) {
+        continue;
+      }
+      // Chrome owns already-started direct URL downloads. Detach only their
+      // local monitor; view-owned muxing and Blob saves must be cancelled.
+      if (job.protocol === "progressive" && job.browserDownloadId !== undefined) {
+        this.controllers.get(job.id)?.abort();
+      } else {
+        this.cancel(job.id);
+      }
     }
     this.controllers.clear();
-    this.pendingQueue.length = 0;
   }
 
   private pump(): void {
     while (
+      !this.disposed &&
       this.activeCount < this.maxConcurrent &&
       this.pendingQueue.length > 0
     ) {
@@ -415,6 +438,7 @@ export class VideoDownloadManager {
         policy.url.href,
         job.filename,
       );
+      signal.throwIfAborted();
       this.updateJob(jobId, {
         browserDownloadId: downloadId,
         status: "completed",
@@ -432,6 +456,10 @@ export class VideoDownloadManager {
       conflictAction: "uniquify",
     });
 
+    if (signal.aborted) {
+      void chrome.downloads.cancel(downloadId).catch(() => {});
+      signal.throwIfAborted();
+    }
     this.updateJob(jobId, { browserDownloadId: downloadId });
 
     // Monitor Chrome's native download with onChanged + bounded search() polling
@@ -455,6 +483,10 @@ export class VideoDownloadManager {
         else resolve();
       };
       const onAbort = () => {
+        if (this.disposed) {
+          finish();
+          return;
+        }
         void chrome.downloads.cancel(downloadId).catch(() => {});
         finish(createVideoError("DOWNLOAD_INTERRUPTED", "cancelled"));
       };
@@ -670,7 +702,7 @@ export class VideoDownloadManager {
     },
   ): void {
     const existing = this.jobs.get(jobId);
-    if (!existing) return;
+    if (!existing || existing.status === "cancelled") return;
     this.jobs.set(jobId, {
       ...existing,
       ...patch,

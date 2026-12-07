@@ -77,6 +77,8 @@ function validExportConfig(value: unknown): value is QuickHandoffExportConfig {
     "height",
     "variantId",
     "audioTrackId",
+    "audioOnly",
+    "videoOnly",
     "outputFormat",
     "filename",
   ]);

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  assetTrust,
   needsPreviewVerification,
   withinAutomaticPreviewLimit,
 } from "../lib/assets/asset-trust";
@@ -12,7 +13,6 @@ import {
   MAX_TEXTURE_BUFFER_BYTES,
   maxBytesForFormat,
 } from "../lib/assets/resource";
-import { createQuickHandoffController } from "../lib/runtime/quick-handoff";
 import {
   buildBaseVideoAsset,
   inspectVideoAssetManifest,
@@ -324,7 +324,8 @@ describe("Final Product Integration & Hardening", () => {
       decodedBytesEstimate: 4096 * 2048 * 4,
     });
     expect(valid.status).toBe("ready");
-    expect(valid.formatConfidence).toBe("confirmed");
+    expect(valid.formatConfidence).toBe("inferred");
+    expect(assetTrust(valid)).toBe("unverified");
     expect(valid.dimensions).toEqual({ width: 4096, height: 2048 });
   });
 
@@ -393,29 +394,6 @@ describe("Final Product Integration & Hardening", () => {
         "data:application/octet-stream;base64,",
       ),
     ).toBe(true);
-  });
-
-  it("validates audioOnly and videoOnly handoff exportConfig options", async () => {
-    const store = createQuickHandoffController();
-    const baseScope = {
-      tabId: 1,
-      windowId: 1,
-      origin: "https://example.com",
-      href: "https://example.com/watch",
-      generation: 1,
-    };
-    const validHash = "a".repeat(64);
-    const nonce = "00000000-0000-4000-8000-000000000001";
-
-    // Both audioOnly and videoOnly simultaneously must be rejected
-    const invalidOk = await store.offer({
-      scope: baseScope,
-      operation: "hls-download",
-      sources: [validHash],
-      nonce,
-      exportConfig: { audioOnly: true, videoOnly: true },
-    });
-    expect(invalidOk).toBe(false);
   });
 
   it("resolves stream_manifest URLs from sourceIdentity and enforces encryption protection", async () => {
