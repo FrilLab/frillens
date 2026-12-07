@@ -164,7 +164,10 @@ export async function createTemporaryMediaStore(
         const releaseReservation = () => {
           if (released) return;
           released = true;
-          activeOpfsWrittenBytes = Math.max(0, activeOpfsWrittenBytes - written);
+          activeOpfsWrittenBytes = Math.max(
+            0,
+            activeOpfsWrittenBytes - written,
+          );
         };
 
         return {
@@ -235,7 +238,10 @@ export async function createTemporaryMediaStore(
           throw err;
         }
         if (err instanceof DOMException && err.name === "QuotaExceededError") {
-          throw createVideoError("STORAGE_QUOTA_EXCEEDED", "opfs_quota_exceeded");
+          throw createVideoError(
+            "STORAGE_QUOTA_EXCEEDED",
+            "opfs_quota_exceeded",
+          );
         }
       }
     }

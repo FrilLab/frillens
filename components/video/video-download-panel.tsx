@@ -129,7 +129,8 @@ export function VideoDownloadPanel({
 
   const availableAudioTracks = asset.audioTracks.filter(
     (track) =>
-      asset.protocol !== "hls" || track.groupId === selectedVariant?.audioGroupId,
+      asset.protocol !== "hls" ||
+      track.groupId === selectedVariant?.audioGroupId,
   );
   const missingAudioTrack =
     !["original", "video_only", "audio_only"].includes(selectedAudioId) &&

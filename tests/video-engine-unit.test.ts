@@ -516,7 +516,11 @@ describe("Download Manager & Thumbnail Cache", () => {
 });
 
 describe("Fragmented MP4 parser work limits", () => {
-  function fragment(count: number, flags = 0, samples = new Uint8Array(0)) {
+  function fragment(
+    count: number,
+    flags = 0,
+    samples: Uint8Array = new Uint8Array(0),
+  ) {
     return mp4Box(
       "moof",
       mp4Box(

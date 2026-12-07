@@ -136,11 +136,18 @@ export async function runHlsVodPipeline(
           track.groupId === variant.audioGroupId,
       );
       if (!selectedAudio) {
-        throw createVideoError("SOURCE_EXPIRED", "selected_hls_audio_unavailable");
+        throw createVideoError(
+          "SOURCE_EXPIRED",
+          "selected_hls_audio_unavailable",
+        );
       }
       audioPlaylistUrl = selectedAudio.url;
     }
-    if (!options.selectedAudioTrack && variant.audioGroupId && !options.videoOnly) {
+    if (
+      !options.selectedAudioTrack &&
+      variant.audioGroupId &&
+      !options.videoOnly
+    ) {
       const groupTrack =
         parsedRoot.audioTracks.find(
           (t) => t.groupId === variant.audioGroupId && t.isDefault,
@@ -456,7 +463,8 @@ export async function runDashVodPipeline(
     ? undefined
     : options.selectedVariant
       ? parsed.variants.find(
-          (v) => v.representationId === options.selectedVariant?.representationId,
+          (v) =>
+            v.representationId === options.selectedVariant?.representationId,
         )
       : parsed.variants[0];
   const audioTrack = options.videoOnly
@@ -482,8 +490,10 @@ export async function runDashVodPipeline(
     : undefined;
 
   if (
-    (videoVariant && (!videoSegs?.segments.length || !videoSegs.initSegmentUrl)) ||
-    (audioTrack && (!audioSegs?.segments.length || !audioSegs.initSegmentUrl)) ||
+    (videoVariant &&
+      (!videoSegs?.segments.length || !videoSegs.initSegmentUrl)) ||
+    (audioTrack &&
+      (!audioSegs?.segments.length || !audioSegs.initSegmentUrl)) ||
     (!videoVariant && !audioTrack)
   ) {
     throw createVideoError(
