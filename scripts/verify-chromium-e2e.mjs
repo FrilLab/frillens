@@ -756,12 +756,13 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
     for (const view of [popup, sidePanel]) {
       await view.evaluate(() => {
         const trace = [];
+        let sequence = 0;
         window.__frillensHandoffTrace = trace;
         const send = chrome.runtime.sendMessage.bind(chrome.runtime);
         chrome.runtime.sendMessage = (message, ...args) => {
           const result = send(message, ...args);
           if (message?.type !== "frillens-quick-handoff" || !result?.then) return result;
-          const record = { action: message.action, outcome: "pending" };
+          const record = { sequence: ++sequence, action: message.action, outcome: "pending" };
           trace.push(record);
           if (trace.length > 16) trace.shift();
           return result.then((response) => {
@@ -787,18 +788,18 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
     async function waitForRestoredHandoff(expectedSourceCount, open) {
       await assertDetachedReceiver();
       const before = await Promise.all([popup, sidePanel].map((view) =>
-        view.evaluate(() => window.__frillensHandoffTrace.length),
+        view.evaluate(() => window.__frillensHandoffTrace.at(-1)?.sequence ?? 0),
       ));
       await open.evaluate((node) => node.click());
       await sidePanel.bringToFront();
       try {
         await popup.waitForFunction((start) =>
-          window.__frillensHandoffTrace.slice(start).some((entry) => entry.action === "offer" && entry.outcome === "offered"),
+          window.__frillensHandoffTrace.some((entry) => entry.sequence > start && entry.action === "offer" && entry.outcome === "offered"),
           before[0],
         );
         await sidePanel.getByText("Selection restored. Use the action below to continue.", { exact: true }).waitFor();
         const consumed = await sidePanel.evaluate((start) =>
-          window.__frillensHandoffTrace.slice(start).filter((entry) => entry.action === "consume" && entry.outcome === "consumed"),
+          window.__frillensHandoffTrace.filter((entry) => entry.sequence > start && entry.action === "consume" && entry.outcome === "consumed"),
           before[1],
         );
         assert.deepEqual(consumed.map((entry) => entry.sourceCount), [expectedSourceCount], "Exactly one intended handoff must be consumed");
