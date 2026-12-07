@@ -1,5 +1,18 @@
 import type { ImageFormat } from "../../types/asset";
 import { SESSION_BUDGETS } from "../runtime/budget";
+import { MAX_ASSET_BYTES } from "./resource";
+import { matchesRasterSignature } from "./signatures";
+import { SvgStageError } from "./svg/types";
+
+const RASTER_MIME: Record<Exclude<ImageFormat, "svg">, string> = {
+  png: "image/png",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  avif: "image/avif",
+  gif: "image/gif",
+  bmp: "image/bmp",
+  ico: "image/vnd.microsoft.icon",
+};
 
 export interface RasterHeaderInfo {
   width: number;
@@ -433,4 +446,52 @@ export function isWithinRasterBounds(info: RasterHeaderInfo): boolean {
     info.height <= SESSION_BUDGETS.maxRasterDimension &&
     info.width * info.height <= SESSION_BUDGETS.maxDecodedPixels
   );
+}
+
+export function validatedRasterBlob(
+  bytes: Uint8Array<ArrayBuffer>,
+  format: Exclude<ImageFormat, "svg">,
+): Blob {
+  if (bytes.length === 0) {
+    throw new SvgStageError(
+      "unavailable",
+      "response_availability",
+      "source_unavailable",
+      "empty_response",
+    );
+  }
+  if (bytes.length > MAX_ASSET_BYTES) {
+    throw new SvgStageError(
+      "oversize",
+      "decoding",
+      "size_limit_exceeded",
+      "source_bytes_exceeded",
+    );
+  }
+  if (!matchesRasterSignature(bytes, format)) {
+    throw new SvgStageError(
+      "unsupported",
+      "mime_classification",
+      "invalid_svg",
+      "signature_mismatch",
+    );
+  }
+  const dims = parseRasterDimensions(bytes, format);
+  if (!dims && (format === "bmp" || format === "ico")) {
+    throw new SvgStageError(
+      "invalid",
+      "decoding",
+      "invalid_svg",
+      "invalid_raster_header",
+    );
+  }
+  if (dims && !isWithinRasterBounds(dims)) {
+    throw new SvgStageError(
+      "oversize",
+      "decoding",
+      "size_limit_exceeded",
+      "raster_dimensions_exceeded",
+    );
+  }
+  return new Blob([bytes], { type: RASTER_MIME[format] });
 }

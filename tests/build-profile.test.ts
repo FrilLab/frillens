@@ -1,5 +1,13 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { buildProfile } from "../config/build-profile";
+import { localDecoderLibrary } from "../config/local-decoder-manifest";
+import {
+  patchMediaInfoWasmFallback,
+  stripNodeBranch,
+} from "../config/local-decoders";
 import {
   verifyProfileEntrypoints,
   verifyQuickExecutable,
@@ -134,5 +142,42 @@ describe("extension build profiles", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("strips Node.js fs/path branches from pinned Draco and Basis glue and fails closed on drift", () => {
+    for (const key of ["frillens:draco", "frillens:basis"] as const) {
+      const decoder = localDecoderLibrary[key];
+      const gluePath = fileURLToPath(
+        import.meta.resolve(`three/addons/libs/${decoder.base}${decoder.glue}`),
+      );
+      const raw = readFileSync(gluePath, "utf8");
+      const stripped = stripNodeBranch(raw, key);
+      expect(stripped).not.toMatch(/\brequire\s*\(\s*["'](?:fs|path)["']\s*\)/);
+      expect(stripped).not.toContain("__dirname");
+      expect(() => stripNodeBranch("console.log('drifted')", key)).toThrow(
+        `Unexpected Node.js branch in ${key}`,
+      );
+    }
+  });
+
+  it("replaces unreachable MediaInfoModule.wasm URL fallback with fail-closed error", () => {
+    const mediaInfoRoot = dirname(
+      fileURLToPath(import.meta.resolve("mediainfo.js/package.json")),
+    );
+    const mediaInfoPath = join(mediaInfoRoot, "dist/esm-bundle/index.js");
+    const raw = readFileSync(mediaInfoPath, "utf8");
+    const patched = patchMediaInfoWasmFallback(raw);
+    expect(patched).not.toContain(
+      "new URL('MediaInfoModule.wasm', import.meta.url)",
+    );
+    expect(patched).toContain(
+      "if (Module['locateFile']) return locateFile('MediaInfoModule.wasm')",
+    );
+    expect(patched).toContain(
+      "throw new Error('MediaInfoModule.wasm requires locateFile')",
+    );
+    expect(() => patchMediaInfoWasmFallback("function other() {}")).toThrow(
+      "Unexpected mediainfo.js findWasmBinary() fallback structure",
+    );
   });
 });

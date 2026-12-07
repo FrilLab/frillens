@@ -1,6 +1,6 @@
 import type { ImageFormat } from "../../types/asset";
 import { base64Bytes } from "./base64";
-import { isWithinRasterBounds, parseRasterDimensions } from "./dimensions";
+import { validatedRasterBlob } from "./dimensions";
 import { MAX_ASSET_BYTES } from "./resource";
 import { matchesRasterSignature, sniffImageFormat } from "./signatures";
 import { decodeSvgContent } from "./svg/parse";
@@ -11,17 +11,6 @@ import {
 import { type SvgPipelineResult, SvgStageError } from "./svg/types";
 
 export { matchesRasterSignature, sniffImageFormat };
-
-const MIME: Record<ImageFormat, string> = {
-  png: "image/png",
-  jpeg: "image/jpeg",
-  webp: "image/webp",
-  avif: "image/avif",
-  gif: "image/gif",
-  svg: "image/svg+xml",
-  bmp: "image/bmp",
-  ico: "image/vnd.microsoft.icon",
-};
 
 export function decodeAssetBytes(
   content: string,
@@ -102,49 +91,24 @@ export function validatedImageBlob(
   bytes: Uint8Array<ArrayBuffer>,
   format: ImageFormat,
 ): Blob {
-  if (bytes.length === 0) {
-    throw new SvgStageError(
-      "unavailable",
-      "response_availability",
-      "source_unavailable",
-      "empty_response",
-    );
-  }
-  if (bytes.length > MAX_ASSET_BYTES) {
-    throw new SvgStageError(
-      "oversize",
-      "decoding",
-      "size_limit_exceeded",
-      "source_bytes_exceeded",
-    );
-  }
   if (format === "svg") {
+    if (bytes.length === 0) {
+      throw new SvgStageError(
+        "unavailable",
+        "response_availability",
+        "source_unavailable",
+        "empty_response",
+      );
+    }
+    if (bytes.length > MAX_ASSET_BYTES) {
+      throw new SvgStageError(
+        "oversize",
+        "decoding",
+        "size_limit_exceeded",
+        "source_bytes_exceeded",
+      );
+    }
     return createSvgPipelineFromBytes(bytes).previewBlob;
   }
-  if (!matchesRasterSignature(bytes, format)) {
-    throw new SvgStageError(
-      "unsupported",
-      "mime_classification",
-      "invalid_svg",
-      "signature_mismatch",
-    );
-  }
-  const dims = parseRasterDimensions(bytes, format);
-  if (!dims && (format === "bmp" || format === "ico")) {
-    throw new SvgStageError(
-      "invalid",
-      "decoding",
-      "invalid_svg",
-      "invalid_raster_header",
-    );
-  }
-  if (dims && !isWithinRasterBounds(dims)) {
-    throw new SvgStageError(
-      "oversize",
-      "decoding",
-      "size_limit_exceeded",
-      "raster_dimensions_exceeded",
-    );
-  }
-  return new Blob([bytes], { type: MIME[format] });
+  return validatedRasterBlob(bytes, format);
 }

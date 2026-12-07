@@ -1,7 +1,7 @@
 import { inspectShaderJob } from "#profile-shader";
 import { inspectBinaryDetails } from "../assets/binary-inspection";
 import { readStream, streamChunks } from "../assets/binary-source";
-import { validatedImageBlob } from "../assets/content";
+import { validatedRasterBlob } from "../assets/dimensions";
 import { assertMediaStructure, isMediaFile } from "../assets/media";
 import {
   type DependencyResolutionRequest,
@@ -523,7 +523,7 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
             : mime === "image/png" ||
                 mime === "image/jpeg" ||
                 mime === "image/webp"
-              ? validatedImageBlob(
+              ? validatedRasterBlob(
                   slice,
                   mime.slice(6) as "png" | "jpeg" | "webp",
                 )
@@ -556,7 +556,7 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
               inspectTexture(texture.bytes, "ktx2", false);
               return new Blob([texture.bytes], { type: "image/ktx2" });
             })()
-          : validatedImageBlob(texture.bytes, texture.format);
+          : validatedRasterBlob(texture.bytes, texture.format);
       send({ id, session, kind: "result", result });
       return;
     }

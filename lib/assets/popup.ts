@@ -46,11 +46,6 @@ import { exportName } from "./export";
 import { extendedFormat } from "./extended-formats";
 import { FileDestinationError } from "./file-destination";
 import {
-  inspectObservedGlbRanges,
-  isOversizeThumbnailError,
-  renderObservedGlbThumbnail,
-} from "./glb-thumbnail";
-import {
   eligibleSequenceAsset,
   isSequenceFormat,
   sequenceDimensions,
@@ -2153,8 +2148,8 @@ export function createPopupSession(
         }
         const glbRangeUrl =
           item.format === "glb" ? glbSources.get(asset.id) : undefined;
-        const runSelective = (url: string) =>
-          renderObservedGlbThumbnail({
+        const runSelective = async (url: string) =>
+          (await import("./glb-thumbnail")).renderObservedGlbThumbnail({
             document,
             url,
             signal,
@@ -2183,9 +2178,11 @@ export function createPopupSession(
               : await automatic?.(signal);
         } catch (readError) {
           if (
-            isOversizeThumbnailError(readError) &&
             glbRangeUrl &&
-            !signal.aborted
+            !signal.aborted &&
+            (await import("./glb-thumbnail")).isOversizeThumbnailError(
+              readError,
+            )
           ) {
             const png = await runSelective(glbRangeUrl).catch(() => null);
             signal.throwIfAborted();
@@ -2637,7 +2634,7 @@ export function createPopupSession(
       });
       if (tab?.id !== tabId || isInspectableTabUrl(tab.url).origin !== origin)
         throw new Error("unavailable");
-      return await inspectObservedGlbRanges(
+      return await (await import("./glb-thumbnail")).inspectObservedGlbRanges(
         tabId,
         documentId,
         origin,

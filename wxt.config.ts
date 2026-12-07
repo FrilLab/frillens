@@ -2,7 +2,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type OutputChunk } from "wxt";
 
 import { buildProfile } from "./config/build-profile";
-import { localDecoders } from "./config/local-decoders";
+import { localDecoders, mediaInfoWasmPlugin } from "./config/local-decoders";
 import { writePackageInventory } from "./config/package-inventory";
 
 export function createExtensionConfig(name?: string) {
@@ -33,10 +33,11 @@ export function createExtensionConfig(name?: string) {
     },
     modules: ["@wxt-dev/module-react"],
     vite: () => ({
-      plugins: [tailwindcss()],
+      plugins: [tailwindcss(), mediaInfoWasmPlugin()],
       worker: {
         format: "es",
         plugins: () => [
+          mediaInfoWasmPlugin(),
           localDecoders(),
           {
             name: "frillens-worker-inventory",

@@ -16,7 +16,7 @@ import { extendedFormat } from "./extended-formats";
 import { decodeDataImage, imageFormat } from "./local";
 import { isMediaFile } from "./media";
 import { validatedMediaBlob } from "./media-processing";
-import { modelFormat } from "./model";
+import { modelFormat } from "./model-container";
 import {
   isAmbiguousImageMime,
   MAX_ASSET_BYTES,
