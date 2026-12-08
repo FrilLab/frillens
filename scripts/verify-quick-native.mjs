@@ -145,7 +145,7 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
       ["Textures", '[...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Textures")'],
       ["Fonts", '[...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Fonts")'],
       ["Images", '[...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Images")'],
-      ["Sequences", '[...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Sequences")'],
+      ["Frames", '[...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Frames")'],
     ]);
     const filter = (label) => {
       const expression = filters.get(label);
@@ -186,8 +186,8 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
       await sidePanel(`(${frame}).scrollIntoView({block:"nearest"})`);
       await until(() => sidePanel(`(${frame})?.querySelector('img[src^="blob:"]')?.complete === true`), "native validated frame");
     }
-    const sequences = filter("Sequences");
-    await until(() => sidePanel(`(${sequences})?.disabled === false`), "native Sequences filter");
+    const sequences = filter("Frames");
+    await until(() => sidePanel(`(${sequences})?.disabled === false`), "native Frames filter");
     await sidePanel(`(${sequences}).click()`);
     const rotation = '[...document.querySelectorAll("li > button")].find((button) => button.textContent.includes("turn_angle"))';
     await until(() => sidePanel(`Boolean(${rotation})`), "native rotation card");
