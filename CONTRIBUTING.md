@@ -1,6 +1,6 @@
 # Contributing to FrilLens
 
-English, Korean and Japanese contributions are welcome. Keep changes focused on frontend rendering inspection and debugging.
+English, Korean and Japanese contributions are welcome. Keep changes focused on authorized visual asset inspection and export: images, SVG, animated images, models, textures/materials, fonts and sequences. Video/audio and DevTools feature development is frozen here. See [AGENTS.md](AGENTS.md) and the [roadmap](docs/ROADMAP.md); do not resume historical advanced-feature issues without maintainer approval.
 
 1. Discuss significant scope or permission changes in an issue.
 2. Open a focused branch and add synthetic or appropriately licensed tests.

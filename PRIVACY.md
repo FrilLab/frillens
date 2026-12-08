@@ -1,5 +1,7 @@
 # Privacy
 
+> **Pre-separation disclosure — not the final release policy.** The intended public FrilLens scope is visual assets (images, SVG, animation, 3D, textures/materials, fonts and sequences). Video/audio and DevTools workflows are deferred to the separate FrilLens Plus track. Because the current code still contains them, the actual data handling described below remains disclosed. Do not use this policy to certify the asset-only store candidate until its manifest, data flows, storage and disclosures have been reviewed and updated on the exact release commit.
+
 This policy describes the Quick Profile intended for public release. The internal Full Profile is described separately below.
 
 No account, analytics, automatic remote transmission or persistent browsing storage is used. Explicit external search is described below. Future permissions and data handling changes require documentation and review before release.

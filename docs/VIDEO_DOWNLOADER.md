@@ -1,5 +1,7 @@
 # FrilLens Video Downloader & Streaming Media Engine
 
+> **Frozen historical implementation reference — FrilLens Plus track.** This engine is outside the future public FrilLens scope. Do not implement or extend it in this repository. The code has not yet been removed from this tree; retain its existing protections and tests until the dedicated separation PR. This document is not a public release feature list. See [AGENTS.md](../AGENTS.md).
+
 ## 1. Architecture Overview
 
 The Video Downloader & Streaming Media Engine lives under `lib/video/`, `types/video.ts`, and `components/video/` so that video-specific streaming, muxing, and recording logic remains cleanly isolated from the shared Asset Processing pipeline.

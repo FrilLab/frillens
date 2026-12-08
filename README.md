@@ -1,14 +1,49 @@
-# FrilLens – Image & Asset Downloader
+<p align="center">
+  <img src="public/frillens.svg" alt="FrilLens by FrilLab" width="280">
+</p>
 
-[English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md)
+<h1 align="center">FrilLens – Image &amp; Asset Downloader</h1>
 
-Discover, inspect, and export authorized webpage assets with FrilLens by [FrilLab](https://github.com/FrilLab) — **Discover. Inspect. Export.**
+<p align="center"><strong>Discover. Inspect. Export.</strong><br>See what the web is made of.</p>
 
-The public release is scoped to the toolbar Popup and Chrome Side Panel. Both run the same Quick Mode Asset Explorer on the active tab. FrilLens is a lightweight asset discovery, inspection, and export tool—not a general image editor, video editor, or website copier. FrilLens has yet to be published on the Chrome Web Store.
+<p align="center">
+  <a href="README.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a>
+</p>
+
+<p align="center">
+  <a href="docs/ROADMAP.md">Roadmap</a> · <a href="docs/ARCHITECTURE.md">Architecture</a> · <a href="PRIVACY.md">Privacy</a> · <a href="LICENSE">MIT License</a>
+</p>
+
+---
+
+FrilLens by [FrilLab](https://github.com/FrilLab) is a local-first browser extension for discovering, inspecting, and exporting authorized web assets. The public product focuses on visual assets and frontend rendering resources through the toolbar Popup and Chrome Side Panel.
+
+> **Release direction:** Images, SVG, animated images, 3D models, textures, materials, fonts, and image sequences are the public scope. Video/audio downloading, streaming engines, and DevTools-specific inspectors are deferred to the separate FrilLens Plus product track. The current development tree still contains legacy implementations and build targets; this documentation change does not remove or disable them. FrilLens is not yet published on the Chrome Web Store.
+
+## Asset Explorer
+
+- **Images:** Discover observed DOM images, CSS backgrounds, Data/Blob URLs and eligible Resource Timing references; inspect format, dimensions and channels.
+- **SVG:** Inspect inline and referenced SVG, including sprites; edit supported source and preview or export sanitized/reconstructed variants.
+- **Animated images:** Inspect GIF, WebP, APNG and AVIF frames where Chrome's native ImageDecoder supports them; scrub and save a static PNG snapshot. Original exports preserve animation.
+- **3D models:** Inspect GLB/glTF metadata and render eligible models locally, including admitted Meshopt, Draco and embedded Basis textures. Resolve supported observed same-origin dependencies within explicit budgets.
+- **Textures and materials:** Inspect Radiance HDR and supported KTX2 variants, raster channels, mip levels and HDR exposure; preview eligible material groups.
+- **Fonts:** Group verified TTF, OTF, WOFF and supported WOFF2 families; preview isolated samples and available variable axes.
+- **Sequences and 360°:** Group validated static image frames, navigate the sequence, save Current or export selected original frames as ZIP. Only complete regular angular coverage is labeled 360°.
+- **Export:** Save validated originals, explicitly consented eligible original URLs, reviewed ZIP archives, Inspector PNG snapshots and static PNG/JPEG/WebP conversions with size and quality controls.
+
+Compatibility depends on access, validation, browser support and resource budgets. Unsupported compression, unavailable bytes and unauthorized dependencies remain limited. Animated re-encoding, arbitrary external dependency recovery and unrestricted network capture are not supported.
+
+## Getting started
+
+1. Open the toolbar Popup or Side Panel on an HTTP(S) tab and turn detection **ON**.
+2. Choose the relevant asset categories; search or group discovered assets.
+3. Select an asset to inspect its preview, metadata and available export actions.
+4. Download verified originals or use a clearly labeled, eligible unverified original download after consent. Use **Export** for supported derived images.
+5. Turn detection **OFF** to clear inspection. Cross-origin navigation stops detection; Popup and Side Panel share tab-scoped intent, not unrestricted browsing access.
 
 ## Development
 
-Use Node.js 22 (22.22.2+), pnpm 12.21.0, and rustup. The pinned toolchain and WASM target are in `rust-toolchain.toml`.
+Use Node.js 22 (22.22.2+), pnpm 12.21.0 and rustup. The Rust toolchain and WASM target are pinned in `rust-toolchain.toml`.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -16,63 +51,20 @@ cargo install wasm-bindgen-cli --version "$(node scripts/build-wasm.mjs --versio
 pnpm dev
 ```
 
-| Build | Development | Package and verify | Unpacked output |
-| --- | --- | --- | --- |
-| Quick (default public release) | `pnpm dev` | `pnpm build`, `pnpm zip`, `pnpm verify:manifest` | `.output/chrome-mv3/` |
-| Full (internal) | `pnpm dev:full` | `pnpm build:full`, `pnpm zip:full`, `pnpm verify:manifest:full` | `.output/full/chrome-mv3/` |
+Build with `pnpm build` or `pnpm zip`, then run `pnpm verify:manifest`. Load `.output/chrome-mv3/` via **Load unpacked** in `chrome://extensions`.
 
-Load the production unpacked directory using **Load unpacked** in `chrome://extensions`. The DevTools implementation remains in this repository, alongside one set of shared processing and rendering engines. Install Full and reopen Chrome DevTools to restore its panel, Asset Explorer, Element, Motion, Shader and GPU inspectors, and recorded-resource bridge. There is no separate published DevTools extension.
+Run `pnpm lint`, `pnpm typecheck`, `pnpm verify:architecture`, `pnpm test`, `pnpm rust:fmt`, `pnpm rust:clippy` and `pnpm rust:test`. Dev, build and ZIP run `pnpm wasm:build` automatically. Package verification uses Info-ZIP unzip. During the transition, keep existing Full/media checks intact; they describe the retained implementation, not future product scope. See [asset testing](docs/ASSET_TESTING.md) and [CI maintenance](docs/CI_MAINTENANCE.md).
 
-Run `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm rust:fmt`, `pnpm rust:clippy` and `pnpm rust:test`. Dev, build and ZIP run `pnpm wasm:build` automatically. Package verification uses Info-ZIP `unzip`. Run `pnpm test:e2e` for Quick, `pnpm test:e2e:full` for Full, and `pnpm test:processing` for the Quick Worker and large-file fixtures. See [browser setup and acceptance](docs/ASSET_TESTING.md).
+## Safety and privacy
 
-The extension uses `activeTab`, `downloads`, `scripting`, `sidePanel` and `storage`. Host access stays optional. Both packages use the same local script and WASM policy.
+Inspection is explicitly initiated and tab-scoped. Parsing, decoding, rendering and export run locally; no telemetry or remote executable code. Optional host access requires user approval. Normal inspection reads omit credentials and referrers and reject redirects; browser-managed original downloads have separate semantics. Export only assets you are authorized to use. FrilLens is not a website copier or an access-control bypass tool.
 
-## Scope and privacy
+[Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
-Inspection must be explicitly initiated, limited to the inspected tab, and local by default. Do not collect credentials, bypass access controls/DRM, or redistribute resources without permission. Export is for authorized debugging only. No store approval or compatibility is claimed.
+## Release status
 
-See [Privacy](PRIVACY.md), [Security](SECURITY.md), [Contributing](CONTRIBUTING.md), [Changelog](CHANGELOG.md), and [MIT license](LICENSE). Related: [FrilCraft](https://github.com/FrilLab/frilcraft) and [Engineering Standard](https://github.com/FrilLab/Engineering-Standard).
+The next milestone is an asset-only release candidate, not a feature expansion. Remove the legacy product-specific code in a separate reviewed PR, preserve shared security and processing capabilities, and verify the exact candidate in Chrome before submission. See [roadmap](docs/ROADMAP.md), [release preparation](docs/RELEASE.md) and [store worksheet](docs/STORE_SUBMISSION.md). No store approval is claimed.
 
-[Roadmap](docs/ROADMAP.md) · [Architecture](docs/ARCHITECTURE.md)
+## License
 
-## Video Downloader
-
-Download permitted progressive media in its original format and supported unencrypted HLS/DASH streams as MP4 or M4A. Preview compatible streams, select available variants and tracks, and record supported live HLS. Unsupported track layouts fail explicitly; encrypted streams, DRM and restricted platforms are not supported. All processing stays local.
-
-## Asset Explorer
-
-- **Detect**: Discover observed images, animated images (GIF, WebP, APNG, AVIF), inline and referenced SVG, video, audio, fonts, supported 3D models (GLB/glTF, including observed same-origin Blobs), and textures (HDR, KTX2) up to the per-session 200-asset discovery cap.
-- **Organize**: Filter by category (including **Animated** and **Sequences**), search, group verified font families, group validated image sequences with 360° rotation previews, and multi-select for batch review.
-- **Inspect**: View asset metadata, RGB/alpha channel projections, paused-by-default animated frame playback and scrubbing (GIF, WebP, APNG, AVIF where supported by Chrome's native `ImageDecoder`), isolated font previews, local 3D model rendering (including Meshopt, Draco, and embedded ETC1S/UASTC KTX2), and texture mip/HDR exposure controls.
-- **Export**: Download validated original bytes, explicitly consented original HTTP(S) URLs, individual **Current** collection members (font families and sequences), reviewed partial or full **ZIP** archives, Inspector **PNG** snapshots, and lightweight static raster **Export** (PNG, JPEG, WebP with resize, aspect-ratio lock, and quality controls). Animated re-encoding and arbitrary external model dependency recovery are not supported.
-
-1. Open the toolbar Popup or Side Panel and press **ON** for the active HTTP(S) tab.
-2. Select an asset for its preview, metadata and available export options. Use **Refresh** to rescan the page or **Reload without cache** to reload it while preserving same-origin detection intent.
-3. Use **Download** for validated bytes or **Download original (unverified)** for eligible observed HTTP(S) URLs. Chrome can apply browser-managed cookies, redirects and download preferences to original downloads.
-4. Switch **OFF** to clear the inspection. Cross-origin navigation stops it. Popup and Side Panel share detection intent and each owns its view state and byte cache.
-
-Quick discovers resources observed by the active page. HAR-only resources, recorded response bodies and recorded glTF dependencies require the internal Full build. Observable assets still follow their existing bounded CORS, same-origin or authorized extension read policies.
-
-Discovery scans up to 3,000 elements across the document, open Shadow DOM and accessible same-origin frames. It includes image and picture sources, video sources and posters, CSS image properties, inline SVG and SVG references, and image Resource Timing. It retains distinct query URLs while excluding queries from filenames. Closed shadow roots, cross-origin frames and Canvas/GPU-generated pixels are outside discovery coverage.
-
-Supported raster exports preserve original animated bytes. SVG is rendered in browser image mode. Safe SVGs preserve their original bytes where available. Recoverable SVGs remove unsafe content and are independently audited before preview or validated export. Modified files use explicit sanitized or reconstructed SVG labels. The PNG snapshot action is explicit and produces a static image. Cross-document sprite dependencies are never fetched to reconstruct a file.
-
-Selected ordinary media can use a native preview. Validated export accepts supported complete bodies up to 32 MiB after structure and browser metadata checks. For selected ordinary MP4, MOV, M4A, PCM/float WAV, and MPEG Layer III MP3 in Quick Mode, FrilLens can inspect same-origin responses and observed same-origin Blobs through end of stream with bounded chunks. The detail reports supported container structure. **Save structure-checked file** writes the exact inspected stream to a user-selected file where Chrome supports the picker. Quick Mode can carry the selection to the Side Panel if the Popup needs a supported picker or the job is expected to outlast it. The consented original download remains available for eligible URLs. For authorized, unencrypted HLS (MPEG-TS / fMP4) and DASH (fMP4 VOD) manifests observed on the active tab, Quick Mode supports variant and audio track inspection, MSE streaming preview, Worker-offloaded incremental TS→fMP4 and dual-track fMP4 A/V muxing (with transient operation-scoped OPFS staging when a user-selected file handle is not used), and user-initiated live HLS recording. DRM/EME-protected, encrypted, and restricted-platform media remain blocked at the service/download layer.
-
-Design follows [FrilLab Design Principles](https://github.com/FrilLab/.github/blob/main/DESIGN.md): neutral light/dark surfaces, functional minimalism, shadcn/ui primitives and contextual controls.
-
-**Download (ZIP)** supports a user-selected file with up to 1 GiB of input where Chrome provides a working file picker. Eligible large media streams through container validation into the pending archive, including streams whose length is absent from the response. A failed streamed entry aborts the archive. The bounded fallback uses 25 MiB ZIP parts.
-
-Quick Mode can inspect selected same-origin models, native texture formats, and fonts observed in the active document. Observed same-origin GLB files up to 256 MiB can show layout and JSON metadata using stable ranges or JSON-prefix metadata using a sequential read. Both Quick Mode layouts render admitted models, including explicitly loaded website GLB up to 28 MiB and observed same-origin Blob models. Supported preview extensions include Meshopt, locally packaged Draco (`KHR_draco_mesh_compression`), and embedded ETC1S/UASTC Basis textures (`KHR_texture_basisu`) with bounded buffer and pixel limits. Texture previews include raster channels, Radiance HDR exposure, uncompressed RGBA8 KTX2 mip levels, and supported standalone ETC1S/UASTC KTX2. TTF, OTF, WOFF, and supported WOFF2 fonts provide an isolated sample with available variable axes.
-
-Popup and Side Panel can generate local static thumbnails for visible eligible GLB, self-contained glTF (including admitted Meshopt, Draco, and embedded Basis textures), Radiance HDR, uncompressed 2D RGBA8 and supported ETC1S/UASTC KTX2, and supported fonts. Complete-body buffer limits (`5 MiB` raster/font/SVG, `16 MiB` model/HDR/KTX2, `32 MiB` ordinary media) select bounded processing strategies—including Rust/WASM streaming validation for `> 5 MiB` rasters, selective Range/prefix reads for large GLBs, and bounded same-origin external `.gltf` dependency resolution—rather than blanket-rejecting larger files. Unsupported compression, unavailable bytes and unauthorized cross-origin model dependencies keep the format placeholder while preserving eligible original downloads.
-
-**Sequences** groups observed static PNG, JPEG and WebP frames after validation. Matching filenames, original dimensions and source variants are required. Browse frames with drag, keyboard or the slider, download the **Current** validated frame, or select individual frames for a reviewed sequence **ZIP**. Only explicit angular patterns with complete, regular coverage show 360°. Partial and inferred groups retain their observed frame order. Originals remain under **All** and **Images**, and exports use revalidated original bytes.
-
-See [release checklist and store listing drafts](docs/RELEASE.md).
-
-### Access and previews
-
-Visible observed images can use browser-native previews when readable source bytes are unavailable. The explicit original download follows Chrome’s download policy. Validated individual downloads and ZIP require locally checked bytes. Inline SVG reconstruction remains bounded and never fetches external sprite references.
-
-If Chrome hides the active tab URL, pressing **ON** can request the declared optional HTTP(S) site patterns after disclosure. If an observed external image read fails, a separate button can request access to that image’s site. Normal reads omit credentials and referrers and reject redirects. Closing the Popup releases previews while the opted-in document retains bounded URL metadata. Same-origin reload can resume observation. The Side Panel follows the active tab and restores only that tab’s existing intent.
+[MIT](LICENSE). Design follows [FrilLab Design Principles](https://github.com/FrilLab/.github/blob/main/DESIGN.md).

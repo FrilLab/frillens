@@ -2,17 +2,28 @@
 
 ## Product Scope
 
-FrilLens is a frontend rendering resource inspector with three core authorized asset workflows:
+FrilLens is the public, asset-focused frontend rendering resource inspector. Its authorized workflows are:
 
-- **Image Downloader** (raster images, SVG inspection/sanitized export, derived image sequences)
-- **Video Downloader** (progressive audio/video and authorized unencrypted HLS/DASH streaming & live recording)
-- **3D Asset Downloader** (GLB/glTF models, textures including Radiance HDR and KTX2, and fonts)
+- **Images and SVG** (raster, safe SVG inspection/editing, animated images, sequences and 360°).
+- **3D assets and materials** (GLB/glTF, textures including Radiance HDR and KTX2, material inspection).
+- **Fonts** (format validation, family grouping, local previews and export).
+
+## Product separation — mandatory development freeze
+
+The maintainer has preserved the existing implementation in the separate FrilLens Plus product track. Video/audio downloading, HLS/DASH, live recording, media-specific intelligence, DevTools panels, recorded-resource bridges, and Element/Motion/Shader/GPU inspectors are outside this repository's future public scope.
+
+- Do not implement, extend, refactor for new functionality, or resume queued Video/DevTools features here. Do not introduce a Plus licensing or payment system.
+- Until the dedicated removal PR lands, these implementations and their tests still exist. Maintain current security checks and required CI; only address necessary security fixes, regressions blocking safe separation, or explicitly approved migration work.
+- Documentation changes alone do not disable code. Remove legacy UI, entrypoints, workers, modules, build profiles, dependencies and tests only in a separate reviewed change after tracing shared dependencies.
+- Preserve shared DOM/Shadow DOM/frame discovery, asset classification, raster/animated-image validation, model/texture/font processing, Rust/WASM, authorization, streaming acquisition, operation ownership, ZIP and native saving. Do not delete shared validators based only on media-related names.
+- After separation, require absence of legacy executable modules in the public package, actual asset-only Chromium QA, and synchronized manifest, locale, privacy and release disclosures before publication.
+- Historical implementation notes below remain binding safety requirements for surviving code until it is removed. They are not instructions to continue advanced feature development. This section takes precedence over earlier roadmap and feature instructions.
 
 FrilLens is **not** a website copier, DRM/access-control bypass tool, or unattended bulk scraper.
 
 Use WXT, strict TypeScript, React, Tailwind CSS, Chrome i18n, Biome, Vitest, Rust/WASM, and pnpm. Keep the default WXT entrypoint structure. Do not add backend services, databases, external telemetry, i18n libraries, or unnecessary runtime dependencies. Follow [FrilLab DESIGN.md](https://github.com/FrilLab/.github/blob/main/DESIGN.md) and FrilSub's functional minimalism: shadcn/ui primitives, semantic neutral light/dark colors, accessible contextual controls, responsive layout, no redundant or decorative UI.
 
-See [roadmap](docs/ROADMAP.md), [architecture](docs/ARCHITECTURE.md), [video downloader](docs/VIDEO_DOWNLOADER.md), [asset testing](docs/ASSET_TESTING.md), and [CI maintenance](docs/CI_MAINTENANCE.md).
+See [roadmap](docs/ROADMAP.md), [architecture](docs/ARCHITECTURE.md), [asset testing](docs/ASSET_TESTING.md), and [CI maintenance](docs/CI_MAINTENANCE.md).
 
 ## Permanent Security & Privacy Requirements (Non-Negotiable)
 
@@ -33,7 +44,7 @@ See [roadmap](docs/ROADMAP.md), [architecture](docs/ARCHITECTURE.md), [video dow
 - **Rust/WASM execution boundary:** Keep `wasm-bindgen` output generated, locally packaged, and lazy-loaded only by dedicated Worker contexts (never UI components or background service worker). TypeScript owns permissions, acquisition, browser rendering, download policy, and lifecycle. Maintain `#![forbid(unsafe_code)]` in Rust crates. A Rust processing limit or initialization failure must never promote an asset via a weaker fallback.
 - **Orthogonal trust & validation states:** Keep complete-body validation, streamed container validation, prefix/layout inspection, browser-native preview, and unverified original download status distinct. Header checks never imply complete payload verification; rendering failures never invalidate verified metadata.
 
-## Current Implementation Policies & Resource Budgets
+## Current Implementation Policies & Resource Budgets (including transitional legacy code)
 
 - **Adaptive processing & resource-budget ceilings:** Complete-body in-memory caps (`5 MiB` raster/font/SVG, `16 MiB` model/specialized texture, `32 MiB` ordinary media) select an acquisition strategy (`complete`, `range`, `stream`, `prefix`, `native_only`) rather than blanket-rejecting larger or unknown-size assets from discovery, metadata inspection, streaming validation, adaptive preview, or policy-permitted original downloads. Streaming Rust/WASM validators (ISO/MP4/MOV/M4A, WAV, MP3, raster, HDR) and GLB range/prefix readers enforce working-memory, structural, decoded-pixel, and overflow budgets rather than arbitrary total source-size ceilings.
 - **Session resource budgets:** Asset sessions account for at most `64 MiB` retained plus pending payload reservations (`32 MiB` pending, 4 concurrent reads), with separate tracking for estimated GPU allocations and deduplicated in-flight operations.
