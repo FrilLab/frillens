@@ -23,6 +23,15 @@ export function detectionOrigin(url: string | undefined): string | null {
   }
 }
 
+function hasDifferentPendingOrigin(
+  tab: chrome.tabs.Tab | undefined,
+  origin: string,
+): boolean {
+  return (
+    tab?.pendingUrl !== undefined && detectionOrigin(tab.pendingUrl) !== origin
+  );
+}
+
 export function detectionKey(tabId: number): string {
   return `quick-detection:${tabId}`;
 }
@@ -86,6 +95,7 @@ export function createQuickDetectionController(
     action: DetectionAction,
     expectedOrigin?: string,
     requestedMask?: unknown,
+    deferNavigation = true,
   ) {
     if (requestedMask !== undefined && !validDiscoveryMask(requestedMask))
       return false;
@@ -105,7 +115,10 @@ export function createQuickDetectionController(
       if (previous) await inject(tabId, previous, "stop");
       return false;
     }
-    if (action === "status" && previous !== origin) {
+    if (
+      action === "status" &&
+      (previous !== origin || hasDifferentPendingOrigin(tab, origin))
+    ) {
       if (previous) {
         await remove(tabId);
         await inject(tabId, previous, "stop");
@@ -118,22 +131,53 @@ export function createQuickDetectionController(
       await remove(tabId);
       await inject(tabId, previous, "stop");
     }
+    // A status request can arrive during a same-origin document replacement.
+    // Keep authorized intent, but do not report an observer as running yet.
+    if (action === "status" && deferNavigation && tab?.status === "loading") {
+      return false;
+    }
     const mask =
       previous === origin
         ? await readDiscoveryMask(tabId)
         : (requestedMask ?? ALL_DISCOVERY_GROUPS);
-    if (!(await inject(tabId, origin, "start", mask))) {
-      // Restricted pages and lost activeTab grants are not silently retried.
+    let injected = await inject(tabId, origin, "start", mask);
+    if (!injected && action === "status" && deferNavigation) {
+      const latest = await chrome.tabs.get(tabId).catch(() => undefined);
+      if (
+        latest &&
+        detectionOrigin(latest.url) === origin &&
+        !hasDifferentPendingOrigin(latest, origin)
+      ) {
+        // The completion event will reconcile the replacement document.
+        if (latest.status === "loading") return false;
+        // Retry once only when a different same-origin document committed.
+        if (latest.url !== tab?.url) {
+          injected = await inject(tabId, origin, "start", mask);
+        }
+      }
+    }
+    if (!injected) {
+      // Stable failures and lost grants still fail closed.
       await remove(tabId);
       return false;
     }
-    if (action === "start") {
-      const current = await chrome.tabs.get(tabId).catch(() => undefined);
-      if (!current?.active || detectionOrigin(current.url) !== origin) {
-        await remove(tabId);
-        await inject(tabId, origin, "stop");
-        return false;
-      }
+    const current = await chrome.tabs.get(tabId).catch(() => undefined);
+    if (
+      !current ||
+      detectionOrigin(current.url) !== origin ||
+      hasDifferentPendingOrigin(current, origin) ||
+      (action === "start" && !current.active)
+    ) {
+      await remove(tabId);
+      await inject(tabId, origin, "stop");
+      return false;
+    }
+    if (
+      action === "status" &&
+      deferNavigation &&
+      current.status === "loading"
+    ) {
+      return false;
     }
     await chrome.storage.session.set({
       [discoveryScopeKey(tabId)]: mask,
@@ -187,7 +231,11 @@ export function createQuickDetectionController(
         return Number.isSafeInteger(id) && id >= 0 ? [id] : [];
       });
       await Promise.all(
-        tabIds.map((tabId) => queue(tabId, () => reconcile(tabId, "status"))),
+        tabIds.map((tabId) =>
+          queue(tabId, () =>
+            reconcile(tabId, "status", undefined, undefined, false),
+          ),
+        ),
       );
     },
   };

@@ -8,7 +8,15 @@ import {
 
 describe("tab-scoped detection intent", () => {
   const storage = new Map<string, unknown>();
-  const tabs = new Map<number, { url?: string; active: boolean }>();
+  const tabs = new Map<
+    number,
+    {
+      url?: string;
+      pendingUrl?: string;
+      active: boolean;
+      status?: "loading" | "complete";
+    }
+  >();
   const inject = vi.fn(async () => [{ result: true }]);
 
   beforeEach(() => {
@@ -135,6 +143,97 @@ describe("tab-scoped detection intent", () => {
     );
     expect(await controller.request(1, "status")).toBe(false);
     expect(inject).toHaveBeenCalledTimes(3);
+  });
+
+  it("preserves same-origin intent during overlapping navigation and status requests", async () => {
+    const controller = createQuickDetectionController();
+    await controller.request(1, "start", undefined, 4);
+    tabs.set(1, {
+      url: "https://example.test/second",
+      active: true,
+      status: "loading",
+    });
+    expect(await controller.request(1, "status")).toBe(false);
+    await controller.updated(1, { status: "complete" });
+    expect(inject).toHaveBeenCalledTimes(1);
+    expect(storage.get(detectionKey(1))).toBe("https://example.test");
+    expect(storage.get(discoveryScopeKey(1))).toBe(4);
+    tabs.set(1, {
+      url: "https://example.test/third",
+      active: true,
+      status: "complete",
+    });
+    await controller.updated(1, { status: "complete" });
+    expect(await controller.request(1, "status")).toBe(true);
+    expect(storage.get(discoveryScopeKey(1))).toBe(4);
+  });
+
+  it("recovers when a document is replaced during observer injection", async () => {
+    const controller = createQuickDetectionController();
+    await controller.request(1, "start");
+    inject.mockImplementationOnce(async () => {
+      tabs.set(1, {
+        url: "https://example.test/second",
+        active: true,
+        status: "loading",
+      });
+      throw new Error("Frame was replaced");
+    });
+    expect(await controller.request(1, "status")).toBe(false);
+    expect(storage.get(detectionKey(1))).toBe("https://example.test");
+    tabs.set(1, {
+      url: "https://example.test/second",
+      active: true,
+      status: "complete",
+    });
+    await controller.updated(1, { status: "complete" });
+    expect(await controller.request(1, "status")).toBe(true);
+  });
+
+  it("retries a completed same-origin document replacement at most once", async () => {
+    const controller = createQuickDetectionController();
+    await controller.request(1, "start");
+    inject.mockImplementationOnce(async () => {
+      tabs.set(1, {
+        url: "https://example.test/second",
+        active: true,
+        status: "complete",
+      });
+      throw new Error("Frame was replaced");
+    });
+    inject.mockRejectedValueOnce(new Error("Cannot access contents"));
+    expect(await controller.request(1, "status")).toBe(false);
+    expect(inject).toHaveBeenCalledTimes(3);
+    expect(storage.has(detectionKey(1))).toBe(false);
+  });
+
+  it("clears intent immediately for pending cross-origin navigation", async () => {
+    const controller = createQuickDetectionController();
+    await controller.request(1, "start");
+    tabs.set(1, {
+      url: "https://example.test/first",
+      pendingUrl: "https://other.test/",
+      active: true,
+      status: "loading",
+    });
+    expect(await controller.request(1, "status")).toBe(false);
+    expect(storage.has(detectionKey(1))).toBe(false);
+    expect(inject).toHaveBeenLastCalledWith(
+      expect.objectContaining({ args: ["stop", "https://example.test"] }),
+    );
+  });
+
+  it("does not defer permission revocation during navigation", async () => {
+    const controller = createQuickDetectionController();
+    await controller.request(1, "start");
+    tabs.set(1, {
+      url: "https://example.test/second",
+      active: true,
+      status: "loading",
+    });
+    inject.mockRejectedValueOnce(new Error("Cannot access contents"));
+    await controller.permissionsRemoved();
+    expect(storage.has(detectionKey(1))).toBe(false);
   });
 
   it("serializes delayed ON and OFF and never leaves enabled intent", async () => {
