@@ -164,7 +164,7 @@ describe("Processing policy and independent asset states", () => {
 
     expect(
       selectAcquisitionStrategy({
-        format: "mp4",
+        format: "webp",
         size: 120 * 1024 * 1024,
       }),
     ).toBe("stream");
@@ -172,10 +172,17 @@ describe("Processing policy and independent asset states", () => {
     expect(
       selectAcquisitionStrategy({
         format: "mp4",
+        size: 120 * 1024 * 1024,
+      }),
+    ).toBe("blocked");
+
+    expect(
+      selectAcquisitionStrategy({
+        format: "mp4",
         size: 1024,
         mediaStatus: "protected",
       }),
-    ).toBe("native_only");
+    ).toBe("blocked");
   });
 
   it("derives accurate validation stages without conflating header check with payload validation", () => {
