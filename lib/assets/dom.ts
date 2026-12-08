@@ -43,7 +43,7 @@ export function collectDocumentAssets(
   },
   includeObservedHistory = false,
   includeAdvancedHistory = includeObservedHistory,
-  selected = { images: true, media: true, models: true, fonts: true },
+  selected = { images: true, media: false, models: true, fonts: true },
 ) {
   const urls: {
     url: string;
@@ -91,7 +91,6 @@ export function collectDocumentAssets(
     selected.images && matchMedia("(prefers-reduced-motion: reduce)").matches;
   const containerIds = new WeakMap<Element, string>();
   let nextContainerId = 0;
-  let snapshotSrcObjId = 0;
   const frameTimingDocuments = new Set<Document>();
   const cleanText = (value: string | null | undefined, max: number) => {
     if (!value) return undefined;
@@ -402,96 +401,18 @@ export function collectDocumentAssets(
         if (first && (!first.includes(",") || first.startsWith("data:")))
           add(first, "dom", baseUri);
       }
-      if (selected.media && isHtml && (tag === "video" || tag === "audio")) {
-        const video = node as HTMLMediaElement;
-        // DOM constructors differ between frames, even at the same origin.
-        const visual = tag === "video" ? (node as HTMLVideoElement) : null;
-        if (selected.images && visual?.poster)
+      // A video poster is a visual asset; never collect its media source.
+      if (selected.images && isHtml && tag === "video") {
+        const visual = node as HTMLVideoElement;
+        if (visual.poster)
           add(
             visual.poster,
             "dom",
             baseUri,
             undefined,
             undefined,
-            extractDomContext(video, true),
+            extractDomContext(visual, true),
           );
-        const candidates = [
-          { url: video.currentSrc || video.src, type: "" },
-          ...Array.from(video.children)
-            .slice(0, 12)
-            .flatMap((child) =>
-              child.localName === "source"
-                ? [
-                    {
-                      url: (child as HTMLSourceElement).src,
-                      type: (child as HTMLSourceElement).type,
-                    },
-                  ]
-                : [],
-            ),
-        ];
-        const obsElementIds = (
-          globalThis as typeof globalThis & {
-            __frillensQuickObservationV1?: {
-              elementIds?: WeakMap<HTMLMediaElement, string>;
-            };
-          }
-        ).__frillensQuickObservationV1?.elementIds;
-        if (video.srcObject && !candidates.some(({ url }) => url)) {
-          candidates.push({ url: "", type: "" });
-        }
-        for (const { url, type } of candidates) {
-          if (media.length >= 50) {
-            truncated = true;
-            break;
-          }
-          if (url.length > 8192 || (!url && !video.srcObject)) continue;
-          const elementId =
-            !url && video.srcObject
-              ? (obsElementIds?.get(video) ??
-                `srcobj-snap-${++snapshotSrcObjId}`)
-              : undefined;
-          const isLiveMse =
-            url.startsWith("blob:") &&
-            !Number.isFinite(video.duration) &&
-            video.readyState > 0;
-          const status = video.mediaKeys
-            ? ("protected" as const)
-            : video.srcObject || isLiveMse
-              ? ("unresolved_stream" as const)
-              : url.startsWith("blob:")
-                ? ("stream_or_blob" as const)
-                : undefined;
-          const isMediaStream =
-            Boolean(video.srcObject) &&
-            typeof MediaStream !== "undefined" &&
-            video.srcObject instanceof MediaStream;
-          media.push({
-            url,
-            ...(elementId ? { elementId } : {}),
-            ...(video.srcObject ? { isSrcObject: true } : {}),
-            ...(isMediaStream ? { isMediaStream: true } : {}),
-            category: tag === "audio" ? "audio" : "video",
-            ...(url === video.currentSrc &&
-            Number.isFinite(video.duration) &&
-            video.duration > 0
-              ? { duration: video.duration }
-              : {}),
-            ...(type ? { type: type.slice(0, 128) } : {}),
-            ...(url === video.currentSrc && visual?.poster
-              ? { poster: visual.poster }
-              : {}),
-            ...(status ? { status } : {}),
-            ...(visual?.videoWidth && visual.videoHeight
-              ? {
-                  dimensions: {
-                    width: visual.videoWidth,
-                    height: visual.videoHeight,
-                  },
-                }
-              : {}),
-          });
-        }
       }
       if (
         selected.images &&
@@ -769,7 +690,6 @@ export function collectDocumentAssets(
     }
   }
   const resourceEntries = [...topResourceEntries, ...frameResourceEntries];
-  const topTimingEntries = new Set(topResourceEntries);
   let advanced = 0;
   for (const entry of resourceEntries) {
     if (advanced >= 30) break;
@@ -911,24 +831,19 @@ export function collectDocumentAssets(
         sizes?: Map<string, number>;
         imageDimensions?: Map<string, { width: number; height: number }>;
         pixelUrls?: Set<string>;
-        media?: Map<string, (typeof media)[number]>;
       };
     };
     const current = scope.__frillensQuickObservationV1;
-    const expectedSelectionKey = `${selected.images ? 1 : 0}${selected.media ? 1 : 0}${selected.models ? 1 : 0}${selected.fonts ? 1 : 0}`;
+    const expectedSelectionKey = `${selected.images ? 1 : 0}0${selected.models ? 1 : 0}${selected.fonts ? 1 : 0}`;
     const observation =
       (current?.selectionKey === undefined &&
         selected.images &&
-        selected.media &&
         selected.models &&
         selected.fonts) ||
       current?.selectionKey === expectedSelectionKey
         ? current
         : undefined;
     generation = observation?.generation;
-    if (selected.media && observation?.media instanceof Map) {
-      media.unshift(...[...observation.media.values()].slice(0, 50));
-    }
     if (selected.images && observation?.pixelUrls instanceof Set) {
       for (const url of observation.pixelUrls) {
         if (pixelUrls.size >= 200) break;
@@ -973,50 +888,6 @@ export function collectDocumentAssets(
       contentType?: string;
     };
     const size = resource.decodedBodySize;
-    const rawMime =
-      typeof resource.contentType === "string" &&
-      resource.contentType.length <= 128
-        ? resource.contentType.split(";", 1)[0]?.trim().toLowerCase()
-        : undefined;
-    for (const item of topTimingEntries.has(entry) ? media : []) {
-      if (item.url !== resource.name) continue;
-      const isManifest =
-        /\.m3u8$|\.mpd$/i.test(item.url.split("?")[0] ?? "") ||
-        item.type === "application/vnd.apple.mpegurl" ||
-        item.type === "application/x-mpegurl" ||
-        item.type === "audio/mpegurl" ||
-        item.type === "audio/x-mpegurl" ||
-        item.type === "application/dash+xml";
-      if (
-        !isManifest &&
-        !item.type &&
-        rawMime &&
-        rawMime !== "video/mp2t" &&
-        rawMime !== "video/iso.segment" &&
-        rawMime !== "audio/iso.segment" &&
-        (rawMime.startsWith("video/") ||
-          rawMime.startsWith("audio/") ||
-          rawMime === "application/vnd.apple.mpegurl" ||
-          rawMime === "application/x-mpegurl" ||
-          rawMime === "application/dash+xml")
-      ) {
-        item.type = rawMime;
-      }
-      if (
-        typeof resource.responseStatus === "number" &&
-        resource.responseStatus >= 400
-      ) {
-        item.httpStatus = resource.responseStatus;
-      }
-      if (
-        !isManifest &&
-        (resource.responseStatus === 200 || resource.responseStatus === 304) &&
-        Number.isSafeInteger(size) &&
-        size > 0
-      ) {
-        item.observedSize = size;
-      }
-    }
     if (
       (resource.responseStatus &&
         resource.responseStatus !== 200 &&

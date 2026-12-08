@@ -908,6 +908,8 @@ export function createPopupSession(
           !(selected.models && modelLinked)
         )
           return false;
+        if (classification && isMediaCategory(classification.category))
+          return false;
         const observedSize = item.observedSize ?? recorded?.observedSize;
         const itemSources: AssetSource[] = observed.has(item.url)
           ? [...(item.sources ?? [item.source])]
@@ -1799,6 +1801,9 @@ export function createPopupSession(
     if (svg) svgPipelines.set(asset.id, svg);
     const current = assets.get(asset.id);
     const classification = classifyAssetMimeType(blob.type);
+    if (classification && isMediaCategory(classification.category)) {
+      throw new Error("Media assets are outside the public product scope");
+    }
     if (current && classification) {
       let rasterInfo: RasterHeaderInfo | null = null;
       if (isRasterFormat(classification.format)) {

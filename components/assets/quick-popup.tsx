@@ -21,7 +21,6 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
-import { devtoolsHelp, recordedResourceProvider } from "#profile-view";
 import { isAdvancedAsset } from "../../lib/assets/advanced-format";
 import {
   type AdvancedPreview,
@@ -148,15 +147,12 @@ import {
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
-import { QuickVideoSection } from "../video/quick-video-section";
-import { useVideoDownloadController } from "../video/use-video-download-controller";
 import { AdvancedAssetPreview } from "./advanced-asset-preview";
 import { AssetDetailHeader } from "./asset-detail-header";
 import { AssetDetailInfo } from "./asset-detail-info";
 import { AssetDiagnostics } from "./asset-diagnostics";
 import { AssetFilterBar } from "./asset-filter-bar";
 import { previewErrorKey, statusMessageKey } from "./asset-thumbnail";
-import { AudioPreview } from "./audio-preview";
 import { BatchDownload } from "./batch-download";
 import { DetectionScopePicker } from "./detection-scope-picker";
 import { DownloadsPanel } from "./downloads-panel";
@@ -167,7 +163,6 @@ import { RasterExport } from "./raster-export";
 import { SequencePanel } from "./sequence-panel";
 import { SvgSpritePreview } from "./svg-sprite-preview";
 import { useSvgDraft } from "./use-svg-draft";
-import { VideoPreview } from "./video-preview";
 
 const TextureViewer = lazy(() => import("./texture-viewer"));
 
@@ -200,15 +195,11 @@ export function QuickAssetExplorer({
   const [controlBusy, setControlBusy] = useState(true);
   const [tabAccess, setTabAccess] = useState<QuickTabAccess>("unsupported");
   const [activationError, setActivationError] = useState("");
-  const [shortcut, setShortcut] = useState<string | null>(null);
   const [sidePanelError, setSidePanelError] = useState(false);
   const [fileContextFailed, setFileContextFailed] = useState(false);
   const [handoffMessage, setHandoffMessage] = useState("");
   const [restoredOperation, setRestoredOperation] = useState<
     QuickHandoff["operation"] | null
-  >(null);
-  const [restoredExportConfig, setRestoredExportConfig] = useState<
-    QuickHandoff["exportConfig"] | null
   >(null);
   const handoffAttempt = useRef(0);
   const [handoff, setHandoff] = useState<{
@@ -506,15 +497,8 @@ export function QuickAssetExplorer({
         setDownloadStatus("");
         setExportRestricted(false);
       }
-    }, recordedResourceProvider);
+    });
     session.current = instance;
-    void devtoolsHelp
-      ?.shortcut()
-      .then((value) => {
-        if (!disposed) setShortcut(value);
-      })
-      .catch(() => {});
-
     async function sync() {
       const current = ++controlRevision.current;
       const scan = ++scanRevision.current;
@@ -635,7 +619,6 @@ export function QuickAssetExplorer({
       rasterExportSlot.cancelActive();
       quickActionLock.current?.abort();
       detailInspection.current?.abort();
-      videoDisposeRef.current?.();
       operationClient.markLocalNonNativeInterrupted();
       instance.dispose();
     }
@@ -884,7 +867,6 @@ export function QuickAssetExplorer({
         return;
       }
       const restoredSafeMode = intent.exportConfig?.safeMode ?? safeMode;
-      setRestoredExportConfig(intent.exportConfig ?? null);
       const wanted = new Set(intent.sources);
       const matches: Asset[] = [];
       const sequenceOrder = new Map<string, Asset>();
@@ -1627,18 +1609,6 @@ export function QuickAssetExplorer({
   );
   const showingDetail = Boolean(selected || sequence || materialGroup);
   const selectedThumbnailKey = selected ? thumbnailKey(selected) : "";
-  const videoDisposeRef = useRef<(() => void) | null>(null);
-  const videoController = useVideoDownloadController({
-    enabled,
-    surface,
-    selected: selected ?? null,
-    assets: state.assets,
-    session: session.current,
-    operationClient,
-    restoredExportConfig,
-    routeOperation,
-  });
-  videoDisposeRef.current = videoController.disposeAll;
   const handleModelSnapshot = useCallback(
     (png: Blob) => {
       if (selectedThumbnailKey) thumbnails.seed(selectedThumbnailKey, png);
@@ -1813,10 +1783,10 @@ export function QuickAssetExplorer({
             size="icon"
             variant="ghost"
             className="size-7 text-muted"
-            aria-label={msg(devtoolsHelp ? "popupHelp" : "popupQuickHelp")}
+            aria-label={msg("popupQuickHelp")}
             wideTooltip
             tooltip={[
-              devtoolsHelp?.hint(shortcut) ?? msg("popupQuickCoverage"),
+              msg("popupQuickCoverage"),
               msg("assetCoverageHint"),
               msg("exportNotice"),
             ].join("\n\n")}
@@ -2316,38 +2286,6 @@ export function QuickAssetExplorer({
                       </div>
                     )}
 
-                  {displayPreview && selected.category === "video" && (
-                    <VideoPreview
-                      key={displayPreview}
-                      src={displayPreview}
-                      sourceVideoId={String(selected.id)}
-                      filename={selected.name}
-                      onDimensions={setDimensions}
-                      onError={() => {
-                        if (!preview) setNativeFailed(true);
-                        setPreviewError("statusRenderingFailed");
-                      }}
-                    />
-                  )}
-                  <QuickVideoSection
-                    selected={selected}
-                    displayPreview={displayPreview}
-                    controller={videoController}
-                    onDimensions={setDimensions}
-                    onPreviewError={() =>
-                      setPreviewError("statusRenderingFailed")
-                    }
-                  />
-                  {displayPreview && selected.category === "audio" && (
-                    <AudioPreview
-                      key={displayPreview}
-                      src={displayPreview}
-                      onError={() => {
-                        if (!preview) setNativeFailed(true);
-                        setPreviewError("statusRenderingFailed");
-                      }}
-                    />
-                  )}
                   {previewSprite && <SvgSpritePreview sprite={previewSprite} />}
                   {inspectingTexture && textureBlob && (
                     <Suspense

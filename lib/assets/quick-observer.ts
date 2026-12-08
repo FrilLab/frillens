@@ -3,9 +3,10 @@
 export function quickObserver(
   action: "start" | "stop",
   expectedOrigin: string,
-  selected = { images: true, media: true, models: true, fonts: true },
+  selected = { images: true, media: false, models: true, fonts: true },
 ): boolean {
   if (location.origin !== expectedOrigin) return false;
+  selected = { ...selected, media: false };
   type Observation = {
     generation: string;
     selectionKey?: string;
@@ -42,7 +43,7 @@ export function quickObserver(
     return true;
   }
   // Canonical order-independent key (chrome.scripting.executeScript sorts object keys).
-  const selectionKey = `${selected.images ? 1 : 0}${selected.media ? 1 : 0}${selected.models ? 1 : 0}${selected.fonts ? 1 : 0}`;
+  const selectionKey = `${selected.images ? 1 : 0}0${selected.models ? 1 : 0}${selected.fonts ? 1 : 0}`;
   if (existing?.selectionKey === selectionKey) return true;
   existing?.stop();
 
