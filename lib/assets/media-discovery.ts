@@ -1,8 +1,4 @@
-import type {
-  Asset,
-  AssetFormat,
-  MediaStatus,
-} from "../../types/asset";
+import type { Asset, AssetFormat, MediaStatus } from "../../types/asset";
 import { classifyAssetMimeType } from "./classify";
 import { classifyExtendedExtension, extendedFormat } from "./extended-formats";
 import { isLocalBlobUrl } from "./local";

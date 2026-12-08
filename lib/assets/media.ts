@@ -36,7 +36,9 @@ export function isMediaFormat(format: AssetFormat): boolean {
   );
 }
 
-export function isMediaAsset(asset: Pick<Asset, "category" | "format">): boolean {
+export function isMediaAsset(
+  asset: Pick<Asset, "category" | "format">,
+): boolean {
   return isMediaCategory(asset.category) || isMediaFormat(asset.format);
 }
 

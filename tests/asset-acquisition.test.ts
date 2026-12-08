@@ -334,7 +334,10 @@ describe("asset acquisition and independent export", () => {
     const url = "https://example.test/clip.mp4";
     expect(canDownloadUnverifiedOriginal(video, url)).toBe(false);
     expect(
-      canDownloadUnverifiedOriginal({ ...video, mediaStatus: "protected" }, url),
+      canDownloadUnverifiedOriginal(
+        { ...video, mediaStatus: "protected" },
+        url,
+      ),
     ).toBe(false);
     expect(
       canDownloadUnverifiedOriginal(

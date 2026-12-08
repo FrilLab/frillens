@@ -37,8 +37,7 @@ export async function inspectExtendedBytes(
 ): Promise<Blob> {
   const definition = extendedFormat(format);
   if (
-    !definition ||
-    definition.category !== "image" ||
+    definition?.category !== "image" ||
     !bytes.length ||
     bytes.length > maxBytesForFormat(format)
   )
