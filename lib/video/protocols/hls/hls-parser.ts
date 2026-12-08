@@ -397,7 +397,9 @@ function parseMasterPlaylist(
       subtitleTracks.push({
         id: `hls-sub-${subtitleTracks.length}`,
         label:
-          attrs.NAME || attrs.LANGUAGE || `Subtitle ${subtitleTracks.length + 1}`,
+          attrs.NAME ||
+          attrs.LANGUAGE ||
+          `Subtitle ${subtitleTracks.length + 1}`,
         language: attrs.LANGUAGE,
         url: resolvedUri,
         format: inferSubtitleFormat(resolvedUri),

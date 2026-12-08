@@ -1263,7 +1263,8 @@ export async function inspectVideoAssetManifest(
 
         const hasSeparateAudio = Boolean(selectedAudioTrack?.url);
         const isMuxedSinglePlaylistFmp4 =
-          (childParsed.segmentFormat === "fmp4" || childParsed.hasInitSegment) &&
+          (childParsed.segmentFormat === "fmp4" ||
+            childParsed.hasInitSegment) &&
           !hasSeparateAudio &&
           !targetVariant.isAudioOnly;
 
@@ -1696,7 +1697,8 @@ export async function inspectVideoAssetManifest(
       ? parsed.segmentsByRepId[targetAudioTrack.representationId]
       : undefined;
 
-    const needsVideo = outputMode !== "audio_only" && Boolean(targetVideoVariant);
+    const needsVideo =
+      outputMode !== "audio_only" && Boolean(targetVideoVariant);
     const needsAudio = outputMode !== "video_only" && Boolean(targetAudioTrack);
     const hasAnySelectedTrack = needsVideo || needsAudio;
     const videoHasSegments = !needsVideo || Boolean(videoRep?.segments.length);

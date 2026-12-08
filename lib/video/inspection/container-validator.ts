@@ -979,7 +979,11 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
 export function areFmp4InitSegmentsCompatible(
   activeInitBytes: Uint8Array,
   nextInitBytes: Uint8Array,
-): { compatible: boolean; protected?: boolean | undefined; reason?: string | undefined } {
+): {
+  compatible: boolean;
+  protected?: boolean | undefined;
+  reason?: string | undefined;
+} {
   const nextIso = validateIsoBmffStructure(nextInitBytes, {
     allowPrefixOnly: false,
   });
