@@ -109,10 +109,14 @@ export function sanitizeLeafFilename(raw: string, fallback = "image"): string {
 }
 
 export function assetFilename(url: URL, format: Asset["format"]): string {
-  return assetFilenameFromName(url.pathname.split("/").pop() || "image", format);
+  return assetFilenameFromName(
+    url.pathname.split("/").pop() || "image",
+    format,
+  );
 }
 
-const ENDPOINT_EXTENSION = /\.(?:php\d*|phtml|asp|aspx|ashx|axd|jsp|jspx|cgi|cfm)$/i;
+const ENDPOINT_EXTENSION =
+  /\.(?:php\d*|phtml|asp|aspx|ashx|axd|jsp|jspx|cgi|cfm)$/i;
 
 export function assetFilenameFromName(
   name: string,

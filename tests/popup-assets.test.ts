@@ -1320,7 +1320,7 @@ describe("Quick Mode popup session", () => {
   it("automatically verifies a dynamic CSS background SVG without size metadata", async () => {
     let current: PopupInspectionState | undefined;
     const url = "https://example.test/load.php?image=menu";
-    const svg = '<?xml version="1.0" encoding="UTF-8"?>\n' + SVG;
+    const svg = `<?xml version="1.0" encoding="UTF-8"?>\n${SVG}`;
     executeMock.mockResolvedValueOnce([
       {
         result: {
