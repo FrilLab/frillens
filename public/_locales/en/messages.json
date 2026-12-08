@@ -83,7 +83,10 @@
     "message": "Images"
   },
   "filterAnimated": {
-    "message": "Animated"
+    "message": "GIFs"
+  },
+  "filterAnimatedTooltip": {
+    "message": "GIF, Animated WebP, APNG & AVIF"
   },
   "filterSvg": {
     "message": "SVG"
@@ -1227,7 +1230,10 @@
   "batchArchiveEntryFailed": {
     "message": "ZIP could not be finalized while processing $1."
   },
-  "filterSequences": { "message": "Sequences" },
+  "filterSequences": { "message": "Frames" },
+  "filterSequencesTooltip": {
+    "message": "Image sequences & 360° views"
+  },
   "sequenceCount": { "message": "$1 frames" },
   "sequenceRotation": { "message": "360° rotation" },
   "sequencePartial": { "message": "Partial rotation candidate" },

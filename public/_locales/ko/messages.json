@@ -83,7 +83,10 @@
     "message": "이미지"
   },
   "filterAnimated": {
-    "message": "애니메이션"
+    "message": "GIF"
+  },
+  "filterAnimatedTooltip": {
+    "message": "GIF, 애니메이션 WebP, APNG 및 AVIF"
   },
   "filterSvg": {
     "message": "SVG"
@@ -1221,7 +1224,10 @@
   "batchArchiveEntryFailed": {
     "message": "$1 처리 중 ZIP 저장을 완료할 수 없습니다."
   },
-  "filterSequences": { "message": "시퀀스" },
+  "filterSequences": { "message": "프레임" },
+  "filterSequencesTooltip": {
+    "message": "이미지 시퀀스 및 360° 보기"
+  },
   "sequenceCount": { "message": "프레임 $1개" },
   "sequenceRotation": { "message": "360° 회전" },
   "sequencePartial": { "message": "부분 회전 후보" },

@@ -83,7 +83,10 @@
     "message": "画像"
   },
   "filterAnimated": {
-    "message": "アニメーション"
+    "message": "GIF"
+  },
+  "filterAnimatedTooltip": {
+    "message": "GIF、アニメーション WebP、APNG、AVIF"
   },
   "filterSvg": {
     "message": "SVG"
@@ -1223,7 +1226,10 @@
   "batchArchiveEntryFailed": {
     "message": "$1 の処理中に ZIP の保存を完了できませんでした。"
   },
-  "filterSequences": { "message": "シーケンス" },
+  "filterSequences": { "message": "フレーム" },
+  "filterSequencesTooltip": {
+    "message": "画像シーケンスと360°ビュー"
+  },
   "sequenceCount": { "message": "$1 フレーム" },
   "sequenceRotation": { "message": "360° 回転" },
   "sequencePartial": { "message": "部分的な回転候補" },
