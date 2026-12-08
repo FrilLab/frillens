@@ -1489,6 +1489,27 @@
   "mediaState_protected_media": { "message": "保護されたメディア" },
   "mediaState_access_denied": { "message": "アクセス拒否" },
   "mediaState_unsupported_source": { "message": "未対応ソース" },
+  "mediaState_manifest_inspection_incomplete": {
+    "message": "マニフェスト検査未完了"
+  },
+  "mediaState_selected_quality_unavailable": {
+    "message": "選択した画質を利用できません"
+  },
+  "mediaState_source_expired": { "message": "ソースの有効期限切れ" },
+  "mediaState_unsupported_manifest": { "message": "未対応のマニフェスト" },
+  "mediaDiagnosticLabel": { "message": "状態" },
+  "videoErrorUnsupportedManifest": {
+    "message": "このストリーミングマニフェストは未対応の機能を使用しています。"
+  },
+  "videoErrorManifestIncomplete": {
+    "message": "選択したストリームのマニフェスト検査を完了できませんでした。"
+  },
+  "videoErrorQualityUnavailable": {
+    "message": "選択した画質バリアントは利用できません。"
+  },
+  "videoErrorBudgetExceeded": {
+    "message": "メディア処理のメモリ上限を超えました。"
+  },
   "mediaConfidenceAdvisory": { "message": "参考" },
   "embeddedFramesInspected": {
     "message": "検査済みの同一オリジン埋め込みフレーム: $1"

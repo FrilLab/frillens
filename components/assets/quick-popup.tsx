@@ -2665,7 +2665,9 @@ export function QuickAssetExplorer({
                         rasterExportBusy ||
                         familyBatchActive ||
                         batchActive ||
-                        exportRestricted
+                        exportRestricted ||
+                        selected.status === "export_restricted" ||
+                        selected.status === "invalid_svg"
                       }
                       onClick={() => void downloadSelected()}
                       aria-label={detailDownloadLabel}

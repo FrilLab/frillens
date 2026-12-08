@@ -69,8 +69,9 @@ export function buildMediaLabFixtures() {
   const workDir = mkdtempSync(join(tmpdir(), "frillens-media-lab-"));
   const hlsLowDir = join(workDir, "hls-low");
   const hlsHighDir = join(workDir, "hls-high");
+  const hlsFmp4Dir = join(workDir, "hls-fmp4");
   const dashDir = join(workDir, "dash");
-  execFileSync("mkdir", ["-p", hlsLowDir, hlsHighDir, dashDir]);
+  execFileSync("mkdir", ["-p", hlsLowDir, hlsHighDir, hlsFmp4Dir, dashDir]);
 
   const mp4Path = join(workDir, "progressive.mp4");
   const videoOnlyPath = join(workDir, "video-only.mp4");
@@ -128,6 +129,19 @@ export function buildMediaLabFixtures() {
     join(hlsHighDir, "index.m3u8"),
   ]);
 
+  // 4b. HLS fMP4 VOD with valid EXT-X-MAP init segment
+  runFfmpeg([
+    "-i", mp4Path,
+    "-c", "copy",
+    "-f", "hls",
+    "-hls_time", "1",
+    "-hls_playlist_type", "vod",
+    "-hls_segment_type", "fmp4",
+    "-hls_fmp4_init_filename", "init.mp4",
+    "-hls_segment_filename", join(hlsFmp4Dir, "frag_%03d.m4s"),
+    join(hlsFmp4Dir, "index.m3u8"),
+  ]);
+
   // 5. DASH fMP4 VOD (separate video + audio)
   runFfmpeg([
     "-f", "lavfi", "-i", "testsrc=duration=2:size=320x240:rate=25",
@@ -162,6 +176,7 @@ export function buildMediaLabFixtures() {
   };
   addDir(hlsLowDir, "/hls/low");
   addDir(hlsHighDir, "/hls/high");
+  addDir(hlsFmp4Dir, "/hls/fmp4");
   addDir(dashDir, "/dash");
 
   // Progressive routes
@@ -184,6 +199,36 @@ export function buildMediaLabFixtures() {
   ].join("\n");
   routes.set("/hls/master.m3u8", { status: 200, content: Buffer.from(masterPlaylist), mime: "application/vnd.apple.mpegurl" });
   routes.set("/hls/opaque-master", { status: 200, content: Buffer.from(masterPlaylist), mime: "application/vnd.apple.mpegurl" });
+  // Scenario B: Standard HLS served as generic application/octet-stream
+  routes.set("/hls/generic-mime.m3u8", {
+    status: 200,
+    content: Buffer.from(masterPlaylist),
+    mime: "application/octet-stream",
+  });
+  // Scenario C: Standard HLS manifest with misleading .mp4 extension + .jpg MPEG-TS segments + harmless unknown tag
+  const hlsLowSegs = readdirSync(hlsLowDir)
+    .filter((f) => f.endsWith(".ts"))
+    .sort();
+  const misleadingSegPlaylist = [
+    "#EXTM3U",
+    "#EXT-X-VERSION:3",
+    "#EXT-X-TARGETDURATION:2",
+    "#EXT-X-CUSTOM-FIXTURE:mode=harmless",
+    ...hlsLowSegs.flatMap((file, idx) => {
+      routes.set(`/hls/misleading/frame_${idx}.jpg`, {
+        status: 200,
+        content: readFileSync(join(hlsLowDir, file)),
+        mime: "application/octet-stream",
+      });
+      return ["#EXTINF:1.0,", `/hls/misleading/frame_${idx}.jpg`];
+    }),
+    "#EXT-X-ENDLIST",
+  ].join("\n");
+  routes.set("/hls/playlist-as-video.mp4", {
+    status: 200,
+    content: Buffer.from(misleadingSegPlaylist),
+    mime: "application/vnd.apple.mpegurl",
+  });
 
   const livePlaylist = [
     "#EXTM3U",
@@ -230,7 +275,71 @@ export function buildMediaLabFixtures() {
   routes.set("/neg/http-401.mp4", { status: 401, content: Buffer.from("Unauthorized"), mime: "text/plain" });
   routes.set("/neg/http-403.mp4", { status: 403, content: Buffer.from("Forbidden"), mime: "text/plain" });
   routes.set("/neg/misleading.mp4", { status: 200, content: Buffer.from('{"not":"media"}'), mime: "application/json" });
+  routes.set("/neg/html-as-video.mp4", { status: 200, content: Buffer.from("<!doctype html><html><body>Error</body></html>"), mime: "video/mp4" });
   routes.set("/neg/malformed.mp4", { status: 200, content: Buffer.from("NOT_A_VALID_MP4_HEADER_BYTES"), mime: "video/mp4" });
+  // Scenario K: Master HLS whose child variant returns 403
+  const failedChildMaster = [
+    "#EXTM3U",
+    "#EXT-X-VERSION:3",
+    '#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=320x240,CODECS="avc1.42e01e,mp4a.40.2"',
+    "/neg/denied-variant.m3u8",
+  ].join("\n");
+  routes.set("/neg/failed-child-master.m3u8", {
+    status: 200,
+    content: Buffer.from(failedChildMaster),
+    mime: "application/vnd.apple.mpegurl",
+  });
+  routes.set("/neg/denied-variant.m3u8", {
+    status: 403,
+    content: Buffer.from("Forbidden"),
+    mime: "text/plain",
+  });
+  // Scenario L: fMP4 HLS missing #EXT-X-MAP
+  const fmp4NoInit = [
+    "#EXTM3U",
+    "#EXT-X-VERSION:7",
+    "#EXT-X-TARGETDURATION:2",
+    "#EXTINF:1.0,",
+    "/hls/fmp4/frag_000.m4s",
+    "#EXT-X-ENDLIST",
+  ].join("\n");
+  routes.set("/neg/fmp4-no-init.m3u8", {
+    status: 200,
+    content: Buffer.from(fmp4NoInit),
+    mime: "application/vnd.apple.mpegurl",
+  });
+  // Scenario P: Proprietary protection-dependent manifest without #EXT-X-KEY
+  const proprietaryManifest = [
+    "#EXTM3U",
+    "#EXT-X-VERSION:3",
+    "#EXT-X-TARGETDURATION:2",
+    '#EXT-X-PROPRIETARY-DRM-TOKEN:SESSION="synthetic",CIPHER="custom"',
+    "#EXTINF:1.0,",
+    "/hls/low/seg_000.ts",
+    "#EXT-X-ENDLIST",
+  ].join("\n");
+  routes.set("/neg/proprietary-drm.m3u8", {
+    status: 200,
+    content: Buffer.from(proprietaryManifest),
+    mime: "application/vnd.apple.mpegurl",
+  });
+  // Scenario Q: Expired source (HTTP 410)
+  const expiredMaster = [
+    "#EXTM3U",
+    "#EXT-X-VERSION:3",
+    '#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=320x240',
+    "/neg/expired-child.m3u8",
+  ].join("\n");
+  routes.set("/neg/expired-master.m3u8", {
+    status: 200,
+    content: Buffer.from(expiredMaster),
+    mime: "application/vnd.apple.mpegurl",
+  });
+  routes.set("/neg/expired-child.m3u8", {
+    status: 410,
+    content: Buffer.from("Gone"),
+    mime: "text/plain",
+  });
 
   return {
     workDir,
@@ -293,7 +402,10 @@ function createLabHttpServer(routes, { corsAllowed = true } = {}) {
   });
 }
 
-export async function startMediaTestLab() {
+export async function startMediaTestLab({
+  primaryHost = "127.0.0.1",
+  crossOriginHost = "127.0.0.1",
+} = {}) {
   const fixtures = buildMediaLabFixtures();
   const primaryServer = createLabHttpServer(fixtures.routes, { corsAllowed: true });
   const crossOriginServer = createLabHttpServer(fixtures.routes, { corsAllowed: false });
@@ -303,8 +415,8 @@ export async function startMediaTestLab() {
 
   const primaryPort = primaryServer.address().port;
   const crossOriginPort = crossOriginServer.address().port;
-  const primaryOrigin = `http://127.0.0.1:${primaryPort}`;
-  const crossOrigin = `http://127.0.0.1:${crossOriginPort}`;
+  const primaryOrigin = `http://${primaryHost}:${primaryPort}`;
+  const crossOrigin = `http://${crossOriginHost}:${crossOriginPort}`;
 
   const addHtml = (pathname, html) => {
     fixtures.routes.set(pathname, {
@@ -360,7 +472,7 @@ export async function startMediaTestLab() {
 </body></html>`,
   );
 
-  // 2. Authorized HLS & DASH
+  // 2. Authorized HLS & DASH (canonical, generic MIME, misleading ext + .jpg TS, fMP4 HLS, DASH)
   addHtml(
     "/scenarios/adaptive.html",
     `<!doctype html>
@@ -372,11 +484,15 @@ export async function startMediaTestLab() {
       const ms = new MediaSource();
       document.getElementById("mse-adaptive").src = URL.createObjectURL(ms);
     }
-    Promise.all([
-      fetch("/hls/master.m3u8").then((r) => r.text()),
-      fetch("/hls/live.m3u8").then((r) => r.text()),
-      fetch("/dash/manifest.mpd").then((r) => r.text()),
-    ]).then(() => {
+    window.__fetchAdaptiveManifests = () =>
+      Promise.all([
+        fetch("/hls/master.m3u8").then((r) => r.text()),
+        fetch("/hls/generic-mime.m3u8").then((r) => r.text()),
+        fetch("/hls/playlist-as-video.mp4").then((r) => r.text()),
+        fetch("/hls/fmp4/index.m3u8").then((r) => r.text()),
+        fetch("/dash/manifest.mpd").then((r) => r.text()),
+      ]);
+    window.__fetchAdaptiveManifests().then(() => {
       document.body.dataset.scenarioReady = "true";
     });
   </script>
@@ -484,19 +600,26 @@ export async function startMediaTestLab() {
 </body></html>`,
   );
 
-  // 6. Negative Security Scenarios
+  // 6. Negative Security & Compatibility Scenarios
   addHtml(
     "/scenarios/negative.html",
     `<!doctype html>
 <html><head><meta charset="utf-8"><title>Negative Security Scenarios</title></head>
 <body>
   <video id="misleading-mp4" src="/neg/misleading.mp4" muted playsinline></video>
+  <video id="html-as-video" src="/neg/html-as-video.mp4" muted playsinline></video>
   <script>
-    Promise.all([
-      fetch("/neg/encrypted.m3u8").then((r) => r.text()).catch(() => {}),
-      fetch("/neg/protected.mpd").then((r) => r.text()).catch(() => {}),
-      fetch("/neg/http-403.mp4").catch(() => {}),
-    ]).then(() => {
+    window.__fetchNegativeManifests = () =>
+      Promise.all([
+        fetch("/neg/encrypted.m3u8").then((r) => r.text()).catch(() => {}),
+        fetch("/neg/protected.mpd").then((r) => r.text()).catch(() => {}),
+        fetch("/neg/proprietary-drm.m3u8").then((r) => r.text()).catch(() => {}),
+        fetch("/neg/failed-child-master.m3u8").then((r) => r.text()).catch(() => {}),
+        fetch("/neg/fmp4-no-init.m3u8").then((r) => r.text()).catch(() => {}),
+        fetch("/neg/expired-master.m3u8").then((r) => r.text()).catch(() => {}),
+        fetch("/neg/http-403.mp4").catch(() => {}),
+      ]);
+    window.__fetchNegativeManifests().then(() => {
       document.body.dataset.scenarioReady = "true";
     });
   </script>

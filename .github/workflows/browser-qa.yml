@@ -79,7 +79,7 @@ jobs:
         timeout-minutes: 5
         env:
           FRILLENS_REQUIRE_FFMPEG: "1"
-        run: pnpm vitest run tests/video-engine-integration.test.ts
+        run: pnpm vitest run tests/video-engine-integration.test.ts tests/video-compatibility-regression.test.ts
       - name: Verify large-file processing in packaged Chromium
         timeout-minutes: 10
         run: pnpm test:processing --phase4
@@ -89,6 +89,9 @@ jobs:
       - name: Verify Video Downloader workflows in packaged Chromium
         timeout-minutes: 10
         run: xvfb-run -a pnpm test:e2e:video
+      - name: Verify Media Test Lab compatibility workflows in packaged Chromium
+        timeout-minutes: 10
+        run: xvfb-run -a pnpm test:e2e:media-lab
       - name: Verify Full Profile DevTools under a virtual display
         timeout-minutes: 10
         run: xvfb-run -a pnpm test:e2e:full
@@ -101,6 +104,8 @@ jobs:
             .output/e2e-artifacts/
             .output/qa-artifacts/
             .output/chromium-evidence.json
+            .output/video-chromium-evidence.json
+            .output/media-lab-chromium-evidence.json
             .output/processing-chromium.json
             .output/full/e2e-artifacts/
             .output/full/qa-artifacts/

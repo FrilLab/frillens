@@ -26,6 +26,9 @@ export function quickObserver(
         poster?: string;
         dimensions?: { width: number; height: number };
         observedSize?: number;
+        isMediaStream?: boolean;
+        isSrcObject?: boolean;
+        httpStatus?: number;
       }
     >;
     stop: () => void;
@@ -38,7 +41,8 @@ export function quickObserver(
     existing?.stop();
     return true;
   }
-  const selectionKey = JSON.stringify(selected);
+  // Canonical order-independent key (chrome.scripting.executeScript sorts object keys).
+  const selectionKey = `${selected.images ? 1 : 0}${selected.media ? 1 : 0}${selected.models ? 1 : 0}${selected.fonts ? 1 : 0}`;
   if (existing?.selectionKey === selectionKey) return true;
   existing?.stop();
 
@@ -218,11 +222,16 @@ export function quickObserver(
       const key = `element:${elementId}`;
       const previous = media.get(key);
       if (!previous && media.size >= 50) return;
+      const isMediaStream =
+        typeof MediaStream !== "undefined" &&
+        node.srcObject instanceof MediaStream;
       media.set(key, {
         ...previous,
         url: "",
         elementId,
         category: video ? "video" : "audio",
+        isSrcObject: true,
+        ...(isMediaStream ? { isMediaStream: true } : {}),
         status:
           previous?.status === "protected" || node.mediaKeys
             ? "protected"
@@ -344,21 +353,29 @@ export function quickObserver(
       (!selected.images && !selected.media)
     )
       return;
-    const walker = document.createTreeWalker(
-      document.documentElement,
-      NodeFilter.SHOW_ELEMENT,
-    );
-    let node: Node | null = walker.currentNode;
-    for (let i = 0; node && i < 3000; i++, node = walker.nextNode()) {
-      if (selected.images && node instanceof HTMLImageElement) addImage(node);
-      if (selected.images && node instanceof HTMLVideoElement) add(node.poster);
-      if (
-        node instanceof HTMLVideoElement ||
-        (node instanceof Element && node.localName === "audio")
-      ) {
-        addMedia(node as HTMLMediaElement);
+    let scanned = 0;
+    const walkRoot = (root: Element | ShadowRoot, depth: number) => {
+      if (depth > 8 || scanned >= 3000) return;
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      let node: Node | null =
+        root.nodeType === 1 ? walker.currentNode : walker.nextNode();
+      for (; node && scanned < 3000; node = walker.nextNode()) {
+        scanned++;
+        if (selected.images && node instanceof HTMLImageElement) addImage(node);
+        if (selected.images && node instanceof HTMLVideoElement)
+          add(node.poster);
+        if (
+          node instanceof HTMLVideoElement ||
+          (node instanceof Element && node.localName === "audio")
+        ) {
+          addMedia(node as HTMLMediaElement);
+        }
+        if (node instanceof Element && node.shadowRoot) {
+          walkRoot(node.shadowRoot, depth + 1);
+        }
       }
-    }
+    };
+    walkRoot(document.documentElement, 0);
   }
 
   function schedule() {
@@ -455,14 +472,25 @@ export function quickObserver(
         );
         if (mediaMime) item.type = mediaMime;
       }
-      // Only a complete 200 response can give an advisory total. Partial
-      // media transfers and TAO-withheld sizes are not full file sizes.
+      // Record HTTP error statuses (4xx/5xx) on already-observed DOM media
+      // items so 401/403/410 failures are surfaced honestly without treating
+      // status 0 (TAO withheld) as an error.
+      if (
+        item &&
+        href &&
+        typeof resource.responseStatus === "number" &&
+        resource.responseStatus >= 400
+      ) {
+        item.httpStatus = resource.responseStatus;
+      }
+      // Only a complete 200/304 response can give an advisory total. Partial
+      // 206 transfers and TAO-withheld sizes (0) are not full file sizes.
       // Manifest byte length is not the eventual media output size.
       if (
         item &&
         href &&
         !manifestUrls.has(href) &&
-        resource.responseStatus === 200 &&
+        (resource.responseStatus === 200 || resource.responseStatus === 304) &&
         Number.isSafeInteger(resource.decodedBodySize) &&
         resource.decodedBodySize > 0
       ) {

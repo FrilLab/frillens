@@ -3,8 +3,20 @@ import type {
   MediaSegmentRef,
   VideoVariant,
 } from "../../../types/video";
+import {
+  areFmp4InitSegmentsCompatible,
+  extractFmp4InitTrackProfile,
+  type Fmp4InitTrackProfile,
+  inspectStreamingSegmentBytes,
+  validateFmp4FragmentCompatibility,
+  validateIsoBmffStructure,
+  validateMpegTsStructure,
+} from "../inspection/container-validator";
 import { parseDashManifest } from "../protocols/dash/dash-parser";
-import { parseHlsManifest } from "../protocols/hls/hls-parser";
+import {
+  type HlsTagDiagnostics,
+  parseHlsManifest,
+} from "../protocols/hls/hls-parser";
 import { fetchBoundedManifestText } from "../protocols/manifest-fetcher";
 import {
   assertMediaDownloadAllowed,
@@ -47,6 +59,114 @@ export interface StreamPipelineResult {
   mimeType: string;
   extension: string;
   workerOffloaded?: boolean;
+}
+
+function assertHlsTagsSupported(tagDiagnostics: HlsTagDiagnostics): void {
+  if (tagDiagnostics.protectionDependentTags.length > 0) {
+    throw createVideoError(
+      "PROTECTED_MEDIA",
+      `proprietary_protection_tags:${tagDiagnostics.protectionDependentTags[0]}`,
+    );
+  }
+  if (tagDiagnostics.unsupportedFeatures.length > 0) {
+    throw createVideoError(
+      "UNSUPPORTED_MANIFEST",
+      `unsupported_hls_feature:${tagDiagnostics.unsupportedFeatures[0]}`,
+    );
+  }
+}
+
+function initRefKey(
+  url: string | undefined,
+  byteRange?: { start: number; end: number } | undefined,
+): string {
+  if (!url) return "";
+  return byteRange ? `${url}|${byteRange.start}:${byteRange.end}` : url;
+}
+
+function assertValidFmp4InitSegment(
+  bytes: Uint8Array | undefined,
+  missingDetail: string,
+): Fmp4InitTrackProfile {
+  if (!bytes || bytes.byteLength === 0) {
+    throw createVideoError("INVALID_MEDIA", missingDetail);
+  }
+  const iso = validateIsoBmffStructure(bytes, { allowPrefixOnly: false });
+  if (iso.protected) {
+    throw createVideoError(
+      "PROTECTED_MEDIA",
+      iso.reason ?? "mp4_protection_box_detected",
+    );
+  }
+  if (!iso.valid || !iso.isInitSegment) {
+    throw createVideoError(
+      "INVALID_MEDIA",
+      iso.reason ?? "invalid_fmp4_init_segment",
+    );
+  }
+  const profile = extractFmp4InitTrackProfile(bytes);
+  if (!profile) {
+    throw createVideoError("INVALID_MEDIA", "incomplete_init_moov_tracks");
+  }
+  return profile;
+}
+
+function assertValidFmp4MediaSegment(
+  bytes: Uint8Array,
+  initProfile: Fmp4InitTrackProfile,
+): void {
+  const checked = validateFmp4FragmentCompatibility(bytes, initProfile);
+  if (!checked.compatible) {
+    throw createVideoError(
+      checked.code ?? "INVALID_MEDIA",
+      checked.reason ?? "invalid_fmp4_media_segment",
+    );
+  }
+}
+
+async function assertSegmentInitCompatible(
+  seg: MediaSegmentRef,
+  active: {
+    key: string;
+    bytes: Uint8Array;
+    verifiedCompatibleKeys: Set<string>;
+  },
+  options: {
+    signal?: AbortSignal | undefined;
+    urlPolicy?: UrlPolicyOptions | undefined;
+  },
+): Promise<void> {
+  if (!seg.initSegmentUrl) {
+    throw createVideoError(
+      "UNSUPPORTED_CONTAINER",
+      "missing_hls_init_after_change",
+    );
+  }
+  const nextKey = initRefKey(seg.initSegmentUrl, seg.initSegmentByteRange);
+  if (nextKey === active.key || active.verifiedCompatibleKeys.has(nextKey)) {
+    return;
+  }
+  const nextInitBytes = await fetchSegmentBytes(
+    seg.initSegmentUrl,
+    seg.initSegmentByteRange,
+    { signal: options.signal, urlPolicy: options.urlPolicy },
+  );
+  const compat = areFmp4InitSegmentsCompatible(active.bytes, nextInitBytes);
+  if (compat.protected) {
+    throw createVideoError(
+      "PROTECTED_MEDIA",
+      compat.reason ?? "mp4_protection_box_detected",
+    );
+  }
+  if (!compat.compatible) {
+    throw createVideoError(
+      "UNSUPPORTED_CONTAINER",
+      `incompatible_hls_init_change:${compat.reason ?? "mismatch"}`,
+    );
+  }
+  if (active.verifiedCompatibleKeys.size < 16) {
+    active.verifiedCompatibleKeys.add(nextKey);
+  }
 }
 
 /** The single-track muxer preserves tracks rather than extracting them. */
@@ -115,6 +235,7 @@ export async function runHlsVodPipeline(
       throw createVideoError("PROTECTED_MEDIA", assessment.reason);
     }
   }
+  assertHlsTagsSupported(parsedRoot.tagDiagnostics);
 
   let mediaPlaylistUrl = options.manifestUrl;
   let audioPlaylistUrl: string | undefined;
@@ -190,6 +311,7 @@ export async function runHlsVodPipeline(
       throw createVideoError("PROTECTED_MEDIA", assessment.reason);
     }
   }
+  assertHlsTagsSupported(mediaPlaylist.tagDiagnostics);
 
   // Optional separate audio rendition playlist
   let audioSegments: MediaSegmentRef[] | undefined;
@@ -208,6 +330,7 @@ export async function runHlsVodPipeline(
     if (parsedAudio.encryption) {
       throw createVideoError("PROTECTED_MEDIA", "encrypted_hls_audio");
     }
+    assertHlsTagsSupported(parsedAudio.tagDiagnostics);
     audioSegments = parsedAudio.segments;
     const firstAudio = audioSegments[0];
     if (firstAudio?.initSegmentUrl) {
@@ -221,7 +344,7 @@ export async function runHlsVodPipeline(
 
   options.onStage?.("downloading");
 
-  if (mediaPlaylist.segmentFormat === "fmp4") {
+  if (mediaPlaylist.segmentFormat === "fmp4" || mediaPlaylist.hasInitSegment) {
     const firstSeg = mediaPlaylist.segments[0];
     const videoInitBytes = firstSeg?.initSegmentUrl
       ? await fetchSegmentBytes(
@@ -234,7 +357,13 @@ export async function runHlsVodPipeline(
     if (!videoInitBytes && !(options.audioOnly && audioInitSegment)) {
       throw createVideoError("INVALID_MEDIA", "missing_hls_video_init");
     }
-    if (audioSegments) {
+    const videoInitProfile = videoInitBytes
+      ? assertValidFmp4InitSegment(videoInitBytes, "missing_hls_video_init")
+      : undefined;
+    const audioInitProfile = audioSegments
+      ? assertValidFmp4InitSegment(audioInitSegment, "missing_hls_audio_init")
+      : undefined;
+    if (audioSegments && audioInitSegment) {
       assertSingleFmp4Track(audioInitSegment, "soun");
       if (!options.audioOnly) assertSingleFmp4Track(videoInitBytes, "vide");
     }
@@ -247,15 +376,51 @@ export async function runHlsVodPipeline(
       assertSingleFmp4Track(videoInitBytes, "vide");
     }
 
+    const activeVideoInit = videoInitBytes
+      ? {
+          key: initRefKey(
+            firstSeg?.initSegmentUrl,
+            firstSeg?.initSegmentByteRange,
+          ),
+          bytes: videoInitBytes,
+          verifiedCompatibleKeys: new Set<string>(),
+        }
+      : undefined;
+    const firstAudioSeg = audioSegments?.[0];
+    const activeAudioInit = audioInitSegment
+      ? {
+          key: initRefKey(
+            firstAudioSeg?.initSegmentUrl,
+            firstAudioSeg?.initSegmentByteRange,
+          ),
+          bytes: audioInitSegment,
+          verifiedCompatibleKeys: new Set<string>(),
+        }
+      : undefined;
+
     const muxer = await createStreamingFmp4Muxer(options.signal);
     try {
-      if (options.audioOnly && audioInitSegment && audioSegments) {
+      if (
+        options.audioOnly &&
+        audioInitSegment &&
+        audioInitProfile &&
+        activeAudioInit &&
+        audioSegments
+      ) {
         await options.sink.write(
           await muxer.initSingleTrack(audioInitSegment, options.signal),
         );
         const res = await fetchSegmentsOrdered(
           audioSegments,
           async (seg, bytes) => {
+            if (seg.isEncrypted) {
+              throw createVideoError(
+                "PROTECTED_MEDIA",
+                "encrypted_hls_segment",
+              );
+            }
+            await assertSegmentInitCompatible(seg, activeAudioInit, options);
+            assertValidFmp4MediaSegment(bytes, audioInitProfile);
             await options.sink.write(
               await muxer.pushVideoSegment(
                 bytes,
@@ -282,7 +447,11 @@ export async function runHlsVodPipeline(
 
       if (
         videoInitBytes &&
+        videoInitProfile &&
+        activeVideoInit &&
         audioInitSegment &&
+        audioInitProfile &&
+        activeAudioInit &&
         audioSegments &&
         !options.videoOnly
       ) {
@@ -296,6 +465,14 @@ export async function runHlsVodPipeline(
         const vRes = await fetchSegmentsOrdered(
           mediaPlaylist.segments,
           async (seg, bytes) => {
+            if (seg.isEncrypted) {
+              throw createVideoError(
+                "PROTECTED_MEDIA",
+                "encrypted_hls_segment",
+              );
+            }
+            await assertSegmentInitCompatible(seg, activeVideoInit, options);
+            assertValidFmp4MediaSegment(bytes, videoInitProfile);
             await options.sink.write(
               await muxer.pushVideoSegment(
                 bytes,
@@ -314,6 +491,14 @@ export async function runHlsVodPipeline(
         const aRes = await fetchSegmentsOrdered(
           audioSegments,
           async (seg, bytes) => {
+            if (seg.isEncrypted) {
+              throw createVideoError(
+                "PROTECTED_MEDIA",
+                "encrypted_hls_segment",
+              );
+            }
+            await assertSegmentInitCompatible(seg, activeAudioInit, options);
+            assertValidFmp4MediaSegment(bytes, audioInitProfile);
             await options.sink.write(
               await muxer.pushAudioSegment(
                 bytes,
@@ -337,14 +522,20 @@ export async function runHlsVodPipeline(
         };
       }
 
-      if (videoInitBytes) {
-        await options.sink.write(
-          await muxer.initSingleTrack(videoInitBytes, options.signal),
-        );
+      if (!videoInitBytes || !videoInitProfile || !activeVideoInit) {
+        throw createVideoError("INVALID_MEDIA", "missing_hls_video_init");
       }
+      await options.sink.write(
+        await muxer.initSingleTrack(videoInitBytes, options.signal),
+      );
       const res = await fetchSegmentsOrdered(
         mediaPlaylist.segments,
         async (seg, bytes) => {
+          if (seg.isEncrypted) {
+            throw createVideoError("PROTECTED_MEDIA", "encrypted_hls_segment");
+          }
+          await assertSegmentInitCompatible(seg, activeVideoInit, options);
+          assertValidFmp4MediaSegment(bytes, videoInitProfile);
           await options.sink.write(
             await muxer.pushVideoSegment(
               bytes,
@@ -379,12 +570,12 @@ export async function runHlsVodPipeline(
     );
   }
 
-  // MPEG-TS HLS -> Incremental transmux to playable MP4
-  const tsMuxer = await createStreamingTsMuxer({
-    audioOnly: options.audioOnly,
-    videoOnly: options.videoOnly,
-    signal: options.signal,
-  });
+  // Advisory segmentFormat is "ts" or "unknown": validate actual segment bytes
+  // on the first fetched segment (zero duplicate network reads) before selecting
+  // the MPEG-TS transmuxer. Reject fMP4 fragments missing EXT-X-MAP, images,
+  // HTML/JSON, protected boxes, and unsupported/malformed containers.
+  let confirmedFormat: "ts" | null = null;
+  let tsMuxer: Awaited<ReturnType<typeof createStreamingTsMuxer>> | undefined;
   let res: { completedSegments: number };
   try {
     res = await fetchSegmentsOrdered(
@@ -392,6 +583,71 @@ export async function runHlsVodPipeline(
       async (seg, bytes) => {
         if (seg.isEncrypted) {
           throw createVideoError("PROTECTED_MEDIA", "encrypted_hls_segment");
+        }
+        if (seg.initSegmentUrl) {
+          throw createVideoError(
+            "UNSUPPORTED_CONTAINER",
+            "mixed_hls_container_transition",
+          );
+        }
+        if (confirmedFormat === null) {
+          const checked = inspectStreamingSegmentBytes(bytes);
+          if (checked.kind === "protected") {
+            throw createVideoError(
+              "PROTECTED_MEDIA",
+              checked.reason ?? "mp4_protection_box_detected",
+            );
+          }
+          if (checked.kind === "fmp4_media") {
+            throw createVideoError("INVALID_MEDIA", "missing_hls_video_init");
+          }
+          if (checked.kind === "unsupported") {
+            throw createVideoError(
+              "UNSUPPORTED_CONTAINER",
+              checked.reason ?? "unsupported_segment_container",
+            );
+          }
+          if (checked.kind !== "ts") {
+            throw createVideoError(
+              "INVALID_MEDIA",
+              checked.reason ?? "invalid_hls_segment_container",
+            );
+          }
+          confirmedFormat = "ts";
+          tsMuxer = await createStreamingTsMuxer({
+            audioOnly: options.audioOnly,
+            videoOnly: options.videoOnly,
+            signal: options.signal,
+          });
+        } else {
+          const tsCheck = validateMpegTsStructure(bytes);
+          if (!tsCheck.valid) {
+            const inspected = inspectStreamingSegmentBytes(bytes);
+            if (inspected.kind === "protected") {
+              throw createVideoError(
+                "PROTECTED_MEDIA",
+                inspected.reason ?? "mp4_protection_box_detected",
+              );
+            }
+            if (
+              inspected.kind === "fmp4_media" ||
+              inspected.kind === "fmp4_init" ||
+              inspected.kind === "progressive_mp4" ||
+              inspected.kind === "unsupported"
+            ) {
+              throw createVideoError(
+                "UNSUPPORTED_CONTAINER",
+                "mixed_hls_container_transition",
+              );
+            }
+            throw createVideoError(
+              "INVALID_MEDIA",
+              tsCheck.reason ?? "invalid_ts_segment",
+            );
+          }
+        }
+        if (!tsMuxer) {
+          throw createVideoError("MUXING_FAILED", "ts_muxer_not_initialized");
         }
         const outChunks = await tsMuxer.pushSegment(
           bytes,
@@ -409,7 +665,7 @@ export async function runHlsVodPipeline(
       },
     );
   } finally {
-    tsMuxer.dispose();
+    tsMuxer?.dispose();
   }
   options.onStage?.("finalizing");
 
@@ -422,7 +678,7 @@ export async function runHlsVodPipeline(
     segmentsProcessed: res.completedSegments,
     mimeType: options.audioOnly ? "audio/mp4" : "video/mp4",
     extension: options.audioOnly ? "m4a" : "mp4",
-    workerOffloaded: tsMuxer.runsInWorker,
+    workerOffloaded: tsMuxer?.runsInWorker ?? false,
   };
 }
 
@@ -522,16 +778,33 @@ export async function runDashVodPipeline(
         )
       : undefined;
 
+    let audioInitProfile: Fmp4InitTrackProfile | undefined;
+    let videoInitProfile: Fmp4InitTrackProfile | undefined;
     if (audioTrack || options.audioOnly) {
+      audioInitProfile = assertValidFmp4InitSegment(
+        audioInit,
+        "missing_dash_audio_init",
+      );
       assertSingleFmp4Track(audioInit, "soun");
     }
     if (videoVariant || options.videoOnly) {
+      videoInitProfile = assertValidFmp4InitSegment(
+        videoInit,
+        "missing_dash_video_init",
+      );
       assertSingleFmp4Track(videoInit, "vide");
     }
 
     let segmentsProcessed = 0;
 
-    if (videoInit && audioInit && videoSegs && audioSegs) {
+    if (
+      videoInit &&
+      videoInitProfile &&
+      audioInit &&
+      audioInitProfile &&
+      videoSegs &&
+      audioSegs
+    ) {
       // Dual-track A/V muxing
       await options.sink.write(
         await muxer.initDualTrack(videoInit, audioInit, options.signal),
@@ -559,6 +832,7 @@ export async function runDashVodPipeline(
       const vRes = await fetchSegmentsOrdered(
         videoSegs.segments,
         async (_seg, bytes) => {
+          assertValidFmp4MediaSegment(bytes, videoInitProfile);
           const byteLength = bytes.byteLength;
           await options.sink.write(
             await muxer.pushVideoSegment(bytes, false, options.signal),
@@ -572,6 +846,7 @@ export async function runDashVodPipeline(
       const aRes = await fetchSegmentsOrdered(
         audioSegs.segments,
         async (_seg, bytes) => {
+          assertValidFmp4MediaSegment(bytes, audioInitProfile);
           const byteLength = bytes.byteLength;
           await options.sink.write(
             await muxer.pushAudioSegment(bytes, false, options.signal),
@@ -582,18 +857,18 @@ export async function runDashVodPipeline(
       );
       segmentsProcessed = vRes.completedSegments + aRes.completedSegments;
     } else if (videoSegs?.segments.length) {
-      if (videoInit) {
-        await options.sink.write(
-          await muxer.initSingleTrack(videoInit, options.signal),
-        );
+      if (!videoInit || !videoInitProfile) {
+        throw createVideoError("INVALID_MEDIA", "missing_dash_video_init");
       }
+      await options.sink.write(
+        await muxer.initSingleTrack(videoInit, options.signal),
+      );
       const res = await fetchSegmentsOrdered(
         videoSegs.segments,
         async (_seg, bytes) => {
+          assertValidFmp4MediaSegment(bytes, videoInitProfile);
           await options.sink.write(
-            videoInit
-              ? await muxer.pushVideoSegment(bytes, false, options.signal)
-              : bytes,
+            await muxer.pushVideoSegment(bytes, false, options.signal),
           );
         },
         {
@@ -604,18 +879,18 @@ export async function runDashVodPipeline(
       );
       segmentsProcessed = res.completedSegments;
     } else if (audioSegs?.segments.length) {
-      if (audioInit) {
-        await options.sink.write(
-          await muxer.initSingleTrack(audioInit, options.signal),
-        );
+      if (!audioInit || !audioInitProfile) {
+        throw createVideoError("INVALID_MEDIA", "missing_dash_audio_init");
       }
+      await options.sink.write(
+        await muxer.initSingleTrack(audioInit, options.signal),
+      );
       const res = await fetchSegmentsOrdered(
         audioSegs.segments,
         async (_seg, bytes) => {
+          assertValidFmp4MediaSegment(bytes, audioInitProfile);
           await options.sink.write(
-            audioInit
-              ? await muxer.pushVideoSegment(bytes, false, options.signal)
-              : bytes,
+            await muxer.pushVideoSegment(bytes, false, options.signal),
           );
         },
         {

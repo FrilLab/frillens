@@ -21,7 +21,7 @@ async function attachView(cdp, targetId) {
 
   // Native extension surfaces are browser-managed CDP targets, outside
   // Playwright's ordinary tab/Page model.
-  return async (expression, userGesture = false) => {
+  return async (expression, userGesture = false, completedAfterClosure) => {
     const requestId = ++id;
     let reply;
     const onReply = (event) => {
@@ -39,10 +39,21 @@ async function attachView(cdp, targetId) {
           params: { expression, userGesture, returnByValue: true },
         }),
       });
-      const result = await until(() => reply, expression);
-      assert.equal(result.error, undefined);
-      assert.equal(result.result.exceptionDetails, undefined, expression);
-      return result.result.result.value;
+      // A real toolbar Popup can be destroyed by a successful action before
+      // Chromium delivers Runtime.evaluate's response. Only actions that
+      // explicitly expect closure may use an independently verified outcome.
+      const result = await until(async () => {
+        if (reply) return { reply };
+        if (completedAfterClosure && await completedAfterClosure()) {
+          return { completed: true };
+        }
+        return undefined;
+      }, expression);
+      if (result.completed) return undefined;
+      const response = result.reply;
+      assert.equal(response.error, undefined);
+      assert.equal(response.result.exceptionDetails, undefined, expression);
+      return response.result.result.value;
     } finally {
       cdp.off("Target.receivedMessageFromTarget", onReply);
     }
@@ -92,7 +103,12 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
     await popup(`${switchButton}.click()`, true);
     await until(() => popup(source), "Popup asset discovery using activeTab");
 
-    await popup('document.querySelector(\'button[aria-label="Open side panel"]\').click()', true);
+    assert.ok(!(await viewTarget("sidepanel")), "Side Panel must not already be open");
+    await popup(
+      'document.querySelector(\'button[aria-label="Open side panel"]\').click()',
+      true,
+      async () => Boolean(await viewTarget("sidepanel")) && !(await viewTarget("popup")),
+    );
     const panelTarget = await until(() => viewTarget("sidepanel"), "native docked Side Panel");
     const sidePanel = await attachView(cdp, panelTarget.targetId);
     await until(async () => !(await viewTarget("popup")), "native Popup closure");
@@ -154,7 +170,11 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
       assert.equal(await view('document.querySelectorAll("canvas").length'), 0);
     }
     await verifyNativeThumbnails(advancedPopup);
-    await advancedPopup("setTimeout(() => window.close(), 0); true");
+    await advancedPopup(
+      "setTimeout(() => window.close(), 0); true",
+      false,
+      async () => !(await viewTarget("popup")),
+    );
     await until(async () => !(await viewTarget("popup")), "advanced native Popup closure");
     await verifyNativeThumbnails(sidePanel);
 

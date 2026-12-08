@@ -4,6 +4,7 @@ import type {
   UserFacingMediaDiagnosticState,
 } from "../../../types/media-evidence";
 import type {
+  ManifestInspectionState,
   ProtectionStatus,
   VideoValidationStatus,
 } from "../../../types/video";
@@ -82,11 +83,13 @@ export function deriveUserFacingDiagnosticState(
   options: {
     permissionRequired?: boolean | undefined;
     frameNotInspected?: boolean | undefined;
+    manifestInspection?: ManifestInspectionState | undefined;
   } = {},
 ): UserFacingMediaDiagnosticState {
   if (
     evidence.access === "protected" ||
-    isEvidenceProtected(evidence.protection.status)
+    isEvidenceProtected(evidence.protection.status) ||
+    options.manifestInspection?.protectionDependentTags?.length
   ) {
     return "protected_media";
   }
@@ -95,12 +98,42 @@ export function deriveUserFacingDiagnosticState(
     return "permission_required";
   }
 
-  if (evidence.access === "access_denied") {
+  if (
+    evidence.access === "access_denied" ||
+    options.manifestInspection?.childFailureCode === "PERMISSION_DENIED"
+  ) {
     return "access_denied";
+  }
+
+  if (
+    evidence.metadata.httpStatus === 410 ||
+    options.manifestInspection?.childFailureCode === "SOURCE_EXPIRED"
+  ) {
+    return "source_expired";
   }
 
   if (options.frameNotInspected) {
     return "frame_not_inspected";
+  }
+
+  if (options.manifestInspection) {
+    const mi = options.manifestInspection;
+    if (mi.childFailureCode === "QUALITY_UNAVAILABLE") {
+      return "selected_quality_unavailable";
+    }
+    if (
+      mi.childFailureCode === "UNSUPPORTED_MANIFEST" ||
+      mi.childFailureCode === "UNSUPPORTED_CONTAINER" ||
+      mi.childFailureCode === "UNSUPPORTED_CODEC"
+    ) {
+      return "unsupported_manifest";
+    }
+    if (mi.masterParsed && !mi.selectedVariantInspected) {
+      return "manifest_inspection_incomplete";
+    }
+    if (mi.childFailureCode && !mi.processingSupported) {
+      return "manifest_inspection_incomplete";
+    }
   }
 
   if (evidence.access === "unsupported") {

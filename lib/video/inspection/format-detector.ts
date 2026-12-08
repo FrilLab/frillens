@@ -5,6 +5,13 @@ import type {
   VideoProtocol,
 } from "../../../types/video";
 import { isProtectionBlocked } from "../security/media-policy";
+import {
+  isKnownImageBytes,
+  isKnownNonMediaTextBytes,
+  type MediaBinaryRole,
+  validateIsoBmffStructure,
+  validateMpegTsStructure,
+} from "./container-validator";
 
 export interface FormatDetectionInput {
   url?: string | undefined;
@@ -12,6 +19,7 @@ export interface FormatDetectionInput {
   contentDisposition?: string | undefined;
   headerBytes?: Uint8Array | undefined;
   headerText?: string | undefined;
+  totalLength?: number | undefined;
 }
 
 export interface FormatDetectionResult {
@@ -20,6 +28,7 @@ export interface FormatDetectionResult {
   category: "video" | "audio";
   mimeType?: string;
   confidence: "confirmed" | "inferred";
+  mediaRole?: MediaBinaryRole | undefined;
   isSegment?: boolean;
   isInitSegment?: boolean;
 }
@@ -187,6 +196,10 @@ function readAscii(bytes: Uint8Array, start: number, len: number): string {
  */
 export function detectFormatFromBytes(
   bytes: Uint8Array,
+  options: {
+    allowPrefixOnly?: boolean | undefined;
+    totalLength?: number | undefined;
+  } = {},
 ): FormatDetectionResult | null {
   if (bytes.length < 4) return null;
 
@@ -202,6 +215,7 @@ export function detectFormatFromBytes(
       category: "video",
       mimeType: "application/vnd.apple.mpegurl",
       confidence: "confirmed",
+      mediaRole: "manifest",
     };
   }
   if (/^(?:<\?xml[\s\S]{0,200})?<MPD\b/i.test(textSample)) {
@@ -211,87 +225,43 @@ export function detectFormatFromBytes(
       category: "video",
       mimeType: "application/dash+xml",
       confidence: "confirmed",
+      mediaRole: "manifest",
     };
   }
 
-  // ISO BMFF: ftyp / styp / moof / sidx
-  const boxType = readAscii(bytes, 4, 4);
-  if (boxType === "styp" || boxType === "moof" || boxType === "sidx") {
-    return {
-      container: "fmp4",
-      protocol: "progressive",
-      category: "video",
-      mimeType: "video/iso.segment",
-      confidence: "confirmed",
-      isSegment: true,
-    };
+  // Reject known image signatures (JPEG, PNG, GIF, WebP, BMP, ICO, AVIF/HEIF)
+  // and obvious non-media text payloads (HTML, JSON).
+  if (isKnownImageBytes(bytes) || isKnownNonMediaTextBytes(bytes)) {
+    return null;
   }
-  if (boxType === "ftyp" && bytes.length >= 12) {
-    const brand = readAscii(bytes, 8, 4);
-    if (brand === "qt  ") {
-      return {
-        container: "mov",
-        protocol: "progressive",
-        category: "video",
-        mimeType: "video/quicktime",
-        confidence: "confirmed",
-      };
-    }
-    if (brand === "M4A ") {
-      return {
-        container: "m4a",
-        protocol: "progressive",
-        category: "audio",
-        mimeType: "audio/mp4",
-        confidence: "confirmed",
-      };
-    }
-    if (brand === "M4V ") {
-      return {
-        container: "m4v",
-        protocol: "progressive",
-        category: "video",
-        mimeType: "video/x-m4v",
-        confidence: "confirmed",
-      };
-    }
-    if (brand.startsWith("3gp")) {
-      return {
-        container: "3gp",
-        protocol: "progressive",
-        category: "video",
-        mimeType: "video/3gpp",
-        confidence: "confirmed",
-      };
-    }
-    const isDashOrCmaf =
-      brand === "dash" ||
-      brand === "cmfc" ||
-      brand === "msdh" ||
-      brand === "iso5" ||
-      brand === "iso6";
-    // Check if moov contains mvex (init segment)
-    const sampleLatin = new TextDecoder("latin1").decode(
-      bytes.subarray(0, Math.min(bytes.length, 4096)),
-    );
-    const hasMvex = sampleLatin.includes("mvex");
-    const hasMdat = sampleLatin.includes("mdat");
-    if (hasMvex && !hasMdat) {
-      return {
-        container: "fmp4",
-        protocol: "progressive",
-        category: "video",
-        mimeType: "video/mp4",
-        confidence: "confirmed",
-        isInitSegment: true,
-      };
+
+  // ISO BMFF: structurally validate ftyp / styp / moof / sidx boxes
+  const boxType = readAscii(bytes, 4, 4);
+  if (
+    boxType === "ftyp" ||
+    boxType === "styp" ||
+    boxType === "moof" ||
+    boxType === "sidx"
+  ) {
+    const iso = validateIsoBmffStructure(bytes, {
+      allowPrefixOnly: options.allowPrefixOnly ?? true,
+      totalLength: options.totalLength,
+    });
+    if (!iso.valid || iso.protected || iso.role === "image") {
+      return null;
     }
     return {
-      container: isDashOrCmaf ? "fmp4" : "mp4",
+      container: iso.container,
       protocol: "progressive",
-      category: "video",
-      mimeType: "video/mp4",
+      category: iso.category,
+      ...(iso.mimeType ? { mimeType: iso.mimeType } : {}),
       confidence: "confirmed",
+      mediaRole: iso.role,
+      ...(iso.isInitSegment
+        ? { isInitSegment: true, isSegment: true }
+        : iso.isMediaFragment
+          ? { isSegment: true }
+          : {}),
     };
   }
 
@@ -389,11 +359,10 @@ export function detectFormatFromBytes(
     };
   }
 
-  // MPEG-TS (0x47 sync byte every 188 bytes)
+  // MPEG-TS (validated 188-byte packet framing, never a single 0x47 byte)
   if (
     bytes[0] === 0x47 &&
-    (bytes.length < 189 || bytes[188] === 0x47) &&
-    (bytes.length < 377 || bytes[376] === 0x47)
+    validateMpegTsStructure(bytes, { strict: false }).valid
   ) {
     return {
       container: "ts",
@@ -401,25 +370,38 @@ export function detectFormatFromBytes(
       category: "video",
       mimeType: "video/mp2t",
       confidence: "confirmed",
+      mediaRole: "media_segment",
       isSegment: true,
     };
   }
 
-  // M2TS (4-byte timestamp + 0x47 sync byte every 192 bytes)
-  if (bytes.length >= 197 && bytes[4] === 0x47 && bytes[196] === 0x47) {
+  // M2TS (4-byte timestamp + 0x47 sync byte every 192 bytes, at least 2 packets)
+  if (
+    bytes.length >= 384 &&
+    bytes[4] === 0x47 &&
+    bytes[196] === 0x47 &&
+    (bytes.length < 576 || bytes[388] === 0x47)
+  ) {
     return {
       container: "m2ts",
       protocol: "progressive",
       category: "video",
       mimeType: "video/mp2t",
       confidence: "confirmed",
+      mediaRole: "media_segment",
+      isSegment: true,
     };
   }
 
-  // MP3 (ID3 or MPEG Layer III frame sync)
+  // MP3 (ID3 with valid synchsafe size or validated MPEG Layer III frame header)
   if (
-    readAscii(bytes, 0, 3) === "ID3" ||
-    (bytes[0] === 0xff && ((bytes[1] ?? 0) & 0xe6) === 0xe2)
+    readAscii(bytes, 0, 3) === "ID3" &&
+    bytes.length >= 10 &&
+    (bytes[3] ?? 0) < 0xff &&
+    (bytes[6] ?? 0) < 0x80 &&
+    (bytes[7] ?? 0) < 0x80 &&
+    (bytes[8] ?? 0) < 0x80 &&
+    (bytes[9] ?? 0) < 0x80
   ) {
     return {
       container: "mp3",
@@ -427,18 +409,57 @@ export function detectFormatFromBytes(
       category: "audio",
       mimeType: "audio/mpeg",
       confidence: "confirmed",
+      mediaRole: "progressive_media",
     };
   }
+  if (
+    bytes.length >= 4 &&
+    bytes[0] === 0xff &&
+    ((bytes[1] ?? 0) & 0xe6) === 0xe2
+  ) {
+    const b1 = bytes[1] ?? 0;
+    const b2 = bytes[2] ?? 0;
+    const version = (b1 >> 3) & 0x03;
+    const bitrateIdx = (b2 >> 4) & 0x0f;
+    const sampleRateIdx = (b2 >> 2) & 0x03;
+    if (
+      version !== 1 &&
+      bitrateIdx !== 0 &&
+      bitrateIdx !== 15 &&
+      sampleRateIdx !== 3
+    ) {
+      return {
+        container: "mp3",
+        protocol: "progressive",
+        category: "audio",
+        mimeType: "audio/mpeg",
+        confidence: "confirmed",
+        mediaRole: "progressive_media",
+      };
+    }
+  }
 
-  // AAC ADTS (0xFFFx sync word)
-  if (bytes[0] === 0xff && ((bytes[1] ?? 0) & 0xf6) === 0xf0) {
-    return {
-      container: "aac",
-      protocol: "progressive",
-      category: "audio",
-      mimeType: "audio/aac",
-      confidence: "confirmed",
-    };
+  // AAC ADTS (0xFFFx sync word + valid frame length & sample rate)
+  if (
+    bytes.length >= 7 &&
+    bytes[0] === 0xff &&
+    ((bytes[1] ?? 0) & 0xf6) === 0xf0
+  ) {
+    const sampleRateIdx = ((bytes[2] ?? 0) >>> 2) & 0x0f;
+    const frameLen =
+      (((bytes[3] ?? 0) & 0x03) << 11) |
+      ((bytes[4] ?? 0) << 3) |
+      (((bytes[5] ?? 0) >>> 5) & 0x07);
+    if (sampleRateIdx < 13 && frameLen >= 7) {
+      return {
+        container: "aac",
+        protocol: "progressive",
+        category: "audio",
+        mimeType: "audio/aac",
+        confidence: "confirmed",
+        mediaRole: "progressive_media",
+      };
+    }
   }
 
   // MPEG Program Stream (0x000001BA)
@@ -493,7 +514,9 @@ export function detectVideoFormat(
   input: FormatDetectionInput,
 ): FormatDetectionResult {
   if (input.headerBytes && input.headerBytes.length >= 4) {
-    const fromBytes = detectFormatFromBytes(input.headerBytes);
+    const fromBytes = detectFormatFromBytes(input.headerBytes, {
+      totalLength: input.totalLength,
+    });
     if (fromBytes) return fromBytes;
   }
 

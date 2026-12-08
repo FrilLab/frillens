@@ -353,6 +353,23 @@ On macOS arm64 (Node v26.12.1, Rust 1.100.1, `wasm-bindgen 0.2.130`), the adapti
 - **Real Chromium processing QA (`pnpm test:processing`)**: Passed (ABI v2, 17.9 ms WASM init, 44.1 ms cold / 15.8 ms warm worker, 4.5 ms 96 MiB GLB metadata, 7.3 ms 12 MiB GLB, 141.4 ms 31.5 MiB MP4, 262.0 ms 50 MiB MP4, 401.0 ms 100 MiB MP4 streaming, 2.5 ms cancellation with source abort, 64.5 ms 25.3 MiB ZIP verified with `unzip -t`, main page heap 8.13 MB before -> 5.11 MB after).
 - **Real Chromium E2E (`pnpm test:e2e` and `pnpm test:e2e:full`)**: Both Quick and Full profiles passed (`3D viewer ready in 350.2 ms; 12857 nonempty pixels` across primary, `large-preview.glb`, and `meshopt-preview.glb`).
 
+## Video Compatibility & Media Test Lab (`pnpm test:e2e:media-lab`)
+
+Run after `pnpm zip && pnpm verify:manifest`:
+
+```sh
+pnpm test:e2e:video
+pnpm test:e2e:media-lab
+```
+
+`scripts/verify-media-lab-chromium.mjs` launches the packaged Quick extension in Chromium against `scripts/media-test-lab.mjs` (local FFmpeg-synthesized media mapped via `--host-resolver-rules` to non-loopback test hosts so unmodified production URL policy runs unchanged) and writes `.output/media-lab-chromium-evidence.json`. It verifies:
+
+- Native HTML5 progressive MP4, extensionless MP4, and WAV playback + discovery, video-only selective discovery, and repeated OFF/ON cycles.
+- Packaged Side Panel streaming downloads verified with `ffprobe` and real `media-processing.worker` execution: generic `application/octet-stream` HLS, misleading `.mp4` HLS with `.jpg` MPEG-TS segments and harmless unknown tags, fMP4 HLS with `#EXT-X-MAP`, and dual-track DASH VOD.
+- Ordinary Blob, unresolved MSE, and `MediaStream` detection with `MediaEvidence` rendered in UI (`Playback: MediaStream`, `Transport: Unknown`, `Streaming source unresolved`).
+- Embedded same-origin/cross-origin frame diagnostics, child navigation, child removal, and Popup/Side Panel parity.
+- Rejection & blocking: HTTP 403 exclusion, JSON/HTML served as `.mp4` rejected with zero downloads, encrypted HLS, proprietary protection-dependent manifests, failed child playlist (403), missing fMP4 `#EXT-X-MAP`, and expired child playlist (410).
+
 ## Per-format release acceptance
 
 Use [FORMAT_QA.md](FORMAT_QA.md) for extension-level and cross-origin acceptance. Record exact-candidate evidence for each claimed capability; a recognized suffix alone is not a passing test.

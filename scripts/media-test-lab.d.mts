@@ -19,4 +19,7 @@ export interface MediaLabInstance {
 }
 
 export function hasFfmpegToolchain(): boolean;
-export function startMediaTestLab(): Promise<MediaLabInstance>;
+export function startMediaTestLab(options?: {
+  primaryHost?: string;
+  crossOriginHost?: string;
+}): Promise<MediaLabInstance>;

@@ -28,22 +28,31 @@ export function buildVideoAssetsFromFrilLensAssets(params: {
   pageUrl?: string;
   origin?: string;
   resolveSourceUrl: (asset: Asset) => string | undefined;
+  resolveElementId?: ((asset: Asset) => string | undefined) | undefined;
 }): VideoAsset[] {
   const records: ObservedMediaRecord[] = [];
   for (const asset of params.assets) {
     if (asset.category !== "video" && asset.category !== "audio") continue;
     const url = params.resolveSourceUrl(asset);
-    if (!url) continue;
+    const domElementId =
+      params.resolveElementId?.(asset) ??
+      (asset.mediaPlaybackHint ? `srcobj-${asset.id}` : undefined);
+    if (!url && !domElementId && asset.mediaStatus !== "unresolved_stream") {
+      continue;
+    }
     const contentType =
       asset.observedMime ?? formatToObservedMime(asset.format);
     const fromDom = asset.sources.includes("dom");
+    const observedHttpStatus =
+      asset.observedHttpStatus ??
+      asset.acquisition?.find((a) => a.httpStatus !== undefined)?.httpStatus;
     const hasHttpResponse = Boolean(
       asset.observedMime ||
         asset.observedSize ||
-        asset.acquisition?.some((a) => a.httpStatus !== undefined),
+        observedHttpStatus !== undefined,
     );
     records.push({
-      url,
+      url: url ?? "",
       tabId: params.tabId,
       ...(params.windowId !== undefined ? { windowId: params.windowId } : {}),
       ...(params.frameId !== undefined ? { frameId: params.frameId } : {}),
@@ -64,6 +73,15 @@ export function buildVideoAssetsFromFrilLensAssets(params: {
       dimensions: asset.dimensions,
       hasMediaKeys: asset.mediaStatus === "protected",
       ...(asset.mediaStatus ? { mediaStatus: asset.mediaStatus } : {}),
+      ...(asset.mediaPlaybackHint === "media_stream"
+        ? { isMediaStream: true, isSrcObject: true }
+        : asset.mediaPlaybackHint === "src_object"
+          ? { isSrcObject: true }
+          : {}),
+      ...(domElementId ? { domElementId } : {}),
+      ...(observedHttpStatus !== undefined
+        ? { httpStatus: observedHttpStatus }
+        : {}),
       fromMediaElement: fromDom,
       httpResponseObserved: hasHttpResponse,
       linkedAssetId: asset.id,

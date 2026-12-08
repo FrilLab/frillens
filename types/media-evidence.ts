@@ -69,6 +69,10 @@ export type MediaAccessState =
 export type UserFacingMediaDiagnosticState =
   | "source_available"
   | "manifest_detected"
+  | "manifest_inspection_incomplete"
+  | "selected_quality_unavailable"
+  | "source_expired"
+  | "unsupported_manifest"
   | "streaming_unresolved"
   | "frame_not_inspected"
   | "permission_required"

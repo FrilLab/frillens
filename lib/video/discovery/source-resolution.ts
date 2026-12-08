@@ -4,6 +4,11 @@ import type {
   VideoProtocol,
 } from "../../../types/video";
 import {
+  isKnownImageBytes,
+  isKnownNonMediaTextBytes,
+  type MediaBinaryRole,
+} from "../inspection/container-validator";
+import {
   detectFormatFromBytes,
   detectVideoFormat,
 } from "../inspection/format-detector";
@@ -51,6 +56,7 @@ export interface MediaSourceEvidence {
   isLiveDuration?: boolean | undefined;
   bodyPrefix?: string | undefined;
   headerBytes?: Uint8Array | undefined;
+  totalLength?: number | undefined;
 }
 
 export interface MediaSourceResolution {
@@ -64,7 +70,10 @@ export interface MediaSourceResolution {
   evidenceStrength: DiscoveryEvidenceStrength;
   /** True when advisory MIME and URL extension disagree without byte confirmation. */
   contradictoryMetadata?: boolean | undefined;
+  mediaRole?: MediaBinaryRole | undefined;
   isSegment: boolean;
+  isInitSegment?: boolean | undefined;
+  rejectionReason?: string | undefined;
   protection: ProtectionAssessment;
 }
 
@@ -137,9 +146,12 @@ export function classifyMediaSourceEvidence(
 
   // Confirmed body/header bytes take precedence over advisory MIME or URL suffix.
   if (evidence.headerBytes && evidence.headerBytes.length >= 4) {
-    const fromBytes = detectFormatFromBytes(evidence.headerBytes);
+    const fromBytes = detectFormatFromBytes(evidence.headerBytes, {
+      allowPrefixOnly: true,
+      totalLength: evidence.totalLength,
+    });
     if (fromBytes) {
-      if (fromBytes.isSegment) {
+      if (fromBytes.isSegment || fromBytes.isInitSegment) {
         return {
           kind: "unresolved_stream",
           protocol: "unknown",
@@ -148,7 +160,11 @@ export function classifyMediaSourceEvidence(
           mimeType: fromBytes.mimeType,
           validated: true,
           evidenceStrength: "validated_body",
+          mediaRole:
+            fromBytes.mediaRole ??
+            (fromBytes.isInitSegment ? "init_segment" : "media_segment"),
           isSegment: true,
+          ...(fromBytes.isInitSegment ? { isInitSegment: true } : {}),
           protection,
         };
       }
@@ -166,10 +182,40 @@ export function classifyMediaSourceEvidence(
         mimeType: fromBytes.mimeType,
         validated: true,
         evidenceStrength: "validated_body",
+        mediaRole:
+          fromBytes.mediaRole ??
+          (fromBytes.protocol === "hls" || fromBytes.protocol === "dash"
+            ? "manifest"
+            : "progressive_media"),
         isSegment: false,
         protection,
       };
     }
+
+    // Actual response bytes were inspected and did not match any supported media
+    // or manifest container. Never fall back to trusting contradictory advisory
+    // MIME headers or filename extensions.
+    const imageBytes = isKnownImageBytes(evidence.headerBytes);
+    const nonMediaText =
+      !imageBytes && isKnownNonMediaTextBytes(evidence.headerBytes);
+    return {
+      kind: "unresolved_stream",
+      protocol: "unknown",
+      container: "unknown",
+      category: defaultCategory,
+      ...(mime ? { mimeType: mime } : {}),
+      validated: false,
+      evidenceStrength: "none",
+      contradictoryMetadata: Boolean(mime || evidence.url),
+      mediaRole: imageBytes ? "image" : "non_media",
+      isSegment: false,
+      rejectionReason: imageBytes
+        ? "image_payload_not_media"
+        : nonMediaText
+          ? "non_media_text_payload"
+          : "invalid_or_unsupported_binary",
+      protection,
+    };
   }
 
   if (evidence.bodyPrefix) {
@@ -186,6 +232,7 @@ export function classifyMediaSourceEvidence(
             : "application/dash+xml",
         validated: true,
         evidenceStrength: "validated_body",
+        mediaRole: "manifest",
         isSegment: false,
         protection,
       };
@@ -236,6 +283,7 @@ export function classifyMediaSourceEvidence(
       mimeType: mime,
       validated: false,
       evidenceStrength: "none",
+      mediaRole: mime.startsWith("image/") ? "image" : "non_media",
       isSegment: false,
       protection,
     };
@@ -436,11 +484,28 @@ export async function resolveObservedCandidatePrefix(
     contentType: rangeResult.contentType,
     category: options.category,
     headerBytes: rangeResult.bytes,
+    totalLength: rangeResult.totalLength,
     bodyPrefix: textPrefix,
   });
 
-  if (!resolution.validated || resolution.isSegment) {
-    throw createVideoError("INVALID_MANIFEST", "unrecognized_media_prefix");
+  if (resolution.isSegment || resolution.isInitSegment) {
+    throw createVideoError(
+      "UNSUPPORTED_CONTAINER",
+      resolution.isInitSegment
+        ? "init_segment_not_standalone"
+        : "media_segment_not_standalone",
+    );
+  }
+
+  if (!resolution.validated) {
+    const reason = resolution.rejectionReason ?? "unrecognized_media_prefix";
+    if (
+      reason === "image_payload_not_media" ||
+      reason === "non_media_text_payload"
+    ) {
+      throw createVideoError("INVALID_MEDIA", reason);
+    }
+    throw createVideoError("INVALID_MEDIA", reason);
   }
 
   return {

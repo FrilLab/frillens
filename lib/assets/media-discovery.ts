@@ -28,6 +28,9 @@ export interface DomMedia {
   observedSize?: number;
   status?: MediaStatus;
   dimensions?: { width: number; height: number };
+  isMediaStream?: boolean;
+  isSrcObject?: boolean;
+  httpStatus?: number;
 }
 
 const DOM_MEDIA_EXTENSIONS: Record<string, AssetFormat> = {
@@ -152,6 +155,11 @@ export function mergeObservedMediaAsset(
       existing.mediaStatus === "unresolved_stream");
 
   const nextObservedMime = item.observedMime ?? existing.observedMime;
+  const nextPlaybackHint = item.isMediaStream
+    ? ("media_stream" as const)
+    : (existing.mediaPlaybackHint ??
+      (item.isSrcObject ? ("src_object" as const) : undefined));
+  const nextHttpStatus = item.httpStatus ?? existing.observedHttpStatus;
 
   return {
     ...existing,
@@ -159,6 +167,10 @@ export function mergeObservedMediaAsset(
     ...(item.dimensions ? { dimensions: item.dimensions } : {}),
     ...(item.poster ? { poster: item.poster } : {}),
     ...(nextObservedMime ? { observedMime: nextObservedMime } : {}),
+    ...(nextPlaybackHint ? { mediaPlaybackHint: nextPlaybackHint } : {}),
+    ...(nextHttpStatus !== undefined
+      ? { observedHttpStatus: nextHttpStatus }
+      : {}),
     ...(observedSize &&
     !isManifestPromotion &&
     existing.format !== "hls" &&
@@ -278,6 +290,14 @@ export function createObservedMediaAsset(params: {
     ...(item.poster ? { poster: item.poster } : {}),
     readable: canAttempt,
     ...(item.status ? { mediaStatus: item.status } : {}),
+    ...(item.isMediaStream
+      ? { mediaPlaybackHint: "media_stream" as const }
+      : item.isSrcObject
+        ? { mediaPlaybackHint: "src_object" as const }
+        : {}),
+    ...(item.httpStatus !== undefined
+      ? { observedHttpStatus: item.httpStatus }
+      : {}),
     ...(item.observedMime ? { observedMime: item.observedMime } : {}),
     ...(item.dimensions ? { dimensions: item.dimensions } : {}),
     sources: isBlob ? ["dom", "blob"] : ["dom"],
@@ -456,6 +476,9 @@ export function parseDomMediaList(value: unknown): DomMedia[] {
       duration,
       poster,
       observedSize,
+      isMediaStream,
+      isSrcObject,
+      httpStatus,
     } = item as Record<string, unknown>;
     if (typeof raw !== "string" || raw.length > 8192) continue;
     const elementId =
@@ -548,6 +571,14 @@ export function parseDomMediaList(value: unknown): DomMedia[] {
         : {}),
       ...(mediaStatus ? { status: mediaStatus } : {}),
       ...(dims ? { dimensions: dims } : {}),
+      ...(isMediaStream === true ? { isMediaStream: true } : {}),
+      ...(isSrcObject === true ? { isSrcObject: true } : {}),
+      ...(typeof httpStatus === "number" &&
+      Number.isInteger(httpStatus) &&
+      httpStatus >= 100 &&
+      httpStatus <= 599
+        ? { httpStatus }
+        : {}),
     });
   }
   return [...results.values()];

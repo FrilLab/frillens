@@ -1483,6 +1483,27 @@
   "mediaState_protected_media": { "message": "Protected media" },
   "mediaState_access_denied": { "message": "Access denied" },
   "mediaState_unsupported_source": { "message": "Unsupported source" },
+  "mediaState_manifest_inspection_incomplete": {
+    "message": "Manifest inspection incomplete"
+  },
+  "mediaState_selected_quality_unavailable": {
+    "message": "Selected quality unavailable"
+  },
+  "mediaState_source_expired": { "message": "Source expired" },
+  "mediaState_unsupported_manifest": { "message": "Unsupported manifest" },
+  "mediaDiagnosticLabel": { "message": "Status" },
+  "videoErrorUnsupportedManifest": {
+    "message": "This streaming manifest uses an unsupported feature."
+  },
+  "videoErrorManifestIncomplete": {
+    "message": "Manifest inspection could not be completed for the selected stream."
+  },
+  "videoErrorQualityUnavailable": {
+    "message": "The selected quality variant is unavailable."
+  },
+  "videoErrorBudgetExceeded": {
+    "message": "Media processing memory budget was exceeded."
+  },
   "mediaConfidenceAdvisory": { "message": "advisory" },
   "embeddedFramesInspected": {
     "message": "Same-origin embedded frames inspected: $1"

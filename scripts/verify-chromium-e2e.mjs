@@ -1942,7 +1942,8 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       const sequenceHandoff = popup.getByRole("dialog", { name: "Continue in Side Panel?" });
       await sequenceHandoff.waitFor();
       await website.goto(`${primaryOrigin}/advanced-empty.html`);
-      await sidePanel.getByRole("button", { name: "Sequences", exact: true }).waitFor({ state: "detached" });
+      await sidePanel.getByRole("button", { name: "Download sequence ZIP", exact: true }).waitFor({ state: "detached", timeout: 10_000 });
+      await sidePanel.getByRole("button", { name: "Sequences", exact: true }).waitFor({ state: "detached", timeout: 10_000 });
       assert.equal(await sidePanel.getByRole("button", { name: "Download sequence ZIP", exact: true }).count(), 0);
       advancedMilestone.sequenceHandoff = {
         freshAction: true,

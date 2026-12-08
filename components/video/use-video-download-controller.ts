@@ -23,6 +23,7 @@ import {
 import { VideoDownloadManager } from "../../lib/video/download/download-manager";
 import { LiveStreamRecorder } from "../../lib/video/download/live-recorder";
 import {
+  createVideoError,
   isProtectionBlocked,
   sanitizeVideoFilename,
   type UrlPolicyOptions,
@@ -35,6 +36,8 @@ import type {
   DownloadJobOptions,
   LiveRecordingState,
   VideoAsset,
+  VideoDownloadError,
+  VideoOutputMode,
 } from "../../types/video";
 import type { VideoInitialSelection } from "./video-download-panel";
 
@@ -118,10 +121,43 @@ export interface UseVideoDownloadControllerParams {
   ) => boolean;
 }
 
+export interface RequestedVideoSelection {
+  variantId?: string | undefined;
+  audioTrackId?: string | undefined;
+  outputMode: VideoOutputMode;
+}
+
+function selectionFromRestoredConfig(
+  restoredExportConfig?: QuickHandoffExportConfig | null | undefined,
+): RequestedVideoSelection {
+  if (!restoredExportConfig) {
+    return { outputMode: "original" };
+  }
+  const outputMode: VideoOutputMode = restoredExportConfig.audioOnly
+    ? "audio_only"
+    : restoredExportConfig.videoOnly
+      ? "video_only"
+      : "original";
+  return {
+    ...(restoredExportConfig.variantId
+      ? { variantId: restoredExportConfig.variantId }
+      : {}),
+    ...(outputMode === "original" && restoredExportConfig.audioTrackId
+      ? { audioTrackId: restoredExportConfig.audioTrackId }
+      : {}),
+    outputMode,
+  };
+}
+
+function videoSelectionKey(sel: RequestedVideoSelection): string {
+  return `${sel.variantId ?? ""}|${sel.audioTrackId ?? ""}|${sel.outputMode}`;
+}
+
 export interface VideoDownloadController {
   videoAsset: VideoAsset | null;
   inspecting: boolean;
-  inspectError: string | null;
+  selectionStale: boolean;
+  inspectError: VideoDownloadError | null;
   jobs: readonly DownloadJob[];
   liveState: LiveRecordingState | undefined;
   urlPolicy: UrlPolicyOptions;
@@ -129,6 +165,9 @@ export interface VideoDownloadController {
   startDownload: (options: DownloadJobOptions) => void;
   cancelJob: (jobId: string) => void;
   retryJob: (jobId: string) => void;
+  retryInspection: () => void;
+  inspectVariant: (variantId: string) => void;
+  inspectSelection: (selection: RequestedVideoSelection) => void;
   startLiveRecording: (options?: {
     variantId?: string | undefined;
     variantUrl?: string | undefined;
@@ -158,6 +197,16 @@ export function useVideoDownloadController({
       ),
     [session],
   );
+  const resolveElementId = useCallback(
+    (asset: Asset) => {
+      const identity = session?.sourceIdentity(asset.id);
+      if (identity?.startsWith("media-element:")) {
+        return identity.slice("media-element:".length);
+      }
+      return undefined;
+    },
+    [session],
+  );
 
   const [jobs, setJobs] = useState<readonly DownloadJob[]>([]);
   const [liveState, setLiveState] = useState<LiveRecordingState | undefined>(
@@ -167,15 +216,24 @@ export function useVideoDownloadController({
     assetId: number;
     revision: number | undefined;
     scopeKey: string;
+    selectionKey: string;
     video: VideoAsset;
   } | null>(null);
   const [inspecting, setInspecting] = useState(false);
-  const [inspectError, setInspectError] = useState<string | null>(null);
+  const [inspectError, setInspectError] = useState<VideoDownloadError | null>(
+    null,
+  );
+  const [inspectNonce, setInspectNonce] = useState(0);
+  const [requestedSelection, setRequestedSelection] =
+    useState<RequestedVideoSelection>(() =>
+      selectionFromRestoredConfig(restoredExportConfig),
+    );
 
   const managerRef = useRef<VideoDownloadManager | null>(null);
   const recorderRef = useRef<LiveStreamRecorder | null>(null);
   const liveSaveAbortRef = useRef<AbortController | null>(null);
   const manifestCacheRef = useRef<Map<string, VideoAsset>>(new Map());
+  const manifestTextCacheRef = useRef<Map<string, string>>(new Map());
   const syncedJobStatesRef = useRef<Map<string, string>>(new Map());
   const jobAssetsRef = useRef<
     Map<
@@ -399,6 +457,7 @@ export function useVideoDownloadController({
     for (const [cacheKey, cached] of manifestCacheRef.current) {
       if (cached.linkedAssetIds.some((id) => protectedIds.has(id))) {
         manifestCacheRef.current.delete(cacheKey);
+        manifestTextCacheRef.current.clear();
       }
     }
     for (const [jobId, entry] of jobAssetsRef.current) {
@@ -414,6 +473,7 @@ export function useVideoDownloadController({
   useEffect(() => {
     if (!enabled) {
       manifestCacheRef.current.clear();
+      manifestTextCacheRef.current.clear();
       setEnrichedEntry(null);
       setInspectError(null);
       if (recorderRef.current) {
@@ -430,7 +490,16 @@ export function useVideoDownloadController({
   const baseVideoAsset = useMemo<VideoAsset | null>(() => {
     if (!enabled || !selected || !scope) return null;
     const resolvedUrl = resolveSourceUrl(selected);
-    if (!isVideoDownloadEligible(selected, resolvedUrl)) return null;
+    const isMediaDiagnosticOnly =
+      (selected.category === "video" || selected.category === "audio") &&
+      (selected.mediaStatus === "unresolved_stream" ||
+        Boolean(selected.mediaPlaybackHint));
+    if (
+      !isVideoDownloadEligible(selected, resolvedUrl) &&
+      !isMediaDiagnosticOnly
+    ) {
+      return null;
+    }
     return buildBaseVideoAsset({
       asset: selected,
       allAssets: assets,
@@ -442,10 +511,75 @@ export function useVideoDownloadController({
       pageUrl: scope.href,
       origin: scope.origin,
       resolveSourceUrl,
+      resolveElementId,
     });
-  }, [enabled, selected, assets, scope, resolveSourceUrl]);
+  }, [enabled, selected, assets, scope, resolveSourceUrl, resolveElementId]);
 
-  // Lazily inspect HLS/DASH manifests when a streaming asset is selected.
+  const selectedId = selected?.id;
+  const restoredVariantId = restoredExportConfig?.variantId;
+  const restoredAudioTrackId = restoredExportConfig?.audioTrackId;
+  const restoredAudioOnly = restoredExportConfig?.audioOnly;
+  const restoredVideoOnly = restoredExportConfig?.videoOnly;
+
+  // Clear scope-bound manifest text cache on document/navigation changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scopeKey intentionally invalidates cache
+  useEffect(() => {
+    manifestTextCacheRef.current.clear();
+  }, [scopeKey]);
+
+  // Bind selection to restored Side Panel handoff config or reset when switching assets.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset selection when switching assets or handoff config
+  useEffect(() => {
+    setRequestedSelection(
+      selectionFromRestoredConfig({
+        ...(restoredVariantId !== undefined
+          ? { variantId: restoredVariantId }
+          : {}),
+        ...(restoredAudioTrackId !== undefined
+          ? { audioTrackId: restoredAudioTrackId }
+          : {}),
+        ...(restoredAudioOnly !== undefined
+          ? { audioOnly: restoredAudioOnly }
+          : {}),
+        ...(restoredVideoOnly !== undefined
+          ? { videoOnly: restoredVideoOnly }
+          : {}),
+      }),
+    );
+  }, [
+    selectedId,
+    scopeKey,
+    restoredVariantId,
+    restoredAudioTrackId,
+    restoredAudioOnly,
+    restoredVideoOnly,
+  ]);
+
+  const selectionKey = videoSelectionKey(requestedSelection);
+
+  const retryInspection = useCallback(() => {
+    if (baseVideoAsset) {
+      const cacheKey = `${scopeKey}|${baseVideoAsset.manifestUrl ?? baseVideoAsset.sourceUrl ?? baseVideoAsset.id}|${selectionKey}`;
+      manifestCacheRef.current.delete(cacheKey);
+    }
+    manifestTextCacheRef.current.clear();
+    setInspectNonce((n) => n + 1);
+  }, [baseVideoAsset, scopeKey, selectionKey]);
+
+  const inspectSelection = useCallback((next: RequestedVideoSelection) => {
+    setRequestedSelection((prev) =>
+      videoSelectionKey(prev) === videoSelectionKey(next) ? prev : next,
+    );
+  }, []);
+
+  const inspectVariant = useCallback((variantId: string) => {
+    setRequestedSelection((prev) =>
+      prev.variantId === variantId ? prev : { ...prev, variantId },
+    );
+  }, []);
+
+  // Lazily inspect HLS/DASH manifests or ambiguous HTTP candidates when selected.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: inspectNonce intentionally triggers explicit user retry
   useEffect(() => {
     if (!baseVideoAsset || !selected || !scope) {
       setEnrichedEntry(null);
@@ -456,6 +590,16 @@ export function useVideoDownloadController({
 
     const selId = selected.id;
     const selRev = selected.revision;
+    const isProgressiveNeedsPrefixCheck =
+      baseVideoAsset.protocol === "progressive" &&
+      !isProtectionBlocked(baseVideoAsset.protectionStatus) &&
+      Boolean(
+        baseVideoAsset.sourceUrl && /^https?:/i.test(baseVideoAsset.sourceUrl),
+      ) &&
+      (selected.observedMime === "application/octet-stream" ||
+        selected.status === "export_restricted" ||
+        selected.status === "invalid_svg" ||
+        selected.status === "rendering_failed");
 
     const canLazyResolve =
       baseVideoAsset.protocol === "hls" ||
@@ -465,13 +609,15 @@ export function useVideoDownloadController({
         Boolean(
           baseVideoAsset.sourceUrl &&
             /^https?:/i.test(baseVideoAsset.sourceUrl),
-        ));
+        )) ||
+      isProgressiveNeedsPrefixCheck;
 
     if (!canLazyResolve) {
       setEnrichedEntry({
         assetId: selId,
         revision: selRev,
         scopeKey,
+        selectionKey,
         video: baseVideoAsset,
       });
       setInspecting(false);
@@ -479,11 +625,12 @@ export function useVideoDownloadController({
       return;
     }
 
-    const cacheKey = `${scopeKey}|${baseVideoAsset.manifestUrl ?? baseVideoAsset.sourceUrl ?? baseVideoAsset.id}`;
+    const cacheKey = `${scopeKey}|${baseVideoAsset.manifestUrl ?? baseVideoAsset.sourceUrl ?? baseVideoAsset.id}|${selectionKey}`;
     const cached = manifestCacheRef.current.get(cacheKey);
     if (
       cached &&
       !cached.isLive &&
+      !cached.manifestInspection?.childFailureCode &&
       (!isProtectionBlocked(baseVideoAsset.protectionStatus) ||
         isProtectionBlocked(cached.protectionStatus))
     ) {
@@ -491,6 +638,7 @@ export function useVideoDownloadController({
         assetId: selId,
         revision: selRev,
         scopeKey,
+        selectionKey,
         video: cached,
       });
       setInspecting(false);
@@ -499,12 +647,23 @@ export function useVideoDownloadController({
     }
 
     const controller = new AbortController();
-    setEnrichedEntry({
-      assetId: selId,
-      revision: selRev,
-      scopeKey,
-      video: baseVideoAsset,
-    });
+    // Keep previously parsed variants/audio options visible while switching selections
+    // on the same asset, while `selectionStale` strictly disables actions until fresh
+    // inspection completes.
+    setEnrichedEntry((prev) =>
+      prev &&
+      prev.assetId === selId &&
+      prev.revision === selRev &&
+      prev.scopeKey === scopeKey
+        ? prev
+        : {
+            assetId: selId,
+            revision: selRev,
+            scopeKey,
+            selectionKey: "__pending__",
+            video: baseVideoAsset,
+          },
+    );
     setInspecting(true);
     setInspectError(null);
 
@@ -516,6 +675,11 @@ export function useVideoDownloadController({
         const inspected = await inspectVideoAssetManifest(baseVideoAsset, {
           signal: controller.signal,
           urlPolicy,
+          selectedVariantId: requestedSelection.variantId,
+          selectedAudioTrackId: requestedSelection.audioTrackId,
+          outputMode: requestedSelection.outputMode,
+          allowPrefixResolution: isProgressiveNeedsPrefixCheck,
+          manifestTextCache: manifestTextCacheRef.current,
         });
         if (controller.signal.aborted) return;
         if (session) {
@@ -523,8 +687,12 @@ export function useVideoDownloadController({
         }
         if (controller.signal.aborted) return;
 
-        // Never cache live playlists as permanent VOD state; bound cache size.
-        if (!inspected.isLive) {
+        // Never cache live playlists or failed/incomplete child inspections.
+        if (
+          !inspected.isLive &&
+          !inspected.manifestInspection?.childFailureCode &&
+          inspected.validationStatus !== "invalid"
+        ) {
           if (manifestCacheRef.current.size >= MAX_MANIFEST_CACHE_ENTRIES) {
             const oldest = manifestCacheRef.current.keys().next().value;
             if (oldest !== undefined) manifestCacheRef.current.delete(oldest);
@@ -535,24 +703,42 @@ export function useVideoDownloadController({
           assetId: selId,
           revision: selRev,
           scopeKey,
+          selectionKey,
           video: inspected,
         });
         setInspecting(false);
       } catch (err: unknown) {
         if (controller.signal.aborted) return;
         setInspecting(false);
-        const code =
-          typeof err === "object" && err !== null && "code" in err
-            ? String((err as { code: unknown }).code)
-            : "manifest_inspect_failed";
-        setInspectError(code);
+        const videoErr: VideoDownloadError =
+          typeof err === "object" &&
+          err !== null &&
+          "code" in err &&
+          "messageKey" in err
+            ? (err as VideoDownloadError)
+            : createVideoError(
+                "NETWORK_ERROR",
+                "manifest_inspect_failed",
+                true,
+              );
+        setInspectError(videoErr);
       }
     })();
 
     return () => {
       controller.abort();
     };
-  }, [baseVideoAsset, selected, scope, scopeKey, session, urlPolicy]);
+  }, [
+    baseVideoAsset,
+    selected,
+    scope,
+    scopeKey,
+    session,
+    urlPolicy,
+    inspectNonce,
+    requestedSelection,
+    selectionKey,
+  ]);
 
   // Prevent stale enriched VideoAsset from leaking onto a newly selected asset.
   const activeAsset = useMemo<VideoAsset | null>(() => {
@@ -570,6 +756,21 @@ export function useVideoDownloadController({
     }
     return baseVideoAsset;
   }, [selected, baseVideoAsset, enrichedEntry, scopeKey]);
+
+  const selectionStale = useMemo<boolean>(() => {
+    if (!activeAsset || !selected) return false;
+    if (isProtectionBlocked(activeAsset.protectionStatus)) return false;
+    if (activeAsset.protocol !== "hls" && activeAsset.protocol !== "dash") {
+      return false;
+    }
+    return (
+      !enrichedEntry ||
+      enrichedEntry.assetId !== selected.id ||
+      enrichedEntry.revision !== selected.revision ||
+      enrichedEntry.scopeKey !== scopeKey ||
+      enrichedEntry.selectionKey !== selectionKey
+    );
+  }, [activeAsset, selected, enrichedEntry, scopeKey, selectionKey]);
 
   const initialSelection = useMemo<VideoInitialSelection | null>(() => {
     if (!restoredExportConfig) return null;
@@ -599,6 +800,9 @@ export function useVideoDownloadController({
         !activeAsset ||
         !selected ||
         !scope ||
+        inspecting ||
+        selectionStale ||
+        inspectError ||
         selected.mediaStatus === "protected" ||
         isProtectionBlocked(activeAsset.protectionStatus)
       ) {
@@ -607,6 +811,13 @@ export function useVideoDownloadController({
 
       const isStreaming =
         activeAsset.protocol === "hls" || activeAsset.protocol === "dash";
+      if (
+        isStreaming
+          ? !activeAsset.capabilities.canStreamDownload
+          : !activeAsset.capabilities.canDirectDownload
+      ) {
+        return;
+      }
       const ext = options.audioOnly ? "m4a" : "mp4";
       const suggestedName = sanitizeVideoFilename(
         activeAsset.filename.replace(/\.[^.]+$/, ""),
@@ -705,7 +916,18 @@ export function useVideoDownloadController({
         startWithOptionalPicker();
       }
     },
-    [activeAsset, selected, scope, scopeKey, session, routeOperation, surface],
+    [
+      activeAsset,
+      selected,
+      scope,
+      scopeKey,
+      session,
+      routeOperation,
+      surface,
+      inspecting,
+      selectionStale,
+      inspectError,
+    ],
   );
 
   const cancelJob = useCallback((jobId: string) => {
@@ -723,6 +945,9 @@ export function useVideoDownloadController({
         !activeAsset ||
         !selected ||
         !scope ||
+        inspecting ||
+        selectionStale ||
+        inspectError ||
         !activeAsset.capabilities.canRecordLive
       ) {
         return;
@@ -941,6 +1166,9 @@ export function useVideoDownloadController({
     },
     [
       activeAsset,
+      inspecting,
+      selectionStale,
+      inspectError,
       selected,
       scope,
       session,
@@ -972,6 +1200,7 @@ export function useVideoDownloadController({
   return {
     videoAsset: activeAsset,
     inspecting,
+    selectionStale,
     inspectError,
     jobs,
     liveState,
@@ -980,6 +1209,9 @@ export function useVideoDownloadController({
     startDownload,
     cancelJob,
     retryJob,
+    retryInspection,
+    inspectVariant,
+    inspectSelection,
     startLiveRecording,
     stopLiveRecording,
     disposeAll,
