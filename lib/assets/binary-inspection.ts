@@ -36,7 +36,12 @@ export async function inspectExtendedBytes(
   format: AssetFormat,
 ): Promise<Blob> {
   const definition = extendedFormat(format);
-  if (!definition || !bytes.length || bytes.length > maxBytesForFormat(format))
+  if (
+    !definition ||
+    definition.category !== "image" ||
+    !bytes.length ||
+    bytes.length > maxBytesForFormat(format)
+  )
     throw new SvgStageError(
       "unavailable",
       "response_availability",

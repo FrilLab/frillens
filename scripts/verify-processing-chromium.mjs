@@ -501,7 +501,7 @@ try {
   assert.ok(results.playback.duration > 0);
   assert.equal(results.validated.result, true);
   assert.equal(results.repeated.result, true);
-  assert.equal(results.details.result?.videoCodec, "AVC");
+  assert.deepEqual(results.details.result, {});
   for (const { length, result } of results.streams) {
     assert.deepEqual(result.result, { scope: "container", status: "valid", bytes: length }, JSON.stringify(result));
   }

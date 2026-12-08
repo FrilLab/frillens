@@ -6,7 +6,7 @@ import { assertExportable } from "../lib/assets/export";
 import { validateMediaBytes } from "../lib/assets/media";
 import {
   canDownloadUnverifiedImage,
-  canDownloadUnverifiedMedia,
+  canDownloadUnverifiedOriginal,
   requestImageDownload,
   waitForDownloadCompletion,
   watchImageDownload,
@@ -14,6 +14,7 @@ import {
 import { MAX_ASSET_BYTES, MAX_MEDIA_BYTES } from "../lib/assets/resource";
 import {
   processFetchedResult,
+  processObservedResult,
   readAuthorizedImage,
   readDataImage,
   readObservedResource,
@@ -90,7 +91,7 @@ describe("asset acquisition and independent export", () => {
 
   it("accepts missing lengths and rejects declared partial, incorrect and interrupted responses", async () => {
     const origin = "https://example.test";
-    const url = `${origin}/fixture.mp4`;
+    const url = `${origin}/fixture.png`;
     vi.stubGlobal("location", { origin });
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
@@ -322,7 +323,7 @@ describe("asset acquisition and independent export", () => {
     );
   });
 
-  it("allows size-limited ordinary media but not protected or rejected media", () => {
+  it("rejects ordinary media originals even when size-limited", () => {
     const video = {
       ...image,
       format: "mp4" as const,
@@ -331,22 +332,54 @@ describe("asset acquisition and independent export", () => {
       status: "size_limit_exceeded" as const,
     };
     const url = "https://example.test/clip.mp4";
-    expect(canDownloadUnverifiedMedia(video, url)).toBe(true);
+    expect(canDownloadUnverifiedOriginal(video, url)).toBe(false);
     expect(
-      canDownloadUnverifiedMedia({ ...video, mediaStatus: "protected" }, url),
+      canDownloadUnverifiedOriginal({ ...video, mediaStatus: "protected" }, url),
     ).toBe(false);
     expect(
-      canDownloadUnverifiedMedia(
+      canDownloadUnverifiedOriginal(
         { ...video, status: "export_restricted" },
         url,
       ),
     ).toBe(false);
     expect(
-      canDownloadUnverifiedMedia(video, "https://example.test/clip.m3u8"),
+      canDownloadUnverifiedOriginal(video, "https://example.test/clip.m3u8"),
     ).toBe(false);
     expect(
-      canDownloadUnverifiedMedia(video, "blob:https://example.test/id"),
+      canDownloadUnverifiedOriginal(video, "blob:https://example.test/id"),
     ).toBe(false);
+  });
+
+  it("rejects media MIME before reading a response body", async () => {
+    const origin = "https://example.test";
+    vi.stubGlobal("location", { origin });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response("sample", {
+            headers: { "content-type": "video/mp4" },
+          }),
+      ),
+    );
+    await expect(
+      readObservedResource(`${origin}/image.png`, 100, origin, false),
+    ).resolves.toMatchObject({ failed: true, reason: "mime" });
+  });
+
+  it("rejects media acquisition and export even with ambiguous source metadata", async () => {
+    await expect(
+      processObservedResult(
+        { mime: "application/octet-stream", body: png },
+        "avi",
+      ),
+    ).rejects.toThrow();
+    await expect(
+      assertExportable(new Blob(["sample"], { type: "video/mp4" })),
+    ).rejects.toThrow("Media assets are outside the public product scope");
+    await expect(
+      requestImageDownload("https://example.test/clip.mp4"),
+    ).rejects.toThrow("unavailable");
   });
 
   it("detects audio separately and preserves bounded PCM WAV bytes", async () => {

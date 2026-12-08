@@ -1,8 +1,10 @@
 import type {
+  Asset,
   AssetCategory,
   AssetFormat,
   MediaFormat,
 } from "../../types/asset";
+import { extendedFormat } from "./extended-formats";
 import { MAX_MEDIA_BYTES } from "./resource";
 import { SvgStageError } from "./svg/types";
 
@@ -21,6 +23,21 @@ export function isMediaFile(format: AssetFormat): format is MediaFormat {
 
 export function isMediaCategory(category: AssetCategory): boolean {
   return category === "video" || category === "audio";
+}
+
+/** Recognize retired formats even when advisory category metadata is incorrect. */
+export function isMediaFormat(format: AssetFormat): boolean {
+  const definition = extendedFormat(format);
+  return (
+    isMediaFile(format) ||
+    format === "hls" ||
+    format === "dash" ||
+    (definition !== undefined && definition.category !== "image")
+  );
+}
+
+export function isMediaAsset(asset: Pick<Asset, "category" | "format">): boolean {
+  return isMediaCategory(asset.category) || isMediaFormat(asset.format);
 }
 
 export const MEDIA_MIME: Record<MediaFormat, string> = {
@@ -322,51 +339,4 @@ export function validateMediaBytes(
 ): Blob {
   assertMediaStructure(bytes, format);
   return new Blob([bytes], { type: MEDIA_MIME[format] });
-}
-
-export async function assertPlayableMedia(blob: Blob): Promise<void> {
-  const url = URL.createObjectURL(blob);
-  const audio = blob.type.startsWith("audio/");
-  const video = document.createElement(audio ? "audio" : "video");
-  try {
-    await new Promise<void>((resolve, reject) => {
-      function finish(playable: boolean) {
-        clearTimeout(timer);
-        if (playable) resolve();
-        else
-          reject(
-            new SvgStageError(
-              "unavailable",
-              "browser_decoding",
-              "rendering_failed",
-              "media_metadata_unavailable",
-            ),
-          );
-      }
-      const timer = setTimeout(() => finish(false), 5000);
-      video.onloadedmetadata = () =>
-        finish(
-          Number.isFinite(video.duration) &&
-            video.duration > 0 &&
-            (audio ||
-              (video instanceof HTMLVideoElement &&
-                video.videoWidth > 0 &&
-                video.videoHeight > 0 &&
-                video.videoWidth <= 16384 &&
-                video.videoHeight <= 16384 &&
-                video.videoWidth * video.videoHeight <= 40_000_000)),
-        );
-      video.onerror = () => finish(false);
-      video.onencrypted = () => finish(false);
-      video.preload = "metadata";
-      video.src = url;
-    });
-  } finally {
-    video.onloadedmetadata = null;
-    video.onerror = null;
-    video.onencrypted = null;
-    video.removeAttribute("src");
-    video.load();
-    URL.revokeObjectURL(url);
-  }
 }

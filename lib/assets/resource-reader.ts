@@ -14,8 +14,7 @@ import {
 } from "./content";
 import { extendedFormat } from "./extended-formats";
 import { decodeDataImage, imageFormat } from "./local";
-import { isMediaFile } from "./media";
-import { validatedMediaBlob } from "./media-processing";
+import { isMediaFormat } from "./media";
 import { modelFormat } from "./model-container";
 import {
   isAmbiguousImageMime,
@@ -104,6 +103,14 @@ export async function readObservedResource(
         return { failed: true, reason: "missing_response_body" };
       }
       const mime = response.headers.get("content-type") || "";
+      if (
+        /^(?:audio\/|video\/|application\/(?:mxf|vnd\.apple\.mpegurl|x-mpegurl|dash\+xml)(?:;|$))/i.test(
+          mime.trim(),
+        )
+      ) {
+        await response.body.cancel().catch(() => {});
+        return { failed: true, reason: "mime", mime, status: response.status };
+      }
       if (
         !(modelReference && /^application\/json(?:;|$)/i.test(mime.trim())) &&
         /^(?:text\/html|application\/(?:xhtml\+xml|json|javascript)|text\/javascript)(?:;|$)/i.test(
@@ -405,49 +412,6 @@ export async function readAuthorizedImage(
   }
 }
 
-/** Metadata-only read of a previously observed, user-visible media URL. */
-export async function readObservedMediaMetadata(
-  targetUrl: string,
-  expectedOrigin: string,
-  external: boolean,
-) {
-  try {
-    const url = new URL(targetUrl);
-    if (
-      location.origin !== expectedOrigin ||
-      !["http:", "https:"].includes(url.protocol) ||
-      url.username ||
-      url.password ||
-      (!external && url.origin !== expectedOrigin)
-    )
-      return null;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
-    try {
-      const response = await fetch(url.href, {
-        method: "HEAD",
-        credentials: "omit",
-        mode: "cors",
-        redirect: "manual",
-        referrerPolicy: "no-referrer",
-        signal: controller.signal,
-      });
-      if (response.status !== 200) return null;
-      const mime = response.headers.get("content-type") ?? "";
-      const size = Number(response.headers.get("content-length"));
-      return /^(?:video|audio)\//i.test(mime) &&
-        Number.isSafeInteger(size) &&
-        size > 0
-        ? { size, mime }
-        : null;
-    } finally {
-      clearTimeout(timer);
-    }
-  } catch {
-    return null;
-  }
-}
-
 export async function processObservedBlobModel(
   data: Parameters<typeof processFetchedResult>[0],
   limit: number,
@@ -500,27 +464,18 @@ export async function processObservedResult(
   data: Parameters<typeof processFetchedResult>[0],
   format: AssetFormat,
   kind: "image" | "media" = "image",
-  signal?: AbortSignal,
 ): Promise<ReturnType<typeof processFetchedResult>> {
+  if (kind === "media" || isMediaFormat(format))
+    throw new SvgStageError(
+      "unsupported",
+      "mime_classification",
+      "export_restricted",
+      "unrecognized_media_type",
+    );
   const extended = extendedFormat(format);
   if (typeof data.body !== "string" || data.reason)
     return processFetchedResult(data, kind);
-  if (!extended) {
-    if (kind === "media") {
-      const declared = classifyAssetMimeType(
-        typeof data.mime === "string" ? data.mime : "",
-      )?.format;
-      if (declared && isMediaFile(declared))
-        return {
-          blob: await validatedMediaBlob(
-            decodeBase64Body(data.body, MAX_MEDIA_BYTES),
-            declared,
-            signal,
-          ),
-        };
-    }
-    return processFetchedResult(data, kind);
-  }
+  if (!extended) return processFetchedResult(data, kind);
   const mime = typeof data.mime === "string" ? data.mime : "";
   const declared = classifyAssetMimeType(mime);
   if (

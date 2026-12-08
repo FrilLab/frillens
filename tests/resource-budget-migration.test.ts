@@ -104,7 +104,7 @@ describe("Resource-budget migration across representative sizes (1 MiB -> 1 GiB 
     }
   });
 
-  it("allows native preview and unverified original download for large observed images, models, textures, fonts, and media", () => {
+  it("allows large visual assets and rejects retired media originals", () => {
     for (const size of REPRESENTATIVE_SIZES) {
       const png = makeAsset({
         name: "photo.png",
@@ -127,7 +127,7 @@ describe("Resource-budget migration across representative sizes (1 MiB -> 1 GiB 
       expect(largeMediaRoute(mp4)).toBe(size <= 32 * MiB ? "body" : "stream");
       expect(
         canDownloadUnverifiedOriginal(mp4, "https://example.test/clip.mp4"),
-      ).toBe(true);
+      ).toBe(false);
 
       const glb = makeAsset({
         name: "scene.glb",
