@@ -293,7 +293,7 @@ describe("P0.2 / P0.3 / P0.4 / P0.5 / P0.6 / P0.7 video compatibility contracts"
       [
         "#EXTM3U",
         "#EXT-X-STREAM-INF:BANDWIDTH=800000",
-        "#EXT-X-SESSION-KEY:METHOD=AES-128,URI=\"test-key\"",
+        '#EXT-X-SESSION-KEY:METHOD=AES-128,URI="test-key"',
         "#EXT-X-PROPRIETARY-DRM-TOKEN:MODE=cipher",
         "variant.m3u8",
       ].join("\n"),
