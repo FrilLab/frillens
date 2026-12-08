@@ -6,16 +6,24 @@ import {
 } from "../../lib/assets/asset-filter";
 import { Button } from "../ui/button";
 
-const filters: { key: AssetFilter; label: string }[] = [
+const filters: { key: AssetFilter; label: string; tooltip?: string }[] = [
   { key: "all", label: "filterAll" },
   { key: "image", label: "filterImage" },
-  { key: "animation", label: "filterAnimated" },
+  {
+    key: "animation",
+    label: "filterAnimated",
+    tooltip: "filterAnimatedTooltip",
+  },
   { key: "vector", label: "filterSvg" },
   { key: "model", label: "filterModel" },
   { key: "texture", label: "filterTexture" },
   { key: "materials", label: "filterMaterials" },
   { key: "font", label: "filterFont" },
-  { key: "sequences", label: "filterSequences" },
+  {
+    key: "sequences",
+    label: "filterSequences",
+    tooltip: "filterSequencesTooltip",
+  },
 ];
 
 const msg = (key: string) => chrome.i18n.getMessage(key);
@@ -43,6 +51,7 @@ export function AssetFilterBar({
             size="sm"
             variant="filter"
             className="h-6 px-1.5 text-xs"
+            {...(item.tooltip ? { tooltip: msg(item.tooltip) } : {})}
             aria-pressed={active === item.key}
             disabled={!available.has(item.key)}
             onClick={() => {

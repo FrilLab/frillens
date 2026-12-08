@@ -17,11 +17,15 @@ export function DetectionScopePicker({
       <legend className="px-1 text-[11px] text-muted">
         {chrome.i18n.getMessage("detectionScopeLabel")}
       </legend>
-      <div className="grid grid-cols-2 gap-x-2 gap-y-1">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         {DISCOVERY_GROUPS.map(({ bit, label }) => (
-          <label key={bit} className="flex items-center gap-1.5 text-[11px]">
+          <label
+            key={bit}
+            className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px]"
+          >
             <input
               type="checkbox"
+              className="shrink-0"
               checked={Boolean(value & bit)}
               disabled={value === bit}
               onChange={() => onChange(value ^ bit)}

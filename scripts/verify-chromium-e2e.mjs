@@ -511,7 +511,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         await popup.getByRole("button", { name: "Inspect", exact: true }).waitFor();
         await close.evaluate((node) => node.click());
       }
-      const animatedFilter = popup.getByRole("button", { name: "Animated", exact: true });
+      const animatedFilter = popup.getByRole("button", { name: "GIFs", exact: true });
       const allFilter = popup.getByRole("button", { name: "All", exact: true });
       await animatedFilter.evaluate((node) => node.click());
       for (const file of ["fixture.gif", "animated.webp", "animated.apng", "animated.avif"])
@@ -999,7 +999,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
           await card.scrollIntoViewIfNeeded();
           await card.locator('img[src^="blob:"]').waitFor();
         }
-        const category = filter("Sequences").and(view.locator("button:enabled"));
+        const category = filter("Frames").and(view.locator("button:enabled"));
         await category.waitFor();
         await category.evaluate((node) => node.click());
         await view.getByText("Partial rotation candidate", { exact: true }).first().waitFor();
@@ -1101,9 +1101,9 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         advancedMilestone[surface].sequenceCurrentVerified = true;
         advancedMilestone[surface].sequencePartialZipVerified = true;
         await view.getByRole("button", { name: "Close details", exact: true }).evaluate((node) => node.click());
-        await filter("Sequences").evaluate((node) => node.click());
+        await filter("Frames").evaluate((node) => node.click());
         await view.getByRole("searchbox").fill("no matching sequence");
-        assert.equal(await filter("Sequences").isDisabled(), false);
+        assert.equal(await filter("Frames").isDisabled(), false);
         await view.getByRole("searchbox").fill("");
       }
       await website.locator("#add-frame").evaluate((node) => node.click());
@@ -1112,7 +1112,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       const lastFrame = tile(popup, "render_720_720_0_340_0.png");
       await lastFrame.scrollIntoViewIfNeeded();
       await lastFrame.locator('img[src^="blob:"]').waitFor();
-      await popup.getByRole("button", { name: "Sequences", exact: true }).evaluate((node) => node.click());
+      await popup.getByRole("button", { name: "Frames", exact: true }).evaluate((node) => node.click());
       await popup.getByText(/PNG · 72 × 72 · 18 frames/).waitFor();
       const requestTotals = await website.evaluate(() => fetch("/advanced-requests.json").then((r) => r.json()));
       const requests = Object.fromEntries(Object.entries(requestTotals)
@@ -1124,10 +1124,10 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       await popup.getByAltText("Frame 1 / 18", { exact: true }).waitFor();
       await website.goto(`${primaryOrigin}/advanced-empty.html`);
       for (const view of [popup, sidePanel]) {
-        await view.getByRole("button", { name: "Sequences", exact: true }).waitFor({ state: "detached" });
+        await view.getByRole("button", { name: "Frames", exact: true }).waitFor({ state: "detached" });
         await view.getByRole("button", { name: "All", exact: true }).and(view.locator('[aria-pressed="true"]')).waitFor();
         await view.getByRole("button", { name: "Show all categories", exact: true }).click();
-        await view.getByRole("button", { name: "Sequences", exact: true }).and(view.locator("button:disabled")).waitFor();
+        await view.getByRole("button", { name: "Frames", exact: true }).and(view.locator("button:disabled")).waitFor();
         await view.getByRole("button", { name: "Show available categories", exact: true }).click();
         assert.equal(await view.getByRole("button", { name: "All", exact: true }).getAttribute("aria-pressed"), "true");
         assert.equal(await view.getByRole("region", { name: "Sequence frame" }).count(), 0);
@@ -1189,7 +1189,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         });
       });
       const archiveOriginals = createSequenceArchiveFixture();
-      await popup.getByRole("button", { name: "Sequences", exact: true }).click();
+      await popup.getByRole("button", { name: "Frames", exact: true }).click();
       await popup.getByRole("button", { name: /ordered.*8 frames/i }).click();
 
       // 1. Partial sequence ZIP handoff (non-contiguous 6-of-8 subset > 25 MiB: exclude ordered_3 & ordered_6).
@@ -1288,7 +1288,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       await sequenceHandoff.waitFor();
       await website.goto(`${primaryOrigin}/advanced-empty.html`);
       await sidePanel.getByRole("button", { name: "Download sequence ZIP", exact: true }).waitFor({ state: "detached", timeout: 10_000 });
-      await sidePanel.getByRole("button", { name: "Sequences", exact: true }).waitFor({ state: "detached", timeout: 10_000 });
+      await sidePanel.getByRole("button", { name: "Frames", exact: true }).waitFor({ state: "detached", timeout: 10_000 });
       assert.equal(await sidePanel.getByRole("button", { name: "Download sequence ZIP", exact: true }).count(), 0);
       advancedMilestone.sequenceHandoff = {
         freshAction: true,
