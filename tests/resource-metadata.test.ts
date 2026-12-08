@@ -8,8 +8,8 @@ describe("observed resource metadata boundary", () => {
   it("retains bounded observed sizes without accepting invalid metadata", () => {
     expect(
       parseResourceMetadataList([
-        { url: url, observedSize: 19149 },
-        { url: url, observedSize: 1 },
+        { url, observedSize: 19149 },
+        { url, observedSize: 1 },
         { url: "https://cdn.test/unknown.svg", observedSize: 0 },
         { url: "https://cdn.test/invalid.svg", observedSize: -1 },
         { url: "https://cdn.test/fraction.svg", observedSize: 1.5 },
