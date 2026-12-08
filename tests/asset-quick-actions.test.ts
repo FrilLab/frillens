@@ -29,7 +29,11 @@ describe("thumbnail actions", () => {
     const retired: Asset = { ...asset, format: "mp4" };
     expect(supportsImageActions(retired)).toBe(false);
     expect(
-      assetTrust({ ...retired, status: "ready", formatConfidence: "confirmed" }),
+      assetTrust({
+        ...retired,
+        status: "ready",
+        formatConfidence: "confirmed",
+      }),
     ).toBe("unverified");
     expect(originalTabUrl(retired, "https://example.com/image.png")).toBeNull();
     expect(originalTabUrl(asset, "https://example.com/movie.MP4")).toBeNull();
