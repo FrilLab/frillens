@@ -18,7 +18,7 @@
 
 FrilLens by [FrilLab](https://github.com/FrilLab) is a local-first browser extension for discovering, inspecting, and exporting authorized web assets. The public product focuses on visual assets and frontend rendering resources through the toolbar Popup and Chrome Side Panel.
 
-> **Release direction:** Images, SVG, animated images, 3D models, textures, materials, fonts, and image sequences are the public scope. Video/audio downloading, streaming engines, and DevTools-specific inspectors are deferred to the separate FrilLens Plus product track. The current development tree still contains legacy implementations and build targets; this documentation change does not remove or disable them. FrilLens is not yet published on the Chrome Web Store.
+> **Release direction:** Images, SVG, animated images, 3D models, textures, materials, fonts, and image sequences are the public scope. Video/audio downloading, streaming engines, and DevTools-specific inspectors are deferred to the separate FrilLens Plus product track. The public build is limited to Popup and Side Panel; the separation changes retire dedicated video/audio processing and the DevTools bridge. Release verification is still pending. FrilLens is not yet published on the Chrome Web Store.
 
 ## Asset Explorer
 
@@ -53,7 +53,7 @@ pnpm dev
 
 Build with `pnpm build` or `pnpm zip`, then run `pnpm verify:manifest`. Load `.output/chrome-mv3/` via **Load unpacked** in `chrome://extensions`.
 
-Run `pnpm lint`, `pnpm typecheck`, `pnpm verify:architecture`, `pnpm test`, `pnpm rust:fmt`, `pnpm rust:clippy` and `pnpm rust:test`. Dev, build and ZIP run `pnpm wasm:build` automatically. Package verification uses Info-ZIP unzip. During the transition, keep existing Full/media checks intact; they describe the retained implementation, not future product scope. See [asset testing](docs/ASSET_TESTING.md) and [CI maintenance](docs/CI_MAINTENANCE.md).
+Run `pnpm lint`, `pnpm typecheck`, `pnpm verify:architecture`, `pnpm test`, `pnpm rust:fmt`, `pnpm rust:clippy` and `pnpm rust:test`. Dev, build and ZIP run `pnpm wasm:build` automatically. Package verification uses Info-ZIP unzip. Run the visual asset Browser QA and negative tests for retired media/DevTools paths on the exact candidate. See [asset testing](docs/ASSET_TESTING.md) and [CI maintenance](docs/CI_MAINTENANCE.md).
 
 ## Safety and privacy
 
@@ -63,7 +63,7 @@ Inspection is explicitly initiated and tab-scoped. Parsing, decoding, rendering 
 
 ## Release status
 
-The next milestone is an asset-only release candidate, not a feature expansion. Remove the legacy product-specific code in a separate reviewed PR, preserve shared security and processing capabilities, and verify the exact candidate in Chrome before submission. See [roadmap](docs/ROADMAP.md), [release preparation](docs/RELEASE.md) and [store worksheet](docs/STORE_SUBMISSION.md). No store approval is claimed.
+The next milestone is a verified asset-only release candidate. Preserve shared security and processing capabilities, and verify the exact candidate in Chrome before submission. See [roadmap](docs/ROADMAP.md), [release preparation](docs/RELEASE.md) and [store worksheet](docs/STORE_SUBMISSION.md). No store approval is claimed.
 
 ## License
 

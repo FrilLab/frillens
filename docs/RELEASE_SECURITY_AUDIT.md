@@ -20,6 +20,7 @@ Optional host patterns are http://*/* and https://*/*. Selected observed externa
 ## Before release
 
 - Verify actual packaged manifest and absence of retired executable code.
+- Verify all three localized manifest descriptions and matching README/store listings. The release-candidate privacy disclosure must retain the actual optional host grant, browser-native requests and external search disclosures.
 - Exercise activeTab reuse, denied/revoked grants, stale tab/document/window and cross-origin navigation.
 - Decide whether to replace first Side Panel all-sites grant with explicit toolbar activation. Keep disclosure accurate until a change is implemented.
 - Verify original-download and export boundaries with real responses, including extensionless resources and misleading MIME.

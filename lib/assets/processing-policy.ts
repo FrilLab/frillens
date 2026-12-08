@@ -6,6 +6,7 @@ import type {
 } from "../../types/asset";
 import { assetTrust } from "./asset-trust";
 import { BINARY_CHUNK_BYTES } from "./binary-source";
+import { extendedFormat } from "./extended-formats";
 import { isMediaFormat } from "./media";
 import {
   MAX_ASSET_BYTES,

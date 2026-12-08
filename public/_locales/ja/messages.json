@@ -1,7 +1,6 @@
 {
   "detectionScopeLabel": { "message": "検出範囲" },
   "detectionScopeImages": { "message": "画像 / SVG" },
-  "detectionScopeMedia": { "message": "動画 / 音声" },
   "detectionScopeModels": { "message": "モデル / テクスチャ" },
   "detectionScopeFonts": { "message": "フォント" },
   "detectionScopePausedHint": {
@@ -35,7 +34,7 @@
     "message": "FrilLens – Image & Asset Downloader"
   },
   "extensionDescription": {
-    "message": "現在のウェブページの画像、動画、SVG、フォント、3D アセットを検出・プレビュー・ダウンロードできます。"
+    "message": "現在のウェブページの画像、SVG、アニメーション画像、3D モデル、テクスチャ、フォント、画像シーケンスを検出・検査・ダウンロードできます。"
   },
   "panelDescription": {
     "message": "フロントエンド描画開発者ツール"
@@ -63,9 +62,6 @@
   },
   "filterAll": {
     "message": "すべて"
-  },
-  "filterVideo": {
-    "message": "動画"
   },
   "media_protected": {
     "message": "保護されたメディア"
@@ -155,7 +151,7 @@
     "message": "SVGソース（選択してコピー）"
   },
   "bodyUnavailable": {
-    "message": "記録されたレスポンスまたはサイズ情報がありません。ページ読み込み前にDevToolsを開いてください。"
+    "message": "観測されたリソースの本文またはサイズを確認できません。"
   },
   "source_data": {
     "message": "Data URL"
@@ -262,21 +258,6 @@
   "elementNotice": {
     "message": "限定的な再構成であり、元のコンポーネントや完全なカスケードではありません。テキスト、入力値、URLを含むスタイルは除外します。"
   },
-  "popupTitle": {
-    "message": "DevToolsでFrilLensを開く"
-  },
-  "popupStepOpen": {
-    "message": "検査するページで開発者ツールを開きます。"
-  },
-  "popupStepPanel": {
-    "message": "DevToolsのFrilLensタブを選択します。見つからない場合はオーバーフローメニューを確認してください。"
-  },
-  "popupStepStart": {
-    "message": "アセット検査で開始するか、Elementsで要素を選択してから要素インスペクターを使用してください。"
-  },
-  "popupNote": {
-    "message": "このポップアップは使用案内です。検査はDevToolsで実行されます。ネットワーク素材がない場合はDevToolsを開いたままページを再読み込みしてください。"
-  },
   "batchHidden": {
     "message": "$1件非表示"
   },
@@ -359,10 +340,7 @@
     "message": "メタデータ"
   },
   "popupCrossOriginUnavailable": {
-    "message": "外部画像です。外部プレビューを選択するか、DevToolsで記録されたネットワーク応答を確認してください。"
-  },
-  "popupDevtoolsHint": {
-    "message": "$1 で Chrome DevTools を開き、FrilLens を選択してください。"
+    "message": "外部画像です。選択したソースを読み取れない場合は、案内に従って対象ホストへのアクセスを許可してください。"
   },
   "elementSelectionChanged": {
     "message": "選択変更あり"
@@ -626,7 +604,7 @@
     "message": "使い方 / 詳細検査"
   },
   "popupExternalExplanation": {
-    "message": "外部プレビューは明示的に選択した場合のみ、Cookie・Referer・リダイレクトなしで通常のCORSに従います。ブロック時は取得できません。ネットワーク応答はページ読み込み前にDevToolsを開いて確認してください。"
+    "message": "選択した外部ソースの読み取りは認証情報やリファラーを送らず、通常の CORS に従い、リダイレクトを拒否します。ブロックされた読み取りは明示的な許可がない限り利用できません。"
   },
   "popupOn": {
     "message": "ON"
@@ -745,9 +723,6 @@
   "reloadWithoutCache": {
     "message": "キャッシュなしで再読み込み"
   },
-  "popupDevtoolsConnected": {
-    "message": "FrilLens DevTools に接続済み"
-  },
   "popupReloadFailed": {
     "message": "現在のタブを再読み込みできませんでした。"
   },
@@ -777,12 +752,6 @@
   },
   "popupOpenSidePanel": {
     "message": "サイドパネルを開く"
-  },
-  "popupDevtoolsHelp": {
-    "message": "高度な分析"
-  },
-  "popupDevtoolsMenuHint": {
-    "message": "Chrome メニューから DevTools を開き、FrilLens を選択してください。"
   },
   "popupSidePanelFailed": {
     "message": "サイドパネルを開けませんでした。"
@@ -928,14 +897,8 @@
   "quickSanitizedConfirm": {
     "message": "元のSVGに制限対象の要素があります。無害化したバージョンをダウンロードしますか？"
   },
-  "filterAudio": {
-    "message": "音声"
-  },
   "detailDuration": {
     "message": "再生時間"
-  },
-  "trustMediaNativeConfirm": {
-    "message": "メディア全体は未検証です。Chromeが元のURLを直接ダウンロードし、Cookieやリダイレクトが使われる場合があります。続行しますか？"
   },
   "detailBlocked": {
     "message": "ブロック"
@@ -961,12 +924,6 @@
   "detailContainer": {
     "message": "コンテナ"
   },
-  "detailVideoCodec": {
-    "message": "映像コーデック"
-  },
-  "detailAudioCodec": {
-    "message": "音声コーデック"
-  },
   "detailBitrate": {
     "message": "ビットレート"
   },
@@ -979,14 +936,7 @@
   "detailChannels": {
     "message": "チャンネル"
   },
-  "mediaStructureProcessing": { "message": "コンテナを検査中" },
-  "mediaStructureLabel": { "message": "コンテナ構造" },
-  "mediaStructureComplete": {
-    "message": "ファイル末尾まで対応する構造を検査済み"
-  },
-  "mediaStructureUnavailable": {
-    "message": "構造の検査が利用できないか未完了"
-  },
+  "assetProcessingProgress": { "message": "アセットを処理中" },
   "modelPrimitives": { "message": "プリミティブ" },
   "modelVertexEntries": { "message": "宣言された頂点エントリ" },
   "modelDeclaredTriangles": { "message": "宣言された三角形" },
@@ -1014,12 +964,7 @@
   "textureDecodedRgb32f": { "message": "デコード済みテクスチャ (RGB32F 推定)" },
   "textureGpuEstimate": { "message": "GPU テクスチャサイズ推定" },
   "shaderWorkgroupSize": { "message": "宣言されたワークグループサイズ" },
-  "mediaFileSave": { "message": "構造確認済みファイルを保存" },
-  "mediaFileSaved": { "message": "コンテナー構造の確認後に保存しました。" },
-  "mediaFileSaveFailed": {
-    "message": "コンテナーの確認またはファイルの書き込みに失敗しました。"
-  },
-  "mediaFileDestinationUnavailable": {
+  "fileDestinationUnavailable": {
     "message": "この画面ではファイルを保存できません。"
   },
   "modelChooseLocal": { "message": "ローカルモデルを検査" },
@@ -1145,7 +1090,7 @@
   "shaderWarning_no_entry_point_detected": {
     "message": "宣言されたエントリーポイントが見つかりません"
   },
-  "mediaFileDestinationWriteFailed": {
+  "fileDestinationWriteFailed": {
     "message": "選択したファイルに書き込めませんでした。"
   },
   "filterTexture": { "message": "テクスチャ" },
@@ -1186,9 +1131,6 @@
   },
   "operationHandoffReady": {
     "message": "選択を復元しました。下の操作から続行してください。"
-  },
-  "operationInspectMedia": {
-    "message": "メディア構造を調査"
   },
   "archivePartsAlternative": {
     "message": "分割 ZIP で書き出す"
@@ -1309,82 +1251,6 @@
   "advancedCoverageReason": {
     "message": "構造またはペイロードの一部のみ確認済みです。完全な検証はできません。"
   },
-  "videoQuality": { "message": "画質" },
-  "videoAudioTrack": { "message": "音声" },
-  "videoAudioOriginal": { "message": "オリジナル" },
-  "videoOnlyOption": { "message": "映像のみ" },
-  "videoAudioOnlyOption": { "message": "音声のみ" },
-  "videoOutputFormat": { "message": "出力形式" },
-  "videoLiveBadge": { "message": "ライブ" },
-  "videoRecordingStart": { "message": "録画" },
-  "videoRecordingStop": { "message": "録画停止" },
-  "videoRecordingStatus": { "message": "録画中" },
-  "videoCopyFrame": { "message": "現在のフレームをコピー" },
-  "videoDownloadFrame": { "message": "現在のフレームをダウンロード" },
-  "videoGenerateStoryboard": { "message": "ストーリーボード" },
-  "videoFrameCopied": { "message": "フレームをコピーしました" },
-  "videoFrameStepBack": { "message": "前のフレーム" },
-  "videoFrameStepForward": { "message": "次のフレーム" },
-  "videoPlaybackSpeed": { "message": "再生速度" },
-  "videoStagePreparing": { "message": "準備中" },
-  "videoStageDownloading": { "message": "ダウンロード中" },
-  "videoStageProcessing": { "message": "処理中" },
-  "videoStageMuxing": { "message": "多重化中" },
-  "videoStageFinalizing": { "message": "最終処理中" },
-  "videoStageSaving": { "message": "保存中" },
-  "videoStageCompleted": { "message": "完了" },
-  "videoStageCancelled": { "message": "キャンセル済み" },
-  "videoStageInterrupted": { "message": "中断" },
-  "videoStageFailed": { "message": "失敗" },
-  "videoProtectedNotice": {
-    "message": "保護または制限されたメディアはダウンロードできません。"
-  },
-  "videoErrorNetwork": {
-    "message": "メディアの読み込み中にネットワークエラーが発生しました。"
-  },
-  "videoErrorTimeout": {
-    "message": "メディアのリクエストがタイムアウトしました。"
-  },
-  "videoErrorPermission": {
-    "message": "このメディアソースへのアクセスが拒否されました。"
-  },
-  "videoErrorExpired": { "message": "このメディアURLは期限切れです。" },
-  "videoErrorInvalidManifest": {
-    "message": "ストリーミングマニフェストを解析できませんでした。"
-  },
-  "videoErrorInvalidMedia": {
-    "message": "メディアデータが無効または不完全です。"
-  },
-  "videoErrorUnsupportedContainer": {
-    "message": "このメディアコンテナは多重化に対応していません。"
-  },
-  "videoErrorUnsupportedCodec": {
-    "message": "このコーデックの組み合わせには対応していません。"
-  },
-  "videoErrorProtectedMedia": {
-    "message": "保護されたメディアはダウンロードできません。"
-  },
-  "videoErrorStorageQuota": {
-    "message": "ローカルストレージの空き容量が不足しています。"
-  },
-  "videoErrorSegmentMissing": {
-    "message": "一部のメディアセグメントを取得できませんでした。"
-  },
-  "videoErrorMuxingFailed": {
-    "message": "メディアトラックの多重化に失敗しました。"
-  },
-  "videoErrorTimestampDiscontinuity": {
-    "message": "ストリームのタイムスタンプ不連続を補正できませんでした。"
-  },
-  "videoErrorOutputValidation": {
-    "message": "出力メディアの検証に失敗しました。"
-  },
-  "videoErrorPreviewUnsupported": {
-    "message": "このコーデックまたはコンテナはプレビューに対応していません。"
-  },
-  "videoErrorDownloadInterrupted": {
-    "message": "ダウンロードが中断されました。"
-  },
   "downloadsTitle": { "message": "ダウンロード" },
   "downloadsActiveCount": { "message": "$1件実行中" },
   "downloadsClearCompleted": { "message": "完了済みを消去" },
@@ -1473,50 +1339,6 @@
   "textureMap_orm": { "message": "ORM（パック）" },
   "textureMap_packed": { "message": "パックマップ" },
   "textureMap_unknown_texture": { "message": "不明なテクスチャ" },
-  "mediaTransportLabel": { "message": "転送方式" },
-  "mediaPlaybackLabel": { "message": "再生方式" },
-  "mediaTransport_http": { "message": "HTTP" },
-  "mediaTransport_webrtc": { "message": "WebRTC" },
-  "mediaTransport_hybrid": { "message": "ハイブリッド (HTTP + ピア)" },
-  "mediaTransport_unknown": { "message": "不明" },
-  "mediaPlayback_native": { "message": "ネイティブメディア" },
-  "mediaPlayback_ordinary_blob": { "message": "Blob" },
-  "mediaPlayback_potential_mse": { "message": "MSE推定" },
-  "mediaPlayback_confirmed_mse": { "message": "MSE" },
-  "mediaPlayback_media_stream": { "message": "MediaStream" },
-  "mediaPlayback_unknown": { "message": "不明" },
-  "mediaState_source_available": { "message": "ソース利用可能" },
-  "mediaState_manifest_detected": { "message": "マニフェスト検出" },
-  "mediaState_streaming_unresolved": {
-    "message": "ストリーミングソース未特定"
-  },
-  "mediaState_frame_not_inspected": { "message": "埋め込みフレーム未検査" },
-  "mediaState_permission_required": { "message": "権限が必要" },
-  "mediaState_protected_media": { "message": "保護されたメディア" },
-  "mediaState_access_denied": { "message": "アクセス拒否" },
-  "mediaState_unsupported_source": { "message": "未対応ソース" },
-  "mediaState_manifest_inspection_incomplete": {
-    "message": "マニフェスト検査未完了"
-  },
-  "mediaState_selected_quality_unavailable": {
-    "message": "選択した画質を利用できません"
-  },
-  "mediaState_source_expired": { "message": "ソースの有効期限切れ" },
-  "mediaState_unsupported_manifest": { "message": "未対応のマニフェスト" },
-  "mediaDiagnosticLabel": { "message": "状態" },
-  "videoErrorUnsupportedManifest": {
-    "message": "このストリーミングマニフェストは未対応の機能を使用しています。"
-  },
-  "videoErrorManifestIncomplete": {
-    "message": "選択したストリームのマニフェスト検査を完了できませんでした。"
-  },
-  "videoErrorQualityUnavailable": {
-    "message": "選択した画質バリアントは利用できません。"
-  },
-  "videoErrorBudgetExceeded": {
-    "message": "メディア処理のメモリ上限を超えました。"
-  },
-  "mediaConfidenceAdvisory": { "message": "参考" },
   "embeddedFramesInspected": {
     "message": "検査済みの同一オリジン埋め込みフレーム: $1"
   }

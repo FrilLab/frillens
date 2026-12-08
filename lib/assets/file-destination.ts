@@ -99,7 +99,7 @@ export async function withFileDestination<T>(
 export function fileDestinationMessage(error: FileDestinationError): string {
   switch (error.stage) {
     case "context":
-      return "mediaFileDestinationUnavailable";
+      return "fileDestinationUnavailable";
     case "denied":
       return "fileDestinationDenied";
     case "create":
@@ -107,6 +107,6 @@ export function fileDestinationMessage(error: FileDestinationError): string {
     case "commit":
       return "fileDestinationCommitFailed";
     case "write":
-      return "mediaFileDestinationWriteFailed";
+      return "fileDestinationWriteFailed";
   }
 }

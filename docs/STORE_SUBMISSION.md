@@ -6,7 +6,7 @@ Status: asset-only target candidate preparation, not submitted or approved. Do n
 
 - Name: FrilLens – Image & Asset Downloader
 - Category suggestion: Developer Tools (choose the matching available category in the dashboard).
-- Short description: Discover, inspect, and export images, SVG, 3D models, textures, fonts, and image sequences from the active webpage.
+- Short description: Discover, inspect, and download images, SVG, animated images, 3D models, textures, fonts, and sequences from the active webpage.
 - Publisher: FrilLab (confirm dashboard identity).
 - Website: https://frillab.com/ (confirm publisher ownership and product link).
 - Support: https://github.com/FrilLab/frillens/issues
@@ -57,7 +57,7 @@ Brand guidance: #1186CE and #FFCD49, consistent title and minimal copy. Check ac
 
 ## Candidate ZIP and acceptance
 
-Run required CI and Browser QA on the exact candidate SHA. After the separation PR updates and verifies the release workflow, a successful Browser QA run should upload `frillens-quick-store-candidate`, containing `frillens-1.0.0-chrome.zip`, package inventory, commit.txt and SHA256SUMS. Extract the artifact wrapper and upload only the inner Quick ZIP. Verify checksum and commit; do not upload the internal Full ZIP or test fixtures. No automatic store submission or release publication.
+Run required CI and Browser QA on the exact candidate SHA. After exact-commit CI and Browser QA verification, the release workflow is expected to upload `frillens-quick-store-candidate`, containing `frillens-1.0.0-chrome.zip`, package inventory, commit.txt and SHA256SUMS. Extract the artifact wrapper and upload only the inner Quick ZIP. Verify checksum and commit; do not upload historical Full packages or test fixtures. No automatic store submission or release publication.
 
 Native gate: use desktop Chrome to load the built Quick directory, confirm toolbar/Side Panel access and permission denial/revocation, native picker cancel and commit, image/SVG/3D originals, compact filters, material previews, ON/OFF/navigation cleanup, keyboard navigation, light/dark and three locales. Record browser/OS, SHA, results and screenshot paths in issue #5.
 

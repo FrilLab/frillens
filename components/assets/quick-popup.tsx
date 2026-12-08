@@ -763,7 +763,7 @@ export function QuickAssetExplorer({
     });
     if (route === "direct") return false;
     if (route === "unavailable" || !scope || !instance) {
-      setHandoffMessage("mediaFileDestinationUnavailable");
+      setHandoffMessage("fileDestinationUnavailable");
       return true;
     }
     const attempt = ++handoffAttempt.current;
@@ -1378,16 +1378,7 @@ export function QuickAssetExplorer({
     const instance = session.current;
     if (!selected || !instance || !enabled || downloadBusy || rasterExportBusy)
       return;
-    if (
-      !window.confirm(
-        msg(
-          isMediaCategory(selected.category)
-            ? "trustMediaNativeConfirm"
-            : "trustNativeConfirm",
-        ),
-      )
-    )
-      return;
+    if (!window.confirm(msg("trustNativeConfirm"))) return;
     const current = revision.current;
     setDownloadBusy(true);
     setDownloadStatus("");
@@ -2056,7 +2047,7 @@ export function QuickAssetExplorer({
                   {largeProgress !== null && (
                     <div className="flex items-center gap-2 text-xs text-muted">
                       <span role="status">
-                        {msg("mediaStructureProcessing")} ·{" "}
+                        {msg("assetProcessingProgress")} ·{" "}
                         {formatAssetBytes(largeProgress)}
                       </span>
                       <Button

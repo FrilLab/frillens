@@ -1,7 +1,6 @@
 {
   "detectionScopeLabel": { "message": "탐지 범위" },
   "detectionScopeImages": { "message": "이미지 / SVG" },
-  "detectionScopeMedia": { "message": "영상 / 오디오" },
   "detectionScopeModels": { "message": "모델 / 텍스처" },
   "detectionScopeFonts": { "message": "폰트" },
   "detectionScopePausedHint": {
@@ -35,7 +34,7 @@
     "message": "FrilLens – Image & Asset Downloader"
   },
   "extensionDescription": {
-    "message": "현재 웹페이지에서 이미지, 동영상, SVG, 글꼴 및 3D 에셋을 탐지하고 미리 보고 다운로드하세요."
+    "message": "현재 웹페이지의 이미지, SVG, 애니메이션 이미지, 3D 모델, 텍스처, 글꼴 및 이미지 시퀀스를 탐지하고 검사하며 다운로드합니다."
   },
   "panelDescription": {
     "message": "프론트엔드 렌더링 개발자 도구"
@@ -63,9 +62,6 @@
   },
   "filterAll": {
     "message": "전체"
-  },
-  "filterVideo": {
-    "message": "동영상"
   },
   "media_protected": {
     "message": "보호된 미디어"
@@ -155,7 +151,7 @@
     "message": "SVG 코드 (선택하여 복사)"
   },
   "bodyUnavailable": {
-    "message": "기록된 응답 본문 또는 파일 크기가 없습니다. 페이지 로드 전에 DevTools를 열어 주세요."
+    "message": "관찰된 리소스의 본문 또는 크기를 확인할 수 없습니다."
   },
   "source_data": {
     "message": "Data URL"
@@ -262,21 +258,6 @@
   "elementNotice": {
     "message": "제한된 재구성 결과이며 원본 컴포넌트나 전체 캐스케이드가 아닙니다. 텍스트, 입력값 및 URL 스타일은 제외됩니다."
   },
-  "popupTitle": {
-    "message": "DevTools에서 FrilLens 열기"
-  },
-  "popupStepOpen": {
-    "message": "검사하려는 웹페이지에서 개발자 도구를 엽니다."
-  },
-  "popupStepPanel": {
-    "message": "DevTools의 FrilLens 탭을 선택합니다. 보이지 않으면 더보기 메뉴를 확인하세요."
-  },
-  "popupStepStart": {
-    "message": "에셋 탐색에서 시작을 누르거나 Elements에서 요소를 선택한 뒤 요소 분석을 이용하세요."
-  },
-  "popupNote": {
-    "message": "이 팝업은 실행 안내입니다. 검사는 DevTools에서 이루어집니다. 네트워크 에셋이 없다면 DevTools를 연 상태에서 페이지를 새로고침하세요."
-  },
   "batchHidden": {
     "message": "$1개 숨김"
   },
@@ -359,10 +340,7 @@
     "message": "메타데이터"
   },
   "popupCrossOriginUnavailable": {
-    "message": "외부 이미지입니다. 외부 이미지 미리보기를 선택하거나 DevTools에서 기록된 네트워크 응답을 확인하세요."
-  },
-  "popupDevtoolsHint": {
-    "message": "$1로 개발자 도구를 열고 FrilLens 탭을 선택하세요."
+    "message": "외부 이미지입니다. 선택한 원본을 읽을 수 없다면 안내에 따라 해당 호스트의 접근을 승인하세요."
   },
   "elementSelectionChanged": {
     "message": "선택 변경됨"
@@ -626,7 +604,7 @@
     "message": "사용법 / 고급 분석"
   },
   "popupExternalExplanation": {
-    "message": "외부 미리보기는 별도로 선택할 때만 요청합니다. 쿠키·Referer·리디렉션 없이 일반 CORS 정책을 따르며 차단되면 읽을 수 없습니다. 네트워크 응답은 페이지 로드 전에 DevTools를 열어 확인하세요."
+    "message": "선택한 외부 원본은 인증 정보와 리퍼러 없이 일반 CORS 정책에 따라 읽으며 리디렉션을 거부합니다. 차단된 읽기는 명시적으로 승인하지 않으면 사용할 수 없습니다."
   },
   "popupOn": {
     "message": "ON"
@@ -745,9 +723,6 @@
   "reloadWithoutCache": {
     "message": "캐시 없이 새로고침"
   },
-  "popupDevtoolsConnected": {
-    "message": "FrilLens DevTools 연결됨"
-  },
   "popupReloadFailed": {
     "message": "현재 탭을 새로고침하지 못했습니다."
   },
@@ -777,12 +752,6 @@
   },
   "popupOpenSidePanel": {
     "message": "사이드 패널 열기"
-  },
-  "popupDevtoolsHelp": {
-    "message": "고급 분석"
-  },
-  "popupDevtoolsMenuHint": {
-    "message": "Chrome 메뉴에서 개발자 도구를 열고 FrilLens 탭을 선택하세요."
   },
   "popupSidePanelFailed": {
     "message": "사이드 패널을 열지 못했습니다."
@@ -928,14 +897,8 @@
   "quickSanitizedConfirm": {
     "message": "원본 SVG에 제한된 요소가 있습니다. 정제된 버전을 다운로드할까요?"
   },
-  "filterAudio": {
-    "message": "오디오"
-  },
   "detailDuration": {
     "message": "재생 시간"
-  },
-  "trustMediaNativeConfirm": {
-    "message": "미디어 원본 전체를 검증하지 못했습니다. Chrome이 원본 URL을 직접 다운로드하며 쿠키 또는 리디렉션을 사용할 수 있습니다. 계속할까요?"
   },
   "detailBlocked": {
     "message": "차단됨"
@@ -961,12 +924,6 @@
   "detailContainer": {
     "message": "컨테이너"
   },
-  "detailVideoCodec": {
-    "message": "영상 코덱"
-  },
-  "detailAudioCodec": {
-    "message": "오디오 코덱"
-  },
   "detailBitrate": {
     "message": "비트레이트"
   },
@@ -979,14 +936,7 @@
   "detailChannels": {
     "message": "채널"
   },
-  "mediaStructureProcessing": { "message": "컨테이너 검사 중" },
-  "mediaStructureLabel": { "message": "컨테이너 구조" },
-  "mediaStructureComplete": {
-    "message": "파일 끝까지 지원되는 구조 검사 완료"
-  },
-  "mediaStructureUnavailable": {
-    "message": "구조 검사가 불가능하거나 완료되지 않음"
-  },
+  "assetProcessingProgress": { "message": "에셋 처리 중" },
   "modelPrimitives": { "message": "프리미티브" },
   "modelVertexEntries": { "message": "선언된 정점 항목" },
   "modelDeclaredTriangles": { "message": "선언된 삼각형" },
@@ -1014,12 +964,7 @@
   "textureDecodedRgb32f": { "message": "디코딩 텍스처 (RGB32F 추정)" },
   "textureGpuEstimate": { "message": "GPU 텍스처 크기 추정" },
   "shaderWorkgroupSize": { "message": "선언된 워크그룹 크기" },
-  "mediaFileSave": { "message": "구조를 검사한 파일 저장" },
-  "mediaFileSaved": { "message": "컨테이너 구조 검사 후 파일을 저장했습니다." },
-  "mediaFileSaveFailed": {
-    "message": "컨테이너 검사 또는 파일 쓰기에 실패했습니다."
-  },
-  "mediaFileDestinationUnavailable": {
+  "fileDestinationUnavailable": {
     "message": "이 화면에서는 파일 저장을 사용할 수 없습니다."
   },
   "modelChooseLocal": { "message": "로컬 모델 검사" },
@@ -1143,7 +1088,7 @@
   "shaderWarning_no_entry_point_detected": {
     "message": "선언된 진입점을 찾을 수 없음"
   },
-  "mediaFileDestinationWriteFailed": {
+  "fileDestinationWriteFailed": {
     "message": "선택한 파일에 쓸 수 없습니다."
   },
   "filterTexture": { "message": "텍스처" },
@@ -1184,9 +1129,6 @@
   },
   "operationHandoffReady": {
     "message": "선택을 복원했습니다. 아래의 동작을 눌러 계속하세요."
-  },
-  "operationInspectMedia": {
-    "message": "미디어 구조 검사"
   },
   "archivePartsAlternative": {
     "message": "분할 ZIP으로 내보내기"
@@ -1307,74 +1249,6 @@
   "advancedCoverageReason": {
     "message": "구조 또는 페이로드의 일부 정보만 확인했습니다. 전체 검증은 지원되지 않습니다."
   },
-  "videoQuality": { "message": "화질" },
-  "videoAudioTrack": { "message": "오디오" },
-  "videoAudioOriginal": { "message": "원본" },
-  "videoOnlyOption": { "message": "비디오만" },
-  "videoAudioOnlyOption": { "message": "오디오만" },
-  "videoOutputFormat": { "message": "출력 형식" },
-  "videoLiveBadge": { "message": "라이브" },
-  "videoRecordingStart": { "message": "녹화" },
-  "videoRecordingStop": { "message": "녹화 중지" },
-  "videoRecordingStatus": { "message": "녹화 중" },
-  "videoCopyFrame": { "message": "현재 프레임 복사" },
-  "videoDownloadFrame": { "message": "현재 프레임 다운로드" },
-  "videoGenerateStoryboard": { "message": "스토리보드" },
-  "videoFrameCopied": { "message": "프레임 복사됨" },
-  "videoFrameStepBack": { "message": "이전 프레임" },
-  "videoFrameStepForward": { "message": "다음 프레임" },
-  "videoPlaybackSpeed": { "message": "재생 속도" },
-  "videoStagePreparing": { "message": "준비 중" },
-  "videoStageDownloading": { "message": "다운로드 중" },
-  "videoStageProcessing": { "message": "처리 중" },
-  "videoStageMuxing": { "message": "먹싱 중" },
-  "videoStageFinalizing": { "message": "마무리 중" },
-  "videoStageSaving": { "message": "저장 중" },
-  "videoStageCompleted": { "message": "완료" },
-  "videoStageCancelled": { "message": "취소됨" },
-  "videoStageInterrupted": { "message": "중단됨" },
-  "videoStageFailed": { "message": "실패" },
-  "videoProtectedNotice": {
-    "message": "보호되거나 제한된 미디어는 다운로드할 수 없습니다."
-  },
-  "videoErrorNetwork": {
-    "message": "미디어를 읽는 중 네트워크 오류가 발생했습니다."
-  },
-  "videoErrorTimeout": { "message": "미디어 요청 시간이 초과되었습니다." },
-  "videoErrorPermission": {
-    "message": "이 미디어 소스에 대한 접근이 거부되었습니다."
-  },
-  "videoErrorExpired": { "message": "이 미디어 URL이 만료되었습니다." },
-  "videoErrorInvalidManifest": {
-    "message": "스트리밍 매니페스트를 해석할 수 없습니다."
-  },
-  "videoErrorInvalidMedia": {
-    "message": "미디어 데이터가 잘못되었거나 불완전합니다."
-  },
-  "videoErrorUnsupportedContainer": {
-    "message": "이 미디어 컨테이너는 먹싱을 지원하지 않습니다."
-  },
-  "videoErrorUnsupportedCodec": {
-    "message": "이 코덱 조합은 지원되지 않습니다."
-  },
-  "videoErrorProtectedMedia": {
-    "message": "보호된 미디어는 다운로드할 수 없습니다."
-  },
-  "videoErrorStorageQuota": { "message": "로컬 저장 공간이 부족합니다." },
-  "videoErrorSegmentMissing": {
-    "message": "일부 미디어 세그먼트를 가져오지 못했습니다."
-  },
-  "videoErrorMuxingFailed": { "message": "미디어 트랙을 병합하지 못했습니다." },
-  "videoErrorTimestampDiscontinuity": {
-    "message": "스트림 타임스탬프 불연속을 정렬할 수 없습니다."
-  },
-  "videoErrorOutputValidation": {
-    "message": "출력 미디어 검증에 실패했습니다."
-  },
-  "videoErrorPreviewUnsupported": {
-    "message": "이 코덱 또는 컨테이너는 미리보기를 지원하지 않습니다."
-  },
-  "videoErrorDownloadInterrupted": { "message": "다운로드가 중단되었습니다." },
   "downloadsTitle": { "message": "다운로드" },
   "downloadsActiveCount": { "message": "$1개 진행 중" },
   "downloadsClearCompleted": { "message": "완료 항목 지우기" },
@@ -1463,47 +1337,5 @@
   "textureMap_orm": { "message": "ORM (패킹)" },
   "textureMap_packed": { "message": "패킹 맵" },
   "textureMap_unknown_texture": { "message": "알 수 없는 텍스처" },
-  "mediaTransportLabel": { "message": "전송 방식" },
-  "mediaPlaybackLabel": { "message": "재생 방식" },
-  "mediaTransport_http": { "message": "HTTP" },
-  "mediaTransport_webrtc": { "message": "WebRTC" },
-  "mediaTransport_hybrid": { "message": "하이브리드 (HTTP + 피어)" },
-  "mediaTransport_unknown": { "message": "알 수 없음" },
-  "mediaPlayback_native": { "message": "기본 미디어" },
-  "mediaPlayback_ordinary_blob": { "message": "Blob" },
-  "mediaPlayback_potential_mse": { "message": "MSE 추정" },
-  "mediaPlayback_confirmed_mse": { "message": "MSE" },
-  "mediaPlayback_media_stream": { "message": "MediaStream" },
-  "mediaPlayback_unknown": { "message": "알 수 없음" },
-  "mediaState_source_available": { "message": "원본 소스 확인됨" },
-  "mediaState_manifest_detected": { "message": "매니페스트 감지됨" },
-  "mediaState_streaming_unresolved": { "message": "스트리밍 원본 미확인" },
-  "mediaState_frame_not_inspected": { "message": "임베드 프레임 미검사" },
-  "mediaState_permission_required": { "message": "권한 필요" },
-  "mediaState_protected_media": { "message": "보호된 미디어" },
-  "mediaState_access_denied": { "message": "접근 거부됨" },
-  "mediaState_unsupported_source": { "message": "지원되지 않는 소스" },
-  "mediaState_manifest_inspection_incomplete": {
-    "message": "매니페스트 검사 미완료"
-  },
-  "mediaState_selected_quality_unavailable": {
-    "message": "선택한 화질을 사용할 수 없음"
-  },
-  "mediaState_source_expired": { "message": "소스 만료됨" },
-  "mediaState_unsupported_manifest": { "message": "지원되지 않는 매니페스트" },
-  "mediaDiagnosticLabel": { "message": "상태" },
-  "videoErrorUnsupportedManifest": {
-    "message": "이 스트리밍 매니페스트는 지원되지 않는 기능을 사용합니다."
-  },
-  "videoErrorManifestIncomplete": {
-    "message": "선택한 스트림의 매니페스트 검사를 완료하지 못했습니다."
-  },
-  "videoErrorQualityUnavailable": {
-    "message": "선택한 화질 변형을 사용할 수 없습니다."
-  },
-  "videoErrorBudgetExceeded": {
-    "message": "미디어 처리 메모리 예산을 초과했습니다."
-  },
-  "mediaConfidenceAdvisory": { "message": "추정" },
   "embeddedFramesInspected": { "message": "검사된 동일 출처 임베드 프레임: $1" }
 }
