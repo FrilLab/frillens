@@ -23,6 +23,7 @@ import {
 import { VideoDownloadManager } from "../../lib/video/download/download-manager";
 import { LiveStreamRecorder } from "../../lib/video/download/live-recorder";
 import {
+  createVideoError,
   isProtectionBlocked,
   sanitizeVideoFilename,
   type UrlPolicyOptions,
@@ -35,6 +36,7 @@ import type {
   DownloadJobOptions,
   LiveRecordingState,
   VideoAsset,
+  VideoDownloadError,
 } from "../../types/video";
 import type { VideoInitialSelection } from "./video-download-panel";
 
@@ -121,7 +123,7 @@ export interface UseVideoDownloadControllerParams {
 export interface VideoDownloadController {
   videoAsset: VideoAsset | null;
   inspecting: boolean;
-  inspectError: string | null;
+  inspectError: VideoDownloadError | null;
   jobs: readonly DownloadJob[];
   liveState: LiveRecordingState | undefined;
   urlPolicy: UrlPolicyOptions;
@@ -129,6 +131,8 @@ export interface VideoDownloadController {
   startDownload: (options: DownloadJobOptions) => void;
   cancelJob: (jobId: string) => void;
   retryJob: (jobId: string) => void;
+  retryInspection: () => void;
+  inspectVariant: (variantId: string) => void;
   startLiveRecording: (options?: {
     variantId?: string | undefined;
     variantUrl?: string | undefined;
@@ -158,6 +162,16 @@ export function useVideoDownloadController({
       ),
     [session],
   );
+  const resolveElementId = useCallback(
+    (asset: Asset) => {
+      const identity = session?.sourceIdentity(asset.id);
+      if (identity?.startsWith("media-element:")) {
+        return identity.slice("media-element:".length);
+      }
+      return undefined;
+    },
+    [session],
+  );
 
   const [jobs, setJobs] = useState<readonly DownloadJob[]>([]);
   const [liveState, setLiveState] = useState<LiveRecordingState | undefined>(
@@ -170,7 +184,13 @@ export function useVideoDownloadController({
     video: VideoAsset;
   } | null>(null);
   const [inspecting, setInspecting] = useState(false);
-  const [inspectError, setInspectError] = useState<string | null>(null);
+  const [inspectError, setInspectError] = useState<VideoDownloadError | null>(
+    null,
+  );
+  const [inspectNonce, setInspectNonce] = useState(0);
+  const [requestedVariantId, setRequestedVariantId] = useState<
+    string | undefined
+  >(undefined);
 
   const managerRef = useRef<VideoDownloadManager | null>(null);
   const recorderRef = useRef<LiveStreamRecorder | null>(null);
@@ -430,7 +450,16 @@ export function useVideoDownloadController({
   const baseVideoAsset = useMemo<VideoAsset | null>(() => {
     if (!enabled || !selected || !scope) return null;
     const resolvedUrl = resolveSourceUrl(selected);
-    if (!isVideoDownloadEligible(selected, resolvedUrl)) return null;
+    const isMediaDiagnosticOnly =
+      (selected.category === "video" || selected.category === "audio") &&
+      (selected.mediaStatus === "unresolved_stream" ||
+        Boolean(selected.mediaPlaybackHint));
+    if (
+      !isVideoDownloadEligible(selected, resolvedUrl) &&
+      !isMediaDiagnosticOnly
+    ) {
+      return null;
+    }
     return buildBaseVideoAsset({
       asset: selected,
       allAssets: assets,
@@ -442,10 +471,30 @@ export function useVideoDownloadController({
       pageUrl: scope.href,
       origin: scope.origin,
       resolveSourceUrl,
+      resolveElementId,
     });
-  }, [enabled, selected, assets, scope, resolveSourceUrl]);
+  }, [enabled, selected, assets, scope, resolveSourceUrl, resolveElementId]);
 
-  // Lazily inspect HLS/DASH manifests when a streaming asset is selected.
+  const selectedId = selected?.id;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset selected variant when switching assets
+  useEffect(() => {
+    setRequestedVariantId(undefined);
+  }, [selectedId, scopeKey]);
+
+  const retryInspection = useCallback(() => {
+    if (baseVideoAsset) {
+      const cacheKey = `${scopeKey}|${baseVideoAsset.manifestUrl ?? baseVideoAsset.sourceUrl ?? baseVideoAsset.id}|${requestedVariantId ?? ""}`;
+      manifestCacheRef.current.delete(cacheKey);
+    }
+    setInspectNonce((n) => n + 1);
+  }, [baseVideoAsset, scopeKey, requestedVariantId]);
+
+  const inspectVariant = useCallback((variantId: string) => {
+    setRequestedVariantId(variantId);
+  }, []);
+
+  // Lazily inspect HLS/DASH manifests or ambiguous HTTP candidates when selected.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: inspectNonce intentionally triggers explicit user retry
   useEffect(() => {
     if (!baseVideoAsset || !selected || !scope) {
       setEnrichedEntry(null);
@@ -456,6 +505,16 @@ export function useVideoDownloadController({
 
     const selId = selected.id;
     const selRev = selected.revision;
+    const isProgressiveNeedsPrefixCheck =
+      baseVideoAsset.protocol === "progressive" &&
+      !isProtectionBlocked(baseVideoAsset.protectionStatus) &&
+      Boolean(
+        baseVideoAsset.sourceUrl && /^https?:/i.test(baseVideoAsset.sourceUrl),
+      ) &&
+      (selected.observedMime === "application/octet-stream" ||
+        selected.status === "export_restricted" ||
+        selected.status === "invalid_svg" ||
+        selected.status === "rendering_failed");
 
     const canLazyResolve =
       baseVideoAsset.protocol === "hls" ||
@@ -465,7 +524,8 @@ export function useVideoDownloadController({
         Boolean(
           baseVideoAsset.sourceUrl &&
             /^https?:/i.test(baseVideoAsset.sourceUrl),
-        ));
+        )) ||
+      isProgressiveNeedsPrefixCheck;
 
     if (!canLazyResolve) {
       setEnrichedEntry({
@@ -479,11 +539,12 @@ export function useVideoDownloadController({
       return;
     }
 
-    const cacheKey = `${scopeKey}|${baseVideoAsset.manifestUrl ?? baseVideoAsset.sourceUrl ?? baseVideoAsset.id}`;
+    const cacheKey = `${scopeKey}|${baseVideoAsset.manifestUrl ?? baseVideoAsset.sourceUrl ?? baseVideoAsset.id}|${requestedVariantId ?? ""}`;
     const cached = manifestCacheRef.current.get(cacheKey);
     if (
       cached &&
       !cached.isLive &&
+      !cached.manifestInspection?.childFailureCode &&
       (!isProtectionBlocked(baseVideoAsset.protectionStatus) ||
         isProtectionBlocked(cached.protectionStatus))
     ) {
@@ -516,6 +577,8 @@ export function useVideoDownloadController({
         const inspected = await inspectVideoAssetManifest(baseVideoAsset, {
           signal: controller.signal,
           urlPolicy,
+          selectedVariantId: requestedVariantId,
+          allowPrefixResolution: isProgressiveNeedsPrefixCheck,
         });
         if (controller.signal.aborted) return;
         if (session) {
@@ -523,8 +586,12 @@ export function useVideoDownloadController({
         }
         if (controller.signal.aborted) return;
 
-        // Never cache live playlists as permanent VOD state; bound cache size.
-        if (!inspected.isLive) {
+        // Never cache live playlists or failed/incomplete child inspections.
+        if (
+          !inspected.isLive &&
+          !inspected.manifestInspection?.childFailureCode &&
+          inspected.validationStatus !== "invalid"
+        ) {
           if (manifestCacheRef.current.size >= MAX_MANIFEST_CACHE_ENTRIES) {
             const oldest = manifestCacheRef.current.keys().next().value;
             if (oldest !== undefined) manifestCacheRef.current.delete(oldest);
@@ -541,18 +608,34 @@ export function useVideoDownloadController({
       } catch (err: unknown) {
         if (controller.signal.aborted) return;
         setInspecting(false);
-        const code =
-          typeof err === "object" && err !== null && "code" in err
-            ? String((err as { code: unknown }).code)
-            : "manifest_inspect_failed";
-        setInspectError(code);
+        const videoErr: VideoDownloadError =
+          typeof err === "object" &&
+          err !== null &&
+          "code" in err &&
+          "messageKey" in err
+            ? (err as VideoDownloadError)
+            : createVideoError(
+                "NETWORK_ERROR",
+                "manifest_inspect_failed",
+                true,
+              );
+        setInspectError(videoErr);
       }
     })();
 
     return () => {
       controller.abort();
     };
-  }, [baseVideoAsset, selected, scope, scopeKey, session, urlPolicy]);
+  }, [
+    baseVideoAsset,
+    selected,
+    scope,
+    scopeKey,
+    session,
+    urlPolicy,
+    inspectNonce,
+    requestedVariantId,
+  ]);
 
   // Prevent stale enriched VideoAsset from leaking onto a newly selected asset.
   const activeAsset = useMemo<VideoAsset | null>(() => {
@@ -980,6 +1063,8 @@ export function useVideoDownloadController({
     startDownload,
     cancelJob,
     retryJob,
+    retryInspection,
+    inspectVariant,
     startLiveRecording,
     stopLiveRecording,
     disposeAll,

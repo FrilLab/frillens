@@ -1,4 +1,9 @@
 import type { LiveRecordingState, VideoAsset } from "../../../types/video";
+import {
+  inspectStreamingSegmentBytes,
+  validateIsoBmffStructure,
+  validateMpegTsStructure,
+} from "../inspection/container-validator";
 import { fetchSegmentBytes } from "../processing/segment-fetcher";
 import { parseHlsManifest } from "../protocols/hls/hls-parser";
 import { fetchBoundedManifestText } from "../protocols/manifest-fetcher";
@@ -115,6 +120,22 @@ export class LiveStreamRecorder {
           throw err;
         }
       }
+      if (parsedRoot.tagDiagnostics.protectionDependentTags.length > 0) {
+        const err = createVideoError(
+          "PROTECTED_MEDIA",
+          `proprietary_protection_tags:${parsedRoot.tagDiagnostics.protectionDependentTags[0]}`,
+        );
+        this.setState({ status: "failed", error: err });
+        throw err;
+      }
+      if (parsedRoot.tagDiagnostics.unsupportedFeatures.length > 0) {
+        const err = createVideoError(
+          "UNSUPPORTED_MANIFEST",
+          `unsupported_hls_feature:${parsedRoot.tagDiagnostics.unsupportedFeatures[0]}`,
+        );
+        this.setState({ status: "failed", error: err });
+        throw err;
+      }
       if (parsedRoot.kind === "master") {
         let targetVariant = parsedRoot.variants[0];
         if (selectedVariantUrl) {
@@ -224,6 +245,18 @@ export class LiveStreamRecorder {
             throw createVideoError("PROTECTED_MEDIA", assessment.reason);
           }
         }
+        if (parsed.tagDiagnostics.protectionDependentTags.length > 0) {
+          throw createVideoError(
+            "PROTECTED_MEDIA",
+            `proprietary_protection_tags:${parsed.tagDiagnostics.protectionDependentTags[0]}`,
+          );
+        }
+        if (parsed.tagDiagnostics.unsupportedFeatures.length > 0) {
+          throw createVideoError(
+            "UNSUPPORTED_MANIFEST",
+            `unsupported_hls_feature:${parsed.tagDiagnostics.unsupportedFeatures[0]}`,
+          );
+        }
 
         for (const seg of parsed.segments) {
           if (this.stopRequested || this.abortController.signal.aborted) break;
@@ -247,7 +280,7 @@ export class LiveStreamRecorder {
             urlPolicy: this.options.urlPolicy,
           });
 
-          if (parsed.segmentFormat === "fmp4") {
+          if (parsed.segmentFormat === "fmp4" || parsed.hasInitSegment) {
             fmp4Muxer ??= await createStreamingFmp4Muxer(
               this.abortController.signal,
             );
@@ -263,6 +296,21 @@ export class LiveStreamRecorder {
                   urlPolicy: this.options.urlPolicy,
                 },
               );
+              const initCheck = validateIsoBmffStructure(initBytes, {
+                allowPrefixOnly: false,
+              });
+              if (initCheck.protected) {
+                throw createVideoError(
+                  "PROTECTED_MEDIA",
+                  initCheck.reason ?? "mp4_protection_box_detected",
+                );
+              }
+              if (!initCheck.valid || !initCheck.isInitSegment) {
+                throw createVideoError(
+                  "INVALID_MEDIA",
+                  initCheck.reason ?? "invalid_live_init",
+                );
+              }
               await this.sink.write(
                 await fmp4Muxer.initSingleTrack(
                   initBytes,
@@ -270,6 +318,22 @@ export class LiveStreamRecorder {
                 ),
               );
               fmp4InitWritten = true;
+            }
+            const segCheck = inspectStreamingSegmentBytes(segBytes);
+            if (segCheck.kind === "protected") {
+              throw createVideoError(
+                "PROTECTED_MEDIA",
+                segCheck.reason ?? "mp4_protection_box_detected",
+              );
+            }
+            if (
+              segCheck.kind !== "fmp4_media" &&
+              segCheck.kind !== "progressive_mp4"
+            ) {
+              throw createVideoError(
+                "INVALID_MEDIA",
+                segCheck.reason ?? "invalid_live_fmp4_segment",
+              );
             }
             await this.sink.write(
               await fmp4Muxer.pushVideoSegment(
@@ -279,9 +343,41 @@ export class LiveStreamRecorder {
               ),
             );
           } else {
-            tsMuxer ??= await createStreamingTsMuxer({
-              signal: this.abortController.signal,
-            });
+            if (!tsMuxer) {
+              const segCheck = inspectStreamingSegmentBytes(segBytes);
+              if (segCheck.kind === "protected") {
+                throw createVideoError(
+                  "PROTECTED_MEDIA",
+                  segCheck.reason ?? "mp4_protection_box_detected",
+                );
+              }
+              if (segCheck.kind === "fmp4_media") {
+                throw createVideoError("INVALID_MEDIA", "missing_live_init");
+              }
+              if (segCheck.kind === "unsupported") {
+                throw createVideoError(
+                  "UNSUPPORTED_CONTAINER",
+                  segCheck.reason ?? "unsupported_live_segment_container",
+                );
+              }
+              if (segCheck.kind !== "ts") {
+                throw createVideoError(
+                  "INVALID_MEDIA",
+                  segCheck.reason ?? "invalid_live_segment_container",
+                );
+              }
+              tsMuxer = await createStreamingTsMuxer({
+                signal: this.abortController.signal,
+              });
+            } else {
+              const tsCheck = validateMpegTsStructure(segBytes);
+              if (!tsCheck.valid) {
+                throw createVideoError(
+                  "INVALID_MEDIA",
+                  tsCheck.reason ?? "invalid_ts_segment",
+                );
+              }
+            }
             const outChunks = await tsMuxer.pushSegment(
               segBytes,
               Boolean(seg.discontinuity),

@@ -212,6 +212,10 @@ export interface Asset extends AssetClassification {
   originalDownloadState?: OriginalDownloadState;
   animated?: boolean;
   mediaStatus?: MediaStatus;
+  /** Direct DOM playback hint for URL-less srcObject / MediaStream diagnostics. */
+  mediaPlaybackHint?: "media_stream" | "src_object";
+  /** Advisory non-zero HTTP status observed from Resource Timing for this DOM media. */
+  observedHttpStatus?: number;
   /** Advisory MIME observed during discovery (never validation proof). */
   observedMime?: string;
   duration?: number;

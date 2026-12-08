@@ -1,6 +1,6 @@
 import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { parseDomSnapshot } from "../lib/assets/dom";
+import { collectDocumentAssets, parseDomSnapshot } from "../lib/assets/dom";
 import {
   quickMediaSnapshot,
   quickObserver,
@@ -396,5 +396,62 @@ describe("isolated document URL observer", () => {
     quickObserver("start", origin);
     window.dispatchEvent(new dom.window.Event("pagehide"));
     expect(scope.__frillensQuickObservationV1).toBeUndefined();
+  });
+
+  it("matches observation generation across alphabetically reordered executeScript selection keys and discovers open shadow DOM video", () => {
+    const host = document.createElement("div");
+    const shadow = host.attachShadow({ mode: "open" });
+    const shadowVideo = document.createElement("video");
+    shadowVideo.src = "/shadow-clip.mp4";
+    shadow.appendChild(shadowVideo);
+    document.body.appendChild(host);
+
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    vi.stubGlobal(
+      "getComputedStyle",
+      dom.window.getComputedStyle.bind(dom.window),
+    );
+    vi.stubGlobal("HTMLCanvasElement", dom.window.HTMLCanvasElement);
+    vi.stubGlobal("SVGSVGElement", dom.window.SVGSVGElement);
+    vi.stubGlobal("HTMLIFrameElement", dom.window.HTMLIFrameElement);
+    vi.stubGlobal("CSSStyleRule", dom.window.CSSStyleRule);
+    vi.stubGlobal("CSSFontFaceRule", dom.window.CSSFontFaceRule);
+
+    expect(quickObserver("start", origin)).toBe(true);
+    expect(
+      scope.__frillensQuickObservationV1?.media.has(
+        `${origin}/shadow-clip.mp4`,
+      ),
+    ).toBe(true);
+
+    // Simulate Chromium base::Value::Dict alphabetical key sorting on executeScript args.
+    const reorderedSelection = {
+      fonts: true,
+      images: true,
+      media: true,
+      models: true,
+    };
+    const collected = collectDocumentAssets(
+      [],
+      {
+        maxInlineBytes: 1024,
+        maxInlineTotalBytes: 4096,
+        maxInlineResults: 10,
+        maxNodeStylesPerSvg: 10,
+        maxNodeStylesPerScan: 100,
+      },
+      true,
+      true,
+      reorderedSelection,
+    );
+    expect("generation" in collected && typeof collected.generation).toBe(
+      "string",
+    );
+    expect(
+      "generation" in collected ? (collected.generation?.length ?? 0) : 0,
+    ).toBeGreaterThan(0);
+    expect(
+      collected.media.some((m) => m.url === `${origin}/shadow-clip.mp4`),
+    ).toBe(true);
   });
 });

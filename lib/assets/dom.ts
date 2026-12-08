@@ -64,6 +64,9 @@ export function collectDocumentAssets(
     observedSize?: number;
     status?: "protected" | "stream_or_blob" | "unresolved_stream";
     dimensions?: { width: number; height: number };
+    isMediaStream?: boolean;
+    isSrcObject?: boolean;
+    httpStatus?: number;
   }[] = [];
   const svgs: string[] = [];
   const svgHints: {
@@ -459,9 +462,15 @@ export function collectDocumentAssets(
               : url.startsWith("blob:")
                 ? ("stream_or_blob" as const)
                 : undefined;
+          const isMediaStream =
+            Boolean(video.srcObject) &&
+            typeof MediaStream !== "undefined" &&
+            video.srcObject instanceof MediaStream;
           media.push({
             url,
             ...(elementId ? { elementId } : {}),
+            ...(video.srcObject ? { isSrcObject: true } : {}),
+            ...(isMediaStream ? { isMediaStream: true } : {}),
             category: tag === "audio" ? "audio" : "video",
             ...(url === video.currentSrc &&
             Number.isFinite(video.duration) &&
@@ -906,13 +915,14 @@ export function collectDocumentAssets(
       };
     };
     const current = scope.__frillensQuickObservationV1;
+    const expectedSelectionKey = `${selected.images ? 1 : 0}${selected.media ? 1 : 0}${selected.models ? 1 : 0}${selected.fonts ? 1 : 0}`;
     const observation =
       (current?.selectionKey === undefined &&
         selected.images &&
         selected.media &&
         selected.models &&
         selected.fonts) ||
-      current?.selectionKey === JSON.stringify(selected)
+      current?.selectionKey === expectedSelectionKey
         ? current
         : undefined;
     generation = observation?.generation;
@@ -993,8 +1003,14 @@ export function collectDocumentAssets(
         item.type = rawMime;
       }
       if (
+        typeof resource.responseStatus === "number" &&
+        resource.responseStatus >= 400
+      ) {
+        item.httpStatus = resource.responseStatus;
+      }
+      if (
         !isManifest &&
-        resource.responseStatus === 200 &&
+        (resource.responseStatus === 200 || resource.responseStatus === 304) &&
         Number.isSafeInteger(size) &&
         size > 0
       ) {

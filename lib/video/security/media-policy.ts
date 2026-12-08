@@ -64,11 +64,18 @@ export function createVideoError(
     PERMISSION_DENIED: "videoErrorPermission",
     SOURCE_EXPIRED: "videoErrorExpired",
     INVALID_MANIFEST: "videoErrorInvalidManifest",
+    UNSUPPORTED_MANIFEST: "videoErrorUnsupportedManifest",
+    MANIFEST_INSPECTION_INCOMPLETE: "videoErrorManifestIncomplete",
+    QUALITY_UNAVAILABLE: "videoErrorQualityUnavailable",
     INVALID_MEDIA: "videoErrorInvalidMedia",
     UNSUPPORTED_CONTAINER: "videoErrorUnsupportedContainer",
     UNSUPPORTED_CODEC: "videoErrorUnsupportedCodec",
     PROTECTED_MEDIA: "videoErrorProtectedMedia",
-    STORAGE_QUOTA_EXCEEDED: "videoErrorStorageQuota",
+    BUDGET_EXCEEDED: "videoErrorBudgetExceeded",
+    STORAGE_QUOTA_EXCEEDED:
+      detail && /(?:budget|working_memory)/i.test(detail)
+        ? "videoErrorBudgetExceeded"
+        : "videoErrorStorageQuota",
     SEGMENT_MISSING: "videoErrorSegmentMissing",
     MUXING_FAILED: "videoErrorMuxingFailed",
     TIMESTAMP_DISCONTINUITY: "videoErrorTimestampDiscontinuity",

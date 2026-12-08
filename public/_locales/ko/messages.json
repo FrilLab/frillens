@@ -1477,6 +1477,27 @@
   "mediaState_protected_media": { "message": "보호된 미디어" },
   "mediaState_access_denied": { "message": "접근 거부됨" },
   "mediaState_unsupported_source": { "message": "지원되지 않는 소스" },
+  "mediaState_manifest_inspection_incomplete": {
+    "message": "매니페스트 검사 미완료"
+  },
+  "mediaState_selected_quality_unavailable": {
+    "message": "선택한 화질을 사용할 수 없음"
+  },
+  "mediaState_source_expired": { "message": "소스 만료됨" },
+  "mediaState_unsupported_manifest": { "message": "지원되지 않는 매니페스트" },
+  "mediaDiagnosticLabel": { "message": "상태" },
+  "videoErrorUnsupportedManifest": {
+    "message": "이 스트리밍 매니페스트는 지원되지 않는 기능을 사용합니다."
+  },
+  "videoErrorManifestIncomplete": {
+    "message": "선택한 스트림의 매니페스트 검사를 완료하지 못했습니다."
+  },
+  "videoErrorQualityUnavailable": {
+    "message": "선택한 화질 변형을 사용할 수 없습니다."
+  },
+  "videoErrorBudgetExceeded": {
+    "message": "미디어 처리 메모리 예산을 초과했습니다."
+  },
   "mediaConfidenceAdvisory": { "message": "추정" },
   "embeddedFramesInspected": { "message": "검사된 동일 출처 임베드 프레임: $1" }
 }

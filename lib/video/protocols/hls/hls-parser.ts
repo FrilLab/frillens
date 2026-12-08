@@ -18,6 +18,12 @@ export interface HlsEncryptionInfo {
   keyFormat?: string | undefined;
 }
 
+export interface HlsTagDiagnostics {
+  harmlessUnknownTags: string[];
+  unsupportedFeatures: string[];
+  protectionDependentTags: string[];
+}
+
 export interface HlsMasterPlaylist {
   kind: "master";
   url: string;
@@ -25,6 +31,7 @@ export interface HlsMasterPlaylist {
   audioTracks: AudioTrack[];
   subtitleTracks: SubtitleTrack[];
   encryption?: HlsEncryptionInfo;
+  tagDiagnostics: HlsTagDiagnostics;
 }
 
 export interface HlsMediaPlaylist {
@@ -36,9 +43,12 @@ export interface HlsMediaPlaylist {
   isLive: boolean;
   hasEndList: boolean;
   totalDuration: number;
+  /** Advisory container inferred from EXT-X-MAP or known suffix; stays "unknown" otherwise until bytes are validated. */
   segmentFormat: "ts" | "fmp4" | "unknown";
+  hasInitSegment: boolean;
   segments: MediaSegmentRef[];
   encryption?: HlsEncryptionInfo;
+  tagDiagnostics: HlsTagDiagnostics;
 }
 
 export type ParsedHlsPlaylist = HlsMasterPlaylist | HlsMediaPlaylist;
@@ -127,6 +137,105 @@ function splitCodecs(codecsRaw?: string): {
   return { videoCodec, audioCodec };
 }
 
+const STANDARD_HLS_TAGS = new Set([
+  "#EXTM3U",
+  "#EXT-X-VERSION",
+  "#EXTINF",
+  "#EXT-X-BYTERANGE",
+  "#EXT-X-DISCONTINUITY",
+  "#EXT-X-KEY",
+  "#EXT-X-MAP",
+  "#EXT-X-PROGRAM-DATE-TIME",
+  "#EXT-X-DATERANGE",
+  "#EXT-X-GAP",
+  "#EXT-X-BITRATE",
+  "#EXT-X-PART",
+  "#EXT-X-TARGETDURATION",
+  "#EXT-X-MEDIA-SEQUENCE",
+  "#EXT-X-DISCONTINUITY-SEQUENCE",
+  "#EXT-X-ENDLIST",
+  "#EXT-X-PLAYLIST-TYPE",
+  "#EXT-X-I-FRAMES-ONLY",
+  "#EXT-X-PART-INF",
+  "#EXT-X-SERVER-CONTROL",
+  "#EXT-X-PRELOAD-HINT",
+  "#EXT-X-RENDITION-REPORT",
+  "#EXT-X-SKIP",
+  "#EXT-X-MEDIA",
+  "#EXT-X-STREAM-INF",
+  "#EXT-X-I-FRAME-STREAM-INF",
+  "#EXT-X-SESSION-DATA",
+  "#EXT-X-SESSION-KEY",
+  "#EXT-X-CONTENT-STEERING",
+  "#EXT-X-INDEPENDENT-SEGMENTS",
+  "#EXT-X-START",
+  "#EXT-X-DEFINE",
+  "#EXT-X-ALLOW-CACHE",
+]);
+
+const PROTECTION_DEPENDENT_TAG_RE =
+  /^#EXT-(?:X-)?[A-Z0-9_-]*(?:DRM|KEY|CRYPT|CIPHER|ENCRYPT|DECRYPT|LICENSE|PROTECTION|SCRAMBLE|WIDEVINE|PLAYREADY|FAIRPLAY|CLEARK|TOKEN|AUTH|SIGN|ACCESS-CONTROL|SESSION-TOKEN)/i;
+
+const PROTECTION_ATTR_RE =
+  /(?:drm|widevine|playready|fairplay|cipher|decrypt|encrypt|license|key-?server|scramble|auth-?token|access-?token)/i;
+
+function extractTagName(line: string): string {
+  const colon = line.indexOf(":");
+  return (colon >= 0 ? line.slice(0, colon) : line).trim().toUpperCase();
+}
+
+function classifyPlaylistTag(
+  line: string,
+  diagnostics: HlsTagDiagnostics,
+): void {
+  if (!line.startsWith("#EXT")) return;
+  const tagName = extractTagName(line);
+
+  if (tagName === "#EXT-X-I-FRAMES-ONLY" || tagName === "#EXT-X-SKIP") {
+    if (!diagnostics.unsupportedFeatures.includes(tagName)) {
+      diagnostics.unsupportedFeatures.push(tagName);
+    }
+    return;
+  }
+
+  if (tagName === "#EXT-X-SESSION-DATA") {
+    const attrs = parseHlsAttributeList(line.slice(line.indexOf(":") + 1));
+    const dataId = attrs["DATA-ID"] ?? "";
+    if (PROTECTION_ATTR_RE.test(dataId)) {
+      if (!diagnostics.protectionDependentTags.includes(tagName)) {
+        diagnostics.protectionDependentTags.push(tagName);
+      }
+    }
+    return;
+  }
+
+  if (STANDARD_HLS_TAGS.has(tagName)) return;
+
+  const colon = line.indexOf(":");
+  const payload = colon >= 0 ? line.slice(colon + 1) : "";
+  if (
+    PROTECTION_DEPENDENT_TAG_RE.test(tagName) ||
+    PROTECTION_ATTR_RE.test(payload)
+  ) {
+    if (
+      diagnostics.protectionDependentTags.length < 16 &&
+      !diagnostics.protectionDependentTags.includes(tagName)
+    ) {
+      diagnostics.protectionDependentTags.push(tagName);
+    }
+    return;
+  }
+
+  // RFC 8216 Section 6.3.1: unrecognized optional extension tags are recorded
+  // as harmless metadata and ignored without failing standard playlists.
+  if (
+    diagnostics.harmlessUnknownTags.length < 16 &&
+    !diagnostics.harmlessUnknownTags.includes(tagName)
+  ) {
+    diagnostics.harmlessUnknownTags.push(tagName);
+  }
+}
+
 function inferSegmentContainer(
   url: string,
   hasInitSegment: boolean,
@@ -148,7 +257,8 @@ function inferSegmentContainer(
   } catch {
     // ignore
   }
-  return "ts";
+  // Never assume MPEG-TS when neither EXT-X-MAP nor a recognized extension is present.
+  return "unknown";
 }
 
 function inferSubtitleFormat(url: string): SubtitleTrack["format"] {
@@ -212,16 +322,24 @@ function parseMasterPlaylist(
   const audioTracks: AudioTrack[] = [];
   const subtitleTracks: SubtitleTrack[] = [];
   let encryption: HlsEncryptionInfo | undefined;
+  const tagDiagnostics: HlsTagDiagnostics = {
+    harmlessUnknownTags: [],
+    unsupportedFeatures: [],
+    protectionDependentTags: [],
+  };
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? "";
+    if (line.startsWith("#EXT")) {
+      classifyPlaylistTag(line, tagDiagnostics);
+    }
 
     if (
       line.startsWith("#EXT-X-SESSION-KEY:") ||
       line.startsWith("#EXT-X-KEY:")
     ) {
       const attrs = parseHlsAttributeList(line.slice(line.indexOf(":") + 1));
-      const method = (attrs.METHOD ?? "NONE").toUpperCase();
+      const method = (attrs.METHOD ?? "UNKNOWN").toUpperCase();
       if (method !== "NONE") {
         encryption = {
           method,
@@ -235,6 +353,11 @@ function parseMasterPlaylist(
     if (line.startsWith("#EXT-X-MEDIA:")) {
       const attrs = parseHlsAttributeList(line.slice("#EXT-X-MEDIA:".length));
       const type = (attrs.TYPE ?? "").toUpperCase();
+      if (attrs.URI && /\{\$[^}]+\}/.test(attrs.URI)) {
+        if (!tagDiagnostics.unsupportedFeatures.includes("EXT-X-DEFINE_URI")) {
+          tagDiagnostics.unsupportedFeatures.push("EXT-X-DEFINE_URI");
+        }
+      }
       const resolvedUri = attrs.URI
         ? resolveManifestUrl(attrs.URI, manifestUrl)
         : undefined;
@@ -281,6 +404,12 @@ function parseMasterPlaylist(
       const uriLine = lines[nextIndex];
       if (!uriLine) continue;
       i = nextIndex;
+      if (/\{\$[^}]+\}/.test(uriLine)) {
+        if (!tagDiagnostics.unsupportedFeatures.includes("EXT-X-DEFINE_URI")) {
+          tagDiagnostics.unsupportedFeatures.push("EXT-X-DEFINE_URI");
+        }
+        continue;
+      }
       const resolvedUrl = resolveManifestUrl(uriLine, manifestUrl);
       if (!resolvedUrl) continue;
 
@@ -336,6 +465,7 @@ function parseMasterPlaylist(
     audioTracks,
     subtitleTracks,
     ...(encryption ? { encryption } : {}),
+    tagDiagnostics,
   };
 }
 
@@ -349,6 +479,11 @@ function parseMediaPlaylist(
   let playlistType: "VOD" | "EVENT" | undefined;
   let hasEndList = false;
   let encryption: HlsEncryptionInfo | undefined;
+  const tagDiagnostics: HlsTagDiagnostics = {
+    harmlessUnknownTags: [],
+    unsupportedFeatures: [],
+    protectionDependentTags: [],
+  };
   let currentEncrypted = false;
   let currentInitUrl: string | undefined;
   let currentInitRange: ByteRange | undefined;
@@ -363,6 +498,9 @@ function parseMediaPlaylist(
   const segments: MediaSegmentRef[] = [];
 
   for (const line of lines) {
+    if (line.startsWith("#EXT")) {
+      classifyPlaylistTag(line, tagDiagnostics);
+    }
     if (line.startsWith("#EXT-X-TARGETDURATION:")) {
       const val = Number.parseFloat(
         line.slice("#EXT-X-TARGETDURATION:".length),
@@ -402,7 +540,7 @@ function parseMediaPlaylist(
     }
     if (line.startsWith("#EXT-X-KEY:")) {
       const attrs = parseHlsAttributeList(line.slice("#EXT-X-KEY:".length));
-      const method = (attrs.METHOD ?? "NONE").toUpperCase();
+      const method = (attrs.METHOD ?? "UNKNOWN").toUpperCase();
       if (method === "NONE") {
         currentEncrypted = false;
       } else {
@@ -418,6 +556,14 @@ function parseMediaPlaylist(
     if (line.startsWith("#EXT-X-MAP:")) {
       const attrs = parseHlsAttributeList(line.slice("#EXT-X-MAP:".length));
       if (attrs.URI) {
+        if (/\{\$[^}]+\}/.test(attrs.URI)) {
+          if (
+            !tagDiagnostics.unsupportedFeatures.includes("EXT-X-DEFINE_URI")
+          ) {
+            tagDiagnostics.unsupportedFeatures.push("EXT-X-DEFINE_URI");
+          }
+          continue;
+        }
         currentInitUrl =
           resolveManifestUrl(attrs.URI, manifestUrl) ?? undefined;
         currentInitRange = attrs.BYTERANGE
@@ -449,6 +595,16 @@ function parseMediaPlaylist(
     // Segment URI line
     if (segments.length >= maxSegments) {
       throw new Error("manifest_segment_limit_exceeded");
+    }
+    if (/\{\$[^}]+\}/.test(line)) {
+      if (!tagDiagnostics.unsupportedFeatures.includes("EXT-X-DEFINE_URI")) {
+        tagDiagnostics.unsupportedFeatures.push("EXT-X-DEFINE_URI");
+      }
+      pendingDuration = undefined;
+      pendingByteRange = undefined;
+      pendingTitle = undefined;
+      pendingDiscontinuity = false;
+      continue;
     }
     const resolvedUrl = resolveManifestUrl(line, manifestUrl);
     if (!resolvedUrl) {
@@ -482,8 +638,9 @@ function parseMediaPlaylist(
   }
 
   const firstSeg = segments[0];
+  const hasInitSegment = segments.some((seg) => Boolean(seg.initSegmentUrl));
   const segmentFormat = firstSeg
-    ? inferSegmentContainer(firstSeg.url, Boolean(firstSeg.initSegmentUrl))
+    ? inferSegmentContainer(firstSeg.url, hasInitSegment)
     : "unknown";
   const isLive = !hasEndList && playlistType !== "VOD";
 
@@ -497,7 +654,9 @@ function parseMediaPlaylist(
     hasEndList,
     totalDuration,
     segmentFormat,
+    hasInitSegment,
     segments,
     ...(encryption ? { encryption } : {}),
+    tagDiagnostics,
   };
 }

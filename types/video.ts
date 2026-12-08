@@ -186,6 +186,24 @@ export interface VideoMetadata {
     | undefined;
 }
 
+export interface ManifestInspectionState {
+  masterParsed: boolean;
+  mediaPlaylistParsed: boolean;
+  selectedVariantInspected: boolean;
+  audioRenditionInspected: boolean;
+  initSegmentValidated: boolean;
+  processingSupported: boolean;
+  selectedVariantId?: string | undefined;
+  advisorySegmentFormat?: "ts" | "fmp4" | "unknown" | undefined;
+  childFailureCode?: VideoErrorCode | undefined;
+  childFailureMessageKey?: string | undefined;
+  childFailureDetail?: string | undefined;
+  childFailureRecoverable?: boolean | undefined;
+  unsupportedReason?: string | undefined;
+  harmlessUnknownTags?: string[] | undefined;
+  protectionDependentTags?: string[] | undefined;
+}
+
 export interface VideoAsset {
   id: string;
   tabId: number;
@@ -216,6 +234,8 @@ export interface VideoAsset {
   capabilities: MediaCapabilities;
   /** Orthogonal media intelligence evidence (transport, playback, provenance, confidence). */
   evidence?: MediaEvidence | undefined;
+  /** Structured manifest & child-playlist inspection progress (distinct from complete-media verification). */
+  manifestInspection?: ManifestInspectionState | undefined;
   /** References to underlying FrilLens Asset IDs when linked. */
   linkedAssetIds: number[];
   /** Observed segment count (grouped, never exposed as separate cards). */
@@ -230,10 +250,14 @@ export type VideoErrorCode =
   | "PERMISSION_DENIED"
   | "SOURCE_EXPIRED"
   | "INVALID_MANIFEST"
+  | "UNSUPPORTED_MANIFEST"
+  | "MANIFEST_INSPECTION_INCOMPLETE"
+  | "QUALITY_UNAVAILABLE"
   | "INVALID_MEDIA"
   | "UNSUPPORTED_CONTAINER"
   | "UNSUPPORTED_CODEC"
   | "PROTECTED_MEDIA"
+  | "BUDGET_EXCEEDED"
   | "STORAGE_QUOTA_EXCEEDED"
   | "SEGMENT_MISSING"
   | "MUXING_FAILED"

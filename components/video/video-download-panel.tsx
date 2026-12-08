@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { formatAssetBytes } from "../../lib/assets/metadata";
+import { deriveUserFacingDiagnosticState } from "../../lib/video/awareness/media-state";
 import { downloadOutputFormat } from "../../lib/video/processing/codec-compat";
 import { isProtectionBlocked } from "../../lib/video/security/media-policy";
 import type {
@@ -62,6 +63,8 @@ export function VideoDownloadPanel({
   onStartDownload,
   onCancelJob,
   onRetryJob,
+  onRetryInspection,
+  onSelectVariant,
   onStartLiveRecording,
   onStopLiveRecording,
 }: {
@@ -73,6 +76,8 @@ export function VideoDownloadPanel({
   onStartDownload: (options: DownloadJobOptions) => void;
   onCancelJob: (jobId: string) => void;
   onRetryJob: (jobId: string) => void;
+  onRetryInspection?: (() => void) | undefined;
+  onSelectVariant?: ((variantId: string) => void) | undefined;
   onStartLiveRecording?: (options?: {
     variantId?: string | undefined;
     variantUrl?: string | undefined;
@@ -119,7 +124,18 @@ export function VideoDownloadPanel({
     }
   }, [initialSelection, asset.variants]);
 
-  const blocked = isProtectionBlocked(asset.protectionStatus);
+  const blocked =
+    isProtectionBlocked(asset.protectionStatus) ||
+    Boolean(asset.manifestInspection?.protectionDependentTags?.length);
+  const diagnosticState = asset.evidence
+    ? deriveUserFacingDiagnosticState(asset.evidence, {
+        manifestInspection: asset.manifestInspection,
+      })
+    : null;
+  const manifestFailureKey = asset.manifestInspection?.childFailureMessageKey;
+  const manifestFailureRecoverable = Boolean(
+    asset.manifestInspection?.childFailureRecoverable,
+  );
   const selectedVariant = useMemo(
     () =>
       asset.variants.find((v) => v.id === selectedVariantId) ??
@@ -172,7 +188,13 @@ export function VideoDownloadPanel({
           <select
             className="rounded-sm border border-border bg-background px-2 py-1 text-xs"
             value={selectedVariant?.id ?? ""}
-            onChange={(e) => setSelectedVariantId(e.target.value)}
+            onChange={(e) => {
+              const nextId = e.target.value;
+              setSelectedVariantId(nextId);
+              if (asset.protocol === "hls") {
+                onSelectVariant?.(nextId);
+              }
+            }}
           >
             {asset.variants.map((v) => (
               <option key={v.id} value={v.id}>
@@ -228,22 +250,50 @@ export function VideoDownloadPanel({
         </div>
       )}
 
+      {manifestFailureKey && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-2 rounded-sm border border-border bg-muted/40 px-2 py-1.5 text-[11px] text-muted-foreground"
+        >
+          <span>{msg(manifestFailureKey)}</span>
+          {manifestFailureRecoverable && onRetryInspection && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={onRetryInspection}
+              aria-label={msg("retry")}
+            >
+              <RotateCcw className="size-3" aria-hidden="true" />
+            </Button>
+          )}
+        </div>
+      )}
+
       {asset.evidence && (
-        <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-          <span>
-            {msg("mediaPlaybackLabel")}:{" "}
-            {msg(`mediaPlayback_${asset.evidence.playback.kind}`)}
-            {asset.evidence.playback.confidence === "advisory"
-              ? ` (${msg("mediaConfidenceAdvisory")})`
-              : ""}
-          </span>
-          <span>
-            {msg("mediaTransportLabel")}:{" "}
-            {msg(`mediaTransport_${asset.evidence.transport.kind}`)}
-            {asset.evidence.transport.confidence === "advisory"
-              ? ` (${msg("mediaConfidenceAdvisory")})`
-              : ""}
-          </span>
+        <div className="flex flex-col gap-1 text-[11px] text-muted-foreground">
+          {diagnosticState && (
+            <div className="flex items-center justify-between gap-2">
+              <span>{msg("mediaDiagnosticLabel")}</span>
+              <span>{msg(`mediaState_${diagnosticState}`)}</span>
+            </div>
+          )}
+          <div className="flex items-center justify-between gap-2">
+            <span>
+              {msg("mediaPlaybackLabel")}:{" "}
+              {msg(`mediaPlayback_${asset.evidence.playback.kind}`)}
+              {asset.evidence.playback.confidence === "advisory"
+                ? ` (${msg("mediaConfidenceAdvisory")})`
+                : ""}
+            </span>
+            <span>
+              {msg("mediaTransportLabel")}:{" "}
+              {msg(`mediaTransport_${asset.evidence.transport.kind}`)}
+              {asset.evidence.transport.confidence === "advisory"
+                ? ` (${msg("mediaConfidenceAdvisory")})`
+                : ""}
+            </span>
+          </div>
         </div>
       )}
 
