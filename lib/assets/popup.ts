@@ -2327,9 +2327,7 @@ export function createPopupSession(
         : null;
     },
     observedUrls: () => {
-      const urls = new Set(
-        collectObservedUrls(observedHttp, sourceIdentities),
-      );
+      const urls = new Set(collectObservedUrls(observedHttp, sourceIdentities));
       for (const asset of assets.values()) {
         if (!asset.declaredImage) continue;
         const source = observedHttp.get(asset.id)?.url;
