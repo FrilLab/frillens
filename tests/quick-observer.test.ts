@@ -259,9 +259,9 @@ describe("isolated document URL observer", () => {
       '<video src="/movie.mp4" poster="/poster.webp"></video><audio src="/audio.mp3"></audio>';
     expect(quickObserver("start", origin)).toBe(true);
     const snapshot = quickMediaSnapshot(origin);
-    expect(snapshot?.urls).toContain(origin + "/poster.webp");
-    expect(snapshot?.urls).not.toContain(origin + "/movie.mp4");
-    expect(snapshot?.urls).not.toContain(origin + "/audio.mp3");
+    expect(snapshot?.urls.map((item) => item.url)).toContain(`${origin}/poster.webp`);
+    expect(snapshot?.urls.map((item) => item.url)).not.toContain(`${origin}/movie.mp4`);
+    expect(snapshot?.urls.map((item) => item.url)).not.toContain(`${origin}/audio.mp3`);
     expect(snapshot?.media).toEqual([]);
   });
 });

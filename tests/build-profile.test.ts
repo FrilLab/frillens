@@ -79,6 +79,14 @@ describe("extension build profiles", () => {
     ).toThrow("DevTools executable");
   });
 
+  it("rejects advanced video modules in the public package", () => {
+    expect(() =>
+      verifyProfileEntrypoints("quick", {}, quickFiles, [
+        "lib/video/download/live-recorder.ts",
+      ]),
+    ).toThrow();
+  });
+
   it("strips Node.js fs/path branches from pinned Draco and Basis glue and fails closed on drift", () => {
     for (const key of ["frillens:draco", "frillens:basis"] as const) {
       const decoder = localDecoderLibrary[key];

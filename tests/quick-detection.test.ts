@@ -49,8 +49,8 @@ describe("tab-scoped detection intent", () => {
 
   it("preserves selected discovery groups across controller restart and clears them on OFF", async () => {
     const controller = createQuickDetectionController();
-    expect(await controller.request(1, "start", undefined, 2)).toBe(true);
-    expect(storage.get(discoveryScopeKey(1))).toBe(2);
+    expect(await controller.request(1, "start", undefined, 4)).toBe(true);
+    expect(storage.get(discoveryScopeKey(1))).toBe(4);
     expect(await createQuickDetectionController().request(1, "status")).toBe(
       true,
     );
@@ -59,7 +59,7 @@ describe("tab-scoped detection intent", () => {
         args: [
           "start",
           "https://example.test",
-          { images: false, media: true, models: false, fonts: false },
+          { images: false, media: false, models: true, fonts: false },
         ],
       }),
     );

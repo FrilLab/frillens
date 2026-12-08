@@ -41,7 +41,6 @@ if (temporary) {
     `export { ${name} } from ${JSON.stringify(resolve(`lib/assets/${module}.ts`))};`).join("\n"));
   await build({
     configFile: false, publicDir: false, base: "./", worker: { format: "es" },
-    resolve: { alias: { "#profile-shader": resolve(profile.shaderWorker) } },
     build: { outDir: resolve(temporary, "bench"), lib: { entry, formats: ["es"], fileName: "baseline" } },
   });
 }
