@@ -1,7 +1,6 @@
 import { inspectBinaryDetails } from "../assets/binary-inspection";
-import { readStream, streamChunks } from "../assets/binary-source";
+import { blobChunks, readStream, streamChunks } from "../assets/binary-source";
 import { validatedRasterBlob } from "../assets/dimensions";
-import { assertMediaStructure, isMediaFile } from "../assets/media";
 import {
   type DependencyResolutionRequest,
   extractEmbeddedModelTextures,
@@ -19,7 +18,6 @@ import { inspectTexture } from "../assets/texture";
 import { MAX_BATCH_BYTES, MAX_BATCH_FILES } from "../assets/zip";
 import { inspectFontCore } from "../wasm/font";
 import { glbHeaders, readGlbMetadata, verifySampledGlb } from "../wasm/glb";
-import { blobChunks, inspectMediaContainer } from "../wasm/iso";
 import {
   decodeHdrStream,
   inspectHdrStream,
@@ -123,56 +121,6 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       send({ id, session, kind: "result", result: true });
       return;
     }
-    if ("operation" in job && job.operation === "media.stream") {
-      if (
-        !("stream" in job) ||
-        !(job.stream instanceof ReadableStream) ||
-        !("format" in job) ||
-        !["mp4", "mov", "m4a", "wav", "mp3"].includes(String(job.format)) ||
-        !("size" in job) ||
-        !(
-          job.size === null ||
-          (typeof job.size === "number" &&
-            Number.isSafeInteger(job.size) &&
-            job.size >= 0)
-        )
-      ) {
-        send({ id, session, kind: "error", code: "limit" });
-        return;
-      }
-      let lastReport = -Infinity;
-      const size = job.size;
-      const result = await inspectMediaContainer(
-        streamChunks(job.stream, controller.signal),
-        job.format as Parameters<typeof inspectMediaContainer>[1],
-        controller.signal,
-        (completed) => {
-          if (performance.now() - lastReport < 100) return;
-          lastReport = performance.now();
-          send({
-            id,
-            session,
-            kind: "progress",
-            completed,
-            total: Math.max(completed, size ?? completed),
-          });
-        },
-      );
-      send({
-        id,
-        session,
-        kind: "result",
-        result: {
-          scope: "container",
-          ...result,
-          status:
-            result.status === "valid" && size !== null && size !== result.bytes
-              ? "incomplete"
-              : result.status,
-        },
-      });
-      return;
-    }
     if (
       "operation" in job &&
       job.operation === "model.metadata.ranges" &&
@@ -204,6 +152,13 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
         job.format as StreamRasterFormat,
         controller.signal,
       );
+      if (
+        result.status === "valid" &&
+        "size" in job &&
+        typeof job.size === "number" &&
+        job.size !== result.bytes
+      )
+        result.status = "incomplete";
       send(
         controller.signal.aborted
           ? { id, session, kind: "cancelled" }
@@ -582,70 +537,13 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       send({ id, session, kind: "result", result: { details, dependencies } });
       return;
     }
-    if ("operation" in job && job.operation === "media.inspect") {
+    if ("operation" in job && job.operation === "raster.inspect") {
       const result = await inspectBinaryDetails(job.blob, controller.signal);
       send(
         controller.signal.aborted
           ? { id, session, kind: "cancelled" }
           : { id, session, kind: "result", result },
       );
-    } else if (
-      "operation" in job &&
-      job.operation === "media.validate" &&
-      "format" in job &&
-      typeof job.format === "string" &&
-      isMediaFile(job.format as Parameters<typeof isMediaFile>[0])
-    ) {
-      if (
-        job.format === "mp4" ||
-        job.format === "mov" ||
-        job.format === "m4a" ||
-        job.format === "wav" ||
-        job.format === "mp3"
-      ) {
-        let lastReport = -Infinity;
-        const result = await inspectMediaContainer(
-          blobChunks(blob, controller.signal),
-          job.format as Parameters<typeof inspectMediaContainer>[1],
-          controller.signal,
-          (completed) => {
-            if (performance.now() - lastReport < 100) return;
-            lastReport = performance.now();
-            send({
-              id,
-              session,
-              kind: "progress",
-              completed,
-              total: blob.size,
-            });
-          },
-        );
-        if (result.status === "valid") {
-          send({ id, session, kind: "result", result: true });
-          return;
-        }
-        send({
-          id,
-          session,
-          kind: "error",
-          code:
-            result.status === "unavailable" || result.status === "limit"
-              ? result.status
-              : "invalid",
-        });
-        return;
-      }
-      if (job.blob.size > MAX_MEDIA_BYTES) {
-        send({ id, session, kind: "error", code: "limit" });
-        return;
-      }
-      const bytes = new Uint8Array(await job.blob.arrayBuffer());
-      controller.signal.throwIfAborted();
-      assertMediaStructure(
-        bytes,
-        job.format as Parameters<typeof assertMediaStructure>[1],
-      );
-      send({ id, session, kind: "result", result: true });
     } else {
       send({ id, session, kind: "error", code: "unavailable" });
     }

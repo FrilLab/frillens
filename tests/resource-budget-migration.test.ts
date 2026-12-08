@@ -21,7 +21,6 @@ import {
   selectAcquisitionStrategy,
 } from "../lib/assets/processing-policy";
 import { canReadAsset } from "../lib/assets/resource";
-import { largeMediaRoute } from "../lib/assets/stream-media";
 import { canAutoThumbnail } from "../lib/assets/thumbnail-policy";
 import { createThumbnailStore } from "../lib/assets/thumbnail-queue";
 import {
@@ -124,7 +123,6 @@ describe("Resource-budget migration across representative sizes (1 MiB -> 1 GiB 
         format: "mp4",
         size,
       });
-      expect(largeMediaRoute(mp4)).toBe(size <= 32 * MiB ? "body" : "stream");
       expect(
         canDownloadUnverifiedOriginal(mp4, "https://example.test/clip.mp4"),
       ).toBe(false);
@@ -221,7 +219,7 @@ describe("Resource-budget migration across representative sizes (1 MiB -> 1 GiB 
     store.clear();
   });
 
-  it("validates 1 GiB ISO/WAV/GLB containers in Rust/WASM with O(1) working memory", async () => {
+  it("validates a 1 GiB GLB layout without reading its payload", async () => {
     const wasmJsUrl = pathToFileURL(resolve("public/wasm/frillens.js")).href;
     const core = (await import(/* @vite-ignore */ wasmJsUrl)) as {
       initSync: (opts: { module: Uint8Array }) => void;
@@ -231,18 +229,6 @@ describe("Resource-budget migration across representative sizes (1 MiB -> 1 GiB 
       ) => {
         chunk(h: Uint8Array): number;
         finished(): boolean;
-        free(): void;
-      };
-      IsoValidation: new (
-        quicktime: boolean,
-      ) => {
-        push(chunk: Uint8Array): number;
-        finish(): number;
-        free(): void;
-      };
-      WaveValidation: new () => {
-        push(chunk: Uint8Array): number;
-        finish(): number;
         free(): void;
       };
     };
@@ -273,62 +259,6 @@ describe("Resource-budget migration across representative sizes (1 MiB -> 1 GiB 
       expect(glbLayout.finished()).toBe(true);
     } finally {
       glbLayout.free();
-    }
-
-    // 2) ISO BMFF streaming validator processes >512 MiB (600 MiB) in 1 MiB chunks.
-    const iso = new core.IsoValidation(false);
-    try {
-      const ftyp = new Uint8Array([
-        0, 0, 0, 16, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 0,
-      ]);
-      expect(iso.push(ftyp)).toBe(0);
-      const mdatPayload = 600 * MiB;
-      const mdatHeader = new Uint8Array(8);
-      new DataView(mdatHeader.buffer).setUint32(0, mdatPayload + 8, false);
-      mdatHeader.set([0x6d, 0x64, 0x61, 0x74], 4); // mdat
-      expect(iso.push(mdatHeader)).toBe(0);
-      const oneMiBChunk = new Uint8Array(MiB);
-      for (let i = 0; i < 600; i++) {
-        expect(iso.push(oneMiBChunk)).toBe(0);
-      }
-      const moov = new Uint8Array([
-        0, 0, 0, 28, 0x6d, 0x6f, 0x6f, 0x76, 0, 0, 0, 20, 0x73, 0x74, 0x63,
-        0x6f, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 24,
-      ]);
-      expect(iso.push(moov)).toBe(0);
-      expect(iso.finish()).toBe(0); // Status::Valid
-    } finally {
-      iso.free();
-    }
-
-    // 3) WAV streaming validator processes >512 MiB (600 MiB) in 1 MiB chunks.
-    const wav = new core.WaveValidation();
-    try {
-      const dataBytes = 600 * MiB;
-      const riffSize = 36 + dataBytes;
-      const header = new Uint8Array(44);
-      const view = new DataView(header.buffer);
-      header.set([0x52, 0x49, 0x46, 0x46], 0); // RIFF
-      view.setUint32(4, riffSize, true);
-      header.set([0x57, 0x41, 0x56, 0x45], 8); // WAVE
-      header.set([0x66, 0x6d, 0x74, 0x20], 12); // fmt
-      view.setUint32(16, 16, true);
-      view.setUint16(20, 1, true); // PCM
-      view.setUint16(22, 2, true); // stereo
-      view.setUint32(24, 44100, true);
-      view.setUint32(28, 176400, true);
-      view.setUint16(32, 4, true);
-      view.setUint16(34, 16, true);
-      header.set([0x64, 0x61, 0x74, 0x61], 36); // data
-      view.setUint32(40, dataBytes, true);
-      expect(wav.push(header)).toBe(0);
-      const oneMiBChunk = new Uint8Array(MiB);
-      for (let i = 0; i < 600; i++) {
-        expect(wav.push(oneMiBChunk)).toBe(0);
-      }
-      expect(wav.finish()).toBe(0); // Status::Valid
-    } finally {
-      wav.free();
     }
   });
 

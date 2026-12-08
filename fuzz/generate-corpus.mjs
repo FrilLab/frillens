@@ -33,15 +33,7 @@ writeSeed("fuzz_ktx2", "minimal-header.bin", Buffer.concat([lenPrefix, ktx2Heade
 writeSeed("fuzz_ktx2", "truncated.bin", Buffer.concat([lenPrefix, ktx2Magic]));
 writeSeed("fuzz_ktx2", "max-u64-len.bin", Buffer.concat([Buffer.alloc(8, 0xff), ktx2Header]));
 
-// 3. ISO BMFF seeds (1-byte quicktime flag + boxes)
-const ftyp = Buffer.from([0, 0, 0, 20, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 0, 0x69, 0x73, 0x6f, 0x6d]);
-const moovEmpty = Buffer.from([0, 0, 0, 8, 0x6d, 0x6f, 0x6f, 0x76]);
-const mdatSmall = Buffer.from([0, 0, 0, 12, 0x6d, 0x64, 0x61, 0x74, 1, 2, 3, 4]);
-writeSeed("fuzz_iso", "mp4-skeleton.bin", Buffer.concat([Buffer.from([0]), ftyp, moovEmpty, mdatSmall]));
-writeSeed("fuzz_iso", "mov-skeleton.bin", Buffer.concat([Buffer.from([1]), ftyp, moovEmpty]));
-writeSeed("fuzz_iso", "zero-size-box.bin", Buffer.from([0, 0, 0, 0, 0, 0x6d, 0x6f, 0x6f, 0x76]));
-
-// 4. GLB seeds
+// 3. GLB seeds
 const jsonBytes = Buffer.from('{"asset":{"version":"2.0"}} ');
 const glbHeader = Buffer.alloc(12);
 glbHeader.write("glTF", 0, "ascii");
@@ -54,19 +46,19 @@ writeSeed("fuzz_glb", "minimal-valid.glb", Buffer.concat([glbHeader, jsonChunkHd
 writeSeed("fuzz_glb", "truncated.glb", glbHeader.subarray(0, 8));
 writeSeed("fuzz_glb", "overflow-chunk.glb", Buffer.concat([glbHeader, Buffer.from([0xff, 0xff, 0xff, 0x7f, 0x4a, 0x53, 0x4f, 0x4e])]));
 
-// 5. Font seeds
+// 4. Font seeds
 writeSeed("fuzz_font", "sfnt-header.bin", Buffer.from([0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x10, 0x00, 0x00, 0x00, 0x00]));
 writeSeed("fuzz_font", "woff-header.bin", Buffer.from("wOFF\x00\x01\x00\x00\x00\x00\x00\x2c", "latin1"));
 writeSeed("fuzz_font", "truncated.bin", Buffer.from([0x4f, 0x54, 0x54, 0x4f]));
 
-// 6. Raster seeds (1-byte format selector + image bytes)
+// 5. Raster seeds (1-byte format selector + image bytes)
 const pngSig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const ihdr = Buffer.from([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0, 0x90, 0x77, 0x53, 0xde]);
 writeSeed("fuzz_raster", "png-ihdr.bin", Buffer.concat([Buffer.from([0]), pngSig, ihdr]));
 writeSeed("fuzz_raster", "jpeg-soi.bin", Buffer.from([1, 0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]));
 writeSeed("fuzz_raster", "webp-riff.bin", Buffer.from([2, ...Buffer.from("RIFF\x10\x00\x00\x00WEBPVP8 ", "ascii")]));
 
-// 7. Archive seeds (flags byte, name_len byte, name, payload)
+// 6. Archive seeds (flags byte, name_len byte, name, payload)
 writeSeed("fuzz_archive", "valid-store.bin", Buffer.concat([Buffer.from([0, 8]), Buffer.from("test.png", "ascii"), Buffer.from("hello world", "ascii")]));
 writeSeed("fuzz_archive", "valid-deflate.bin", Buffer.concat([Buffer.from([2, 8]), Buffer.from("note.txt", "ascii"), Buffer.from("aaaaabbbbbccccc", "ascii")]));
 writeSeed("fuzz_archive", "traversal.bin", Buffer.concat([Buffer.from([0, 11]), Buffer.from("../evil.txt", "ascii"), Buffer.from("x", "ascii")]));

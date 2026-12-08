@@ -536,3 +536,10 @@ export async function* streamChunks(
     yield value;
   }
 }
+
+export async function* blobChunks(blob: Blob, signal: AbortSignal) {
+  const source = blobSource(blob);
+  for (let offset = 0; offset < source.size; offset += BINARY_CHUNK_BYTES) {
+    yield await source.read(offset, BINARY_CHUNK_BYTES, signal);
+  }
+}

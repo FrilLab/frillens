@@ -1168,7 +1168,7 @@ export function QuickAssetExplorer({
         instance.documentScope(),
         blob,
         signal,
-        () => assetWorker.run({ operation: "media.inspect", blob }, signal),
+        () => assetWorker.run({ operation: "raster.inspect", blob }, signal),
       )
         .then((info) => {
           if (current === revision.current) setBinaryDetails(info);

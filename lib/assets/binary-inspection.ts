@@ -1,6 +1,5 @@
 import type { AssetFormat } from "../../types/asset";
 import { loadCore } from "../wasm/loader";
-import type { StreamInspection } from "../workers/protocol";
 import { isWithinRasterBounds, parseRasterDimensions } from "./dimensions";
 import { extendedFormat } from "./extended-formats";
 import { imageFormat } from "./local";
@@ -8,7 +7,6 @@ import { maxBytesForFormat } from "./resource";
 import { SvgStageError } from "./svg/types";
 
 export interface BinaryDetails {
-  structure?: StreamInspection;
   bitDepth?: number;
   alpha?: boolean;
   animated?: boolean;
@@ -16,13 +14,6 @@ export interface BinaryDetails {
   srgb?: boolean;
   rgba8Bytes?: number;
   detected?: string;
-  container?: string;
-  videoCodec?: string;
-  audioCodec?: string;
-  bitrate?: string;
-  frameRate?: string;
-  sampleRate?: string;
-  channels?: string;
 }
 
 async function detect(bytes: Uint8Array) {

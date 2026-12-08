@@ -1,6 +1,6 @@
 # Architecture
 
-> **Transition reference:** This document includes historical Video/Audio and Full/DevTools architecture for the separation work. The current public build contains only background, Popup and Side Panel entrypoints; the recorded-resource bridge implementation has been removed. References to Full, recorded body acquisition and DevTools below are historical, not capabilities of the public build. Remaining shared media paths require a separate audit. See [AGENTS.md](../AGENTS.md) and [ROADMAP.md](ROADMAP.md).
+> **Transition reference:** This document includes historical Video/Audio and Full/DevTools architecture for the separation work. The current public build contains only background, Popup and Side Panel entrypoints; the recorded-resource bridge implementation has been removed. References to Full, recorded body acquisition and DevTools below are historical, not capabilities of the public build. Video/audio Worker commands and ISO/WAV/MP3 Rust validators have been retired. Legacy format classification remains available for rejection and migration. Remaining source-level media helpers require a separate audit. See [AGENTS.md](../AGENTS.md) and [ROADMAP.md](ROADMAP.md).
 
 ## Target public architecture
 
@@ -124,7 +124,7 @@ Batch ZIP parts use the existing Chrome downloads permission and wait for the re
 Popup / Side Panel / DevTools
     → authorized acquisition, permission and export policy (`binary-source.ts`, `processing-policy.ts`)
       → interactive Worker → Rust/WASM (`frillens-binary`), file-type and static image inspection
-      → bulk Worker → incremental media/raster validation (`IsoValidation`, `WaveValidation`, `Mp3Validation`, `RasterStreamValidation`) and ZIP32 writing
+      → bulk Worker → incremental raster validation (`RasterStreamValidation`) and ZIP32 writing
       → extension previews → browser surfaces, incremental scanline HDR decoding (`hdr-decode.ts`), adaptive 3D render planning (`render-plan.ts`), and GPU-compressed KTX2 (`gpu-formats.ts` + `local-decoder.worker.ts`)
 ```
 

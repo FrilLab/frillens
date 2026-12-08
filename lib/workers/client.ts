@@ -108,12 +108,12 @@ export class AssetWorker {
                 ),
               );
             },
-            job.operation === "media.stream" ||
+            job.operation === "raster.stream" ||
               job.operation === "archive.stream"
               ? 120_000
               : job.operation === "archive.write"
                 ? 30_000
-                : job.operation === "media.inspect"
+                : job.operation === "raster.inspect"
                   ? 20_000
                   : 10_000,
           );
@@ -218,10 +218,7 @@ export class AssetWorker {
         };
       }
       const request = this.current?.request;
-      if (
-        request?.job.operation === "media.stream" ||
-        request?.job.operation === "raster.stream"
-      ) {
+      if (request?.job.operation === "raster.stream") {
         this.worker.postMessage(request, [request.job.stream]);
       } else if (request?.job.operation === "archive.stream") {
         this.worker.postMessage(request, [
@@ -250,7 +247,6 @@ export const assetWorker = {
     progress?: Pending["progress"],
   ): Promise<JobResult<T>> {
     const lane =
-      job.operation === "media.stream" ||
       job.operation === "raster.stream" ||
       job.operation === "archive.write" ||
       job.operation === "archive.stream"

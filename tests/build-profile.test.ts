@@ -99,6 +99,21 @@ describe("extension build profiles", () => {
     }
   });
 
+  it("rejects retired media Worker commands and WASM bindings", () => {
+    for (const source of [
+      'job.operation === "media.stream"',
+      'job.operation === "media.validate"',
+      'job.operation === "media.inspect"',
+      "class IsoValidation {}",
+      "class WaveValidation {}",
+      "class Mp3Validation {}",
+    ]) {
+      expect(() => verifyQuickExecutable("assets/worker.js", source)).toThrow(
+        "Retired media executable",
+      );
+    }
+  });
+
   it("rejects retired MediaInfo modules and executable assets", () => {
     for (const file of [
       "assets/MediaInfoModule-example.wasm",

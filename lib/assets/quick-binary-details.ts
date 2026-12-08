@@ -6,7 +6,7 @@ import type { BinaryDetails } from "./binary-inspection";
 import { MAX_ASSET_BYTES } from "./resource";
 
 const CACHE_SLOTS = 16;
-const POLICY = 2;
+const POLICY = 3;
 
 function slotKey(tabId: number, slot: number) {
   return `quick-binary:${tabId}:${slot}`;

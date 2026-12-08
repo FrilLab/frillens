@@ -1,6 +1,6 @@
 # Privacy
 
-> **Pre-separation disclosure — not the final release policy.** The intended public FrilLens scope is visual assets (images, SVG, animation, 3D, textures/materials, fonts and sequences). Video/audio and DevTools workflows are deferred to the separate FrilLens Plus track. The Full/DevTools entrypoints and recorded-resource bridge have been removed from this repository. Remaining video/audio handling is disclosed below until the shared processing paths are audited and retired. Do not use this policy to certify the asset-only store candidate until its manifest, data flows, storage and disclosures have been reviewed and updated on the exact release commit.
+> **Pre-separation disclosure — not the final release policy.** The intended public FrilLens scope is visual assets (images, SVG, animation, 3D, textures/materials, fonts and sequences). Video/audio and DevTools workflows are deferred to the separate FrilLens Plus track. The Full/DevTools entrypoints and recorded-resource bridge have been removed from this repository. Video/audio Worker commands and dedicated Rust validators are removed; classification remains for rejection and legacy preference migration. Do not use this policy to certify the asset-only store candidate until its manifest, data flows, storage and disclosures have been reviewed and updated on the exact release commit.
 
 This policy describes the Popup and Side Panel build intended for public release.
 

@@ -8,7 +8,7 @@ const devtoolsExecutable =
   /\.devtools\.(?:inspectedWindow|network|panels)\b|["'`](?:frillens-recorded-resources|frillens-recorded-request|frillens-devtools-status|popupDevtoolsHint|popupDevtoolsMenuHint)["'`]/;
 
 const videoModule =
-  /^(?:lib\/video\/|components\/video\/|components\/assets\/(?:video-preview|audio-preview)\.tsx)/;
+  /^(?:lib\/video\/|lib\/wasm\/iso\.ts|lib\/assets\/(?:stream-media|media-processing)\.ts|components\/video\/|components\/assets\/(?:video-preview|audio-preview)\.tsx)/;
 
 export function verifyProfileEntrypoints(
   profile: BuildProfile,
@@ -50,6 +50,11 @@ export function verifyProfileEntrypoints(
 
 // Check emitted code in addition to WXT and Worker chunk provenance.
 export function verifyQuickExecutable(file: string, source: string) {
+  assert.doesNotMatch(
+    source,
+    /["'`](?:media\.stream|media\.validate|media\.inspect)["'`]|\b(?:IsoValidation|WaveValidation|Mp3Validation)\b/,
+    `Retired media executable in Quick: ${file}`,
+  );
   assert.ok(
     !devtoolsExecutable.test(source) &&
       !(

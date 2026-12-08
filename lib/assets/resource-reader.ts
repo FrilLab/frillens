@@ -464,7 +464,9 @@ export async function processObservedResult(
   data: Parameters<typeof processFetchedResult>[0],
   format: AssetFormat,
   kind: "image" | "media" = "image",
+  signal?: AbortSignal,
 ): Promise<ReturnType<typeof processFetchedResult>> {
+  signal?.throwIfAborted();
   if (kind === "media" || isMediaFormat(format))
     throw new SvgStageError(
       "unsupported",
@@ -489,10 +491,10 @@ export async function processObservedResult(
       "unsupported_mime",
     );
   }
-  return {
-    blob: await inspectExtendedBytes(
-      decodeBase64Body(data.body, maxBytesForFormat(format)),
-      format,
-    ),
-  };
+  const blob = await inspectExtendedBytes(
+    decodeBase64Body(data.body, maxBytesForFormat(format)),
+    format,
+  );
+  signal?.throwIfAborted();
+  return { blob };
 }

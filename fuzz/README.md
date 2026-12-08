@@ -8,7 +8,6 @@ It is explicitly excluded from the root Cargo workspace (`exclude = ["fuzz"]`) s
 
 - `fuzz_hdr` — Radiance HDR header and incremental scanline preview decoder
 - `fuzz_ktx2` — KTX2 header and mip level range validator
-- `fuzz_iso` — ISO Base Media (MP4/MOV/M4A) streaming validator
 - `fuzz_glb` — GLB binary container layout validator
 - `fuzz_font` — SFNT / WOFF font metadata inspector
 - `fuzz_raster` — Raster header and streaming validator (PNG/JPEG/WebP/GIF/AVIF)

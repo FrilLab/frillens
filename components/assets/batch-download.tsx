@@ -19,7 +19,6 @@ import {
   type ReviewedAsset,
   reviewBatch,
 } from "../../lib/assets/batch";
-import { prepareAssetExport } from "../../lib/assets/export";
 import {
   FileDestinationError,
   fileDestinationMessage,
@@ -47,7 +46,6 @@ import type {
   QuickOperationRequest,
   QuickSurface,
 } from "../../lib/runtime/quick-operation";
-import type { ArchivePart } from "../../lib/workers/protocol";
 import type { Asset } from "../../types/asset";
 import { Button } from "../ui/button";
 import { statusMessageKey } from "./asset-thumbnail";
@@ -77,11 +75,6 @@ interface Props {
     contextFailure?: boolean,
   ) => boolean;
   filePreferred?: boolean;
-  canStreamArchive?: (asset: Asset) => boolean;
-  archiveMediaParts?: (
-    asset: Asset,
-    signal: AbortSignal,
-  ) => AsyncIterable<ArchivePart>;
   previewBackground: PreviewBackground;
   onPreviewBackgroundChange: (color: PreviewBackground) => void;
   operationClient?: OperationClient | undefined;
@@ -112,8 +105,6 @@ export function BatchDownload({
   downloadOriginal,
   onRoute,
   filePreferred,
-  canStreamArchive,
-  archiveMediaParts,
   previewBackground,
   onPreviewBackgroundChange,
   operationClient,
@@ -399,16 +390,12 @@ export function BatchDownload({
       (sum, asset) => sum + (displayAssetSize(asset) ?? 0),
       0,
     );
-    const streamed = Boolean(
-      archiveMediaParts && selected.some((asset) => canStreamArchive?.(asset)),
-    );
     const useFile = Boolean(
       selected.length <= MAX_BATCH_FILES &&
-        (streamed ||
-          ((filePreferred || knownBytes > MAX_BATCH_BYTES) &&
-            supportsFileDestination() &&
-            selected.every((asset) => displayAssetSize(asset) !== null) &&
-            knownBytes <= MAX_FILE_ARCHIVE_BYTES)),
+        (filePreferred || knownBytes > MAX_BATCH_BYTES) &&
+        supportsFileDestination() &&
+        selected.every((asset) => displayAssetSize(asset) !== null) &&
+        knownBytes <= MAX_FILE_ARCHIVE_BYTES,
     );
     const request: QuickOperationRequest = {
       operation: "archive",
@@ -422,13 +409,13 @@ export function BatchDownload({
         filename: zipName,
       },
     };
-    const proceed = () => void download(request, streamed);
+    const proceed = () => void download(request);
     if (onRoute?.(request, proceed)) {
       if (request.needsFile) setPartsAlternative(true);
     } else proceed();
   }
 
-  async function download(request: QuickOperationRequest, streamed: boolean) {
+  async function download(request: QuickOperationRequest) {
     if (busy || review || !selected.length) return;
     const current = ++revision.current;
     operation.current?.abort();
@@ -462,72 +449,6 @@ export function BatchDownload({
       if (current !== revision.current || signal.aborted) return;
       if (request.needsFile && !destination)
         throw new FileDestinationError("context", null);
-      if (streamed && destination) {
-        if (op) {
-          operationClient?.update(op.id, { stage: "compressing" }, true);
-        }
-        async function* entries(): AsyncIterable<ArchivePart> {
-          for (const [index, asset] of selected.entries()) {
-            signal.throwIfAborted();
-            if (!assetAllowedInMode(asset, safeMode))
-              throw new Error("unsafe_asset");
-            processingName = asset.name;
-            setStatus(
-              msg("batchExportProgress", [
-                String(index + 1),
-                String(selected.length),
-              ]),
-            );
-            if (op) {
-              operationClient?.update(op.id, {
-                completedUnits: index + 1,
-                totalUnits: selected.length,
-              });
-            }
-            if (archiveMediaParts && canStreamArchive?.(asset))
-              yield* archiveMediaParts(asset, signal);
-            else {
-              const prepared = await prepareAssetExport(
-                asset,
-                (item) => read(item, signal),
-                inspectSvg,
-              );
-              signal.throwIfAborted();
-              if (safeMode && prepared.mode === "sanitized")
-                throw new Error("unsafe_asset");
-              yield { name: prepared.filename, blob: prepared.blob };
-            }
-          }
-        }
-        await saveArchiveToFile(
-          entries(),
-          destination,
-          signal,
-          (done, total) => {
-            if (op) {
-              operationClient?.update(op.id, {
-                stage: "saving",
-                completedBytes: done,
-                ...(total > 0 ? { totalBytes: total } : {}),
-              });
-            }
-          },
-        );
-        if (current !== revision.current || signal.aborted) return;
-        if (op) {
-          operationClient?.complete(op.id, {
-            completedUnits: selected.length,
-            totalUnits: selected.length,
-          });
-          activeOpId.current = null;
-        }
-        onHandedOff(selected.map((asset) => asset.id));
-        applySelection([]);
-        setStatus(
-          msg("batchExportResult", ["1", String(selected.length), "0"]),
-        );
-        return;
-      }
       const items = await reviewBatch(
         selected,
         (asset) => read(asset, signal),
