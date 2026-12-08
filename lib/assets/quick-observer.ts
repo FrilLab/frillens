@@ -36,7 +36,10 @@ export function quickObserver(
   let textureCandidateChars = 0;
   const pixelUrls = new Set<string>();
   const imageDimensions = new Map<string, { width: number; height: number }>();
-  const declaredImages = new Map<string, { width?: number; density?: number }>();
+  const declaredImages = new Map<
+    string,
+    { width?: number; density?: number }
+  >();
   let declaredChars = 0;
   let retained = 0;
   const advanced = new Set<string>();
@@ -96,7 +99,6 @@ export function quickObserver(
     }
   }
 
-
   // Keep in sync with the other self-contained isolated image scanner.
   // The srcset URL token may contain commas; only trailing commas delimit
   // URL-only candidates. Descriptor tokens are separated by ASCII whitespace.
@@ -139,8 +141,7 @@ export function quickObserver(
     }
     return candidates.sort(
       (a, b) =>
-        (b.width ?? 0) - (a.width ?? 0) ||
-        (b.density ?? 0) - (a.density ?? 0),
+        (b.width ?? 0) - (a.width ?? 0) || (b.density ?? 0) - (a.density ?? 0),
     );
   }
 

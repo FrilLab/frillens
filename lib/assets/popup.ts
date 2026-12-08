@@ -2326,7 +2326,21 @@ export function createPopupSession(
         ? assetSourceDetails(current, observedHttp.get(asset.id)?.url ?? null)
         : null;
     },
-    observedUrls: () => collectObservedUrls(observedHttp, sourceIdentities),
+    observedUrls: () => {
+      const urls = new Set(
+        collectObservedUrls(observedHttp, sourceIdentities),
+      );
+      for (const asset of assets.values()) {
+        if (!asset.declaredImage) continue;
+        const source = observedHttp.get(asset.id)?.url;
+        if (source) urls.delete(source);
+        const identity = sourceIdentities.get(asset.id);
+        if (identity?.startsWith("resource:")) {
+          urls.delete(identity.slice("resource:".length));
+        }
+      }
+      return urls;
+    },
     reportDimensions,
     canDownloadOriginal,
     downloadOriginal,

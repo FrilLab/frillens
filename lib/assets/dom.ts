@@ -281,7 +281,6 @@ export function collectDocumentAssets(
     } catch {}
   };
 
-
   // Keep in sync with the other self-contained isolated image scanner.
   // The srcset URL token may contain commas; only trailing commas delimit
   // URL-only candidates. Descriptor tokens are separated by ASCII whitespace.
@@ -324,8 +323,7 @@ export function collectDocumentAssets(
     }
     return candidates.sort(
       (a, b) =>
-        (b.width ?? 0) - (a.width ?? 0) ||
-        (b.density ?? 0) - (a.density ?? 0),
+        (b.width ?? 0) - (a.width ?? 0) || (b.density ?? 0) - (a.density ?? 0),
     );
   }
 
@@ -852,7 +850,10 @@ export function collectDocumentAssets(
   for (const entry of resourceEntries) {
     if (
       selected.images &&
-      (entry as PerformanceResourceTiming).initiatorType === "img"
+      (entry as PerformanceResourceTiming).initiatorType === "img" &&
+      (!(entry as PerformanceResourceTiming).responseStatus ||
+        (entry as PerformanceResourceTiming).responseStatus === 200 ||
+        (entry as PerformanceResourceTiming).responseStatus === 304)
     ) {
       add(entry.name, "dom", document.baseURI);
     }
@@ -1013,7 +1014,8 @@ export function collectDocumentAssets(
   }
   // Prioritize actual observed resources before adding unrequested variants.
   for (const [url, declaredImage] of declaredImages) {
-    if (urlIndex.has(url) || documentUrls.has(url) || pixelUrls.has(url)) continue;
+    if (urlIndex.has(url) || documentUrls.has(url) || pixelUrls.has(url))
+      continue;
     if (urls.length >= 200) {
       truncated = true;
       break;
@@ -1199,7 +1201,9 @@ export function parseDomContext(value: unknown): AssetDomContext | undefined {
   return Object.keys(ctx).length > 0 ? ctx : undefined;
 }
 
-function parseDeclaredImage(value: unknown): DeclaredImageCandidate | undefined {
+function parseDeclaredImage(
+  value: unknown,
+): DeclaredImageCandidate | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value))
     return undefined;
   const { width, density } = value as Record<string, unknown>;

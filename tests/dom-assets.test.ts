@@ -157,6 +157,7 @@ describe("DOM asset metadata", () => {
       { url: "https://example.test/" },
     );
     const image = dom.window.document.querySelector("img");
+    if (!image) throw new Error("missing fixture image");
     Object.defineProperties(image, {
       currentSrc: { value: "https://example.test/small.png" },
       complete: { value: true },
