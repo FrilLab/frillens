@@ -793,11 +793,14 @@ export function createPopupSession(
               }
             }
           }
-          if (JSON.stringify(next) === JSON.stringify(existing)) return false;
-          assets.set(existing.id, next);
+          let contextChanged = false;
           if (item.domContext && !domContexts.has(next.id)) {
             domContexts.set(next.id, item.domContext);
+            contextChanged = true;
           }
+          if (JSON.stringify(next) === JSON.stringify(existing))
+            return contextChanged;
+          assets.set(existing.id, next);
           if (
             font &&
             next.category === "font" &&

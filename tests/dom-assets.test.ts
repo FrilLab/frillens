@@ -149,7 +149,8 @@ describe("DOM asset metadata", () => {
         <source data-srcset="/retina.png 2x, /normal.png 1x">
         <img src="/small.png" srcset="/small.png 400w, /large.png 1200w, /comma,name.png 1800w" data-original="/original.jpg">
       </picture>
-      <img loading="lazy" src="/native-lazy.png" data-src="/deferred.jpg" data-lazy-srcset="/lazy-small.jpg 300w, /lazy-large.jpg 900w">
+      <img loading="lazy" src="/native-lazy.png" alt="Normal Map" data-src="/deferred.jpg" data-lazy-srcset="/lazy-small.jpg 300w, /lazy-large.jpg 900w">
+      <img loading="lazy" src="/loaded-map.png" alt="Roughness">
       <video><source srcset="/not-image.mp4 2000w"></video>
       <img srcset="data:image/png;base64,AA== 1x, /safe.png 2x, /invalid.png 0w, https://user:pass@other.test/no.png 3x">
       <img data-src="javascript:alert(1)" data-original="#fragment">
@@ -169,7 +170,14 @@ describe("DOM asset metadata", () => {
     vi.stubGlobal("NodeFilter", dom.window.NodeFilter);
     vi.stubGlobal("matchMedia", () => ({ matches: false }));
     vi.stubGlobal("performance", {
-      getEntriesByType: () => [],
+      getEntriesByType: () => [
+        {
+          name: "https://example.test/loaded-map.png",
+          initiatorType: "img",
+          responseStatus: 200,
+          decodedBodySize: 128,
+        },
+      ],
       timeOrigin: 1,
     });
     vi.stubGlobal("getComputedStyle", () => ({
@@ -192,6 +200,10 @@ describe("DOM asset metadata", () => {
       expect(candidate("/retina.png")?.declaredImage).toEqual({ density: 2 });
       expect(candidate("/original.jpg")?.declaredImage).toEqual({});
       expect(candidate("/native-lazy.png")?.declaredImage).toEqual({});
+      expect(candidate("/native-lazy.png")?.domContext?.alt).toBe("Normal Map");
+      expect(candidate("/loaded-map.png")?.declaredImage).toBeUndefined();
+      expect(candidate("/loaded-map.png")?.domContext?.alt).toBe("Roughness");
+      expect(candidate("/loaded-map.png")?.dimensions).toBeUndefined();
       expect(candidate("/deferred.jpg")?.declaredImage).toEqual({});
       expect(candidate("/lazy-large.jpg")?.declaredImage).toEqual({
         width: 900,

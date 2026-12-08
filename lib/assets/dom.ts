@@ -86,6 +86,7 @@ export function collectDocumentAssets(
   const documentUrls = new Set<string>();
   const pixelUrls = new Set<string>();
   const declaredImages = new Map<string, DeclaredImageCandidate>();
+  const declaredContexts = new Map<string, AssetDomContext>();
   let declaredChars = 0;
   let bytes = 0;
   let localBytes = 0;
@@ -361,6 +362,7 @@ export function collectDocumentAssets(
     value: string,
     baseUri: string,
     hint: DeclaredImageCandidate = {},
+    domContext?: AssetDomContext,
   ) {
     if (!value || value.startsWith("#") || value.length > 8192) return;
     try {
@@ -380,6 +382,9 @@ export function collectDocumentAssets(
       )
         return;
       if (!previous) declaredChars += url.href.length;
+      if (domContext && !declaredContexts.has(url.href)) {
+        declaredContexts.set(url.href, domContext);
+      }
       const width = Math.max(previous?.width ?? 0, hint.width ?? 0);
       const density = Math.max(previous?.density ?? 0, hint.density ?? 0);
       declaredImages.set(url.href, {
@@ -494,7 +499,7 @@ export function collectDocumentAssets(
             (!image.currentSrc && Boolean(image.srcset)));
         const domContext = extractDomContext(image);
         if (pending) {
-          declareImage(current, baseUri);
+          declareImage(current, baseUri, {}, domContext);
         } else {
           add(
             current,
@@ -1014,14 +1019,29 @@ export function collectDocumentAssets(
   }
   // Prioritize actual observed resources before adding unrequested variants.
   for (const [url, declaredImage] of declaredImages) {
-    if (urlIndex.has(url) || documentUrls.has(url) || pixelUrls.has(url))
+    if (documentUrls.has(url) || pixelUrls.has(url)) continue;
+    const domContext = declaredContexts.get(url);
+    const index = urlIndex.get(url);
+    if (index !== undefined) {
+      // Timing or observer evidence can promote a pending image during this
+      // scan. Preserve its DOM semantics without keeping the candidate flag.
+      const existing = urls[index];
+      if (existing && domContext && !existing.domContext) {
+        existing.domContext = domContext;
+      }
       continue;
+    }
     if (urls.length >= 200) {
       truncated = true;
       break;
     }
     urlIndex.set(url, urls.length);
-    urls.push({ url, source: "dom", declaredImage });
+    urls.push({
+      url,
+      source: "dom",
+      declaredImage,
+      ...(domContext ? { domContext } : {}),
+    });
   }
   // Only attach timing metadata to discovered URLs; zero can mean withheld.
   for (const entry of resourceEntries) {

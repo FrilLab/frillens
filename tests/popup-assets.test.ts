@@ -704,6 +704,27 @@ describe("Quick Mode popup session", () => {
       expect(state?.assets[0]?.id).toBe(asset.id);
       expect(state?.assets[0]?.declaredImage).toBeUndefined();
       expect(state?.assets[0]?.dimensions).toEqual({ width: 800, height: 400 });
+      // A context-only update must refresh semantic classification even when
+      // the observed image ID, dimensions and sources have not changed.
+      executeMock.mockResolvedValueOnce([
+        {
+          result: {
+            origin: "https://example.test",
+            urls: [
+              {
+                url,
+                source: "dom",
+                dimensions: { width: 800, height: 400 },
+                domContext: { alt: "Normal Map" },
+              },
+            ],
+          },
+        },
+      ]);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(state?.assets[0]?.id).toBe(asset.id);
+      expect(state?.assets[0]?.semantic?.textureMapType).toBe("normal");
+      expect(state?.assets[0]?.semantic?.isTexture).toBe(true);
     } finally {
       session.dispose();
       vi.useRealTimers();

@@ -1297,11 +1297,24 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         fileBackedZip: { name: partialZip.name, size: partialZip.size, header: partialZip.header, entries: partialNames.length },
       };
 
+      // Keep the inspected website foregrounded for the document transition,
+      // just as when a user navigates after a Side Panel handoff.
+      await website.bringToFront();
       await website.goto(`${primaryOrigin}/material-card.html`);
+      const materialSources = await website.locator("section img").evaluateAll(async (images) => {
+        await Promise.all(images.map((image) => image.decode()));
+        return images.map((image) => ({ name: new URL(image.currentSrc).pathname.split("/").at(-1), width: image.naturalWidth, height: image.naturalHeight }));
+      });
+      assert.deepEqual(materialSources, ["paint_albedo.png", "paint_normalgl.png", "paint_roughness.png"].map((name) => ({ name, width: 72, height: 72 })));
       for (const [surface, view] of [["popup", popup], ["sidepanel", sidePanel]]) {
         await view.bringToFront();
         const filter = (name) => view.getByRole("button", { name, exact: true });
-        await filter("Materials").click();
+        try {
+          await filter("Materials").and(view.locator("button:enabled")).click();
+        } catch (error) {
+          console.error(`${surface} material discovery`, await view.locator("body").innerText());
+          throw error;
+        }
         const thumbnail = view.locator("[data-material-thumbnail]").first();
         await thumbnail.waitFor();
         const image = await thumbnail.evaluate(async (img) => {
