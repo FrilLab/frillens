@@ -39,20 +39,6 @@ export function stripNodeBranch(source: string, name: keyof typeof library) {
   return browserOnly;
 }
 
-const MEDIAINFO_FIND_WASM =
-  "function findWasmBinary() {\n    if (Module['locateFile']) return locateFile('MediaInfoModule.wasm')\n    return new URL('MediaInfoModule.wasm', import.meta.url).href\n  }";
-
-const MEDIAINFO_FIND_WASM_STRICT =
-  "function findWasmBinary() {\n    if (Module['locateFile']) return locateFile('MediaInfoModule.wasm')\n    throw new Error('MediaInfoModule.wasm requires locateFile')\n  }";
-
-export function patchMediaInfoWasmFallback(source: string) {
-  if (!source.includes(MEDIAINFO_FIND_WASM))
-    throw new Error(
-      "Unexpected mediainfo.js findWasmBinary() fallback structure",
-    );
-  return source.replace(MEDIAINFO_FIND_WASM, MEDIAINFO_FIND_WASM_STRICT);
-}
-
 const UMD_EXPORTS: Record<keyof typeof library, string> = {
   "frillens:draco":
     '"object"===typeof exports&&"object"===typeof module?module.exports=DracoDecoderModule:"function"===typeof define&&define.amd?define([],function(){return DracoDecoderModule}):"object"===typeof exports&&(exports.DracoDecoderModule=DracoDecoderModule);',
@@ -98,19 +84,6 @@ export function localDecoders(): WorkerPlugins[number] {
       const browserOnly = stripNodeBranch(patched, key);
       const source = stripUmdExport(browserOnly, key);
       return `${source}\nexport default ${decoder.name};\nexport { default as wasmUrl } from "three/addons/libs/${decoder.base}${decoder.wasm}?url";\n`;
-    },
-  };
-}
-
-export function mediaInfoWasmPlugin(): WorkerPlugins[number] {
-  return {
-    name: "frillens-mediainfo-wasm",
-    enforce: "pre",
-    transform(code, id) {
-      const normalized = id.replaceAll("\\", "/").split("?")[0] ?? "";
-      if (!normalized.endsWith("/mediainfo.js/dist/esm-bundle/index.js"))
-        return null;
-      return { code: patchMediaInfoWasmFallback(code), map: null };
     },
   };
 }

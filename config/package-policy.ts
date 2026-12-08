@@ -23,6 +23,10 @@ export function verifyProfileEntrypoints(
   );
   for (const file of files) {
     assert.ok(
+      !/(?:^|\/)MediaInfoModule(?:[-.]|$)/i.test(file),
+      `MediaInfo asset in Quick: ${file}`,
+    );
+    assert.ok(
       !devtoolsEntry.test(file),
       `DevTools entrypoint in Quick: ${file}`,
     );
@@ -32,6 +36,10 @@ export function verifyProfileEntrypoints(
     );
   }
   for (const module of modules) {
+    assert.ok(
+      !/(?:^|\/)mediainfo\.js(?:\/|@|$)/i.test(module),
+      `MediaInfo module in Quick: ${module}`,
+    );
     assert.ok(
       !devtoolsModule.test(module),
       `DevTools module in Quick: ${module}`,

@@ -47,10 +47,6 @@ for (const file of files) {
       `Unresolved Node.js dependency in decoder bundle: ${file}`);
   }
   assert.ok(!/^assets\/__vite-browser-external-/.test(file), `Unexpected browser external shim: ${file}`);
-  if (/^assets\/esm-bundle-/.test(file)) {
-    assert.doesNotMatch(source, /new\s+URL\s*\(\s*["']MediaInfoModule\.wasm["']\s*,\s*import\.meta\.url\s*\)/,
-      `Unresolved MediaInfo WASM URL fallback: ${file}`);
-  }
   assert.doesNotMatch(source, /(?:\b(?:import|importScripts|Worker|SharedWorker)\s*\(\s*|\bfrom\s*)["'](?:https?:)?\/\//, `Remote executable reference: ${file}`);
 }
 for (const { file } of inventory.chunks) verifyFile(file);
@@ -107,8 +103,6 @@ for (const page of pages) {
   }
 }
 for (const pattern of [
-  /^assets\/MediaInfoModule-.*\.wasm$/,
-  /^assets\/MediaInfoModule-.*\.js$/,
   /^assets\/asset\.worker-.*\.js$/,
   /^chunks\/model-viewer-.*\.js$/,
   /^chunks\/texture-viewer-.*\.js$/,
