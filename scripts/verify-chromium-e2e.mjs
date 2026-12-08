@@ -1361,7 +1361,9 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       assert.equal(await sidePanel.locator("[data-advanced-thumbnail]").count(), 0);
     }
     assert.deepEqual(errors.flat(), [], "Packaged Quick surfaces must not throw");
-    return { startupMs, discoveryMs, viewers, details, handoff, sharedOriginalDownload, sampleExports, localAssets, rasterExports, compressedAssets, advancedMilestone,
+    // Report only executed asset scenarios. Sequence handoff evidence lives in
+    // advancedMilestone.sequenceHandoff; the former video-only fields were retired.
+    return { startupMs, discoveryMs, viewers, details, sampleExports, localAssets, rasterExports, compressedAssets, advancedMilestone,
       bridgeMessages: bridgeMessages?.map(({ platformLookups, messages }) => ({ platformLookups, messages: [...new Set(messages)] })),
       loopbackGrant: true };
   } finally {
