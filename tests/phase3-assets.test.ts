@@ -76,8 +76,6 @@ describe("Phase 3: Network candidate discovery & revision refresh (#37)", () => 
       }),
     ).toBeNull();
   });
-
-
 });
 
 describe("Phase 3: Raster animation detection & filenames (#38, #40)", () => {

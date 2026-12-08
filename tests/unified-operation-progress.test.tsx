@@ -171,8 +171,6 @@ describe("operation progress math and rate tracker", () => {
     });
     expect(merged.stage).toBe("cancelled");
   });
-
-
 });
 
 describe("OperationCoordinator native tracking, reconciliation, cancellation, and SW restart", () => {

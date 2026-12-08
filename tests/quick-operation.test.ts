@@ -204,7 +204,6 @@ describe("one-shot handoff", () => {
       expect(await worker.offer(invalid)).toBe(false);
   });
 
-
   it("expires, cancels, and rejects malformed or duplicate selections", async () => {
     const worker = createQuickHandoffController();
     expect(

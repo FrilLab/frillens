@@ -43,7 +43,6 @@ describe("isolated document URL observer", () => {
     vi.unstubAllGlobals();
   });
 
-
   it("retains previously observed image URLs and stops without fetching", () => {
     expect(quickObserver("start", origin)).toBe(true);
     expect(scope.__frillensQuickObservationV1?.urls).toEqual(
@@ -244,24 +243,26 @@ describe("isolated document URL observer", () => {
     expect(scope.__frillensQuickObservationV1).toBeUndefined();
   });
 
-
-
-
   it("clears on pagehide", () => {
     quickObserver("start", origin);
     window.dispatchEvent(new dom.window.Event("pagehide"));
     expect(scope.__frillensQuickObservationV1).toBeUndefined();
   });
 
-
   it("keeps posters while excluding media sources", () => {
     dom.window.document.body.innerHTML =
       '<video src="/movie.mp4" poster="/poster.webp"></video><audio src="/audio.mp3"></audio>';
     expect(quickObserver("start", origin)).toBe(true);
     const snapshot = quickMediaSnapshot(origin);
-    expect(snapshot?.urls.map((item) => item.url)).toContain(`${origin}/poster.webp`);
-    expect(snapshot?.urls.map((item) => item.url)).not.toContain(`${origin}/movie.mp4`);
-    expect(snapshot?.urls.map((item) => item.url)).not.toContain(`${origin}/audio.mp3`);
+    expect(snapshot?.urls.map((item) => item.url)).toContain(
+      `${origin}/poster.webp`,
+    );
+    expect(snapshot?.urls.map((item) => item.url)).not.toContain(
+      `${origin}/movie.mp4`,
+    );
+    expect(snapshot?.urls.map((item) => item.url)).not.toContain(
+      `${origin}/audio.mp3`,
+    );
     expect(snapshot?.media).toEqual([]);
   });
 });

@@ -47,7 +47,7 @@ export async function readDiscoveryMask(tabId?: number): Promise<number> {
     value > 0 &&
     value <= 15
   ) {
-    return (value & ALL_DISCOVERY_GROUPS) || ALL_DISCOVERY_GROUPS;
+    return value & ALL_DISCOVERY_GROUPS || ALL_DISCOVERY_GROUPS;
   }
   throw new Error("Invalid discovery scope");
 }

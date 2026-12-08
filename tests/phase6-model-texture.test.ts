@@ -11,7 +11,6 @@ import {
   createStructuredZip,
   validateSafeZipRelativePath,
 } from "../lib/assets/zip";
-import type { Asset } from "../types/asset";
 
 const VALID_PNG_BYTES = Uint8Array.from(
   atob(
@@ -266,7 +265,6 @@ describe("Phase 6: multi-file glTF recorded resolution & safe packaging (#49, #5
   afterEach(() => {
     vi.unstubAllGlobals();
   });
-
 
   it("blocks incomplete package, rejects unsafe ZIP paths, and keeps createAssetZip flat", async () => {
     const { gltf } = makeValidGltfAndBin();

@@ -658,9 +658,6 @@ describe("Quick Mode popup session", () => {
     }
   });
 
-
-
-
   it("adds late image URLs without replacing existing asset IDs", async () => {
     vi.useFakeTimers();
     let current: PopupInspectionState | undefined;
@@ -1223,7 +1220,6 @@ describe("Quick Mode popup session", () => {
     }
   });
 
-
   it("does not repeat blocked preview size reads or hide the native URL", async () => {
     let current: PopupInspectionState | undefined;
     const url = "https://example.test/blocked.png";
@@ -1365,8 +1361,6 @@ describe("Quick Mode popup session", () => {
     expect(current?.assets[1]?.diagnostic?.reason).toBe("http_status_403");
     session.dispose();
   });
-
-
 
   it("uses an existing host grant without first repeating the page CORS read", async () => {
     let current: PopupInspectionState | undefined;

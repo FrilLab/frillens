@@ -74,7 +74,6 @@ describe("DOM asset metadata", () => {
     });
   });
 
-
   it("scans bounded non-media timing in accessible same-origin frames only", () => {
     const parent = new JSDOM("<iframe></iframe><iframe></iframe>", {
       url: "https://example.test/",
@@ -142,7 +141,6 @@ describe("DOM asset metadata", () => {
       parent.window.close();
     }
   });
-
 
   it("bounds and sanitizes frame coverage", () => {
     expect(

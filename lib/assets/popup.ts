@@ -793,8 +793,7 @@ export function createPopupSession(
             font &&
             next.category === "font" &&
             (existing.category !== "font" ||
-              (observed.has(item.url) &&
-                !automaticReaders.has(next.id)))
+              (observed.has(item.url) && !automaticReaders.has(next.id)))
           )
             registerAdvancedReader(next, item.url);
           return true;
@@ -999,9 +998,7 @@ export function createPopupSession(
               func: quickMediaSnapshot,
               args: [
                 origin,
-                [
-                  ...new Set([...urls.keys(), ...observed]),
-                ].slice(0, 200),
+                [...new Set([...urls.keys(), ...observed])].slice(0, 200),
               ],
             }),
             5000,

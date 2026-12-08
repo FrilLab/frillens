@@ -10,6 +10,7 @@ import {
   sanitizeUrlForDiagnostics,
 } from "../lib/runtime/budget";
 import { ObjectUrlRegistry } from "../lib/runtime/object-url";
+
 describe("Phase 1: Session-wide resource budgets & pre-decode raster bounds (#33)", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -60,7 +61,6 @@ describe("Phase 1: Session-wide resource budgets & pre-decode raster bounds (#33
     expect(evicted).toEqual(["a"]);
     expect(budget.snapshot().retainedBytes).toBe(500);
   });
-
 
   it("parses raster dimensions pre-decode and rejects decompression bombs before Image.decode", () => {
     // 20000 x 20000 PNG IHDR (400 MP > 40 MP cap)

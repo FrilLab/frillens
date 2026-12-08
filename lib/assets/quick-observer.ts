@@ -123,12 +123,7 @@ export function quickObserver(
 
   function scan() {
     timer = undefined;
-    if (
-      stopped ||
-      !document.documentElement ||
-      !selected.images
-    )
-      return;
+    if (stopped || !document.documentElement || !selected.images) return;
     let scanned = 0;
     const walkRoot = (root: Element | ShadowRoot, depth: number) => {
       if (depth > 8 || scanned >= 3000) return;

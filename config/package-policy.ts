@@ -7,7 +7,8 @@ const devtoolsModule =
 const devtoolsExecutable =
   /\.devtools\.(?:inspectedWindow|network|panels)\b|["'`](?:frillens-recorded-resources|frillens-recorded-request|frillens-devtools-status|popupDevtoolsHint|popupDevtoolsMenuHint)["'`]/;
 
-const videoModule = /^(?:lib\/video\/|components\/video\/|components\/assets\/(?:video-preview|audio-preview)\.tsx)/;
+const videoModule =
+  /^(?:lib\/video\/|components\/video\/|components\/assets\/(?:video-preview|audio-preview)\.tsx)/;
 
 export function verifyProfileEntrypoints(
   profile: BuildProfile,
@@ -16,16 +17,25 @@ export function verifyProfileEntrypoints(
   modules: string[],
 ) {
   assert.equal(profile, "quick");
-  assert.ok(!("devtools_page" in manifest), "Quick manifest registers DevTools");
+  assert.ok(
+    !("devtools_page" in manifest),
+    "Quick manifest registers DevTools",
+  );
   for (const file of files) {
-    assert.ok(!devtoolsEntry.test(file), `DevTools entrypoint in Quick: ${file}`);
+    assert.ok(
+      !devtoolsEntry.test(file),
+      `DevTools entrypoint in Quick: ${file}`,
+    );
     assert.ok(
       !/(?:^|\/)media-processing\.worker[-.]/.test(file),
       `Video worker in Quick: ${file}`,
     );
   }
   for (const module of modules) {
-    assert.ok(!devtoolsModule.test(module), `DevTools module in Quick: ${module}`);
+    assert.ok(
+      !devtoolsModule.test(module),
+      `DevTools module in Quick: ${module}`,
+    );
     assert.ok(!videoModule.test(module), `Video module in Quick: ${module}`);
   }
 }

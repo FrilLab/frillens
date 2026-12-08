@@ -48,9 +48,6 @@ describe("popup tab controls", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
-
-
-
   it("accepts only the own popup or side panel for Quick Mode messages", () => {
     const sidePanel = {
       ...sender,

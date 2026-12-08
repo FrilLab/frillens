@@ -4,7 +4,6 @@ import {
   isTerminalOperationStage,
   type OperationKind,
   type OperationProgress,
-  type OperationStage,
 } from "../../types/operation";
 import { formatAssetBytes } from "../assets/metadata";
 
