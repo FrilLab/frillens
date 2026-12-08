@@ -8,6 +8,7 @@ import {
   RefreshCw,
   ScanEye,
   Search,
+  SlidersHorizontal,
   Undo2,
 } from "lucide-react";
 import {
@@ -31,6 +32,13 @@ import {
   availableAssetFilters,
   matchesAssetFilter,
 } from "../../lib/assets/asset-filter";
+import {
+  type AssetRefinement,
+  DEFAULT_ASSET_REFINEMENT,
+  hasAssetFilters,
+  refineAssets,
+  refinementFormats,
+} from "../../lib/assets/asset-refinement";
 import {
   assetTrust,
   hasStreamValidatedRaster,
@@ -146,6 +154,7 @@ import { AssetDetailHeader } from "./asset-detail-header";
 import { AssetDetailInfo } from "./asset-detail-info";
 import { AssetDiagnostics } from "./asset-diagnostics";
 import { AssetFilterBar } from "./asset-filter-bar";
+import { AssetRefinementControls } from "./asset-refinement-controls";
 import { previewErrorKey, statusMessageKey } from "./asset-thumbnail";
 import { BatchDownload } from "./batch-download";
 import { DetectionScopePicker } from "./detection-scope-picker";
@@ -204,6 +213,8 @@ export function QuickAssetExplorer({
   } | null>(null);
   const [filter, setFilter] = useState<AssetFilter>("all");
   const [query, setQuery] = useState("");
+  const [refinement, setRefinement] = useState(DEFAULT_ASSET_REFINEMENT);
+  const [refinementOpen, setRefinementOpen] = useState(false);
   const [safeMode, setSafeMode] = useState(true);
   const session = useRef<PopupSession | null>(null);
   const [sequenceQueue] = useState(createThumbnailQueue);
@@ -259,7 +270,10 @@ export function QuickAssetExplorer({
   );
   const activeFilter = availableFilters.has(filter) ? filter : "all";
   useEffect(() => {
-    if (filter !== activeFilter) setFilter(activeFilter);
+    if (filter !== activeFilter) {
+      setFilter(activeFilter);
+      setRefinement(DEFAULT_ASSET_REFINEMENT);
+    }
   }, [filter, activeFilter]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const selectedAsset = state.assets.find((asset) => asset.id === selectedId);
@@ -470,6 +484,8 @@ export function QuickAssetExplorer({
         previewUrl.current = null;
         setSelectedId(null);
         setBatchIds([]);
+        setRefinement(DEFAULT_ASSET_REFINEMENT);
+        setRefinementOpen(false);
         setFamilyBatchIds([]);
         setHandedOff(new Set());
         setPreview(null);
@@ -923,6 +939,7 @@ export function QuickAssetExplorer({
         resetPreview();
         setFilter("all");
         setQuery("");
+        setRefinement(DEFAULT_ASSET_REFINEMENT);
         setBatchIds(matches.map((asset) => asset.id));
       } else {
         const asset = matches[0];
@@ -1448,17 +1465,36 @@ export function QuickAssetExplorer({
     },
     [selectedThumbnailKey, thumbnails],
   );
+  const categoryAssets = state.assets.filter(
+    (asset) =>
+      assetAllowedInMode(asset, safeMode) &&
+      matchesAssetFilter(asset, activeFilter),
+  );
+  const showRefinement =
+    activeFilter !== "materials" && activeFilter !== "sequences";
   const visible = orderBatchAssets(
-    state.assets.filter(
-      (asset) =>
-        assetAllowedInMode(asset, safeMode) &&
-        matchesAssetFilter(asset, activeFilter) &&
+    refineAssets(
+      categoryAssets.filter((asset) =>
         `${asset.name} ${asset.format} ${asset.fontFace?.family ?? ""}`
           .toLowerCase()
           .includes(query.trim().toLowerCase()),
+      ),
+      showRefinement ? refinement : DEFAULT_ASSET_REFINEMENT,
     ),
     handedOff,
   );
+
+  function changeRefinement(next: AssetRefinement) {
+    if (
+      next.format !== refinement.format ||
+      next.resolution !== refinement.resolution ||
+      next.size !== refinement.size
+    ) {
+      resetPreview();
+      setBatchIds([]);
+    }
+    setRefinement(next);
+  }
   const visibleCards = fontFamilyCards(visible);
   const selectedFamily =
     selected?.category === "font"
@@ -1725,7 +1761,32 @@ export function QuickAssetExplorer({
                   placeholder={msg("searchAssets")}
                 />
               </div>
+              {showRefinement && (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="filter"
+                  className="size-7 shrink-0"
+                  aria-label={msg("assetFilterAndSort")}
+                  aria-expanded={refinementOpen}
+                  aria-pressed={
+                    hasAssetFilters(refinement) ||
+                    refinement.sort !== "discovered"
+                  }
+                  onClick={() => setRefinementOpen((open) => !open)}
+                >
+                  <SlidersHorizontal size={14} aria-hidden="true" />
+                </Button>
+              )}
             </div>
+            {showRefinement && refinementOpen && (
+              <AssetRefinementControls
+                value={refinement}
+                formats={refinementFormats(categoryAssets)}
+                disabled={batchActive}
+                onChange={changeRefinement}
+              />
+            )}
 
             <AssetFilterBar
               available={availableFilters}
@@ -1733,6 +1794,7 @@ export function QuickAssetExplorer({
               onSelect={(key) => {
                 resetPreview();
                 setBatchIds([]);
+                setRefinement(DEFAULT_ASSET_REFINEMENT);
                 setFilter(key);
               }}
             />

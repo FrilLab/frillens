@@ -21,6 +21,8 @@ This is a scope decision, not a claim that the existing code has already been re
 
 ## P1 — Strengthen the asset product
 
+- Asset browsing: compact filter/sort controls next to search, format and minimum image dimensions/file size, explicit unknown metadata filters, name/size/pixel-area ordering using existing metadata only. Preserve Safe, category, grouping and selection behavior; verify Popup and Side Panel before release.
+
 After the first verified release, prioritize user-reported regressions, model and texture compatibility, thumbnail reliability, metadata clarity, discovery performance, SVG editing, animation and sequence UX. Avoid speculative refactors and unnecessary dependencies.
 
 Relevant existing tracking: [#5 Chrome verification](https://github.com/FrilLab/frillens/issues/5), [#6 Data/Blob](https://github.com/FrilLab/frillens/issues/6), [#7 ZIP](https://github.com/FrilLab/frillens/issues/7), [#8 glTF dependencies](https://github.com/FrilLab/frillens/issues/8), [#30 model/texture follow-up](https://github.com/FrilLab/frillens/issues/30), [#83 Rust extraction](https://github.com/FrilLab/frillens/issues/83), [#104 Blob models](https://github.com/FrilLab/frillens/issues/104), [#105 model thumbnails](https://github.com/FrilLab/frillens/issues/105), [#106 texture thumbnails](https://github.com/FrilLab/frillens/issues/106), [#107 sequences](https://github.com/FrilLab/frillens/issues/107). Issue completion requires its own evidence; this document does not change issue state.
