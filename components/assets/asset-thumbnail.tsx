@@ -190,6 +190,7 @@ export function AssetThumbnail({
     asset.category !== "video" &&
     asset.category !== "audio";
   const automatic =
+    !asset.declaredImage &&
     readable &&
     !hasStreamValidatedRaster(asset) &&
     (withinLimit || streamEligible) &&
@@ -261,11 +262,13 @@ export function AssetThumbnail({
     asset.status && asset.status !== "ready" && asset.status !== "loading"
       ? statusMessageKey(asset.status)
       : "statusSourceUnavailable";
-  const status = !withinLimit
-    ? "statusSizeLimitExceeded"
-    : !automatic
-      ? assetStatusKey
-      : failed || "previewLoading";
+  const status = asset.declaredImage
+    ? "imageCandidatePending"
+    : !withinLimit
+      ? "statusSizeLimitExceeded"
+      : !automatic
+        ? assetStatusKey
+        : failed || "previewLoading";
   return (
     <span
       ref={ref}
@@ -281,7 +284,8 @@ export function AssetThumbnail({
             setFailed("statusRenderingFailed");
           }}
         />
-      ) : (failed || hasStreamValidatedRaster(asset)) &&
+      ) : !asset.declaredImage &&
+        (failed || hasStreamValidatedRaster(asset)) &&
         fallbackSource &&
         failedFallback !== fallbackSource ? (
         <img
@@ -335,6 +339,7 @@ export function QuickAssetThumbnail({
 }) {
   const prepare = useCallback(
     async (item: Asset) => {
+      if (item.declaredImage) return null;
       const current = await verifyPreview(item);
       if (current && hasStreamValidatedRaster(current)) return null;
       if (current && assetTrust(current) === "unsafe") return null;

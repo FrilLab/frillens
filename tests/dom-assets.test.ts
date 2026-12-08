@@ -142,6 +142,95 @@ describe("DOM asset metadata", () => {
     }
   });
 
+  it("collects explicit responsive and lazy variants without assigning dimensions", () => {
+    const dom = new JSDOM(
+      `<picture>
+        <source media="(min-width: 900px)" srcset="/wide.webp 1600w, /largest.webp 2400w">
+        <source data-srcset="/retina.png 2x, /normal.png 1x">
+        <img src="/small.png" srcset="/small.png 400w, /large.png 1200w, /comma,name.png 1800w" data-original="/original.jpg">
+      </picture>
+      <img loading="lazy" src="/native-lazy.png" data-src="/deferred.jpg" data-lazy-srcset="/lazy-small.jpg 300w, /lazy-large.jpg 900w">
+      <video><source srcset="/not-image.mp4 2000w"></video>
+      <img srcset="data:image/png;base64,AA== 1x, /safe.png 2x, /invalid.png 0w, https://user:pass@other.test/no.png 3x">
+      <img data-src="javascript:alert(1)" data-original="#fragment">
+      `,
+      { url: "https://example.test/" },
+    );
+    const image = dom.window.document.querySelector("img");
+    Object.defineProperties(image, {
+      currentSrc: { value: "https://example.test/small.png" },
+      complete: { value: true },
+      naturalWidth: { value: 400 },
+      naturalHeight: { value: 200 },
+    });
+    vi.stubGlobal("document", dom.window.document);
+    vi.stubGlobal("location", dom.window.location);
+    vi.stubGlobal("NodeFilter", dom.window.NodeFilter);
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    vi.stubGlobal("performance", {
+      getEntriesByType: () => [],
+      timeOrigin: 1,
+    });
+    vi.stubGlobal("getComputedStyle", () => ({
+      getPropertyValue: () => "",
+    }));
+    try {
+      const snapshot = parseDomSnapshot(
+        collectDocumentAssets([], DOM_SCAN_LIMITS),
+      );
+      const urls = new Map(snapshot.urls.map((item) => [item.url, item]));
+      const origin = "https://example.test";
+      const candidate = (path: string) => urls.get(origin + path);
+      expect(candidate("/largest.webp")?.declaredImage).toEqual({
+        width: 2400,
+      });
+      expect(candidate("/comma,name.png")?.declaredImage).toEqual({
+        width: 1800,
+      });
+      expect(candidate("/large.png")?.declaredImage).toEqual({ width: 1200 });
+      expect(candidate("/retina.png")?.declaredImage).toEqual({ density: 2 });
+      expect(candidate("/original.jpg")?.declaredImage).toEqual({});
+      expect(candidate("/native-lazy.png")?.declaredImage).toEqual({});
+      expect(candidate("/deferred.jpg")?.declaredImage).toEqual({});
+      expect(candidate("/lazy-large.jpg")?.declaredImage).toEqual({
+        width: 900,
+      });
+      expect(candidate("/safe.png")?.declaredImage).toEqual({ density: 2 });
+      expect(candidate("/large.png")?.dimensions).toBeUndefined();
+      expect(candidate("/small.png")?.declaredImage).toBeUndefined();
+      expect(candidate("/small.png")?.dimensions).toEqual({
+        width: 400,
+        height: 200,
+      });
+      expect(candidate("/not-image.mp4")).toBeUndefined();
+      expect(candidate("/invalid.png")).toBeUndefined();
+      expect([...urls.keys()].some((url) => url.includes("other.test"))).toBe(
+        false,
+      );
+    } finally {
+      vi.unstubAllGlobals();
+      dom.window.close();
+    }
+  });
+
+  it("bounds declared image descriptor metadata", () => {
+    const url = "https://example.test/image.png";
+    expect(
+      parseDomImage({
+        url,
+        source: "dom",
+        declaredImage: { width: 1000000, density: Infinity },
+      })?.declaredImage,
+    ).toEqual({});
+    expect(
+      parseDomImage({
+        url,
+        source: "dom",
+        declaredImage: { width: 1920, density: 2 },
+      })?.dimensions,
+    ).toBeUndefined();
+  });
+
   it("bounds and sanitizes frame coverage", () => {
     expect(
       parseDomSnapshot({

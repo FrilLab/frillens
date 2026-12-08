@@ -18,6 +18,7 @@ const sortOptions: { value: AssetSort; label: string }[] = [
   { value: "size-asc", label: "assetSortSizeAsc" },
   { value: "resolution-desc", label: "assetSortResolutionDesc" },
   { value: "resolution-asc", label: "assetSortResolutionAsc" },
+  { value: "declared-width-desc", label: "assetSortDeclaredWidthDesc" },
 ];
 
 export function AssetRefinementControls({

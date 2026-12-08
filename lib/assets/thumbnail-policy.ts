@@ -4,6 +4,7 @@ import { canAutoVerifyFont } from "./font-thumbnail";
 import { canReadAsset } from "./resource";
 
 export function canAutoThumbnail(asset: Asset): boolean {
+  if (asset.declaredImage) return false;
   if (asset.category === "font") return canAutoVerifyFont(asset, true);
   const size = asset.size ?? asset.observedSize;
   return (

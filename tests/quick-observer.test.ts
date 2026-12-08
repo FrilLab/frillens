@@ -235,6 +235,58 @@ describe("isolated document URL observer", () => {
     });
   });
 
+  it("observes lazy mutations and promotes the exact candidate after load", async () => {
+    const image = document.createElement("img");
+    image.setAttribute("loading", "lazy");
+    image.setAttribute("data-srcset", "/small.jpg 400w, /big.jpg 1600w");
+    document.body.append(image);
+    expect(quickObserver("start", origin)).toBe(true);
+    expect(quickMediaSnapshot(origin)?.urls).toContainEqual({
+      url: `${origin}/big.jpg`,
+      source: "dom",
+      declaredImage: { width: 1600 },
+    });
+    image.setAttribute("data-original", "/full.jpg");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(quickMediaSnapshot(origin)?.urls).toContainEqual({
+      url: `${origin}/full.jpg`,
+      source: "dom",
+      declaredImage: {},
+    });
+    image.src = "/big.jpg";
+    Object.defineProperties(image, {
+      currentSrc: { value: image.src },
+      complete: { value: true },
+      naturalWidth: { value: 1600 },
+      naturalHeight: { value: 900 },
+    });
+    image.dispatchEvent(new dom.window.Event("load"));
+    const entries = quickMediaSnapshot(origin)?.urls.filter(
+      (item) => item.url === image.src,
+    );
+    expect(entries).toEqual([
+      {
+        url: image.src,
+        source: "dom",
+        observedSize: undefined,
+        dimensions: { width: 1600, height: 900 },
+      },
+    ]);
+  });
+
+  it("caps declared candidates and retains current image priority", () => {
+    for (let index = 0; index < 100; index++) {
+      const image = document.createElement("img");
+      image.setAttribute("data-src", `/variant-${index}.png`);
+      document.body.append(image);
+    }
+    expect(quickObserver("start", origin)).toBe(true);
+    const urls = quickMediaSnapshot(origin)?.urls ?? [];
+    expect(urls).toHaveLength(82);
+    expect(urls[0]?.url).toBe(`${origin}/initial.png`);
+    expect(urls[1]?.url).toBe(`${origin}/poster.webp`);
+  });
+
   it("does not observe a different origin and expires cleanly", () => {
     expect(quickObserver("start", "https://other.test")).toBe(false);
     expect(scope.__frillensQuickObservationV1).toBeUndefined();

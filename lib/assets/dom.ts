@@ -1,4 +1,8 @@
-import type { AssetClassification, AssetFormat } from "../../types/asset";
+import type {
+  AssetClassification,
+  AssetFormat,
+  DeclaredImageCandidate,
+} from "../../types/asset";
 import type { AssetDomContext } from "../../types/semantic";
 import { classifyAssetMimeType } from "./classify";
 import { classifyExtendedExtension } from "./extended-formats";
@@ -53,6 +57,7 @@ export function collectDocumentAssets(
     modelReference?: true;
     dimensions?: { width: number; height: number };
     domContext?: AssetDomContext;
+    declaredImage?: DeclaredImageCandidate;
   }[] = [];
   const media: {
     url: string;
@@ -80,6 +85,8 @@ export function collectDocumentAssets(
   const urlIndex = new Map<string, number>();
   const documentUrls = new Set<string>();
   const pixelUrls = new Set<string>();
+  const declaredImages = new Map<string, DeclaredImageCandidate>();
+  let declaredChars = 0;
   let bytes = 0;
   let localBytes = 0;
   let svgNodeBudget = limits.maxNodeStylesPerScan;
@@ -274,6 +281,116 @@ export function collectDocumentAssets(
     } catch {}
   };
 
+
+  // Keep in sync with the other self-contained isolated image scanner.
+  // The srcset URL token may contain commas; only trailing commas delimit
+  // URL-only candidates. Descriptor tokens are separated by ASCII whitespace.
+  function responsiveSources(value: string | null) {
+    const candidates: { url: string; width?: number; density?: number }[] = [];
+    if (!value || value.length > 32768) return candidates;
+    const whitespace = /[\t\n\f\r ]/;
+    let index = 0;
+    while (index < value.length && candidates.length < 32) {
+      while (
+        index < value.length &&
+        (whitespace.test(value.charAt(index)) || value.charAt(index) === ",")
+      )
+        index++;
+      const start = index;
+      while (index < value.length && !whitespace.test(value.charAt(index)))
+        index++;
+      const token = value.slice(start, index);
+      if (!token) break;
+      const url = token.replace(/,+$/, "");
+      let descriptor = "";
+      if (url === token) {
+        const start = index;
+        while (index < value.length && value.charAt(index) !== ",") index++;
+        descriptor = value.slice(start, index).trim();
+      }
+      if (!url || url.length > 8192) continue;
+      if (!descriptor) {
+        candidates.push({ url });
+        continue;
+      }
+      const width = /^([1-9]\d*)w$/.exec(descriptor);
+      const density = /^((?:\d+(?:\.\d+)?|\.\d+))x$/.exec(descriptor);
+      const w = Number(width?.[1]);
+      const x = Number(density?.[1]);
+      if (width && Number.isSafeInteger(w) && w <= 65536)
+        candidates.push({ url, width: w });
+      else if (density && Number.isFinite(x) && x > 0 && x <= 16)
+        candidates.push({ url, density: x });
+    }
+    return candidates.sort(
+      (a, b) =>
+        (b.width ?? 0) - (a.width ?? 0) ||
+        (b.density ?? 0) - (a.density ?? 0),
+    );
+  }
+
+  function declaredImageSources(node: Element) {
+    const result: { url: string; width?: number; density?: number }[] = [];
+    for (const attribute of [
+      "srcset",
+      "data-srcset",
+      "data-lazy-srcset",
+      "data-original-srcset",
+    ]) {
+      result.push(...responsiveSources(node.getAttribute(attribute)));
+    }
+    for (const attribute of [
+      "data-src",
+      "data-lazy-src",
+      "data-original",
+      "data-original-src",
+      "data-full-src",
+      "data-large-src",
+    ]) {
+      const url = node.getAttribute(attribute)?.trim();
+      if (url && url.length <= 8192) result.push({ url });
+    }
+    return result
+      .sort(
+        (a, b) =>
+          (b.width ?? 0) - (a.width ?? 0) ||
+          (b.density ?? 0) - (a.density ?? 0),
+      )
+      .slice(0, 16);
+  }
+
+  function declareImage(
+    value: string,
+    baseUri: string,
+    hint: DeclaredImageCandidate = {},
+  ) {
+    if (!value || value.startsWith("#") || value.length > 8192) return;
+    try {
+      const url = new URL(value, baseUri);
+      if (
+        !["http:", "https:"].includes(url.protocol) ||
+        url.username ||
+        url.password ||
+        url.href.length > 8192
+      )
+        return;
+      url.hash = "";
+      const previous = declaredImages.get(url.href);
+      if (
+        !previous &&
+        (declaredImages.size >= 80 || declaredChars + url.href.length > 262144)
+      )
+        return;
+      if (!previous) declaredChars += url.href.length;
+      const width = Math.max(previous?.width ?? 0, hint.width ?? 0);
+      const density = Math.max(previous?.density ?? 0, hint.density ?? 0);
+      declaredImages.set(url.href, {
+        ...(width ? { width } : {}),
+        ...(density ? { density } : {}),
+      });
+    } catch {}
+  }
+
   const extractCssUrls = (value: string, baseUri: string) => {
     if (!value || value === "none" || value.length > 131072) return;
     const urlPattern = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s)]+))\s*\)/gi;
@@ -370,23 +487,31 @@ export function collectDocumentAssets(
       }
       if (selected.images && isHtml && tag === "img") {
         const image = node as HTMLImageElement;
-        let candidateUrl =
-          image.currentSrc ||
-          (image.getAttribute("src")?.trim() ? image.src : "");
-        if (!candidateUrl && /^\s*[^,\s]+/.test(image.srcset)) {
-          candidateUrl = image.srcset.trim().split(/\s+/)[0] ?? "";
-        }
+        const fallback = image.getAttribute("src")?.trim() ? image.src : "";
+        const current = image.currentSrc || fallback;
+        const decoded = image.complete && image.naturalWidth > 0;
+        const pending =
+          !decoded &&
+          (image.getAttribute("loading") === "lazy" ||
+            (!image.currentSrc && Boolean(image.srcset)));
         const domContext = extractDomContext(image);
-        add(
-          candidateUrl,
-          "dom",
-          baseUri,
-          image.complete ? image.naturalWidth : 0,
-          image.complete ? image.naturalHeight : 0,
-          domContext,
-        );
-        if (image.getAttribute("src")?.trim() && image.src !== candidateUrl)
-          add(image.src, "dom", baseUri, undefined, undefined, domContext);
+        if (pending) {
+          declareImage(current, baseUri);
+        } else {
+          add(
+            current,
+            "dom",
+            baseUri,
+            decoded ? image.naturalWidth : 0,
+            decoded ? image.naturalHeight : 0,
+            domContext,
+          );
+        }
+        if (fallback && fallback !== current) declareImage(fallback, baseUri);
+        for (const candidate of declaredImageSources(image)) {
+          const { url, ...hint } = candidate;
+          declareImage(url, baseUri, hint);
+        }
       }
       if (
         selected.images &&
@@ -394,12 +519,10 @@ export function collectDocumentAssets(
         tag === "source" &&
         node.parentElement?.localName === "picture"
       ) {
-        const srcset = (node as HTMLSourceElement).srcset;
-        // URLs can contain commas (notably Data URLs). Keep a bounded first
-        // URL token and skip ambiguous comma-only lists.
-        const first = srcset.trim().split(/\s+/)[0];
-        if (first && (!first.includes(",") || first.startsWith("data:")))
-          add(first, "dom", baseUri);
+        for (const candidate of declaredImageSources(node)) {
+          const { url, ...hint } = candidate;
+          declareImage(url, baseUri, hint);
+        }
       }
       // A video poster is a visual asset; never collect its media source.
       if (selected.images && isHtml && tag === "video") {
@@ -831,6 +954,7 @@ export function collectDocumentAssets(
         sizes?: Map<string, number>;
         imageDimensions?: Map<string, { width: number; height: number }>;
         pixelUrls?: Set<string>;
+        declaredImages?: Map<string, DeclaredImageCandidate>;
       };
     };
     const current = scope.__frillensQuickObservationV1;
@@ -869,6 +993,11 @@ export function collectDocumentAssets(
         }
       }
     }
+    if (selected.images && observation?.declaredImages instanceof Map) {
+      for (const [url, hint] of observation.declaredImages) {
+        declareImage(url, document.baseURI, hint);
+      }
+    }
     if (observation?.sizes instanceof Map) {
       for (const item of urls) {
         const size = observation.sizes.get(item.url);
@@ -881,6 +1010,16 @@ export function collectDocumentAssets(
         }
       }
     }
+  }
+  // Prioritize actual observed resources before adding unrequested variants.
+  for (const [url, declaredImage] of declaredImages) {
+    if (urlIndex.has(url) || documentUrls.has(url) || pixelUrls.has(url)) continue;
+    if (urls.length >= 200) {
+      truncated = true;
+      break;
+    }
+    urlIndex.set(url, urls.length);
+    urls.push({ url, source: "dom", declaredImage });
   }
   // Only attach timing metadata to discovered URLs; zero can mean withheld.
   for (const entry of resourceEntries) {
@@ -953,6 +1092,7 @@ export interface DomImage {
   observedSize?: number;
   dimensions?: { width: number; height: number };
   domContext?: AssetDomContext;
+  declaredImage?: DeclaredImageCandidate;
 }
 
 const extensions: Record<string, string> = {
@@ -1059,6 +1199,26 @@ export function parseDomContext(value: unknown): AssetDomContext | undefined {
   return Object.keys(ctx).length > 0 ? ctx : undefined;
 }
 
+function parseDeclaredImage(value: unknown): DeclaredImageCandidate | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    return undefined;
+  const { width, density } = value as Record<string, unknown>;
+  return {
+    ...(typeof width === "number" &&
+    Number.isSafeInteger(width) &&
+    width > 0 &&
+    width <= 65536
+      ? { width }
+      : {}),
+    ...(typeof density === "number" &&
+    Number.isFinite(density) &&
+    density > 0 &&
+    density <= 16
+      ? { density }
+      : {}),
+  };
+}
+
 export function parseDomImage(value: unknown): DomImage | null {
   if (typeof value !== "object" || value === null) return null;
   const item = value as Record<string, unknown>;
@@ -1091,6 +1251,8 @@ export function parseDomImage(value: unknown): DomImage | null {
     ) ?? (extended?.category === "image" ? extended : null);
   const dimensions = parseDimensions(item.dimensions);
   const domContext = parseDomContext(item.domContext);
+  const declaredImage =
+    item.source === "dom" ? parseDeclaredImage(item.declaredImage) : undefined;
   const observedSize = item.observedSize;
   const sources = Array.isArray(item.sources)
     ? item.sources.filter(
@@ -1110,6 +1272,7 @@ export function parseDomImage(value: unknown): DomImage | null {
       : {}),
     ...(dimensions ? { dimensions } : {}),
     ...(domContext ? { domContext } : {}),
+    ...(declaredImage ? { declaredImage } : {}),
   };
 }
 

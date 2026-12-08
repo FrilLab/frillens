@@ -47,7 +47,7 @@ import {
 import { isInspectableTabUrl } from "./inspectable-tab";
 import { verifyObservedAssetPreview } from "./large-raster";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
-import { isMediaCategory } from "./media";
+import { isMediaCategory, isMediaUrl } from "./media";
 import { assetSourceDetails } from "./metadata";
 import {
   canDownloadUnverifiedOriginal,
@@ -729,6 +729,11 @@ export function createPopupSession(
         const font = classification?.category === "font";
         const sameOriginCandidate = new URL(item.url).origin === origin;
         if (
+          item.declaredImage &&
+          (!selected.images || advanced || isMediaUrl(new URL(item.url)))
+        )
+          return false;
+        if (
           advanced &&
           (!documentId ||
             (!sameOriginCandidate && !external) ||
@@ -757,8 +762,12 @@ export function createPopupSession(
         const existing =
           existingId === undefined ? undefined : assets.get(existingId);
         if (existing) {
+          const { declaredImage, ...previous } = existing;
           const next: Asset = {
-            ...existing,
+            ...previous,
+            ...(declaredImage && item.declaredImage
+              ? { declaredImage: { ...declaredImage, ...item.declaredImage } }
+              : {}),
             ...(item.dimensions && !existing.dimensions
               ? { dimensions: item.dimensions }
               : {}),
@@ -851,6 +860,7 @@ export function createPopupSession(
             ? { observedCdnAdvanced: true as const }
             : {}),
           ...(item.dimensions ? { dimensions: item.dimensions } : {}),
+          ...(item.declaredImage ? { declaredImage: item.declaredImage } : {}),
           readable: sameOrigin || external,
           sources: itemSources,
         };
@@ -1490,6 +1500,7 @@ export function createPopupSession(
         fontFace: _oldFontFace,
         advancedMetadata: _oldAdvancedMetadata,
         advancedThumbnailStatus: previousThumbnailStatus,
+        declaredImage: _declaredImage,
         ...base
       } = current;
       const previousThumbnail = thumbnailSources.get(asset.id);
@@ -1533,6 +1544,7 @@ export function createPopupSession(
       };
       if (
         changedThumbnail ||
+        current.declaredImage ||
         current.formatConfidence !== "confirmed" ||
         current.format !== updated.format ||
         current.category !== updated.category ||
@@ -1592,7 +1604,8 @@ export function createPopupSession(
 
   async function readThumbnail(asset: Asset): Promise<Blob> {
     const current = assets.get(asset.id);
-    if (!current || !activeOrigin) throw new Error("unavailable");
+    if (!current || !activeOrigin || current.declaredImage)
+      throw new Error("unavailable");
     if (current.sources.includes("blob") && !readCache.has(current.id))
       throw new Error("unavailable");
     // Prefer validated bytes from the thumbnail verification or detail read.

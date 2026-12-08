@@ -78,7 +78,7 @@ export function applyLargeRasterResult(
   const size = result.bytes > 0 ? result.bytes : asset.size;
 
   if (result.status === "valid") {
-    const { diagnostic: _drop, ...rest } = asset;
+    const { diagnostic: _drop, declaredImage: _declared, ...rest } = asset;
     return {
       ...rest,
       status: "ready",

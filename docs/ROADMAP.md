@@ -21,6 +21,8 @@ This is a scope decision, not a claim that the existing code has already been re
 
 ## P1 — Strengthen the asset product
 
+- Responsive images: collect bounded declared `srcset`, `picture` and common lazy-image references without forcing page loads or inventing URLs. Keep declared width/density distinct from decoded dimensions; preserve explicit acquisition and verify native behavior before release.
+
 - Asset browsing: compact filter/sort controls next to search, format and minimum image dimensions/file size, explicit unknown metadata filters, name/size/pixel-area ordering using existing metadata only. Preserve Safe, category, grouping and selection behavior; verify Popup and Side Panel before release.
 
 After the first verified release, prioritize user-reported regressions, model and texture compatibility, thumbnail reliability, metadata clarity, discovery performance, SVG editing, animation and sequence UX. Avoid speculative refactors and unnecessary dependencies.

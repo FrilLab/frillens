@@ -168,6 +168,12 @@ export type OriginalDownloadState =
   | "unavailable"
   | "restricted";
 
+/** Page-declared responsive/lazy image; descriptors are not decoded dimensions. */
+export interface DeclaredImageCandidate {
+  width?: number;
+  density?: number;
+}
+
 export interface Asset extends AssetClassification {
   id: number;
   name: string;
@@ -177,6 +183,8 @@ export interface Asset extends AssetClassification {
   /** Opted-in page-observed CDN model/texture; permits a capped visible read. */
   observedCdnAdvanced?: true;
   dimensions?: { width: number; height: number };
+  /** Unrequested candidate: acquire only after an explicit user action. */
+  declaredImage?: DeclaredImageCandidate;
   textureUsage?: (ModelTextureUsage & {
     modelAssetId: number;
     modelName: string;

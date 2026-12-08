@@ -1359,5 +1359,8 @@
   "assetFilterMetadataHint": {
     "message": "取得済みの情報のみを使用し、不明な値は末尾に表示します。"
   },
-  "assetFilterReset": { "message": "リセット" }
+  "assetFilterReset": { "message": "リセット" },
+  "imageCandidatePending": { "message": "宣言された画像 · クリックして検査" },
+  "imageCandidateHint": { "message": "宣言値: $1" },
+  "assetSortDeclaredWidthDesc": { "message": "宣言幅が大きい順" }
 }

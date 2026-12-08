@@ -1359,5 +1359,8 @@
   "assetFilterMetadataHint": {
     "message": "Uses available metadata only. Unknown values sort last."
   },
-  "assetFilterReset": { "message": "Reset" }
+  "assetFilterReset": { "message": "Reset" },
+  "imageCandidatePending": { "message": "Declared image · click to inspect" },
+  "imageCandidateHint": { "message": "Declared: $1" },
+  "assetSortDeclaredWidthDesc": { "message": "Declared width (largest first)" }
 }
