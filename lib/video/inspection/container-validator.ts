@@ -949,6 +949,9 @@ export function extractFmp4InitTrackProfile(
     const stsd = stblBoxes.find((b) => b.type === "stsd");
     if (!stsd) return null;
 
+    if (trackId === 0 || timescale === 0 || trackIds.has(trackId)) {
+      return null;
+    }
     tracks.push({
       trackId,
       handlerType,
@@ -999,6 +1002,24 @@ export function areFmp4InitSegmentsCompatible(
       compatible: false,
       reason: nextIso.reason ?? "invalid_fmp4_init_segment",
     };
+  }
+
+  // Fragment headers may rely on defaults in mvex/trex. Identical
+  // sample descriptions alone do not establish compatible fragment timing.
+  const getMvex = (bytes: Uint8Array) => {
+    const moov = parseTopLevelBoxes(bytes).find((box) => box.type === "moov");
+    return moov
+      ? parseTopLevelBoxes(boxBody(moov)).find((box) => box.type === "mvex")
+      : undefined;
+  };
+  const activeMvex = getMvex(activeInitBytes);
+  const nextMvex = getMvex(nextInitBytes);
+  if (
+    !activeMvex ||
+    !nextMvex ||
+    !bytesEqual(boxBody(activeMvex), boxBody(nextMvex))
+  ) {
+    return { compatible: false, reason: "init_fragment_defaults_changed" };
   }
 
   const activeProfile = extractFmp4InitTrackProfile(activeInitBytes);

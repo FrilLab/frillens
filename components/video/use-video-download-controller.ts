@@ -532,10 +532,18 @@ export function useVideoDownloadController({
   useEffect(() => {
     setRequestedSelection(
       selectionFromRestoredConfig({
-        variantId: restoredVariantId,
-        audioTrackId: restoredAudioTrackId,
-        audioOnly: restoredAudioOnly,
-        videoOnly: restoredVideoOnly,
+        ...(restoredVariantId !== undefined
+          ? { variantId: restoredVariantId }
+          : {}),
+        ...(restoredAudioTrackId !== undefined
+          ? { audioTrackId: restoredAudioTrackId }
+          : {}),
+        ...(restoredAudioOnly !== undefined
+          ? { audioOnly: restoredAudioOnly }
+          : {}),
+        ...(restoredVideoOnly !== undefined
+          ? { videoOnly: restoredVideoOnly }
+          : {}),
       }),
     );
   }, [
@@ -792,6 +800,9 @@ export function useVideoDownloadController({
         !activeAsset ||
         !selected ||
         !scope ||
+        inspecting ||
+        selectionStale ||
+        inspectError ||
         selected.mediaStatus === "protected" ||
         isProtectionBlocked(activeAsset.protectionStatus)
       ) {
@@ -800,6 +811,13 @@ export function useVideoDownloadController({
 
       const isStreaming =
         activeAsset.protocol === "hls" || activeAsset.protocol === "dash";
+      if (
+        isStreaming
+          ? !activeAsset.capabilities.canStreamDownload
+          : !activeAsset.capabilities.canDirectDownload
+      ) {
+        return;
+      }
       const ext = options.audioOnly ? "m4a" : "mp4";
       const suggestedName = sanitizeVideoFilename(
         activeAsset.filename.replace(/\.[^.]+$/, ""),
@@ -898,7 +916,18 @@ export function useVideoDownloadController({
         startWithOptionalPicker();
       }
     },
-    [activeAsset, selected, scope, scopeKey, session, routeOperation, surface],
+    [
+      activeAsset,
+      selected,
+      scope,
+      scopeKey,
+      session,
+      routeOperation,
+      surface,
+      inspecting,
+      selectionStale,
+      inspectError,
+    ],
   );
 
   const cancelJob = useCallback((jobId: string) => {
@@ -916,6 +945,9 @@ export function useVideoDownloadController({
         !activeAsset ||
         !selected ||
         !scope ||
+        inspecting ||
+        selectionStale ||
+        inspectError ||
         !activeAsset.capabilities.canRecordLive
       ) {
         return;
@@ -1134,6 +1166,9 @@ export function useVideoDownloadController({
     },
     [
       activeAsset,
+      inspecting,
+      selectionStale,
+      inspectError,
       selected,
       scope,
       session,

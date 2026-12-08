@@ -36,6 +36,7 @@ import {
 } from "../lib/video/discovery/source-resolution";
 import { VideoDownloadManager } from "../lib/video/download/download-manager";
 import {
+  areFmp4InitSegmentsCompatible,
   inspectStreamingSegmentBytes,
   validateIsoBmffStructure,
   validateMpegTsStructure,
@@ -284,6 +285,23 @@ describe("P0.2 / P0.3 / P0.4 / P0.5 / P0.6 / P0.7 video compatibility contracts"
     );
     expect(unsupported.tagDiagnostics.unsupportedFeatures).toContain(
       "EXT-X-DEFINE_URI",
+    );
+  });
+
+  it("scans protection tags between a variant declaration and its URI", () => {
+    const parsed = parseHlsManifest(
+      [
+        "#EXTM3U",
+        "#EXT-X-STREAM-INF:BANDWIDTH=800000",
+        "#EXT-X-SESSION-KEY:METHOD=AES-128,URI=\"test-key\"",
+        "#EXT-X-PROPRIETARY-DRM-TOKEN:MODE=cipher",
+        "variant.m3u8",
+      ].join("\n"),
+      "https://cdn.test/master.m3u8",
+    );
+    expect(parsed.encryption?.method).toBe("AES-128");
+    expect(parsed.tagDiagnostics.protectionDependentTags).toContain(
+      "#EXT-X-PROPRIETARY-DRM-TOKEN",
     );
   });
 
@@ -930,6 +948,22 @@ describe.skipIf(!FFMPEG_AVAILABLE)(
       expect(tsRes.isSegment).toBe(true);
       expect(tsRes.mediaRole).toBe("media_segment");
       expect(inspectStreamingSegmentBytes(tsBytes).kind).toBe("ts");
+    });
+
+    it("rejects initialization changes that alter fragment defaults", () => {
+      const original = readFileSync(join(workDir, "init.mp4"));
+      const changed = Buffer.from(original);
+      const trex = changed.indexOf("trex");
+      expect(trex).toBeGreaterThan(0);
+      // Change default_sample_duration in the synthetic fixture's trex box.
+      changed.writeUInt32BE(changed.readUInt32BE(trex + 16) + 1, trex + 16);
+      expect(areFmp4InitSegmentsCompatible(original, original).compatible).toBe(
+        true,
+      );
+      expect(areFmp4InitSegmentsCompatible(original, changed)).toMatchObject({
+        compatible: false,
+        reason: "init_fragment_defaults_changed",
+      });
     });
 
     it("resolves & transmuxes HLS served as octet-stream with .mp4 manifest name and .jpg TS segments (Scenarios B & C)", async () => {
