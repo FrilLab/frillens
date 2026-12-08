@@ -32,7 +32,6 @@
     "dompurify": "^3.5.1",
     "file-type": "22.3.0",
     "lucide-react": "1.87.0",
-    "mediainfo.js": "0.3.9",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "saxes": "6.0.0",

@@ -1,8 +1,8 @@
 #![forbid(unsafe_code)]
 
 use frillens_binary::{
-    GlbLayout, HdrPreviewDecoder, IsoValidator, Mp3Validator, RasterFormat, RasterStreamValidator,
-    Status, WaveValidator, inspect_font, inspect_ktx2_header, parse_hdr_header, raster_header,
+    GlbLayout, HdrPreviewDecoder, RasterFormat, RasterStreamValidator, Status, inspect_font,
+    inspect_ktx2_header, parse_hdr_header, raster_header,
 };
 use proptest::prelude::*;
 
@@ -13,36 +13,6 @@ fn bounded_config() -> ProptestConfig {
         failure_persistence: None,
         ..ProptestConfig::default()
     }
-}
-
-fn run_iso_chunked(data: &[u8], quicktime: bool, chunk_size: usize) -> Status {
-    let mut validator = IsoValidator::new(quicktime);
-    for chunk in data.chunks(chunk_size.max(1)) {
-        if let Err(status) = validator.push(chunk) {
-            return status;
-        }
-    }
-    validator.finish()
-}
-
-fn run_wave_chunked(data: &[u8], chunk_size: usize) -> Status {
-    let mut validator = WaveValidator::default();
-    for chunk in data.chunks(chunk_size.max(1)) {
-        if let Err(status) = validator.push(chunk) {
-            return status;
-        }
-    }
-    validator.finish()
-}
-
-fn run_mp3_chunked(data: &[u8], chunk_size: usize) -> Status {
-    let mut validator = Mp3Validator::default();
-    for chunk in data.chunks(chunk_size.max(1)) {
-        if let Err(status) = validator.push(chunk) {
-            return status;
-        }
-    }
-    validator.finish()
 }
 
 fn run_raster_chunked(data: &[u8], format: RasterFormat, chunk_size: usize) -> Status {
@@ -139,37 +109,6 @@ proptest! {
             }
             let _ = layout.finished();
         }
-    }
-
-    #[test]
-    fn iso_bmff_never_panics_and_is_chunk_invariant(
-        data in prop::collection::vec(any::<u8>(), 0..512),
-        quicktime in any::<bool>(),
-        chunk_size in 1usize..64,
-    ) {
-        let single = run_iso_chunked(&data, quicktime, data.len().max(1));
-        let chunked = run_iso_chunked(&data, quicktime, chunk_size);
-        prop_assert_eq!(single, chunked);
-    }
-
-    #[test]
-    fn wave_never_panics_and_is_chunk_invariant(
-        data in prop::collection::vec(any::<u8>(), 0..512),
-        chunk_size in 1usize..64,
-    ) {
-        let single = run_wave_chunked(&data, data.len().max(1));
-        let chunked = run_wave_chunked(&data, chunk_size);
-        prop_assert_eq!(single, chunked);
-    }
-
-    #[test]
-    fn mp3_never_panics_and_is_chunk_invariant(
-        data in prop::collection::vec(any::<u8>(), 0..512),
-        chunk_size in 1usize..64,
-    ) {
-        let single = run_mp3_chunked(&data, data.len().max(1));
-        let chunked = run_mp3_chunked(&data, chunk_size);
-        prop_assert_eq!(single, chunked);
     }
 
     #[test]

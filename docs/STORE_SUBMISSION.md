@@ -1,12 +1,12 @@
 # Chrome Web Store — FrilLens v1.0.0 submission worksheet
 
-Status: asset-only target candidate preparation, not submitted or approved. Do not submit until the dedicated code separation PR removes Video/Audio and DevTools-exclusive functionality from the public package. The current tree still contains legacy implementations. Review the actual manifest, locales, package inventory and updated privacy policy before certifying dashboard fields.
+Status: asset-only target candidate preparation, not submitted or approved. Do not submit until the dedicated code separation PR removes Video/Audio and DevTools-exclusive functionality from the public package. The separation PR retires dedicated media acquisition, Worker commands, Rust validators and recorded-resource bridge. Legacy classification remains for rejection. Review the actual manifest, locales, package inventory and updated privacy policy before certifying dashboard fields.
 
 ## Store listing
 
 - Name: FrilLens – Image & Asset Downloader
 - Category suggestion: Developer Tools (choose the matching available category in the dashboard).
-- Short description: Discover, inspect, and export images, SVG, 3D models, textures, fonts, and image sequences from the active webpage.
+- Short description: Discover, inspect, and download images, SVG, animated images, 3D models, textures, fonts, and sequences from the active webpage.
 - Publisher: FrilLab (confirm dashboard identity).
 - Website: https://frillab.com/ (confirm publisher ownership and product link).
 - Support: https://github.com/FrilLab/frillens/issues
@@ -27,7 +27,7 @@ FrilLens helps you find and save assets used by the active webpage. Turn detecti
 
 Processing stays on your device. FrilLens has no account or analytics server. It inspects the active tab only when you enable detection. Optional host access is requested through Chrome; user-initiated external image search can share a confirmed public image URL with Google Lens.
 
-Only save assets you own or have permission to download. Protected media, restricted platforms including YouTube, and unsupported formats or track layouts are not supported. Availability depends on the site's access rules, browser compatibility and local processing budgets.
+Only save assets you own or have permission to download. Video and audio, protected media, and unsupported visual formats are outside the public product scope. Availability depends on the site's access rules, browser compatibility and local processing budgets.
 
 ## Privacy practices — dashboard text
 
@@ -57,7 +57,7 @@ Brand guidance: #1186CE and #FFCD49, consistent title and minimal copy. Check ac
 
 ## Candidate ZIP and acceptance
 
-Run required CI and Browser QA on the exact candidate SHA. After the separation PR updates and verifies the release workflow, a successful Browser QA run should upload `frillens-quick-store-candidate`, containing `frillens-1.0.0-chrome.zip`, package inventory, commit.txt and SHA256SUMS. Extract the artifact wrapper and upload only the inner Quick ZIP. Verify checksum and commit; do not upload the internal Full ZIP or test fixtures. No automatic store submission or release publication.
+Run required CI and Browser QA on the exact candidate SHA. After exact-commit CI and Browser QA verification, the release workflow is expected to upload `frillens-quick-store-candidate`, containing `frillens-1.0.0-chrome.zip`, package inventory, commit.txt and SHA256SUMS. Extract the artifact wrapper and upload only the inner Quick ZIP. Verify checksum and commit; do not upload historical Full packages or test fixtures. No automatic store submission or release publication.
 
 Native gate: use desktop Chrome to load the built Quick directory, confirm toolbar/Side Panel access and permission denial/revocation, native picker cancel and commit, image/SVG/3D originals, compact filters, material previews, ON/OFF/navigation cleanup, keyboard navigation, light/dark and three locales. Record browser/OS, SHA, results and screenshot paths in issue #5.
 

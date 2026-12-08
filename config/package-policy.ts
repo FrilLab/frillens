@@ -8,7 +8,7 @@ const devtoolsExecutable =
   /\.devtools\.(?:inspectedWindow|network|panels)\b|["'`](?:frillens-recorded-resources|frillens-recorded-request|frillens-devtools-status|popupDevtoolsHint|popupDevtoolsMenuHint)["'`]/;
 
 const videoModule =
-  /^(?:lib\/video\/|components\/video\/|components\/assets\/(?:video-preview|audio-preview)\.tsx)/;
+  /^(?:lib\/video\/|lib\/wasm\/iso\.ts|lib\/assets\/(?:stream-media|media-processing|blob-reader)\.ts|components\/video\/|components\/assets\/(?:video-preview|audio-preview)\.tsx)/;
 
 export function verifyProfileEntrypoints(
   profile: BuildProfile,
@@ -23,6 +23,10 @@ export function verifyProfileEntrypoints(
   );
   for (const file of files) {
     assert.ok(
+      !/(?:^|\/)MediaInfoModule(?:[-.]|$)/i.test(file),
+      `MediaInfo asset in Quick: ${file}`,
+    );
+    assert.ok(
       !devtoolsEntry.test(file),
       `DevTools entrypoint in Quick: ${file}`,
     );
@@ -33,6 +37,10 @@ export function verifyProfileEntrypoints(
   }
   for (const module of modules) {
     assert.ok(
+      !/(?:^|\/)mediainfo\.js(?:\/|@|$)/i.test(module),
+      `MediaInfo module in Quick: ${module}`,
+    );
+    assert.ok(
       !devtoolsModule.test(module),
       `DevTools module in Quick: ${module}`,
     );
@@ -42,6 +50,11 @@ export function verifyProfileEntrypoints(
 
 // Check emitted code in addition to WXT and Worker chunk provenance.
 export function verifyQuickExecutable(file: string, source: string) {
+  assert.doesNotMatch(
+    source,
+    /["'`](?:media\.stream|media\.validate|media\.inspect)["'`]|\b(?:IsoValidation|WaveValidation|Mp3Validation)\b/,
+    `Retired media executable in Quick: ${file}`,
+  );
   assert.ok(
     !devtoolsExecutable.test(source) &&
       !(

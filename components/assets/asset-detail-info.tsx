@@ -87,34 +87,6 @@ export function AssetDetailInfo({
         ? formatAssetBytes(binaryDetails.rgba8Bytes)
         : null,
     },
-    { label: "detailContainer", value: binaryDetails?.container },
-    {
-      label: "mediaStructureLabel",
-      value: binaryDetails?.structure
-        ? msg(
-            binaryDetails.structure.status === "valid"
-              ? "mediaStructureComplete"
-              : "mediaStructureUnavailable",
-          )
-        : null,
-    },
-    { label: "detailVideoCodec", value: binaryDetails?.videoCodec },
-    { label: "detailAudioCodec", value: binaryDetails?.audioCodec },
-    {
-      label: "detailBitrate",
-      value: binaryDetails?.bitrate ? `${binaryDetails.bitrate} bps` : null,
-    },
-    {
-      label: "detailFrameRate",
-      value: binaryDetails?.frameRate ? `${binaryDetails.frameRate} FPS` : null,
-    },
-    {
-      label: "detailSampleRate",
-      value: binaryDetails?.sampleRate
-        ? `${binaryDetails.sampleRate} Hz`
-        : null,
-    },
-    { label: "detailChannels", value: binaryDetails?.channels },
     { label: "detailHttpStatus", value: source?.httpStatus?.toString() },
     { label: "detailAspectRatio", value: ratio },
     {

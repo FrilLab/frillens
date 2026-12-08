@@ -1,6 +1,7 @@
 import type { Asset, AssetClassification } from "../../types/asset";
 import { classifyAssetMimeType } from "./classify";
 import { classifyExtendedExtension, extendedFormat } from "./extended-formats";
+import { isMediaCategory, isMediaFormat } from "./media";
 
 export const MAX_ASSETS = 200;
 export const MAX_ASSET_BYTES = 5 * 1024 * 1024;
@@ -434,8 +435,15 @@ export function networkBinaryBufferCandidate(
 }
 
 export function canReadAsset(
-  asset: Pick<Asset, "size"> & Partial<Pick<Asset, "readable" | "format">>,
+  asset: Pick<Asset, "size"> &
+    Partial<Pick<Asset, "readable" | "format" | "category" | "mediaStatus">>,
 ): boolean {
+  if (
+    asset.mediaStatus ||
+    (asset.category && isMediaCategory(asset.category)) ||
+    (asset.format && isMediaFormat(asset.format))
+  )
+    return false;
   if (asset.readable !== undefined) return asset.readable;
   return asset.size === null || asset.size > 0;
 }

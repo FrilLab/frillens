@@ -1,8 +1,4 @@
-import type {
-  MediaFormat,
-  ModelFormat,
-  TextureFormat,
-} from "../../types/asset";
+import type { ModelFormat, TextureFormat } from "../../types/asset";
 import type { FontDetails } from "../../types/font";
 import type { ModelDetails, TextureMetadata } from "../../types/model";
 import type { PixelAnalysisResult } from "../../types/semantic";
@@ -12,34 +8,18 @@ import type {
   DependencyResolutionRequest,
   RenderAdmission,
 } from "../assets/model";
-import type { IsoStatus, StreamMediaFormat } from "../wasm/iso";
 import type {
   StreamHdrPreviewResult,
   StreamRasterFormat,
   StreamRasterResult,
 } from "../wasm/raster";
 
-export interface StreamInspection {
-  scope: "container";
-  status: IsoStatus;
-  bytes: number;
-}
-
 export interface ArchiveEntry {
   name: string;
   blob: Blob;
 }
 
-export type ArchivePart =
-  | ArchiveEntry
-  | {
-      kind: "media";
-      name: string;
-      size: number | null;
-      format: StreamMediaFormat;
-    }
-  | { kind: "chunk"; bytes: Uint8Array }
-  | { kind: "end" };
+export type ArchivePart = ArchiveEntry;
 
 export interface ModelInspection {
   details: ModelDetails;
@@ -74,14 +54,7 @@ export type Job =
       entries: ReadableStream<ArchivePart>;
       output: WritableStream<Uint8Array>;
     }
-  | { operation: "media.inspect"; blob: Blob }
-  | { operation: "media.validate"; blob: Blob; format: MediaFormat }
-  | {
-      operation: "media.stream";
-      stream: ReadableStream<Uint8Array>;
-      format: StreamMediaFormat;
-      size: number | null;
-    }
+  | { operation: "raster.inspect"; blob: Blob }
   | {
       operation: "raster.stream";
       stream: ReadableStream<Uint8Array>;
@@ -103,30 +76,28 @@ export type Job =
 
 export type JobResult<T extends Job> = T extends { operation: "model.texture" }
   ? Blob
-  : T extends { operation: "media.inspect" }
+  : T extends { operation: "raster.inspect" }
     ? BinaryDetails
-    : T extends { operation: "media.stream" }
-      ? StreamInspection
-      : T extends { operation: "raster.stream" }
-        ? StreamRasterResult
-        : T extends { operation: "hdr.preview" }
-          ? StreamHdrPreviewResult
-          : T extends { operation: "semantic.pixel-analyze" }
-            ? PixelAnalysisResult
-            : T extends { operation: "font.inspect" }
-              ? FontDetails
-              : T extends { operation: "model.render-admission" }
-                ? RenderAdmission
-                : T extends {
-                      operation:
-                        | "model.inspect"
-                        | "model.metadata"
-                        | "model.metadata.ranges";
-                    }
-                  ? ModelInspection
-                  : T extends { operation: "texture.inspect" }
-                    ? TextureMetadata
-                    : true;
+    : T extends { operation: "raster.stream" }
+      ? StreamRasterResult
+      : T extends { operation: "hdr.preview" }
+        ? StreamHdrPreviewResult
+        : T extends { operation: "semantic.pixel-analyze" }
+          ? PixelAnalysisResult
+          : T extends { operation: "font.inspect" }
+            ? FontDetails
+            : T extends { operation: "model.render-admission" }
+              ? RenderAdmission
+              : T extends {
+                    operation:
+                      | "model.inspect"
+                      | "model.metadata"
+                      | "model.metadata.ranges";
+                  }
+                ? ModelInspection
+                : T extends { operation: "texture.inspect" }
+                  ? TextureMetadata
+                  : true;
 
 export interface JobId {
   id: number;
@@ -156,33 +127,10 @@ export function hasJobId(
 }
 
 export function matchesResult(job: Job, value: unknown): boolean {
-  if (
-    job.operation === "media.validate" ||
-    job.operation === "archive.write" ||
-    job.operation === "archive.stream"
-  )
+  if (job.operation === "archive.write" || job.operation === "archive.stream")
     return value === true;
   if (typeof value !== "object" || value === null) return false;
   switch (job.operation) {
-    case "media.stream":
-      return (
-        "scope" in value &&
-        value.scope === "container" &&
-        "bytes" in value &&
-        typeof value.bytes === "number" &&
-        Number.isSafeInteger(value.bytes) &&
-        value.bytes >= 0 &&
-        "status" in value &&
-        typeof value.status === "string" &&
-        [
-          "valid",
-          "invalid",
-          "incomplete",
-          "limit",
-          "protected",
-          "unavailable",
-        ].includes(value.status)
-      );
     case "font.inspect":
       return (
         "format" in value &&
@@ -219,7 +167,7 @@ export function matchesResult(job: Job, value: unknown): boolean {
         "width" in value &&
         typeof value.width === "number"
       );
-    case "media.inspect":
+    case "raster.inspect":
       return !Array.isArray(value);
     case "raster.stream":
       return (

@@ -85,18 +85,9 @@ describe("10-second operation routing", () => {
 
   it("routes predictably long operations immediately to Side Panel", () => {
     for (const req of [
-      { operation: "hls-download" as const },
-      { operation: "dash-download" as const },
-      { operation: "live-recording" as const },
-      { operation: "media-mux" as const },
-      { protocol: "hls" as const },
-      { protocol: "dash" as const },
-      { isLive: true },
-      { requiresMuxing: true },
       { needsFile: true },
       { expensiveProcessing: true },
       { fileCount: 45, requiresCompression: true },
-      { segmentCount: 35 },
       { previousDurationMs: 12_000 },
     ]) {
       expect(routeQuickOperation("popup", req, cap)).toBe("recommended");

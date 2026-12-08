@@ -5,13 +5,6 @@ import type { QuickSurface } from "../../types/operation";
 export type { QuickSurface } from "../../types/operation";
 export type QuickOperation =
   | "archive"
-  | "media-save"
-  | "media-inspect"
-  | "video-download"
-  | "hls-download"
-  | "dash-download"
-  | "live-recording"
-  | "media-mux"
   | "raster-export"
   | "model-export"
   | "texture-process"
@@ -23,8 +16,6 @@ export const LONG_OPERATION_THRESHOLD_MS = 10_000;
 export const DEFAULT_TRANSFER_THROUGHPUT_BPS = 10 * 1024 * 1024;
 /** Per-file validation + archive packaging overhead estimate (ms). */
 const PER_FILE_OVERHEAD_MS = 250;
-/** Per-segment fetch + processing overhead estimate (ms). */
-const PER_SEGMENT_OVERHEAD_MS = 350;
 
 export interface SequenceArchive {
   name: string;
@@ -40,10 +31,6 @@ export interface QuickHandoffExportConfig {
   quality?: number;
   width?: number;
   height?: number;
-  variantId?: string;
-  audioTrackId?: string;
-  audioOnly?: boolean;
-  videoOnly?: boolean;
   outputFormat?: string;
   filename?: string;
 }
@@ -53,13 +40,9 @@ export interface OperationDurationEvidence {
   knownBytes?: number;
   measuredThroughputBytesPerSec?: number;
   fileCount?: number;
-  segmentCount?: number;
   requiresDecoding?: boolean;
   requiresCompression?: boolean;
-  requiresMuxing?: boolean;
   needsFile?: boolean;
-  isLive?: boolean;
-  protocol?: "progressive" | "hls" | "dash" | "blob" | "unknown";
   previousDurationMs?: number;
   expensiveProcessing?: boolean;
 }
@@ -83,22 +66,7 @@ export type OperationRoute =
 export function isPredictablyLongOperation(
   evidence: OperationDurationEvidence,
 ): boolean {
-  if (
-    evidence.operation === "hls-download" ||
-    evidence.operation === "dash-download" ||
-    evidence.operation === "live-recording" ||
-    evidence.operation === "media-mux"
-  ) {
-    return true;
-  }
-  if (
-    evidence.protocol === "hls" ||
-    evidence.protocol === "dash" ||
-    evidence.isLive
-  ) {
-    return true;
-  }
-  if (evidence.requiresMuxing || evidence.expensiveProcessing) {
+  if (evidence.expensiveProcessing) {
     return true;
   }
   if (evidence.needsFile) {
@@ -133,12 +101,6 @@ export function estimateOperationDurationMs(
     evidence.fileCount > 0
       ? Math.floor(evidence.fileCount)
       : 0;
-  const segments =
-    typeof evidence.segmentCount === "number" &&
-    Number.isFinite(evidence.segmentCount) &&
-    evidence.segmentCount > 0
-      ? Math.floor(evidence.segmentCount)
-      : 0;
   const previous =
     typeof evidence.previousDurationMs === "number" &&
     Number.isFinite(evidence.previousDurationMs) &&
@@ -149,11 +111,9 @@ export function estimateOperationDurationMs(
   const hasEvidence =
     bytes > 0 ||
     files > 1 ||
-    segments > 0 ||
     previous > 0 ||
     Boolean(evidence.requiresDecoding) ||
     Boolean(evidence.requiresCompression) ||
-    Boolean(evidence.requiresMuxing) ||
     Boolean(evidence.expensiveProcessing);
 
   if (!hasEvidence) return null;
@@ -165,17 +125,11 @@ export function estimateOperationDurationMs(
   if (files > 1) {
     totalMs += files * PER_FILE_OVERHEAD_MS;
   }
-  if (segments > 0) {
-    totalMs += segments * PER_SEGMENT_OVERHEAD_MS;
-  }
   if (evidence.requiresDecoding) {
     totalMs = totalMs * 1.25 + 1_500;
   }
   if (evidence.requiresCompression) {
     totalMs = totalMs * 1.2 + 2_000;
-  }
-  if (evidence.requiresMuxing) {
-    totalMs = totalMs * 1.3 + 4_000;
   }
   if (evidence.expensiveProcessing) {
     totalMs = Math.max(totalMs, LONG_OPERATION_THRESHOLD_MS);

@@ -1,6 +1,6 @@
 # FrilLens release preparation
 
-Target: v1.0.0, asset-focused public Chrome extension. Not submitted, published or approved. Video/audio and DevTools development is deferred to the separate FrilLens Plus track. The current development tree still includes legacy functionality; the following listing drafts describe the intended asset-only candidate and must not be submitted before code separation and verification.
+Target: v1.0.0, asset-focused public Chrome extension. Not submitted, published or approved. Video/audio and DevTools development is deferred to the separate FrilLens Plus track. The separation PR retires dedicated media/DevTools processing; legacy recognition remains for exclusion and migration. The listing drafts describe the visual asset-only candidate and must not be submitted until exact-commit verification and owner review.
 
 ## Store listing drafts
 
@@ -8,7 +8,7 @@ Target: v1.0.0, asset-focused public Chrome extension. Not submitted, published 
 
 **Title:** FrilLens – Image & Asset Downloader
 
-**Short description:** Discover, inspect, and export images, SVG, 3D models, textures, fonts, and image sequences from the active webpage.
+**Short description:** Discover, inspect, and download images, SVG, animated images, 3D models, textures, fonts, and sequences from the active webpage.
 
 Discover. Inspect. Export.
 
@@ -20,7 +20,7 @@ Compatibility depends on browser support, access, resource budgets and validatio
 
 **제목:** FrilLens – Image & Asset Downloader
 
-**짧은 설명:** 현재 웹페이지의 이미지, SVG, 3D 모델, 텍스처, 글꼴 및 이미지 시퀀스를 탐지하고 검사하며 저장합니다.
+**짧은 설명:** 현재 웹페이지의 이미지, SVG, 애니메이션 이미지, 3D 모델, 텍스처, 글꼴 및 이미지 시퀀스를 탐지하고 검사하며 다운로드합니다.
 
 FrilLens는 개발자와 디자이너, 제작자를 위한 웹 에셋 검사 도구입니다. 팝업이나 사이드 패널에서 탐지를 켜고 관찰된 리소스의 미리보기와 정보를 확인합니다. SVG 소스, 애니메이션 이미지, 시퀀스, 지원 GLB/glTF, HDR/KTX2, 재질 및 글꼴을 검사하고 권한이 있는 원본과 지원되는 이미지 변환 결과, ZIP을 저장합니다. 지원 여부는 브라우저, 접근 권한과 검증 결과에 따라 달라집니다. 로컬 처리와 명시적 승인을 원칙으로 합니다.
 
@@ -28,7 +28,7 @@ FrilLens는 개발자와 디자이너, 제작자를 위한 웹 에셋 검사 도
 
 **タイトル:** FrilLens – Image & Asset Downloader
 
-**短い説明:** 現在のウェブページの画像、SVG、3D モデル、テクスチャ、フォント、画像シーケンスを検出・検査・保存します。
+**短い説明:** 現在のウェブページの画像、SVG、アニメーション画像、3D モデル、テクスチャ、フォント、画像シーケンスを検出・検査・ダウンロードできます。
 
 FrilLens は開発者、デザイナー、クリエイター向けのウェブアセット検査ツールです。ポップアップまたはサイドパネルで検出を有効にし、観測されたリソースのプレビューと情報を確認できます。SVG ソース、アニメーション画像、シーケンス、対応 GLB/glTF、HDR/KTX2、マテリアル、フォントを検査し、許可された原本や対応する画像変換結果、ZIP を保存します。対応状況はブラウザー、アクセス権限、検証結果によって異なります。ローカル処理と明示的な許可を原則とします。
 
@@ -66,7 +66,7 @@ Asset discovery and inspection across the toolbar Popup and Side Panel; image/SV
 
 ## Release browser gate
 
-Require fresh required CI, asset-only Browser QA and native desktop acceptance on the exact candidate SHA. Existing Full/media checks remain required until the separation PR replaces their scope; historical successes are not evidence for the future package.
+Require fresh required CI, asset-only Browser QA and native desktop acceptance on the exact candidate SHA. The revised processing suite covers large PNG, GLB, HDR and ZIP paths and rejects retired Worker commands. Historical successes are not evidence for the current package.
 
 ## Historical release evidence (pre-separation)
 

@@ -180,6 +180,31 @@ describe("one-shot handoff", () => {
     expect(await worker.consume(scope)).toBeNull();
   });
 
+  it("rejects retired operations and media-only export options", async () => {
+    const worker = createQuickHandoffController();
+    const sources = [offer.sources[0]];
+    for (const operation of [
+      "media-save",
+      "media-inspect",
+      "video-download",
+      "hls-download",
+      "dash-download",
+      "live-recording",
+      "media-mux",
+    ]) {
+      expect(await worker.offer({ ...offer, sources, operation })).toBe(false);
+    }
+    for (const exportConfig of [
+      { audioOnly: true },
+      { videoOnly: true },
+      { variantId: "legacy" },
+      { audioTrackId: "legacy" },
+    ]) {
+      expect(await worker.offer({ ...offer, exportConfig })).toBe(false);
+    }
+    expect(await worker.offer(offer)).toBe(true);
+  });
+
   it("preserves ordered frame digests and validates the bounded sequence descriptor", async () => {
     const worker = createQuickHandoffController();
     const sequence = {

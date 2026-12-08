@@ -2,7 +2,7 @@ import type { Asset, AssetFormat } from "../../types/asset";
 import { httpUrl } from "../runtime/http-url";
 import { assetTrust, hasStreamValidatedRaster } from "./asset-trust";
 import { extendedFormat } from "./extended-formats";
-import { isMediaCategory, isMediaFile } from "./media";
+import { isMediaAsset, isMediaUrl } from "./media";
 import {
   assetFilename,
   maxBytesForFormat,
@@ -67,8 +67,8 @@ export function canUseNativeDetailPreview(
   loading: boolean,
   hasError: boolean,
 ): boolean {
+  if (isMediaAsset(asset)) return false;
   return (
-    isMediaCategory(asset.category) ||
     hasStreamValidatedRaster(asset) ||
     (!loading &&
       asset.status === "source_unavailable" &&
@@ -79,6 +79,7 @@ export function canUseNativeDetailPreview(
 
 export function canPreviewNative(asset: Asset): boolean {
   if (
+    isMediaAsset(asset) ||
     extendedFormat(asset.format) ||
     asset.category === "model" ||
     asset.category === "font" ||
@@ -89,7 +90,6 @@ export function canPreviewNative(asset: Asset): boolean {
   const { width, height } = asset.dimensions ?? { width: 0, height: 0 };
   return (
     (asset.status !== "size_limit_exceeded" ||
-      isMediaCategory(asset.category) ||
       asset.category === "image" ||
       asset.category === "animation") &&
     width <= 16_384 &&
@@ -114,28 +114,6 @@ export function canDownloadUnverifiedImage(asset: Asset): boolean {
   );
 }
 
-/** Browser-native media saves do not buffer the whole file in the extension. */
-export function canDownloadUnverifiedMedia(
-  asset: Asset,
-  source: unknown,
-): boolean {
-  const url = httpUrl(source);
-  if (!url || !isMediaCategory(asset.category) || !isMediaFile(asset.format))
-    return false;
-  if (asset.mediaStatus || assetTrust(asset) === "unsafe") return false;
-  if (
-    asset.status &&
-    !["ready", "loading", "source_unavailable", "size_limit_exceeded"].includes(
-      asset.status,
-    )
-  )
-    return false;
-  const reason = asset.diagnostic?.reason ?? "";
-  if (BLOCKED_DOWNLOAD_REASON.test(reason)) return false;
-  const ext = url.pathname.split(".").pop()?.toLowerCase();
-  return ext === asset.format || (asset.format === "ogg" && ext === "opus");
-}
-
 /**
  * Browser-native original URL downloads for observed HTTP(S) assets do not
  * require thumbnail generation, decoding, or extension-memory buffering.
@@ -145,19 +123,16 @@ export function canDownloadUnverifiedOriginal(
   asset: Asset,
   source: unknown,
 ): boolean {
+  const url = httpUrl(source);
+  if (!url || isMediaAsset(asset) || isMediaUrl(url)) return false;
   const definition = extendedFormat(asset.format);
   if (definition) {
-    const url = httpUrl(source);
-    const ext = url?.pathname.split(".").pop()?.toLowerCase();
+    const ext = url.pathname.split(".").pop()?.toLowerCase();
     return Boolean(
-      url &&
-        ext &&
+      ext &&
         definition.extensions.includes(ext) &&
         !isDownloadBlockedByPolicy(asset),
     );
-  }
-  if (isMediaCategory(asset.category)) {
-    return canDownloadUnverifiedMedia(asset, source);
   }
   if (canDownloadUnverifiedImage(asset)) {
     return true;
@@ -166,8 +141,7 @@ export function canDownloadUnverifiedOriginal(
   // larger images, models (glb/gltf), textures (hdr/ktx2), and fonts that
   // exceed complete-body buffering limits (or CORS-unavailable HDR) with
   // matching filename extensions when not blocked by security/policy.
-  const url = httpUrl(source);
-  if (!url || isDownloadBlockedByPolicy(asset)) return false;
+  if (isDownloadBlockedByPolicy(asset)) return false;
   if (
     asset.status &&
     !["ready", "loading", "source_unavailable", "size_limit_exceeded"].includes(
@@ -204,7 +178,8 @@ export async function requestImageDownload(
   const url = httpUrl(value);
   if (!url) throw new Error("unavailable");
   const filename = sanitizeLeafFilename(url.pathname.split("/").pop() ?? "");
-  const media = asset && isMediaCategory(asset.category);
+  if ((asset && isMediaAsset(asset)) || isMediaUrl(url))
+    throw new Error("unavailable");
   const extended = asset && extendedFormat(asset.format);
   const advancedOrLarge =
     asset &&
@@ -214,7 +189,7 @@ export async function requestImageDownload(
       asset.format === "ktx2");
   if (
     asset &&
-    (media || extended || advancedOrLarge) &&
+    (extended || advancedOrLarge) &&
     !canDownloadUnverifiedOriginal(asset, url.href)
   )
     throw new Error("unavailable");
@@ -222,7 +197,7 @@ export async function requestImageDownload(
     return await chrome.downloads.download({
       url: url.href,
       filename:
-        (media || extended || advancedOrLarge) && asset
+        (extended || advancedOrLarge) && asset
           ? assetFilename(url, asset.format)
           : /\.(?:png|apng|jpe?g|webp|avif|gif|svg|bmp|ico)$/i.test(filename)
             ? filename

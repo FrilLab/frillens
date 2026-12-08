@@ -1,13 +1,9 @@
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { buildProfile } from "../config/build-profile";
 import { localDecoderLibrary } from "../config/local-decoder-manifest";
-import {
-  patchMediaInfoWasmFallback,
-  stripNodeBranch,
-} from "../config/local-decoders";
+import { stripNodeBranch } from "../config/local-decoders";
 import {
   verifyProfileEntrypoints,
   verifyQuickExecutable,
@@ -103,24 +99,34 @@ describe("extension build profiles", () => {
     }
   });
 
-  it("replaces unreachable MediaInfoModule.wasm URL fallback with fail-closed error", () => {
-    const mediaInfoRoot = dirname(
-      fileURLToPath(import.meta.resolve("mediainfo.js/package.json")),
-    );
-    const mediaInfoPath = join(mediaInfoRoot, "dist/esm-bundle/index.js");
-    const raw = readFileSync(mediaInfoPath, "utf8");
-    const patched = patchMediaInfoWasmFallback(raw);
-    expect(patched).not.toContain(
-      "new URL('MediaInfoModule.wasm', import.meta.url)",
-    );
-    expect(patched).toContain(
-      "if (Module['locateFile']) return locateFile('MediaInfoModule.wasm')",
-    );
-    expect(patched).toContain(
-      "throw new Error('MediaInfoModule.wasm requires locateFile')",
-    );
-    expect(() => patchMediaInfoWasmFallback("function other() {}")).toThrow(
-      "Unexpected mediainfo.js findWasmBinary() fallback structure",
-    );
+  it("rejects retired media Worker commands and WASM bindings", () => {
+    for (const source of [
+      'job.operation === "media.stream"',
+      'job.operation === "media.validate"',
+      'job.operation === "media.inspect"',
+      "class IsoValidation {}",
+      "class WaveValidation {}",
+      "class Mp3Validation {}",
+    ]) {
+      expect(() => verifyQuickExecutable("assets/worker.js", source)).toThrow(
+        "Retired media executable",
+      );
+    }
+  });
+
+  it("rejects retired MediaInfo modules and executable assets", () => {
+    for (const file of [
+      "assets/MediaInfoModule-example.wasm",
+      "assets/MediaInfoModule-example.js",
+    ]) {
+      expect(() =>
+        verifyProfileEntrypoints("quick", {}, [...quickFiles, file], []),
+      ).toThrow(file);
+    }
+    expect(() =>
+      verifyProfileEntrypoints("quick", {}, quickFiles, [
+        "node_modules/.pnpm/mediainfo.js@0.3.9/node_modules/mediainfo.js/dist/esm-bundle/index.js",
+      ]),
+    ).toThrow("MediaInfo");
   });
 });

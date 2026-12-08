@@ -16,6 +16,7 @@ This is a scope decision, not a claim that the existing code has already been re
 - Verify GLB/glTF, HDR/KTX2, material previews and font thumbnails, including supported local compressed decoders and bounded observed same-origin dependencies.
 - Verify animated-image playback, frame snapshots, sequence grouping, Current and selective ZIP. Fix actual browser regressions without weakening assertions.
 - Ensure package inventories exclude legacy advanced executable modules after removal; keep existing checks until the removal PR replaces them with equivalent asset coverage.
+- Permission audit finding: the Side Panel ON flow requests optional all-sites HTTP(S) access only if Chrome hides the active tab URL. The existing toolbar activeTab grant and observed external-origin permission path are narrower. Before release, verify denial/revocation and consider requiring toolbar activation rather than requesting all-sites access; do not silently broaden the manifest or inspect other tabs.
 - Complete exact-candidate CI, Browser QA, native permission/save-dialog acceptance, en/ko/ja metadata, privacy review and store screenshots. Release only with maintainer approval.
 
 ## P1 — Strengthen the asset product

@@ -29,13 +29,6 @@ doc = false
 bench = false
 
 [[bin]]
-name = "fuzz_iso"
-path = "fuzz_targets/fuzz_iso.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
 name = "fuzz_glb"
 path = "fuzz_targets/fuzz_glb.rs"
 test = false

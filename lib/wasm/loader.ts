@@ -41,19 +41,6 @@ interface CoreBindings {
     finish: () => Uint8Array;
     free: () => void;
   };
-  Mp3Validation: CoreBindings["WaveValidation"];
-  WaveValidation: new () => {
-    push: (chunk: Uint8Array) => number;
-    finish: () => number;
-    free: () => void;
-  };
-  IsoValidation: new (
-    quicktime: boolean,
-  ) => {
-    push: (chunk: Uint8Array) => number;
-    finish: () => number;
-    free: () => void;
-  };
   RasterStreamValidation: new (
     formatCode: number,
   ) => {

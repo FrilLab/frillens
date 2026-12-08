@@ -1,7 +1,6 @@
 {
   "detectionScopeLabel": { "message": "Detection scope" },
   "detectionScopeImages": { "message": "Images / SVG" },
-  "detectionScopeMedia": { "message": "Video / Audio" },
   "detectionScopeModels": { "message": "Models / Textures" },
   "detectionScopeFonts": { "message": "Fonts" },
   "detectionScopePausedHint": {
@@ -35,7 +34,7 @@
     "message": "FrilLens – Image & Asset Downloader"
   },
   "extensionDescription": {
-    "message": "Discover, preview, and download images, videos, SVGs, fonts, and 3D assets from the active webpage."
+    "message": "Discover, inspect, and download images, SVG, animated images, 3D models, textures, fonts, and sequences from the active webpage."
   },
   "panelDescription": {
     "message": "Frontend rendering developer tools"
@@ -63,9 +62,6 @@
   },
   "filterAll": {
     "message": "All"
-  },
-  "filterVideo": {
-    "message": "Video"
   },
   "media_protected": {
     "message": "Protected media"
@@ -155,7 +151,7 @@
     "message": "SVG source (select to copy)"
   },
   "bodyUnavailable": {
-    "message": "No recorded response body or known size. Open DevTools before loading the page."
+    "message": "The observed resource body or size is unavailable."
   },
   "source_data": {
     "message": "Data URL"
@@ -262,21 +258,6 @@
   "elementNotice": {
     "message": "This is a bounded reconstruction, not original component source or complete cascade. Text, input values and URL-bearing styles are excluded."
   },
-  "popupTitle": {
-    "message": "Open FrilLens in DevTools"
-  },
-  "popupStepOpen": {
-    "message": "Open Developer Tools on the page you want to inspect."
-  },
-  "popupStepPanel": {
-    "message": "Choose FrilLens in the DevTools tabs (check the overflow menu if hidden)."
-  },
-  "popupStepStart": {
-    "message": "Click Start in Asset Explorer, or select an element in Elements before using Element Inspector."
-  },
-  "popupNote": {
-    "message": "This popup is a usage guide. Inspection runs inside DevTools; reload the inspected page with DevTools open if network assets are missing."
-  },
   "batchHidden": {
     "message": "$1 hidden"
   },
@@ -359,10 +340,7 @@
     "message": "Metadata"
   },
   "popupCrossOriginUnavailable": {
-    "message": "External image. Enable external previews if permitted, or use DevTools for recorded network responses."
-  },
-  "popupDevtoolsHint": {
-    "message": "Open Chrome DevTools with $1, then select FrilLens."
+    "message": "External image. If the selected source cannot be read, grant access to its observed host when prompted."
   },
   "elementSelectionChanged": {
     "message": "Selection changed"
@@ -626,7 +604,7 @@
     "message": "Help / advanced inspection"
   },
   "popupExternalExplanation": {
-    "message": "External previews are opt-in. They use ordinary CORS requests without cookies, referrers or redirects; blocked responses remain unavailable. Open DevTools before loading the page for recorded network bodies."
+    "message": "Selected external source reads use ordinary CORS without credentials or referrers and reject redirects. Blocked reads remain unavailable unless explicitly authorized."
   },
   "popupOn": {
     "message": "ON"
@@ -745,9 +723,6 @@
   "reloadWithoutCache": {
     "message": "Reload without cache"
   },
-  "popupDevtoolsConnected": {
-    "message": "FrilLens DevTools connected"
-  },
   "popupReloadFailed": {
     "message": "Could not reload the current tab."
   },
@@ -777,12 +752,6 @@
   },
   "popupOpenSidePanel": {
     "message": "Open side panel"
-  },
-  "popupDevtoolsHelp": {
-    "message": "Advanced inspection"
-  },
-  "popupDevtoolsMenuHint": {
-    "message": "Open Chrome DevTools from the browser menu, then select FrilLens."
   },
   "popupSidePanelFailed": {
     "message": "Could not open the side panel."
@@ -928,14 +897,8 @@
   "quickSanitizedConfirm": {
     "message": "The original SVG contains restricted features. Download the sanitized version instead?"
   },
-  "filterAudio": {
-    "message": "Audio"
-  },
   "detailDuration": {
     "message": "Duration"
-  },
-  "trustMediaNativeConfirm": {
-    "message": "The full media file is not verified. Chrome will download the original URL directly; cookies or redirects may be used. Continue?"
   },
   "detailBlocked": {
     "message": "Blocked"
@@ -961,12 +924,6 @@
   "detailContainer": {
     "message": "Container"
   },
-  "detailVideoCodec": {
-    "message": "Video codec"
-  },
-  "detailAudioCodec": {
-    "message": "Audio codec"
-  },
   "detailBitrate": {
     "message": "Bitrate"
   },
@@ -979,14 +936,7 @@
   "detailChannels": {
     "message": "Channels"
   },
-  "mediaStructureProcessing": { "message": "Inspecting container" },
-  "mediaStructureLabel": { "message": "Container structure" },
-  "mediaStructureComplete": {
-    "message": "Supported structure checked through end of file"
-  },
-  "mediaStructureUnavailable": {
-    "message": "Structure check unavailable or incomplete"
-  },
+  "assetProcessingProgress": { "message": "Processing asset" },
   "modelPrimitives": { "message": "Primitives" },
   "modelVertexEntries": { "message": "Declared vertex entries" },
   "modelDeclaredTriangles": { "message": "Declared triangles" },
@@ -1014,12 +964,7 @@
   "textureDecodedRgb32f": { "message": "Decoded texture (RGB32F estimate)" },
   "textureGpuEstimate": { "message": "GPU texture size estimate" },
   "shaderWorkgroupSize": { "message": "Declared workgroup size" },
-  "mediaFileSave": { "message": "Save structure-checked file" },
-  "mediaFileSaved": { "message": "File saved after the container check." },
-  "mediaFileSaveFailed": {
-    "message": "The container check or file write failed."
-  },
-  "mediaFileDestinationUnavailable": {
+  "fileDestinationUnavailable": {
     "message": "File saving is unavailable in this view."
   },
   "modelChooseLocal": { "message": "Inspect a local model" },
@@ -1149,7 +1094,7 @@
   "shaderWarning_no_entry_point_detected": {
     "message": "No declared entry point found"
   },
-  "mediaFileDestinationWriteFailed": {
+  "fileDestinationWriteFailed": {
     "message": "Could not write to the selected file."
   },
   "filterTexture": { "message": "Textures" },
@@ -1190,9 +1135,6 @@
   },
   "operationHandoffReady": {
     "message": "Selection restored. Use the action below to continue."
-  },
-  "operationInspectMedia": {
-    "message": "Inspect media structure"
   },
   "archivePartsAlternative": {
     "message": "Export bounded ZIP parts"
@@ -1309,74 +1251,6 @@
   "advancedCoverageReason": {
     "message": "Only partial structure or payload metadata was checked. Full validation is unavailable."
   },
-  "videoQuality": { "message": "Quality" },
-  "videoAudioTrack": { "message": "Audio" },
-  "videoAudioOriginal": { "message": "Original" },
-  "videoOnlyOption": { "message": "Video only" },
-  "videoAudioOnlyOption": { "message": "Audio only" },
-  "videoOutputFormat": { "message": "Output" },
-  "videoLiveBadge": { "message": "Live" },
-  "videoRecordingStart": { "message": "Record" },
-  "videoRecordingStop": { "message": "Stop recording" },
-  "videoRecordingStatus": { "message": "Recording" },
-  "videoCopyFrame": { "message": "Copy current frame" },
-  "videoDownloadFrame": { "message": "Download current frame" },
-  "videoGenerateStoryboard": { "message": "Storyboard" },
-  "videoFrameCopied": { "message": "Frame copied" },
-  "videoFrameStepBack": { "message": "Previous frame" },
-  "videoFrameStepForward": { "message": "Next frame" },
-  "videoPlaybackSpeed": { "message": "Playback speed" },
-  "videoStagePreparing": { "message": "Preparing" },
-  "videoStageDownloading": { "message": "Downloading" },
-  "videoStageProcessing": { "message": "Processing" },
-  "videoStageMuxing": { "message": "Muxing" },
-  "videoStageFinalizing": { "message": "Finalizing" },
-  "videoStageSaving": { "message": "Saving" },
-  "videoStageCompleted": { "message": "Completed" },
-  "videoStageCancelled": { "message": "Cancelled" },
-  "videoStageInterrupted": { "message": "Interrupted" },
-  "videoStageFailed": { "message": "Failed" },
-  "videoProtectedNotice": {
-    "message": "Protected or restricted media cannot be downloaded."
-  },
-  "videoErrorNetwork": { "message": "Network error while reading media." },
-  "videoErrorTimeout": { "message": "Media request timed out." },
-  "videoErrorPermission": {
-    "message": "Access to this media source was denied."
-  },
-  "videoErrorExpired": { "message": "This media URL has expired." },
-  "videoErrorInvalidManifest": {
-    "message": "The streaming manifest could not be parsed."
-  },
-  "videoErrorInvalidMedia": {
-    "message": "The media data is invalid or incomplete."
-  },
-  "videoErrorUnsupportedContainer": {
-    "message": "This media container is not supported for muxing."
-  },
-  "videoErrorUnsupportedCodec": {
-    "message": "This codec combination is not supported."
-  },
-  "videoErrorProtectedMedia": {
-    "message": "Protected media cannot be downloaded."
-  },
-  "videoErrorStorageQuota": {
-    "message": "Not enough local storage available."
-  },
-  "videoErrorSegmentMissing": {
-    "message": "One or more media segments could not be fetched."
-  },
-  "videoErrorMuxingFailed": { "message": "Could not mux the media tracks." },
-  "videoErrorTimestampDiscontinuity": {
-    "message": "Stream timestamp discontinuity could not be aligned."
-  },
-  "videoErrorOutputValidation": {
-    "message": "The output media failed validation."
-  },
-  "videoErrorPreviewUnsupported": {
-    "message": "Preview is not supported for this codec or container."
-  },
-  "videoErrorDownloadInterrupted": { "message": "Download was interrupted." },
   "downloadsTitle": { "message": "Downloads" },
   "downloadsActiveCount": { "message": "$1 active" },
   "downloadsClearCompleted": { "message": "Clear completed" },
@@ -1465,52 +1339,6 @@
   "textureMap_orm": { "message": "ORM (Packed)" },
   "textureMap_packed": { "message": "Packed Map" },
   "textureMap_unknown_texture": { "message": "Unknown Texture" },
-  "mediaTransportLabel": { "message": "Transport" },
-  "mediaPlaybackLabel": { "message": "Playback" },
-  "mediaTransport_http": { "message": "HTTP" },
-  "mediaTransport_webrtc": { "message": "WebRTC" },
-  "mediaTransport_hybrid": { "message": "Hybrid (HTTP + Peer)" },
-  "mediaTransport_unknown": { "message": "Unknown" },
-  "mediaPlayback_native": { "message": "Native media" },
-  "mediaPlayback_ordinary_blob": { "message": "Blob" },
-  "mediaPlayback_potential_mse": { "message": "Potential MSE" },
-  "mediaPlayback_confirmed_mse": { "message": "MSE" },
-  "mediaPlayback_media_stream": { "message": "MediaStream" },
-  "mediaPlayback_unknown": { "message": "Unknown" },
-  "mediaState_source_available": { "message": "Source available" },
-  "mediaState_manifest_detected": { "message": "Manifest detected" },
-  "mediaState_streaming_unresolved": {
-    "message": "Streaming source unresolved"
-  },
-  "mediaState_frame_not_inspected": {
-    "message": "Embedded frame not inspected"
-  },
-  "mediaState_permission_required": { "message": "Permission required" },
-  "mediaState_protected_media": { "message": "Protected media" },
-  "mediaState_access_denied": { "message": "Access denied" },
-  "mediaState_unsupported_source": { "message": "Unsupported source" },
-  "mediaState_manifest_inspection_incomplete": {
-    "message": "Manifest inspection incomplete"
-  },
-  "mediaState_selected_quality_unavailable": {
-    "message": "Selected quality unavailable"
-  },
-  "mediaState_source_expired": { "message": "Source expired" },
-  "mediaState_unsupported_manifest": { "message": "Unsupported manifest" },
-  "mediaDiagnosticLabel": { "message": "Status" },
-  "videoErrorUnsupportedManifest": {
-    "message": "This streaming manifest uses an unsupported feature."
-  },
-  "videoErrorManifestIncomplete": {
-    "message": "Manifest inspection could not be completed for the selected stream."
-  },
-  "videoErrorQualityUnavailable": {
-    "message": "The selected quality variant is unavailable."
-  },
-  "videoErrorBudgetExceeded": {
-    "message": "Media processing memory budget was exceeded."
-  },
-  "mediaConfidenceAdvisory": { "message": "advisory" },
   "embeddedFramesInspected": {
     "message": "Same-origin embedded frames inspected: $1"
   }

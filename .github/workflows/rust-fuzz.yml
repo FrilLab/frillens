@@ -29,7 +29,6 @@ jobs:
         target:
           - fuzz_hdr
           - fuzz_ktx2
-          - fuzz_iso
           - fuzz_glb
           - fuzz_font
           - fuzz_raster

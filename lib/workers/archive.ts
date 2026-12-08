@@ -1,6 +1,5 @@
-import { BINARY_CHUNK_BYTES } from "../assets/binary-source";
+import { blobChunks } from "../assets/binary-source";
 import { MAX_BATCH_FILES, MAX_FILE_ARCHIVE_BYTES } from "../assets/zip";
-import { blobChunks, inspectMediaContainer } from "../wasm/iso";
 import { loadCore } from "../wasm/loader";
 import type { ArchiveEntry, ArchivePart } from "./protocol";
 
@@ -54,70 +53,22 @@ export async function writeArchive(
           )
             throw new RangeError("archive input");
 
-          if ("kind" in entry) {
-            if (
-              !fileBacked ||
-              entry.kind !== "media" ||
-              !["mp4", "mov", "m4a", "wav", "mp3"].includes(entry.format) ||
-              (entry.size !== null &&
-                (!Number.isSafeInteger(entry.size) ||
-                  entry.size < 1 ||
-                  entry.size > total - processed))
-            )
-              throw new RangeError("archive media");
-            await write(
-              entry.size === null
-                ? archive.begin_unknown(entry.name)
-                : archive.begin(entry.name, entry.size, false),
-            );
-            async function* validateAndWrite() {
-              while (true) {
-                signal.throwIfAborted();
-                const next = await iterator.next();
-                if (next.done || !next.value || !("kind" in next.value))
-                  throw new Error("missing archive entry end");
-                if (next.value.kind === "end") return;
-                if (
-                  next.value.kind !== "chunk" ||
-                  !(next.value.bytes instanceof Uint8Array) ||
-                  !next.value.bytes.length ||
-                  next.value.bytes.length > BINARY_CHUNK_BYTES
-                )
-                  throw new RangeError("archive input chunk");
-                const chunk = next.value.bytes;
-                archive.append(chunk);
-                await write(chunk);
-                report(chunk.length);
-                yield chunk;
-              }
-            }
-            const result = await inspectMediaContainer(
-              validateAndWrite(),
-              entry.format,
-              signal,
-            );
-            if (
-              result.status !== "valid" ||
-              (entry.size !== null && result.bytes !== entry.size)
-            )
-              throw new Error("streamed media validation failed");
-          } else {
-            if (
-              !(entry.blob instanceof Blob) ||
-              entry.blob.size > total - processed
-            )
-              throw new RangeError("archive input");
-            const { name, blob } = entry;
-            const deflate =
-              blob.size > 0 &&
-              blob.size <= (fileBacked ? 32 * 1024 * 1024 : 256 * 1024) &&
-              /\.(svg|css|json|txt|glsl|wgsl)$/i.test(name);
-            await write(archive.begin(name, blob.size, deflate));
-            for await (const chunk of blobChunks(blob, signal)) {
-              const compressed = archive.append(chunk);
-              await write(deflate ? compressed : chunk);
-              report(chunk.length);
-            }
+          if (
+            "kind" in entry ||
+            !(entry.blob instanceof Blob) ||
+            entry.blob.size > total - processed
+          )
+            throw new RangeError("archive input");
+          const { name, blob } = entry;
+          const deflate =
+            blob.size > 0 &&
+            blob.size <= (fileBacked ? 32 * 1024 * 1024 : 256 * 1024) &&
+            /\.(svg|css|json|txt|glsl|wgsl)$/i.test(name);
+          await write(archive.begin(name, blob.size, deflate));
+          for await (const chunk of blobChunks(blob, signal)) {
+            const compressed = archive.append(chunk);
+            await write(deflate ? compressed : chunk);
+            report(chunk.length);
           }
           await write(archive.end());
         }

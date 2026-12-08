@@ -49,13 +49,13 @@ describe("Runtime integration verification", () => {
   });
 
   it("routes large assets to bounded streaming/range paths instead of blocking on legacy complete-buffer caps", () => {
-    const largeMediaBytes =
-      completeBufferLimitForFormat("mp4") + 10 * 1024 * 1024;
+    const largePngBytes =
+      completeBufferLimitForFormat("png") + 10 * 1024 * 1024;
     expect(
       selectAcquisitionStrategy({
-        format: "mp4",
-        size: largeMediaBytes,
-        observedSize: largeMediaBytes,
+        format: "png",
+        size: largePngBytes,
+        observedSize: largePngBytes,
       }),
     ).toBe("stream");
 
@@ -77,6 +77,15 @@ describe("Runtime integration verification", () => {
       }),
     ).toBe("stream");
 
+    // Retired media never enters the visual asset acquisition pipeline.
+    expect(
+      selectAcquisitionStrategy({
+        format: "mp4",
+        size: largePngBytes,
+        observedSize: largePngBytes,
+      }),
+    ).toBe("blocked");
+
     // Protected media never bypasses policy
     expect(
       selectAcquisitionStrategy({
@@ -85,7 +94,7 @@ describe("Runtime integration verification", () => {
         observedSize: 1024,
         mediaStatus: "protected",
       }),
-    ).toBe("native_only");
+    ).toBe("blocked");
   });
 
   it("propagates cancellation to active tasks and releases session budget reservations", () => {

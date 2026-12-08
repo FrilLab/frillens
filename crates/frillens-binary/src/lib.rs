@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
-mod iso;
-pub use iso::{IsoValidator, Status};
+mod status;
+pub use status::Status;
 
 mod model;
 pub use model::{GlbLayout, InvalidGlb};
@@ -11,12 +11,6 @@ pub use image::{RasterHeader, raster_header};
 
 mod font;
 pub use font::{FontDetails, FontError, inspect_font};
-
-mod wave;
-pub use wave::WaveValidator;
-
-mod mp3;
-pub use mp3::Mp3Validator;
 
 mod raster_stream;
 pub use raster_stream::{RasterFormat, RasterStreamMeta, RasterStreamValidator};

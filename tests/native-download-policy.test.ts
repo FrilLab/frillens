@@ -125,6 +125,20 @@ describe("Independent original download policy", () => {
     ).toBe(false);
   });
 
+  it("rejects retired media URL aliases even with image metadata", async () => {
+    const download = vi.fn().mockResolvedValue(99);
+    vi.stubGlobal("chrome", { downloads: { download } });
+    const asset = makeAsset({});
+    for (const extension of ["MP4", "m3u8", "mpd", "opus", "aif", "avi"]) {
+      const url = `https://cdn.example.test/file.${extension}?source=image.png`;
+      expect(canDownloadUnverifiedOriginal(asset, url)).toBe(false);
+      await expect(requestImageDownload(url, asset)).rejects.toThrow(
+        "unavailable",
+      );
+    }
+    expect(download).not.toHaveBeenCalled();
+  });
+
   it("preserves original .hdr filename without converting to .png or .download", async () => {
     const download = vi.fn().mockResolvedValue(99);
     vi.stubGlobal("chrome", { downloads: { download } });

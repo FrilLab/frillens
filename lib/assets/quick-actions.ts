@@ -4,7 +4,7 @@ import { assetTrust, diagnosticTrust, trustReason } from "./asset-trust";
 import { prepareAssetExport } from "./export";
 import { extendedFormat } from "./extended-formats";
 import { imageFormat } from "./local";
-import { isMediaCategory } from "./media";
+import { isMediaAsset, isMediaUrl } from "./media";
 import { googleLensSearchUrl } from "./metadata";
 import { SvgStageError } from "./svg/types";
 
@@ -13,6 +13,8 @@ type InspectSvg = Parameters<typeof prepareAssetExport>[2];
 
 export function supportsImageActions(asset: Asset): boolean {
   return (
+    !isMediaAsset(asset) &&
+    !asset.mediaStatus &&
     ["image", "animation", "vector"].includes(asset.category) &&
     !["ktx2", "hdr"].includes(asset.format) &&
     !extendedFormat(asset.format)
@@ -33,7 +35,10 @@ export function originalTabBlockReason(
   )
     return trustReason(asset);
   if (asset.mediaStatus) return `media_${asset.mediaStatus}`;
-  return httpUrl(source) ? null : "detailNoSourceUrl";
+  const url = httpUrl(source);
+  if (isMediaAsset(asset) || (url && isMediaUrl(url)))
+    return "trustUnavailableReason";
+  return url ? null : "detailNoSourceUrl";
 }
 
 export function originalTabUrl(asset: Asset, source: unknown): string | null {
@@ -68,6 +73,8 @@ export function allowQuickNativeFallback(
   error: unknown,
 ): boolean {
   return (
+    !isMediaAsset(asset) &&
+    !asset.mediaStatus &&
     assetTrust(asset) !== "unsafe" &&
     !(
       error instanceof SvgStageError &&
@@ -75,8 +82,7 @@ export function allowQuickNativeFallback(
         ["invalid_svg", "export_restricted"].includes(
           error.diagnostic.status,
         ) ||
-        (error.diagnostic.status === "size_limit_exceeded" &&
-          !isMediaCategory(asset.category)))
+        error.diagnostic.status === "size_limit_exceeded")
     )
   );
 }

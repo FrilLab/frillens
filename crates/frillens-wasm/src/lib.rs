@@ -7,34 +7,6 @@ pub fn abi_version() -> u32 {
     2
 }
 
-use frillens_binary::IsoValidator;
-
-#[wasm_bindgen]
-pub struct IsoValidation(Option<IsoValidator>);
-
-#[wasm_bindgen]
-impl IsoValidation {
-    #[wasm_bindgen(constructor)]
-    pub fn new(quicktime: bool) -> Self {
-        Self(Some(IsoValidator::new(quicktime)))
-    }
-
-    pub fn push(&mut self, chunk: &[u8]) -> u8 {
-        match self.0.as_mut() {
-            Some(validator) => validator
-                .push(chunk)
-                .map_or_else(|status| status as u8, |()| 0),
-            None => 1,
-        }
-    }
-
-    pub fn finish(&mut self) -> u8 {
-        self.0
-            .take()
-            .map_or(1, |validator| validator.finish() as u8)
-    }
-}
-
 use frillens_archive::{Archive, ArchiveError};
 
 fn archive_error(error: ArchiveError) -> JsValue {
@@ -201,64 +173,6 @@ impl InspectedFont {
 #[wasm_bindgen]
 pub fn inspect_font(bytes: &[u8]) -> Option<InspectedFont> {
     frillens_binary::inspect_font(bytes).ok().map(InspectedFont)
-}
-
-#[wasm_bindgen]
-pub struct WaveValidation(Option<frillens_binary::WaveValidator>);
-
-impl Default for WaveValidation {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-#[wasm_bindgen]
-impl WaveValidation {
-    #[wasm_bindgen(constructor)]
-    pub fn new() -> Self {
-        Self(Some(frillens_binary::WaveValidator::default()))
-    }
-    pub fn push(&mut self, chunk: &[u8]) -> u8 {
-        self.0.as_mut().map_or(1, |validator| {
-            validator
-                .push(chunk)
-                .map_or_else(|status| status as u8, |()| 0)
-        })
-    }
-    pub fn finish(&mut self) -> u8 {
-        self.0
-            .take()
-            .map_or(1, |validator| validator.finish() as u8)
-    }
-}
-
-#[wasm_bindgen]
-pub struct Mp3Validation(Option<frillens_binary::Mp3Validator>);
-
-impl Default for Mp3Validation {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-#[wasm_bindgen]
-impl Mp3Validation {
-    #[wasm_bindgen(constructor)]
-    pub fn new() -> Self {
-        Self(Some(frillens_binary::Mp3Validator::default()))
-    }
-    pub fn push(&mut self, chunk: &[u8]) -> u8 {
-        self.0.as_mut().map_or(1, |validator| {
-            validator
-                .push(chunk)
-                .map_or_else(|status| status as u8, |()| 0)
-        })
-    }
-    pub fn finish(&mut self) -> u8 {
-        self.0
-            .take()
-            .map_or(1, |validator| validator.finish() as u8)
-    }
 }
 
 #[wasm_bindgen]

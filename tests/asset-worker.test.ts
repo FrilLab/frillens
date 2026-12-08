@@ -15,9 +15,9 @@ function setup() {
 }
 
 const job = {
-  operation: "media.validate",
+  operation: "model.render-admission",
   blob: new Blob(["abc"]),
-  format: "mp4",
+  format: "glb",
 } as const;
 
 describe("asset worker lifecycle", () => {
@@ -35,10 +35,10 @@ describe("asset worker lifecycle", () => {
     );
     fake.onmessage(
       new MessageEvent("message", {
-        data: { ...request, kind: "result", result: true },
+        data: { ...request, kind: "result", result: { allowed: true } },
       }),
     );
-    await expect(result).resolves.toBe(true);
+    await expect(result).resolves.toEqual({ allowed: true });
     expect(await job.blob.text()).toBe("abc");
     worker.close();
   });
@@ -68,9 +68,9 @@ describe("asset worker lifecycle", () => {
     const stream = new ReadableStream<Uint8Array>();
     const waiting = expect(
       worker.run({
-        operation: "media.stream",
+        operation: "raster.stream",
         stream,
-        format: "mp4",
+        format: "png",
         size: 100 * 1024 * 1024,
       }),
     ).rejects.toMatchObject({ code: "timeout" });
@@ -89,9 +89,9 @@ describe("asset worker lifecycle", () => {
     vi.useFakeTimers();
     const { fake, worker } = setup();
     const running = worker.run({
-      operation: "media.stream",
+      operation: "raster.stream",
       stream: new ReadableStream(),
-      format: "mp4",
+      format: "png",
       size: null,
     });
     const queued = expect(worker.run(job)).rejects.toMatchObject({

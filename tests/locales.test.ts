@@ -12,6 +12,22 @@ const readLocale = (locale: string) =>
 describe("extension localization", () => {
   const keys = Object.keys(readLocale("en")).sort();
 
+  it("does not advertise retired video or DevTools workflows", () => {
+    for (const locale of ["en", "ko", "ja"]) {
+      const messages = readLocale(locale);
+      expect(messages.extensionDescription?.message).not.toMatch(
+        /video|audio|DevTools|동영상|오디오|動画|音声/i,
+      );
+      expect(messages.assetProcessingProgress?.message).toBeTruthy();
+      expect(messages.fileDestinationUnavailable?.message).toBeTruthy();
+      expect(messages.fileDestinationWriteFailed?.message).toBeTruthy();
+      expect(messages.trustMediaNativeConfirm).toBeUndefined();
+      expect(
+        Object.keys(messages).filter((key) => /^video[A-Z]/.test(key)),
+      ).toEqual([]);
+    }
+  });
+
   it.each(["en", "ko", "ja"])("has all nonempty messages for %s", (locale) => {
     const messages = readLocale(locale);
     expect(Object.keys(messages).sort()).toEqual(keys);

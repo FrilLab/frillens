@@ -98,12 +98,14 @@ export async function saveArchiveToFile(
           signal.throwIfAborted();
           const entry = await source.next();
           if (entry.done) controller.close();
-          else
-            controller.enqueue(
-              "name" in entry.value
-                ? { ...entry.value, name: safeZipName(entry.value.name, names) }
-                : entry.value,
-            );
+          else {
+            if ("kind" in entry.value || !(entry.value.blob instanceof Blob))
+              throw new Error("invalid archive entry");
+            controller.enqueue({
+              ...entry.value,
+              name: safeZipName(entry.value.name, names),
+            });
+          }
         },
         async cancel() {
           await source.return?.();

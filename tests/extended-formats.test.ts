@@ -24,7 +24,7 @@ describe("extended download-only formats", () => {
     ).toBe("avi");
   });
 
-  it("keeps detected files unverified and permits only matching ordinary URLs", () => {
+  it("keeps retired media unverified and blocks original downloads", () => {
     const asset: Asset = {
       id: 1,
       name: "movie.avi",
@@ -38,7 +38,10 @@ describe("extended download-only formats", () => {
     const url = "https://example.test/movie.avi";
     expect(assetTrust(asset)).toBe("unverified");
     expect(canPreviewNative(asset)).toBe(false);
-    expect(canDownloadUnverifiedOriginal(asset, url)).toBe(true);
+    expect(canDownloadUnverifiedOriginal(asset, url)).toBe(false);
+    expect(
+      canDownloadUnverifiedOriginal({ ...asset, category: "image" }, url),
+    ).toBe(false);
     expect(
       canDownloadUnverifiedOriginal(asset, "https://example.test/movie.exe"),
     ).toBe(false);

@@ -19,13 +19,6 @@ const isId = (value: unknown): value is number =>
 
 const VALID_OPERATIONS: ReadonlySet<QuickOperation> = new Set([
   "archive",
-  "media-save",
-  "media-inspect",
-  "video-download",
-  "hls-download",
-  "dash-download",
-  "live-recording",
-  "media-mux",
   "raster-export",
   "model-export",
   "texture-process",
@@ -75,10 +68,6 @@ function validExportConfig(value: unknown): value is QuickHandoffExportConfig {
     "quality",
     "width",
     "height",
-    "variantId",
-    "audioTrackId",
-    "audioOnly",
-    "videoOnly",
     "outputFormat",
     "filename",
   ]);
@@ -118,21 +107,6 @@ function validExportConfig(value: unknown): value is QuickHandoffExportConfig {
       cfg.height > 16_384)
   )
     return false;
-  if (
-    cfg.variantId !== undefined &&
-    (typeof cfg.variantId !== "string" || cfg.variantId.length > 128)
-  )
-    return false;
-  if (
-    cfg.audioTrackId !== undefined &&
-    (typeof cfg.audioTrackId !== "string" || cfg.audioTrackId.length > 128)
-  )
-    return false;
-  if (cfg.audioOnly !== undefined && typeof cfg.audioOnly !== "boolean")
-    return false;
-  if (cfg.videoOnly !== undefined && typeof cfg.videoOnly !== "boolean")
-    return false;
-  if (cfg.audioOnly && cfg.videoOnly) return false;
   if (
     cfg.outputFormat !== undefined &&
     (typeof cfg.outputFormat !== "string" || cfg.outputFormat.length > 32)

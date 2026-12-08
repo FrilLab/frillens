@@ -1,6 +1,13 @@
 import { BINARY_CHUNK_BYTES } from "../assets/binary-source";
-import type { IsoStatus } from "./iso";
 import { loadCore } from "./loader";
+
+export type BinaryValidationStatus =
+  | "valid"
+  | "invalid"
+  | "incomplete"
+  | "limit"
+  | "protected"
+  | "unavailable";
 
 export type StreamRasterFormat = "png" | "jpeg" | "webp" | "gif" | "avif";
 
@@ -13,7 +20,7 @@ const FORMAT_CODES: Record<StreamRasterFormat, number> = {
 };
 
 export interface StreamRasterResult {
-  status: IsoStatus;
+  status: BinaryValidationStatus;
   bytes: number;
   width: number;
   height: number;
@@ -24,7 +31,7 @@ export interface StreamRasterResult {
 }
 
 export interface StreamHdrPreviewResult {
-  status: IsoStatus;
+  status: BinaryValidationStatus;
   sourceWidth: number;
   sourceHeight: number;
   width: number;
@@ -35,7 +42,7 @@ export interface StreamHdrPreviewResult {
 }
 
 export interface StreamHdrInspectResult {
-  status: IsoStatus;
+  status: BinaryValidationStatus;
   width: number;
   height: number;
   encoding: string;
@@ -55,7 +62,7 @@ export interface Ktx2PrefixInfo {
   decodedRgbaEstimate: number;
 }
 
-function statusFor(code: number): IsoStatus {
+function statusFor(code: number): BinaryValidationStatus {
   return (
     (["valid", "invalid", "incomplete", "limit", "protected"] as const)[code] ??
     "unavailable"

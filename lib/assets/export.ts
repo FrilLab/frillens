@@ -5,8 +5,7 @@ import { isWithinRasterBounds, parseRasterDimensions } from "./dimensions";
 import { extendedFormat } from "./extended-formats";
 import { inspectFontBlob, isFontFormat } from "./font";
 import { imageFormat } from "./local";
-import { assertPlayableMedia, isMediaFile } from "./media";
-import { validateMediaBlob } from "./media-processing";
+import { isMediaAsset } from "./media";
 import { modelFormat } from "./model-container";
 import { matchesRasterSignature } from "./signatures";
 import { resolveSvgExportArtifact } from "./svg/export";
@@ -44,12 +43,10 @@ export function exportName(asset: Asset, blob: Blob): string {
 }
 
 export async function assertExportable(blob: Blob): Promise<void> {
-  const type = classifyAssetMimeType(blob.type)?.format ?? "unknown";
-  if (isMediaFile(type)) {
-    await validateMediaBlob(blob, type);
-    await assertPlayableMedia(blob);
-    return;
-  }
+  const classification = classifyAssetMimeType(blob.type);
+  if (classification && isMediaAsset(classification))
+    throw new Error("Media assets are outside the public product scope");
+  const type = classification?.format ?? "unknown";
   if (isFontFormat(type)) {
     await inspectFontBlob(blob, type);
     return;
@@ -141,6 +138,8 @@ export async function prepareAssetExport(
   inspectSvg?: (asset: Asset) => Promise<SvgPipelineResult | null>,
   svgRepresentation?: "svg" | "png",
 ): Promise<PreparedExport> {
+  if (isMediaAsset(asset))
+    throw new Error("Media assets are outside the public product scope");
   // A supported signature is not complete validation. Use the existing consented native path.
   if (extendedFormat(asset.format))
     throw new SvgStageError(
