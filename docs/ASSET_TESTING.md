@@ -1,6 +1,12 @@
 # Real Chrome smoke test (#5)
 
-## Choose the build under test
+> **Transition reference:** The current development tree still contains Video/Audio and Full/DevTools implementations. This document describes that existing behavior, not the target public product. Advanced feature development is frozen in this repository; see [AGENTS.md](../AGENTS.md) and [ROADMAP.md](ROADMAP.md). Keep applicable safety requirements and existing checks until a reviewed separation PR removes the corresponding code.
+
+## Asset-only release acceptance (pending separation)
+
+The release candidate must pass the applicable native Popup and docked Side Panel tests for image, SVG, animated images, sequences, GLB/glTF, HDR/KTX2, materials and fonts. Verify selective discovery, permission denial/revocation, navigation and OFF cleanup, large-raster validation, model range/prefix acquisition, original and derived exports, ZIP cancellation/commit and en/ko/ja. Inspect the actual ZIP and module inventory for absence of advanced-only executables. Preserve historical evidence with its original commit; run fresh QA after the separation PR. Until then, the existing commands and requirements below still apply.
+
+## Choose the build under test (pre-separation)
 
 - Quick release: `pnpm zip && pnpm verify:manifest`, then `pnpm test:processing --phase4` and `pnpm test:e2e`. The processing test prepares large-media fixtures for the E2E run. Evidence lands in `.output/processing-chromium.json` and `.output/chromium-evidence.json`.
 - Full internal: `pnpm zip:full && pnpm verify:manifest:full`, then `pnpm test:e2e:full`. Evidence and diagnostics land under `.output/full/`. Standalone DevTools probes `node scripts/verify-svg-chromium.mjs` and `node scripts/verify-w3schools-chromium.mjs` use the Full unpacked directory too. The public-site probe is supplementary.

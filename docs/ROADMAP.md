@@ -1,50 +1,33 @@
 # FrilLens roadmap
 
-## Advanced asset thumbnails and sequences
-
-[#105](https://github.com/FrilLab/frillens/issues/105), [#106](https://github.com/FrilLab/frillens/issues/106) and [#107](https://github.com/FrilLab/frillens/issues/107) target the public Popup and Side Panel. The explicit Full Profile remains a compatibility target. New DevTools UI integration is deferred under the revised milestone scope. Compressed KTX2, external model dependency acquisition, and reconstruction or transcoding of sequences are outside this milestone.
-
-
 Tracking issue: [#2 — Frontend Rendering Inspector](https://github.com/FrilLab/frillens/issues/2).
 
-Single purpose: inspect and debug frontend rendering resources. This roadmap describes planned capabilities, not current functionality or a commitment to store approval.
+## Product direction
 
-## Release direction
+FrilLens is the public visual web asset inspector. Focus on images, SVG, animated images, 3D models, textures/materials, fonts and image sequences in the toolbar Popup and Chrome Side Panel. The advanced Video/Audio and DevTools code has been preserved in the separate FrilLens Plus track by the maintainer. Plus development is deferred; pricing, licensing and distribution are not decided.
 
-The first public Chrome package is the Quick Profile, focused on the Popup and Side Panel Asset Explorer. The Full Profile preserves all existing DevTools source and coverage in this repository. DevTools feature development is deferred, and the corresponding roadmap issues stay open. HAR-only discovery, recorded response reads and recorded glTF dependency acquisition require Full. Both profiles use the same processing engines and permissions.
+This is a scope decision, not a claim that the existing code has already been removed. [AGENTS.md](../AGENTS.md) governs the transition.
 
-Keep Blob model discovery [#104](https://github.com/FrilLab/frillens/issues/104), static model thumbnails [#105](https://github.com/FrilLab/frillens/issues/105), texture thumbnails [#106](https://github.com/FrilLab/frillens/issues/106), image sequences [#107](https://github.com/FrilLab/frillens/issues/107) and Rust extraction [#83](https://github.com/FrilLab/frillens/issues/83) independently reviewable.
+## P0 — Separate and stabilize
 
-## Development history and milestones
+- Trace the legacy Video/DevTools dependency graph; remove their public UI, dedicated acquisition/processing code, Worker and bridge entrypoints, Full build targets and exclusive dependencies in a separate reviewed PR.
+- Preserve common DOM/CSS/Shadow DOM/same-origin frame observation, Data/Blob acquisition, authorization, bounded validation, Rust/WASM, ZIP, lifecycle and Side Panel handoff.
+- Verify image and SVG discovery, editing, previews and exports; retain safe SVG isolation.
+- Verify GLB/glTF, HDR/KTX2, material previews and font thumbnails, including supported local compressed decoders and bounded observed same-origin dependencies.
+- Verify animated-image playback, frame snapshots, sequence grouping, Current and selective ZIP. Fix actual browser regressions without weakening assertions.
+- Ensure package inventories exclude legacy advanced executable modules after removal; keep existing checks until the removal PR replaces them with equivalent asset coverage.
+- Complete exact-candidate CI, Browser QA, native permission/save-dialog acceptance, en/ko/ja metadata, privacy review and store screenshots. Release only with maintainer approval.
 
-- **0.1 — Asset Explorer (P0):** user-initiated inspection in the current DevTools tab; discover images (PNG/JPEG/WebP/AVIF/GIF), SVG and CSS background assets; classify, deduplicate, filter, preview, show available metadata and export authorized assets on request. Add 3D files, textures and font metadata as follow-up work.
-- **0.2 — Element Inspector:** select a page element, inspect DOM/SVG, computed CSS and accessible rules, variables, pseudo-elements, layout and inherited styles. Export a clearly labeled reconstruction rather than claiming original component source.
-- **0.3 — Motion Inspector:** CSS animations/transitions, duplicate/comma `@keyframes`, Web Animations API timing (`playbackRate`, scroll/view `timelineType`), easing curves, and observable animation matrix:
-  - Supported (read-only): declarative CSS `@keyframes` & transitions, Web Animations API (`Element.getAnimations()`), inline/resolved SVG animations.
-  - Intentionally unsupported without separate security review: arbitrary third-party runtime animation engines (GSAP timelines, custom `requestAnimationFrame` loops, Three.js `AnimationMixer`, Lottie internals), because automatic monkey-patching or private object traversal violates page non-mutation and strict isolation boundaries.
-- **0.4 — Shader Inspector:** GLSL/WGSL source and stage, uniform/binding metadata. Any execution preview requires a separate sandbox and security review.
-- **0.5 — GPU Inspector:** Canvas, WebGL/WebGL2 and WebGPU resource/command diagnostics, draw calls and performance; bounded, explicitly initiated frame recording/replay on authorized test pages.
-- **Public release preparation:** stabilize Quick, verify accessibility and en/ko/ja localization, review security and policy, and require exact-commit browser evidence and owner approval before submission.
+## P1 — Strengthen the asset product
 
-## First implementation slice
+After the first verified release, prioritize user-reported regressions, model and texture compatibility, thumbnail reliability, metadata clarity, discovery performance, SVG editing, animation and sequence UX. Avoid speculative refactors and unnecessary dependencies.
 
-Asset Explorer is the first vertical slice. Use DevTools APIs where possible; preserve the existing no-privileged-permissions manifest until a specific reviewed feature requires a change. Initial implementation covers HTTP(S) image response metadata, explicit selected preview and individual download for PNG/JPEG/WebP/AVIF/GIF and conservative static SVG. The next slice adds bounded top-document image and CSS background discovery and static inline SVG source view. Remaining 0.1 work includes browser smoke tests, broader DOM coverage, 3D/texture/font follow-up, and safe preview/export refinements. Do not mark the milestone complete until verified.
+Relevant existing tracking: [#5 Chrome verification](https://github.com/FrilLab/frillens/issues/5), [#6 Data/Blob](https://github.com/FrilLab/frillens/issues/6), [#7 ZIP](https://github.com/FrilLab/frillens/issues/7), [#8 glTF dependencies](https://github.com/FrilLab/frillens/issues/8), [#30 model/texture follow-up](https://github.com/FrilLab/frillens/issues/30), [#83 Rust extraction](https://github.com/FrilLab/frillens/issues/83), [#104 Blob models](https://github.com/FrilLab/frillens/issues/104), [#105 model thumbnails](https://github.com/FrilLab/frillens/issues/105), [#106 texture thumbnails](https://github.com/FrilLab/frillens/issues/106), [#107 sequences](https://github.com/FrilLab/frillens/issues/107). Issue completion requires its own evidence; this document does not change issue state.
+
+## Deferred — FrilLens Plus
+
+Progressive video/audio, HLS/DASH, media intelligence, streaming muxing/recording, DevTools-recorded resources, Element/Motion/Shader/GPU inspectors and deeper web resource analysis belong to a separate future product track. Historical issues (including [#9](https://github.com/FrilLab/frillens/issues/9) and [#28](https://github.com/FrilLab/frillens/issues/28)) are not active implementation instructions for this repository. Do not expand or restart them here.
 
 ## Release gates
 
-Each milestone requires focused tests with synthetic fixtures, privacy and permission review, correct user-facing claims, and passing CI. Capture must be explicitly initiated, scoped to the inspected tab, bounded and cleared on navigation/stop. No credential collection, unrelated browsing logs, access-control or DRM bypass, remote telemetry, or unauthorized redistribution. Never execute captured source in extension contexts.
-
-## Agent-ready execution issues
-
-- [#5 Real Chrome verification and fixture](https://github.com/FrilLab/frillens/issues/5)
-- [#6 Data/Blob URL images](https://github.com/FrilLab/frillens/issues/6)
-- [#7 Multi-selection and ZIP](https://github.com/FrilLab/frillens/issues/7)
-- [#8 GLB/glTF and texture references](https://github.com/FrilLab/frillens/issues/8)
-- [#9 Element Inspector](https://github.com/FrilLab/frillens/issues/9)
-
-Initial implementations are under review; individual issue acceptance criteria and actual browser evidence remain required.
-
-
-## Processing and rendering follow-up
-
-Phase 3 adds supported Quick Mode model, texture, and font inspection, stable same-origin GLB range reads, direct validated media entries in file-backed ZIPs, and bounded local Meshopt rendering. Phase 4 unifies Quick Mode rendering and adds scoped operation handoff, range-free GLB prefix inspection, explicit website GLB rendering acquisition, and bounded unknown-length ZIP entries. Subsequent RC milestones add unified animated GIF/WebP/APNG/AVIF frame inspection, locally packaged Draco and Basis ETC1S/UASTC KTX2 previews, lightweight static raster Export, Sequence current-frame and selective ZIP export, and discovery limit indicators. Remaining post-release items include large recorded responses, incremental WebM/FLAC/OGG, authorized website glTF dependency resolution, broader GPU-compressed KTX2 formats, broader performance coverage, and native save-dialog acceptance. Shared Rust engine extraction is tracked separately in [#83](https://github.com/FrilLab/frillens/issues/83).
+All work requires focused synthetic or licensed fixtures, minimal permissions, local bounded processing, current-document lifecycle cleanup, accurate capability claims and concrete test evidence. No remote executable code, credential collection, access-control/DRM bypass or unauthorized redistribution. Maintain required checks and never merge or publish automatically. See [release preparation](RELEASE.md) and [asset testing](ASSET_TESTING.md).

@@ -1,5 +1,7 @@
 # CI and dependency maintenance
 
+> **Transition reference:** The current development tree still contains Video/Audio and Full/DevTools implementations. This document describes that existing behavior, not the target public product. Advanced feature development is frozen in this repository; see [AGENTS.md](../AGENTS.md) and [ROADMAP.md](ROADMAP.md). Keep applicable safety requirements and existing checks until a reviewed separation PR removes the corresponding code. Existing checks remain required until equivalent asset-only verification lands; do not skip or relax failing tests to accelerate the split.
+
 Keep required checks and SHA-pinned Actions. Version update PRs are grouped per ecosystem; security updates remain enabled through repository settings and are not delayed by this weekly schedule. Breaking version updates stay separately reviewable (Cargo patch-only grouping). The open PR limits apply to version updates, not security updates.
 
 ## Repository settings (maintainer action)

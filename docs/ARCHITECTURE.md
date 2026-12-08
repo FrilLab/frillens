@@ -1,6 +1,14 @@
 # Architecture
 
-## Build profiles
+> **Transition reference:** The current development tree still contains Video/Audio and Full/DevTools implementations. This document describes that existing behavior, not the target public product. Advanced feature development is frozen in this repository; see [AGENTS.md](../AGENTS.md) and [ROADMAP.md](ROADMAP.md). Keep applicable safety requirements and existing checks until a reviewed separation PR removes the corresponding code.
+
+## Target public architecture
+
+The asset-only product retains the toolbar Popup and Chrome Side Panel, shared DOM/CSS discovery, bounded Data/Blob and authorized HTTP(S) acquisition, local validation and Worker processing, image/SVG/animation, 3D/texture/material and font inspection, and explicit original/derived/ZIP export. Common operation ownership, document-scoped cancellation, permission policy, Rust/WASM and resource budgets remain intact.
+
+The dedicated separation PR must trace imports and generated Worker/package inventories before removing Video/Audio and DevTools-exclusive modules, entrypoints, bridges, profile aliases, dependencies and tests. Do not remove common validators or image animation handling simply because their names reference media. Do not create a shared cross-repository package or billing backend as part of this transition. Prove the public bundle excludes advanced executable code and verify the retained asset workflows on the exact release commit.
+
+## Existing build profiles (pre-separation reference)
 
 Quick is the default and packages `background`, `popup` and `sidepanel`. Full is internal and adds `devtools` and `panel`. Here, `panel.html` is the DevTools UI and `sidepanel.html` is Chrome’s docked Quick Mode surface.
 

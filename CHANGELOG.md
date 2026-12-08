@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Document the asset-focused public product direction and freeze Video/DevTools feature development in favor of the separate FrilLens Plus track. Refresh the three README headers with the existing FrilLens SVG. The code and package behavior are unchanged; the dedicated separation PR and exact-candidate QA remain pending.
+
+Historical release-candidate entries below describe the pre-separation implementation, not the final public feature list.
+
 ## [1.0.0] — Release candidate
 
 - Harden media discovery and source resolution: establish `classifyMediaSourceEvidence()` as the single source of truth across `Asset` → `VideoAsset`, register dynamic progressive acquisition on late Resource Timing MIME promotion without duplicating cards, keep 64 KiB prefix checks explicitly partial (`protectionStatus: "unknown"`), block queued/retried downloads when late EME protection arrives, assign stable `WeakMap` identities to simultaneous `srcObject` elements, enforce timeouts and strict `Content-Range` checks on bounded range reads, and preserve accurate container extensions (never mislabeling WebM or audio as `.mp4`).

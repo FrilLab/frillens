@@ -1,5 +1,7 @@
 # Security policy
 
+> **Scope transition:** The public release will focus on visual assets. Existing Video/Audio and DevTools implementations are frozen pending separate removal; their security controls remain mandatory while the code exists. Never weaken authorization, validation, privacy or CI during separation. See [AGENTS.md](AGENTS.md).
+
 FrilLens is an unpublished development version. Report issues against the latest main commit; no production version is supported yet.
 
 Use [private vulnerability reporting](https://github.com/FrilLab/frillens/security/advisories/new) when enabled. Otherwise open a public issue requesting a private contact route without disclosing exploit details. Include the affected revision, browser version, impact and synthetic reproduction. Never share credentials, private page data or signed URLs. Coordinate disclosure before publishing details.

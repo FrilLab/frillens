@@ -1,30 +1,60 @@
-# FrilLens – Image & Asset Downloader
+<p align="center">
+  <img src="public/frillens.svg" alt="FrilLens by FrilLab" width="280">
+</p>
 
-[English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md)
+<h1 align="center">FrilLens – Image &amp; Asset Downloader</h1>
 
-FrilLab의 Chrome 프런트엔드 렌더링 리소스 검사 도구입니다 (**탐지 → 정리 → 검사 → 내보내기**). 공개 릴리스 범위는 툴바 팝업과 사이드 패널의 빠른 모드이며, 일반 이미지·영상 편집기나 웹사이트 복제 도구가 아닙니다. 아직 Chrome 웹 스토어에 배포되지 않았습니다.
+<p align="center"><strong>Discover. Inspect. Export.</strong><br>See what the web is made of.</p>
 
-**Discover. Inspect. Export.** 현재 웹페이지의 이미지, SVG, 동영상, 글꼴 및 3D 에셋을 탐지하고 검사하며 다운로드합니다. 권한이 있는 직접 재생 미디어와 지원되는 비암호화 HLS/DASH 스트림을 저장할 수 있습니다. 호환되는 스트림의 미리보기, 화질·트랙 선택, 라이브 HLS 녹화를 지원합니다. 지원되지 않는 트랙 구성, 암호화 스트림, DRM 및 제한 플랫폼은 제외합니다.
+<p align="center">
+  <a href="README.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a>
+</p>
 
-[개인정보](PRIVACY.md) · [보안](SECURITY.md) · [기여](CONTRIBUTING.md) · [MIT 라이선스](LICENSE)
+<p align="center">
+  <a href="docs/ROADMAP.md">Roadmap</a> · <a href="docs/ARCHITECTURE.md">Architecture</a> · <a href="PRIVACY.md">Privacy</a> · <a href="LICENSE">MIT License</a>
+</p>
 
-[개발 로드맵](docs/ROADMAP.md) · [아키텍처](docs/ARCHITECTURE.md)
+---
 
-## 실행 방법
+FrilLens는 웹페이지에서 사용되는 에셋을 발견하고, 검사하고, 내보낼 수 있도록 돕는 [FrilLab](https://github.com/FrilLab)의 로컬 중심 브라우저 확장 프로그램입니다. 공개 제품은 툴바 팝업과 Chrome 사이드 패널을 통해 시각 에셋과 프런트엔드 렌더링 리소스에 집중합니다.
 
-Node.js 22 (22.22.2 이상), pnpm 12.21.0, 고정된 Rust 도구를 사용합니다. 설치 절차는 [영문 README](README.md)를 참조하세요.
+> **출시 방향:** 이미지, SVG, 애니메이션 이미지, 3D 모델, 텍스처·재질, 글꼴, 이미지 시퀀스를 공개 제품 범위로 정합니다. 동영상·오디오 다운로드, 스트리밍 엔진, DevTools 전용 검사 기능은 별도의 FrilLens Plus 제품 트랙으로 분리하고 개발을 보류합니다. 현재 개발 소스에는 기존 구현과 빌드가 남아 있으며, 이번 문서 변경만으로 제거되거나 비활성화되지는 않습니다. Chrome 웹 스토어에는 아직 출시되지 않았습니다.
 
-- **Quick 프로필(기본값)**은 `pnpm dev`, `pnpm build`, `pnpm zip`, `pnpm verify:manifest`를 사용합니다. 압축을 푼 확장 프로그램은 `.output/chrome-mv3/`에 생성됩니다.
-- **Full 프로필(내부 개발용)**은 `pnpm dev:full`, `pnpm build:full`, `pnpm zip:full`, `pnpm verify:manifest:full`을 사용합니다. `.output/full/chrome-mv3/`를 로드한 후 Chrome DevTools를 다시 열면 기존 검사 도구와 기록된 리소스 브리지를 사용할 수 있습니다. 두 프로필은 하나의 저장소에서 처리 및 렌더링 엔진을 공유합니다. 별도의 DevTools 확장 프로그램은 출시되지 않았습니다.
+## 주요 기능
 
-## 빠른 모드
+- **이미지:** DOM 이미지, CSS 배경, Data/Blob URL 및 적격 리소스 탐지, 형식·크기·채널 검사.
+- **SVG:** 인라인·참조 SVG와 스프라이트 검사, 지원되는 소스 편집 및 정제·재구성된 파일 내보내기.
+- **애니메이션 이미지:** Chrome 내장 디코더가 지원하는 GIF, WebP, APNG, AVIF의 프레임 탐색 및 현재 프레임 PNG 저장.
+- **3D 모델:** GLB/glTF 메타데이터, 로컬 미리보기, 검증된 Meshopt·Draco·내장 Basis 텍스처와 제한된 동일 출처 의존성 처리.
+- **텍스처·재질:** Radiance HDR, 지원되는 KTX2, 채널·밉 레벨·노출 조정, 적격 재질 미리보기.
+- **글꼴:** 검증된 TTF, OTF, WOFF, 지원 WOFF2 패밀리 그룹화 및 격리된 샘플 미리보기.
+- **시퀀스·360°:** 검증된 이미지 프레임 탐색, 현재 프레임 또는 선택한 원본의 ZIP 저장. 완전하고 규칙적인 각도 범위만 360°로 표시합니다.
+- **내보내기:** 검증된 원본, 명시적으로 승인된 적격 원본 URL, ZIP, 검사 화면 PNG 및 정적 PNG/JPEG/WebP 변환.
 
-팝업이나 사이드 패널에서 **ON**을 누르면 현재 HTTP(S) 탭의 이미지, CSS 배경, 인라인 SVG, 일반 미디어와 지원되는 모델, 텍스처, 글꼴을 확인할 수 있습니다. 브라우저 네트워크 기록으로만 확인할 수 있는 리소스와 응답 본문은 Full에서 사용할 수 있습니다.
+지원 여부는 접근 권한, 검증 결과, 브라우저 지원 및 리소스 예산에 따라 달라집니다. 애니메이션 재인코딩, 임의의 외부 모델 의존성 복구, 무제한 네트워크 수집은 지원하지 않습니다.
 
-두 화면에서 미리보기와 메타데이터를 확인하고 검증한 파일을 개별 또는 ZIP으로 저장할 수 있습니다. Chrome에서 파일 위치를 선택할 수 있는 경우 지원되는 대용량 미디어와 ZIP을 저장할 수 있습니다. 선택한 항목을 사이드 패널로 옮긴 뒤 직접 작업을 계속할 수 있습니다. 검증되지 않은 원본 다운로드는 별도로 표시됩니다.
+## 사용 방법
 
-탐지는 탭과 출처별로 승인되며 팝업을 닫은 뒤에도 해당 문서에서 제한된 URL 정보만 유지합니다. **OFF** 또는 다른 출처로 이동하면 탐지가 종료됩니다. 선택적 호스트 접근은 안내 후 직접 승인해야 합니다. [브라우저 검증 절차](docs/ASSET_TESTING.md)
+1. HTTP(S) 탭에서 팝업 또는 사이드 패널을 열고 **ON**을 누릅니다.
+2. 필요한 에셋 유형을 선택하고 검색하거나 그룹을 확인합니다.
+3. 에셋을 선택해 미리보기, 메타데이터 및 가능한 내보내기 작업을 확인합니다.
+4. 검증된 원본을 저장하거나 별도로 표시된 적격 미검증 원본을 승인 후 저장합니다.
+5. **OFF**로 검사를 종료합니다. 다른 출처로 이동하면 탐지가 중단됩니다.
 
-팝업과 사이드 패널은 화면에 보이는 적격 GLB, glTF(동일 출처 외부 `.bin`/텍스처 의존성 및 검증을 통과한 Meshopt·Draco·내장 Basis 텍스처 포함), Radiance HDR, 비압축 2D RGBA8 및 지원되는 ETC1S/UASTC KTX2, 지원 글꼴의 정적 썸네일을 로컬에서 생성합니다. 전체 본문 버퍼 한도(래스터·글꼴·SVG 5 MiB, 모델·HDR·KTX2 16 MiB, 일반 미디어 32 MiB)는 5 MiB 초과 래스터의 Rust/WASM 스트리밍 검증이나 대용량 GLB의 Range/접두사 읽기 같은 제한된 처리 전략을 선택하는 기준으로 사용됩니다. 권한이 있는 비암호화 HLS/DASH 스트림은 화질·오디오 선택, MSE 미리보기, Worker 기반 증분 muxing 및 라이브 녹화를 지원하며, DRM·암호화·제한 플랫폼 미디어는 서비스 계층에서 차단됩니다. 애니메이션 이미지(GIF, WebP, APNG, AVIF)는 브라우저 내장 디코더로 프레임 재생·탐색 및 현재 프레임 PNG 스냅샷을 지원하며, 검증된 정적 래스터 이미지는 경량 **내보내기** 대화상자에서 PNG·JPEG·WebP 변환과 크기·품질 조정을 제공합니다. 애니메이션 재인코딩과 임의의 교차 출처 외부 모델 의존성 복구는 지원하지 않습니다.
+## 개발 및 검증
 
-**시퀀스**는 관찰 후 검증한 정적 PNG, JPEG, WebP를 원본 크기와 URL 변형이 일치하는 파일명 패턴으로 묶습니다. 프레임을 드래그, 키보드 또는 슬라이더로 탐색하고 **현재** 프레임을 개별 저장하거나 원하는 프레임만 선택해 시퀀스 ZIP으로 내보낼 수 있습니다. 명시적인 각도 표기와 균일한 전체 범위가 확인된 경우에만 360°로 표시합니다. 원본 프레임은 **전체**와 **이미지**에서 계속 확인할 수 있으며, 내보내기에는 다시 검증한 원본 바이트를 저장합니다.
+Node.js 22 (22.22.2 이상), pnpm 12.21.0 및 고정 Rust 도구를 사용합니다. 설치 절차는 [영문 README](README.md#development)를 참조하세요.
+
+`pnpm dev`, `pnpm build`, `pnpm zip`, `pnpm verify:manifest`를 사용하며, 압축 해제된 확장 프로그램은 `.output/chrome-mv3/`에 생성됩니다. 코드 분리가 완료될 때까지 기존 Full·영상 관련 검사도 유지합니다. [브라우저 검증 절차](docs/ASSET_TESTING.md)
+
+## 개인정보 및 출시
+
+검사는 사용자가 승인한 탭에서만 시작하고 로컬에서 처리합니다. 선택적 호스트 접근은 명시적 승인이 필요합니다. 원격 실행 코드나 원격 측정 기능은 없습니다. 권한이 있는 에셋만 활용해야 합니다.
+
+[개인정보](PRIVACY.md) · [보안](SECURITY.md) · [기여](CONTRIBUTING.md) · [변경 이력](CHANGELOG.md)
+
+다음 목표는 에셋 전용 출시 후보를 만드는 것입니다. 기존 고급 기능은 별도 검토 PR에서 정리하고 공통 처리·보안 기능을 보존합니다. 정확한 출시 후보의 브라우저 검증 및 유지관리자 승인이 필요합니다. [로드맵](docs/ROADMAP.md) · [출시 준비](docs/RELEASE.md)
+
+## 라이선스
+
+[MIT](LICENSE)
