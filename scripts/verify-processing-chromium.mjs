@@ -216,7 +216,8 @@ try {
         for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
       }
       view.setUint32(ancillary.length - 4, (crc ^ 0xffffffff) >>> 0);
-      const largePng = (mib) => new Blob([png.slice(0, png.size - 12), ...Array(mib).fill(ancillary), png.slice(png.size - 12)], { type: "image/png" });
+      const ancillaryBlob = new Blob([ancillary]);
+      const largePng = (mib) => new Blob([png.slice(0, png.size - 12), ...Array(mib).fill(ancillaryBlob), png.slice(png.size - 12)], { type: "image/png" });
       const blob = largePng(24);
       const retiredValidate = await job(1, { operation: "media.validate", format: "mp4", blob: png });
       const retiredStreamInput = bounded(png.stream());

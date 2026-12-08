@@ -12,7 +12,6 @@ import {
   saveArchiveToFile,
 } from "../../lib/assets/archive-export";
 import {
-  assetAllowedInMode,
   type BatchFailure,
   batchSelection,
   exportReviewedBatch,
@@ -440,7 +439,6 @@ export function BatchDownload({
       onCancel: () => cancel(),
     });
     activeOpId.current = op?.id ?? null;
-    let processingName = "";
     try {
       const signal = controller.signal;
       const destination = request.needsFile
@@ -519,9 +517,7 @@ export function BatchDownload({
         setStatus(
           error instanceof FileDestinationError
             ? msg(fileDestinationMessage(error))
-            : processingName
-              ? msg("batchArchiveEntryFailed", [processingName])
-              : msg("batchDownloadFailed"),
+            : msg("batchDownloadFailed"),
         );
       }
     } finally {
