@@ -6,19 +6,31 @@
     "jsx": "react-jsx",
     "skipLibCheck": true,
     "esModuleInterop": true,
-    "types": ["chrome"],
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": [
+      "chrome"
+    ],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "paths": {
-      "@/*": ["./*"],
-      "#profile-shader": ["./lib/runtime/quick-profile.ts"],
-      "#profile-background": ["./lib/runtime/quick-profile.ts"],
-      "#profile-view": ["./lib/runtime/quick-profile.ts"]
+      "@/*": [
+        "./*"
+      ]
     },
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
     "noEmit": true
   },
-  "include": ["**/*.ts", "**/*.tsx", ".wxt/wxt.d.ts"],
-  "exclude": ["node_modules", ".output"]
+  "include": [
+    "**/*.ts",
+    "**/*.tsx",
+    ".wxt/wxt.d.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    ".output"
+  ]
 }

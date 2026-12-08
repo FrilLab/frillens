@@ -1,4 +1,3 @@
-import { inspectShaderJob } from "#profile-shader";
 import { inspectBinaryDetails } from "../assets/binary-inspection";
 import { readStream, streamChunks } from "../assets/binary-source";
 import { validatedRasterBlob } from "../assets/dimensions";
@@ -172,19 +171,6 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
               : result.status,
         },
       });
-      return;
-    }
-    if (
-      inspectShaderJob &&
-      "operation" in job &&
-      job.operation === "shader.inspect"
-    ) {
-      const result = inspectShaderJob(job);
-      send(
-        result
-          ? { id, session, kind: "result", result }
-          : { id, session, kind: "error", code: "invalid" },
-      );
       return;
     }
     if (

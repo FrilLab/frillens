@@ -6,14 +6,12 @@ import type {
 import type { FontDetails } from "../../types/font";
 import type { ModelDetails, TextureMetadata } from "../../types/model";
 import type { PixelAnalysisResult } from "../../types/semantic";
-import type { ShaderLanguage, ShaderStage } from "../../types/shader";
 import type { BinaryDetails } from "../assets/binary-inspection";
 import type { GlbRangeSample } from "../assets/glb-range";
 import type {
   DependencyResolutionRequest,
   RenderAdmission,
 } from "../assets/model";
-import type { analyzeShaderMetadata } from "../shaders/analyze";
 import type { IsoStatus, StreamMediaFormat } from "../wasm/iso";
 import type {
   StreamHdrPreviewResult,
@@ -66,12 +64,6 @@ export type Job =
       imageIndex: number;
     }
   | { operation: "texture.inspect"; blob: Blob; format: TextureFormat }
-  | {
-      operation: "shader.inspect";
-      source: string;
-      language: ShaderLanguage;
-      stage: ShaderStage;
-    }
   | {
       operation: "archive.write";
       entries: ArchiveEntry[];
@@ -134,9 +126,7 @@ export type JobResult<T extends Job> = T extends { operation: "model.texture" }
                   ? ModelInspection
                   : T extends { operation: "texture.inspect" }
                     ? TextureMetadata
-                    : T extends { operation: "shader.inspect" }
-                      ? ReturnType<typeof analyzeShaderMetadata>
-                      : true;
+                    : true;
 
 export interface JobId {
   id: number;
@@ -228,13 +218,6 @@ export function matchesResult(job: Job, value: unknown): boolean {
         value.format === job.format &&
         "width" in value &&
         typeof value.width === "number"
-      );
-    case "shader.inspect":
-      return (
-        "size" in value &&
-        typeof value.size === "number" &&
-        "entryPoints" in value &&
-        Array.isArray(value.entryPoints)
       );
     case "media.inspect":
       return !Array.isArray(value);
