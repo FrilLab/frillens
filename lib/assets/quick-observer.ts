@@ -14,6 +14,7 @@ export function quickObserver(
     textureCandidates: Map<string, number | undefined>;
     pixelUrls: Set<string>;
     imageDimensions: Map<string, { width: number; height: number }>;
+    declaredImages: Map<string, { width?: number; density?: number }>;
     stop: () => void;
   };
   const scope = globalThis as typeof globalThis & {
@@ -35,6 +36,11 @@ export function quickObserver(
   let textureCandidateChars = 0;
   const pixelUrls = new Set<string>();
   const imageDimensions = new Map<string, { width: number; height: number }>();
+  const declaredImages = new Map<
+    string,
+    { width?: number; density?: number }
+  >();
+  let declaredChars = 0;
   let retained = 0;
   const advanced = new Set<string>();
   let stopped = false;
@@ -72,6 +78,7 @@ export function quickObserver(
         return;
       urls.add(url.href);
       retained += url.href.length;
+      if (declaredImages.delete(url.href)) declaredChars -= url.href.length;
     } catch {}
   }
 
@@ -92,8 +99,110 @@ export function quickObserver(
     }
   }
 
+  // Keep in sync with the other self-contained isolated image scanner.
+  // The srcset URL token may contain commas; only trailing commas delimit
+  // URL-only candidates. Descriptor tokens are separated by ASCII whitespace.
+  function responsiveSources(value: string | null) {
+    const candidates: { url: string; width?: number; density?: number }[] = [];
+    if (!value || value.length > 32768) return candidates;
+    const whitespace = /[\t\n\f\r ]/;
+    let index = 0;
+    while (index < value.length && candidates.length < 32) {
+      while (
+        index < value.length &&
+        (whitespace.test(value.charAt(index)) || value.charAt(index) === ",")
+      )
+        index++;
+      const start = index;
+      while (index < value.length && !whitespace.test(value.charAt(index)))
+        index++;
+      const token = value.slice(start, index);
+      if (!token) break;
+      const url = token.replace(/,+$/, "");
+      let descriptor = "";
+      if (url === token) {
+        const start = index;
+        while (index < value.length && value.charAt(index) !== ",") index++;
+        descriptor = value.slice(start, index).trim();
+      }
+      if (!url || url.length > 8192) continue;
+      if (!descriptor) {
+        candidates.push({ url });
+        continue;
+      }
+      const width = /^([1-9]\d*)w$/.exec(descriptor);
+      const density = /^((?:\d+(?:\.\d+)?|\.\d+))x$/.exec(descriptor);
+      const w = Number(width?.[1]);
+      const x = Number(density?.[1]);
+      if (width && Number.isSafeInteger(w) && w <= 65536)
+        candidates.push({ url, width: w });
+      else if (density && Number.isFinite(x) && x > 0 && x <= 16)
+        candidates.push({ url, density: x });
+    }
+    return candidates.sort(
+      (a, b) =>
+        (b.width ?? 0) - (a.width ?? 0) || (b.density ?? 0) - (a.density ?? 0),
+    );
+  }
+
+  function declaredImageSources(node: Element) {
+    const result: { url: string; width?: number; density?: number }[] = [];
+    for (const attribute of [
+      "srcset",
+      "data-srcset",
+      "data-lazy-srcset",
+      "data-original-srcset",
+    ]) {
+      result.push(...responsiveSources(node.getAttribute(attribute)));
+    }
+    for (const attribute of [
+      "data-src",
+      "data-lazy-src",
+      "data-original",
+      "data-original-src",
+      "data-full-src",
+      "data-large-src",
+    ]) {
+      const url = node.getAttribute(attribute)?.trim();
+      if (url && url.length <= 8192) result.push({ url });
+    }
+    return result
+      .sort(
+        (a, b) =>
+          (b.width ?? 0) - (a.width ?? 0) ||
+          (b.density ?? 0) - (a.density ?? 0),
+      )
+      .slice(0, 16);
+  }
+
+  function declareImage(
+    value: string,
+    hint: { width?: number; density?: number } = {},
+  ) {
+    const url = http(value);
+    if (!url || value.startsWith("#") || urls.has(url) || pixelUrls.has(url))
+      return;
+    const page = new URL(location.href);
+    page.hash = "";
+    if (url === page.href || url.length > 8192) return;
+    const previous = declaredImages.get(url);
+    if (
+      !previous &&
+      (declaredImages.size >= 80 || declaredChars + url.length > 262144)
+    )
+      return;
+    if (!previous) declaredChars += url.length;
+    const width = Math.max(previous?.width ?? 0, hint.width ?? 0);
+    const density = Math.max(previous?.density ?? 0, hint.density ?? 0);
+    declaredImages.set(url, {
+      ...(width ? { width } : {}),
+      ...(density ? { density } : {}),
+    });
+  }
+
   function addImage(node: HTMLImageElement) {
-    const current = http(node.currentSrc || node.src);
+    const fallback = node.getAttribute("src")?.trim() ? node.src : "";
+    const current = http(node.currentSrc || fallback);
     const width = node.naturalWidth;
     const height = node.naturalHeight;
     if (current && node.complete && width > 0 && height > 0) {
@@ -106,19 +215,24 @@ export function quickObserver(
         if (urls.delete(current)) retained -= current.length;
         sizes.delete(current);
         imageDimensions.delete(current);
+        if (declaredImages.delete(current)) declaredChars -= current.length;
       } else {
         pixelUrls.delete(current);
         add(current);
         if (urls.has(current)) imageDimensions.set(current, { width, height });
       }
     } else if (current) {
-      add(current);
+      if (
+        node.getAttribute("loading") === "lazy" ||
+        (!node.currentSrc && Boolean(node.srcset))
+      )
+        declareImage(current);
+      else add(current);
     }
-    // A srcset fallback is a separate candidate; its dimensions are unknown.
-    const fallback = node.getAttribute("src")?.trim()
-      ? http(node.src)
-      : undefined;
-    if (fallback && fallback !== current) add(fallback);
+    if (fallback && http(fallback) !== current) declareImage(fallback);
+    for (const { url, ...hint } of declaredImageSources(node)) {
+      declareImage(url, hint);
+    }
   }
 
   function scan() {
@@ -133,6 +247,15 @@ export function quickObserver(
       for (; node && scanned < 3000; node = walker.nextNode()) {
         scanned++;
         if (selected.images && node instanceof HTMLImageElement) addImage(node);
+        if (
+          node instanceof Element &&
+          node.localName === "source" &&
+          node.parentElement?.localName === "picture"
+        ) {
+          for (const { url, ...hint } of declaredImageSources(node)) {
+            declareImage(url, hint);
+          }
+        }
         if (selected.images && node instanceof HTMLVideoElement)
           add(node.poster);
         if (node instanceof Element && node.shadowRoot) {
@@ -214,13 +337,13 @@ export function quickObserver(
         (!href || !urls.has(href))
       )
         continue;
-      add(resource.name);
       if (
         resource.responseStatus &&
         resource.responseStatus !== 200 &&
         resource.responseStatus !== 304
       )
         continue;
+      add(resource.name);
       const size = resource.decodedBodySize;
       if (!Number.isSafeInteger(size) || size <= 0) continue;
       try {
@@ -245,6 +368,7 @@ export function quickObserver(
     textureCandidates.clear();
     pixelUrls.clear();
     imageDimensions.clear();
+    declaredImages.clear();
     advanced.clear();
     if (scope.__frillensQuickObservationV1 === observation) {
       delete scope.__frillensQuickObservationV1;
@@ -263,6 +387,7 @@ export function quickObserver(
     textureCandidates,
     pixelUrls,
     imageDimensions,
+    declaredImages,
     stop,
   };
   scope.__frillensQuickObservationV1 = observation;
@@ -277,7 +402,24 @@ export function quickObserver(
         subtree: true,
         childList: true,
         attributes: true,
-        attributeFilter: ["src", "srcset", "poster"],
+        attributeFilter: [
+          "src",
+          "srcset",
+          "poster",
+          "loading",
+          "sizes",
+          "media",
+          "type",
+          "data-src",
+          "data-lazy-src",
+          "data-original",
+          "data-original-src",
+          "data-full-src",
+          "data-large-src",
+          "data-srcset",
+          "data-lazy-srcset",
+          "data-original-srcset",
+        ],
       });
     }
     try {
@@ -313,6 +455,7 @@ export function quickMediaSnapshot(
       textureCandidates?: Map<string, number | undefined>;
       pixelUrls?: Set<string>;
       imageDimensions?: Map<string, { width: number; height: number }>;
+      declaredImages?: Map<string, { width?: number; density?: number }>;
     };
   };
   const observation = scope.__frillensQuickObservationV1;
@@ -346,14 +489,20 @@ export function quickMediaSnapshot(
       url,
       observedSize,
     })),
-    urls: [...observation.urls].slice(0, 200).map((url) => ({
-      url,
-      source: "dom",
-      observedSize: observation.sizes?.get(url),
-      ...(observation.imageDimensions?.has(url)
-        ? { dimensions: observation.imageDimensions.get(url) }
-        : {}),
-    })),
+    urls: [
+      ...[...observation.urls].slice(0, 200).map((url) => ({
+        url,
+        source: "dom",
+        observedSize: observation.sizes?.get(url),
+        ...(observation.imageDimensions?.has(url)
+          ? { dimensions: observation.imageDimensions.get(url) }
+          : {}),
+      })),
+      ...[...(observation.declaredImages ?? [])]
+        .filter(([url]) => !observation.urls?.has(url))
+        .slice(0, Math.max(0, 200 - observation.urls.size))
+        .map(([url, declaredImage]) => ({ url, source: "dom", declaredImage })),
+    ],
     ...(observation.pixelUrls?.size
       ? { suppressedImageUrls: [...observation.pixelUrls].slice(0, 200) }
       : {}),

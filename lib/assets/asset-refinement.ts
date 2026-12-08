@@ -8,7 +8,8 @@ export type AssetSort =
   | "size-asc"
   | "size-desc"
   | "resolution-asc"
-  | "resolution-desc";
+  | "resolution-desc"
+  | "declared-width-desc";
 
 export interface AssetRefinement {
   format: string;
@@ -114,8 +115,11 @@ export function refineAssets(
     });
     return visible.sort((a, b) => names.compare(a.name, b.name) * direction);
   }
-  const metric = refinement.sort.startsWith("size-")
-    ? byteSize
-    : resolutionPixels;
+  const metric =
+    refinement.sort === "declared-width-desc"
+      ? (asset: Asset) => positive(asset.declaredImage?.width)
+      : refinement.sort.startsWith("size-")
+        ? byteSize
+        : resolutionPixels;
   return visible.sort((a, b) => compareNumber(metric(a), metric(b), direction));
 }

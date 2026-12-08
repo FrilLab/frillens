@@ -1357,5 +1357,8 @@
   "assetFilterMetadataHint": {
     "message": "확보된 정보만 사용하며 알 수 없는 값은 마지막에 표시합니다."
   },
-  "assetFilterReset": { "message": "초기화" }
+  "assetFilterReset": { "message": "초기화" },
+  "imageCandidatePending": { "message": "선언된 이미지 · 클릭하여 검사" },
+  "imageCandidateHint": { "message": "선언값: $1" },
+  "assetSortDeclaredWidthDesc": { "message": "선언 너비 큰 순" }
 }

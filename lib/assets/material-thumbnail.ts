@@ -29,6 +29,7 @@ export async function buildMaterialThumbnail(
     const asset = session.sequenceAsset(entry.assetId);
     if (
       !asset ||
+      asset.declaredImage ||
       asset.revision !== entry.revision ||
       !SUPPORTED.has(asset.format) ||
       asset.animated ||

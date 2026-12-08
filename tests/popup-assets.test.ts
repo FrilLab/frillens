@@ -658,6 +658,58 @@ describe("Quick Mode popup session", () => {
     }
   });
 
+  it("keeps declared candidates metadata-only until explicitly read or loaded", async () => {
+    vi.useFakeTimers();
+    const url = "https://example.test/full.png";
+    const candidate = { url, source: "dom", declaredImage: { width: 2400 } };
+    executeMock.mockResolvedValueOnce([
+      {
+        result: {
+          urls: [
+            candidate,
+            {
+              url: "https://example.test/not-image.mp4",
+              source: "dom",
+              declaredImage: {},
+            },
+          ],
+        },
+      },
+    ]);
+    let state: PopupInspectionState | undefined;
+    const session = createPopupSession((next) => {
+      state = next;
+    });
+    try {
+      await session.inspect(true);
+      expect(state?.assets).toHaveLength(1);
+      const asset = state?.assets[0];
+      if (!asset) throw new Error("missing declared image");
+      expect(asset.declaredImage).toEqual({ width: 2400 });
+      expect(asset.dimensions).toBeUndefined();
+      expect(assetTrust(asset)).toBe("unverified");
+      await expect(session.readThumbnail(asset)).rejects.toThrow("unavailable");
+      expect(executeMock).toHaveBeenCalledOnce();
+      executeMock.mockResolvedValueOnce([
+        {
+          result: {
+            origin: "https://example.test",
+            urls: [
+              { url, source: "dom", dimensions: { width: 800, height: 400 } },
+            ],
+          },
+        },
+      ]);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(state?.assets[0]?.id).toBe(asset.id);
+      expect(state?.assets[0]?.declaredImage).toBeUndefined();
+      expect(state?.assets[0]?.dimensions).toEqual({ width: 800, height: 400 });
+    } finally {
+      session.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it("adds late image URLs without replacing existing asset IDs", async () => {
     vi.useFakeTimers();
     let current: PopupInspectionState | undefined;

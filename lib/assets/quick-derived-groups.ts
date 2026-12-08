@@ -31,7 +31,9 @@ export function scopedMaterialGroups(
   if (!flags.images && !flags.models) return [];
   return groupMaterialAssets(
     assets
-      .filter((asset) => assetAllowedInMode(asset, safeMode))
+      .filter(
+        (asset) => !asset.declaredImage && assetAllowedInMode(asset, safeMode),
+      )
       .map((asset) => {
         const url = session.sourceDetails(asset)?.url;
         const domContext = session.domContext(asset.id);

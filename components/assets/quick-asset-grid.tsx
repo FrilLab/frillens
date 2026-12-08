@@ -174,6 +174,12 @@ export function QuickAssetGrid({
           asset.category === "font"
             ? `${formats} · ${fontCount(members.length)} · ${selectedAssetBytes(members)}`
             : assetMetadata(asset);
+        const candidateHint = [
+          asset.declaredImage?.width ? `${asset.declaredImage.width}w` : "",
+          asset.declaredImage?.density ? `${asset.declaredImage.density}x` : "",
+        ]
+          .filter(Boolean)
+          .join(" / ");
         const memberIds = members
           .filter((member) => selectableIds.has(member.id))
           .map((member) => member.id);
@@ -242,6 +248,11 @@ export function QuickAssetGrid({
               >
                 {metadata}
               </span>
+              {candidateHint && (
+                <span className="w-full truncate text-[11px] text-muted">
+                  {msg("imageCandidateHint", candidateHint)}
+                </span>
+              )}
               {asset.textureUsage?.length ? (
                 <span className="w-full truncate text-[11px] text-muted">
                   {[

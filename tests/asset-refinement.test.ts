@@ -150,6 +150,23 @@ describe("asset metadata refinements", () => {
     ).toEqual([smaller, image, webp, unknown, font]);
   });
 
+  it("sorts declared widths without confusing them with verified resolution", () => {
+    const wide = { ...unknown, declaredImage: { width: 2400 } };
+    const narrow = { ...font, declaredImage: { width: 800 } };
+    expect(
+      refineAssets([narrow, image, wide], {
+        ...DEFAULT_ASSET_REFINEMENT,
+        sort: "declared-width-desc",
+      }),
+    ).toEqual([wide, narrow, image]);
+    expect(
+      refineAssets([wide, image], {
+        ...DEFAULT_ASSET_REFINEMENT,
+        resolution: "720",
+      }),
+    ).toEqual([image]);
+  });
+
   it("treats nonfinite and invalid metadata as unknown", () => {
     const invalid = asset({
       size: Number.NaN,
