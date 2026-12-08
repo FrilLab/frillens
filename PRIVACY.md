@@ -1,8 +1,8 @@
 # Privacy
 
-> **Pre-separation disclosure — not the final release policy.** The intended public FrilLens scope is visual assets (images, SVG, animation, 3D, textures/materials, fonts and sequences). Video/audio and DevTools workflows are deferred to the separate FrilLens Plus track. Because the current code still contains them, the actual data handling described below remains disclosed. Do not use this policy to certify the asset-only store candidate until its manifest, data flows, storage and disclosures have been reviewed and updated on the exact release commit.
+> **Pre-separation disclosure — not the final release policy.** The intended public FrilLens scope is visual assets (images, SVG, animation, 3D, textures/materials, fonts and sequences). Video/audio and DevTools workflows are deferred to the separate FrilLens Plus track. The Full/DevTools entrypoints and recorded-resource bridge have been removed from this repository. Remaining video/audio handling is disclosed below until the shared processing paths are audited and retired. Do not use this policy to certify the asset-only store candidate until its manifest, data flows, storage and disclosures have been reviewed and updated on the exact release commit.
 
-This policy describes the Quick Profile intended for public release. The internal Full Profile is described separately below.
+This policy describes the Popup and Side Panel build intended for public release.
 
 No account, analytics, automatic remote transmission or persistent browsing storage is used. Explicit external search is described below. Future permissions and data handling changes require documentation and review before release.
 
@@ -55,17 +55,6 @@ Popup and Side Panel keep derived advanced PNGs and a small, budgeted sequence-f
 
 The asset detail view offers Google Lens reverse image search. Only after the user clicks the search action and confirms that the image is public and its URL may be shared does FrilLens open a Google Lens tab containing the observed HTTP(S) image URL, including non-credential query parameters. Google may fetch the image and retain the submitted URL under its own privacy policy. Obvious local/IP hosts and known authentication or signing query parameters are excluded from direct submission; this is not proof that other URLs are public. For local, inline or excluded sources, the action opens Google Images for manual upload without submitting any URL or image bytes. FrilLens does not upload image bytes automatically, send cookies to Google, collect search results, or store search history. No Google host access is requested.
 
-
-## Internal Full Profile
-
-The explicit Full build includes the DevTools panel, local recorded-resource bridge, and Element, Motion, Shader and GPU inspectors. It uses the same permissions and CSP as Quick. No separate DevTools extension is distributed.
-
-When the user explicitly starts inspection in the DevTools panel, FrilLens examines rendering resource request metadata from the inspected tab's current document and subsequent requests. It also scans the top document's image and computed CSS background references and inline SVG markup on start and after same-origin reload. It temporarily retains up to 200 displayed assets, 200 additional unmatched DOM references, URL deduplication keys, projected metadata, opaque DevTools response readers and inline SVG source (up to 256 KiB per item / 2 MiB total) in memory only. File names exclude query strings and fragments. FrilLens does not read request headers, cookies, request bodies or unrelated browsing history. DevTools does not request new host access. Selected image reads may reuse an existing grant, and eligible browser-native previews may request an observed URL.
-
-Selecting a network asset in Full or loading a visible SVG thumbnail reads its existing response body through DevTools for local validation and preview. If missing, an exact observed image URL may be matched to an existing current-page resource and read via getContent. No new HTTP request is issued. SVG assets are decoded in memory, rendered via local Blob URLs in `<img>` elements, and checked against the export security policy before download; no captured markup is executed. Download is a separate explicit action for resources the user has permission to save. Stopping, navigation, panel destruction or a 10-minute timeout clears inspection data and revokes preview URLs. Same-origin navigation resumes only within the original ten-minute deadline; cross-origin navigation stops inspection. Files explicitly downloaded by the user are not deleted.
-
-While DevTools is open, the internal background worker can relay bounded recorded metadata and selected existing bodies between that DevTools page and the extension’s own Popup or Side Panel. It requires current active-tab and document scope and existing Quick Mode ON intent. It persists no recorded body or request headers. Full also uses Chrome’s platform information locally to display the DevTools shortcut.
-
-Full can resolve external model dependencies from exact same-session records. Other inspector sessions keep bounded in-memory state. Explicit runtime capture reports observable rendering API calls and numeric size arguments without retaining uploaded buffer or texture payloads. Diagnostic reports omit cookies, headers, request URLs and source bodies. Explicitly saved files are controlled by the user.
+## Detection scope
 
 Quick Mode can restrict inspection to selected asset groups before detection is enabled. The extension retains the last activated group preference and active tab scope in trusted browser-session storage; these values contain only category flags, not additional browsing data. OFF clears the active tab's scope. No website requests are blocked or altered by this setting.

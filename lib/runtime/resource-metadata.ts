@@ -1,13 +1,16 @@
-import type { RecordedResourceMetadata } from "../../types/recorded-resource";
 import { MAX_ASSETS } from "../assets/resource";
 import { httpUrl } from "./http-url";
 
+export interface ResourceMetadata {
+  url: string;
+  observedSize?: number;
+  mime?: string;
+}
+
 /** Project only bounded, advisory response-body metadata, never headers. */
-export function parseResourceMetadataList(
-  value: unknown,
-): RecordedResourceMetadata[] {
+export function parseResourceMetadataList(value: unknown): ResourceMetadata[] {
   if (!Array.isArray(value)) return [];
-  const records = new Map<string, RecordedResourceMetadata>();
+  const records = new Map<string, ResourceMetadata>();
   let chars = 0;
   for (const item of value.slice(0, MAX_ASSETS)) {
     const record =

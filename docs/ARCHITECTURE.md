@@ -1,6 +1,6 @@
 # Architecture
 
-> **Transition reference:** The current development tree still contains Video/Audio and Full/DevTools implementations. This document describes that existing behavior, not the target public product. Advanced feature development is frozen in this repository; see [AGENTS.md](../AGENTS.md) and [ROADMAP.md](ROADMAP.md). Keep applicable safety requirements and existing checks until a reviewed separation PR removes the corresponding code.
+> **Transition reference:** This document includes historical Video/Audio and Full/DevTools architecture for the separation work. The current public build contains only background, Popup and Side Panel entrypoints; the recorded-resource bridge implementation has been removed. References to Full, recorded body acquisition and DevTools below are historical, not capabilities of the public build. Remaining shared media paths require a separate audit. See [AGENTS.md](../AGENTS.md) and [ROADMAP.md](ROADMAP.md).
 
 ## Target public architecture
 
@@ -97,7 +97,7 @@ Both Popup and DevTools use `lib/assets/svg/` (`parse.ts`, `styles.ts`, `animati
 
 `entrypoints/background.ts` registers event-driven tab/message listeners; `quick-detection.ts` serializes per-tab state transitions in trusted storage.session. `quick-observer.ts` is a self-contained isolated-world injection, storing bounded image URLs in document memory and cleaning timers/listeners/observers on OFF/pagehide/30-minute expiry. Popup opening restores intent, renews observation and merges historical image URLs into the current bounded DOM snapshot. No background body reads, no automatic cross-origin grants, no Shader/GPU instrumentation. Current inline SVG and CSS are read on demand via the existing pipeline. DevTools does not consume the Quick Mode URL history.
 
-## Full Profile recorded resource bridge
+## Historical Full Profile recorded resource bridge (removed)
 
 `entrypoints/devtools/main.ts` registers a local runtime port while Chrome DevTools is open, even when FrilLens's panel is not selected. `bridge-broker.ts` routes bounded requests from the own Popup or Side Panel only, checking active tab and trusted ON intent; `quick-recorded.ts` checks current document origin/timeOrigin before and after reading HAR or exact loaded resources. Full Quick Mode merges image records with the DOM snapshot. It can also request a complete size-bounded recorded video for a selected DOM video. Both profiles and views share the local content and SVG pipeline. No background response cache. When recorded access is unavailable, only observed DOM URLs may use normal CORS reads or user-approved optional host fetch from the extension page. No debugger or server backend. DevTools keeps its own inspection session and uses the browser's recorded resources.
 

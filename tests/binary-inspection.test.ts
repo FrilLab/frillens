@@ -9,8 +9,8 @@ vi.mock("../lib/wasm/loader", () => ({
 
 it("retains raster dimensions and header metadata without a media decoder", async () => {
   const bytes = new Uint8Array([
-    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0,
-    0, 2, 0, 0, 0, 3, 8, 6, 0, 0, 0, 0, 0, 0, 0,
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0,
+    0, 0, 3, 8, 6, 0, 0, 0, 0, 0, 0, 0,
   ]);
   const blob = new Blob([bytes], { type: "image/png" });
   expect(await inspectBinaryDetails(blob)).toMatchObject({
