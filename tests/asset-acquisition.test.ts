@@ -1,9 +1,7 @@
-import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseDomSnapshot } from "../lib/assets/dom";
 import { assertExportable } from "../lib/assets/export";
-import { validateMediaBytes } from "../lib/assets/media";
 import {
   canDownloadUnverifiedImage,
   canDownloadUnverifiedOriginal,
@@ -11,7 +9,7 @@ import {
   waitForDownloadCompletion,
   watchImageDownload,
 } from "../lib/assets/native-download";
-import { MAX_ASSET_BYTES, MAX_MEDIA_BYTES } from "../lib/assets/resource";
+import { MAX_ASSET_BYTES } from "../lib/assets/resource";
 import {
   processFetchedResult,
   processObservedResult,
@@ -385,7 +383,7 @@ describe("asset acquisition and independent export", () => {
     ).rejects.toThrow("unavailable");
   });
 
-  it("detects audio separately and preserves bounded PCM WAV bytes", async () => {
+  it("recognizes legacy media metadata without acquiring its bytes", () => {
     const snapshot = parseDomSnapshot({
       urls: [],
       media: [
@@ -401,80 +399,5 @@ describe("asset acquisition and independent export", () => {
       { format: "mp3", category: "audio", duration: 12 },
       { format: "mov", category: "video" },
     ]);
-    const bytes = new Uint8Array(46);
-    const view = new DataView(bytes.buffer);
-    for (const [offset, value] of [
-      [0, "RIFF"],
-      [8, "WAVE"],
-      [12, "fmt "],
-      [36, "data"],
-    ] as const) {
-      bytes.set(new TextEncoder().encode(value), offset);
-    }
-    view.setUint32(4, 38, true);
-    view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true);
-    view.setUint16(22, 1, true);
-    view.setUint32(24, 8000, true);
-    view.setUint32(28, 16000, true);
-    view.setUint16(32, 2, true);
-    view.setUint16(34, 16, true);
-    view.setUint32(40, 2, true);
-    const blob = validateMediaBytes(bytes, "wav");
-    expect(blob.type).toBe("audio/wav");
-    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(bytes);
-    expect(() => validateMediaBytes(bytes.slice(0, -1), "wav")).toThrow();
-    expect(() => validateMediaBytes(bytes, "mp3")).toThrow();
-  });
-
-  it("validates a complete MP4 larger than the old 16 MiB media limit", () => {
-    const source = readFileSync(
-      new URL("../scripts/fixtures/fixture.mp4", import.meta.url),
-    );
-    const padding = 24 * 1024 * 1024 - source.length;
-    const bytes = new Uint8Array(source.length + padding);
-    bytes.set(source);
-    const box = new DataView(bytes.buffer, source.length);
-    box.setUint32(0, padding);
-    bytes.set(new TextEncoder().encode("free"), source.length + 4);
-    expect(bytes.length).toBeGreaterThan(16 * 1024 * 1024);
-    expect(bytes.length).toBeLessThan(MAX_MEDIA_BYTES);
-    expect(validateMediaBytes(bytes, "mp4").size).toBe(bytes.length);
-  });
-
-  it("enforces the byte immediately below and above the complete-media cap", () => {
-    const sample = readFileSync(
-      new URL("../scripts/fixtures/fixture.mp4", import.meta.url),
-    );
-    for (const length of [MAX_MEDIA_BYTES - 1, MAX_MEDIA_BYTES + 1]) {
-      const bytes = new Uint8Array(length);
-      bytes.set(sample);
-      new DataView(bytes.buffer).setUint32(
-        sample.length,
-        length - sample.length,
-      );
-      bytes.set(new TextEncoder().encode("free"), sample.length + 4);
-      if (length <= MAX_MEDIA_BYTES)
-        expect(validateMediaBytes(bytes, "mp4").size).toBe(length);
-      else expect(() => validateMediaBytes(bytes, "mp4")).toThrow("oversize");
-    }
-  });
-
-  it("preserves original WebM and MP4 bytes and rejects partial or oversized media", async () => {
-    for (const format of ["mp4", "webm"] as const) {
-      const bytes = Uint8Array.from(
-        readFileSync(
-          new URL(`../scripts/fixtures/fixture.${format}`, import.meta.url),
-        ),
-      );
-      const blob = validateMediaBytes(bytes, format);
-      expect(new Uint8Array(await blob.arrayBuffer())).toEqual(bytes);
-      expect(() =>
-        validateMediaBytes(bytes.subarray(0, bytes.length - 1), format),
-      ).toThrow();
-      expect(() =>
-        validateMediaBytes(new Uint8Array(MAX_MEDIA_BYTES + 1), format),
-      ).toThrow("oversize");
-    }
   });
 });

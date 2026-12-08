@@ -57,7 +57,7 @@ function makeAsset(overrides: Partial<Asset> = {}): Asset {
 }
 
 describe("Resource-budget migration across representative sizes (1 MiB -> 1 GiB + unknown)", () => {
-  it("selects valid non-rejecting acquisition strategies across all asset categories and sizes", () => {
+  it("selects valid acquisition strategies across supported asset formats and sizes", () => {
     const categories: Array<{
       format: AssetFormat;
       expectedLargeStrategy: "range" | "stream" | "prefix" | "native_only";
@@ -68,14 +68,6 @@ describe("Resource-budget migration across representative sizes (1 MiB -> 1 GiB 
       { format: "webp", expectedLargeStrategy: "stream" },
       { format: "avif", expectedLargeStrategy: "stream" },
       { format: "svg", expectedLargeStrategy: "native_only" },
-      { format: "mp4", expectedLargeStrategy: "stream" },
-      { format: "mov", expectedLargeStrategy: "stream" },
-      { format: "m4a", expectedLargeStrategy: "stream" },
-      { format: "wav", expectedLargeStrategy: "stream" },
-      { format: "mp3", expectedLargeStrategy: "stream" },
-      { format: "webm", expectedLargeStrategy: "prefix" },
-      { format: "ogg", expectedLargeStrategy: "prefix" },
-      { format: "flac", expectedLargeStrategy: "prefix" },
       { format: "ttf", expectedLargeStrategy: "prefix" },
       { format: "woff2", expectedLargeStrategy: "prefix" },
       { format: "glb", expectedLargeStrategy: "range" },
@@ -100,6 +92,25 @@ describe("Resource-budget migration across representative sizes (1 MiB -> 1 GiB 
       expect(selectAcquisitionStrategy({ format, size: null })).not.toBe(
         "native_only",
       );
+    }
+  });
+
+  it("blocks retired media acquisition at every representative size", () => {
+    const formats: AssetFormat[] = [
+      "mp4",
+      "mov",
+      "webm",
+      "mp3",
+      "wav",
+      "avi",
+      "hls",
+      "dash",
+    ];
+    for (const format of formats) {
+      for (const size of [null, ...REPRESENTATIVE_SIZES]) {
+        expect(selectAcquisitionStrategy({ format, size })).toBe("blocked");
+        expect(canReadAsset({ format, size, readable: true })).toBe(false);
+      }
     }
   });
 

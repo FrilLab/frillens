@@ -1,6 +1,6 @@
 # Chrome Web Store — FrilLens v1.0.0 submission worksheet
 
-Status: asset-only target candidate preparation, not submitted or approved. Do not submit until the dedicated code separation PR removes Video/Audio and DevTools-exclusive functionality from the public package. The current tree still contains legacy implementations. Review the actual manifest, locales, package inventory and updated privacy policy before certifying dashboard fields.
+Status: asset-only target candidate preparation, not submitted or approved. Do not submit until the dedicated code separation PR removes Video/Audio and DevTools-exclusive functionality from the public package. The separation PR retires dedicated media acquisition, Worker commands, Rust validators and recorded-resource bridge. Legacy classification remains for rejection. Review the actual manifest, locales, package inventory and updated privacy policy before certifying dashboard fields.
 
 ## Store listing
 
@@ -27,7 +27,7 @@ FrilLens helps you find and save assets used by the active webpage. Turn detecti
 
 Processing stays on your device. FrilLens has no account or analytics server. It inspects the active tab only when you enable detection. Optional host access is requested through Chrome; user-initiated external image search can share a confirmed public image URL with Google Lens.
 
-Only save assets you own or have permission to download. Protected media, restricted platforms including YouTube, and unsupported formats or track layouts are not supported. Availability depends on the site's access rules, browser compatibility and local processing budgets.
+Only save assets you own or have permission to download. Video and audio, protected media, and unsupported visual formats are outside the public product scope. Availability depends on the site's access rules, browser compatibility and local processing budgets.
 
 ## Privacy practices — dashboard text
 

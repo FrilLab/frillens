@@ -8,7 +8,7 @@ const devtoolsExecutable =
   /\.devtools\.(?:inspectedWindow|network|panels)\b|["'`](?:frillens-recorded-resources|frillens-recorded-request|frillens-devtools-status|popupDevtoolsHint|popupDevtoolsMenuHint)["'`]/;
 
 const videoModule =
-  /^(?:lib\/video\/|lib\/wasm\/iso\.ts|lib\/assets\/(?:stream-media|media-processing)\.ts|components\/video\/|components\/assets\/(?:video-preview|audio-preview)\.tsx)/;
+  /^(?:lib\/video\/|lib\/wasm\/iso\.ts|lib\/assets\/(?:stream-media|media-processing|blob-reader)\.ts|components\/video\/|components\/assets\/(?:video-preview|audio-preview)\.tsx)/;
 
 export function verifyProfileEntrypoints(
   profile: BuildProfile,

@@ -650,15 +650,12 @@ export function BatchDownload({
           size="sm"
           variant="outline"
           onClick={() =>
-            void download(
-              {
-                operation: "archive",
-                assetIds: [],
-                knownBytes: 0,
-                needsFile: false,
-              },
-              false,
-            )
+            void download({
+              operation: "archive",
+              assetIds: [],
+              knownBytes: 0,
+              needsFile: false,
+            })
           }
         >
           {msg("archivePartsAlternative")}

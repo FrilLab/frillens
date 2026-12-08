@@ -25,6 +25,19 @@ describe("thumbnail actions", () => {
     expect(supportsImageActions({ ...asset, category: "video" })).toBe(false);
   });
 
+  it("rejects retired media even with an image category or source label", () => {
+    const retired: Asset = { ...asset, format: "mp4" };
+    expect(supportsImageActions(retired)).toBe(false);
+    expect(
+      assetTrust({ ...retired, status: "ready", formatConfidence: "confirmed" }),
+    ).toBe("unverified");
+    expect(originalTabUrl(retired, "https://example.com/image.png")).toBeNull();
+    expect(originalTabUrl(asset, "https://example.com/movie.MP4")).toBeNull();
+    expect(allowQuickNativeFallback(retired, new Error("unavailable"))).toBe(
+      false,
+    );
+  });
+
   it("only opens observed HTTP URLs and rejects unsafe assets", () => {
     expect(originalTabUrl(asset, "https://example.com/image.webp")).toBe(
       "https://example.com/image.webp",

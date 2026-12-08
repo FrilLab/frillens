@@ -128,5 +128,10 @@ describe("network image metadata", () => {
     expect(canReadAsset({ size: MAX_ASSET_BYTES + 1 })).toBe(true);
     expect(canReadAsset({ size: MAX_ASSET_BYTES })).toBe(true);
     expect(canReadAsset({ size: 1024, readable: false })).toBe(false);
+    expect(canReadAsset({ size: 1024, format: "mp4", readable: true })).toBe(
+      false,
+    );
+    expect(canReadAsset({ size: null, category: "audio" })).toBe(false);
+    expect(canReadAsset({ size: null, mediaStatus: "protected" })).toBe(false);
   });
 });

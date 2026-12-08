@@ -6,10 +6,9 @@ import type {
 } from "../../types/asset";
 import { assetTrust } from "./asset-trust";
 import { BINARY_CHUNK_BYTES } from "./binary-source";
-import { extendedFormat } from "./extended-formats";
+import { isMediaFormat } from "./media";
 import {
   MAX_ASSET_BYTES,
-  MAX_MEDIA_BYTES,
   MAX_MODEL_BYTES,
   MAX_TEXTURE_BUFFER_BYTES,
 } from "./resource";
@@ -29,8 +28,6 @@ export const OPERATION_CEILINGS = {
   completeModelBufferBytes: MAX_MODEL_BYTES,
   /** Maximum complete-body read for in-memory specialized texture buffers (HDR/KTX2). */
   completeTextureBufferBytes: MAX_TEXTURE_BUFFER_BYTES,
-  /** Maximum complete-body read for in-memory media buffers. */
-  completeMediaBufferBytes: MAX_MEDIA_BYTES,
   /** Maximum GLB JSON chunk working-memory size. */
   glbJsonBytes: 2 * 1024 * 1024,
   /** Maximum decoded raster pixels for full-frame raster inspection. */
@@ -46,14 +43,10 @@ export type AcquisitionStrategy =
   | "range"
   | "stream"
   | "prefix"
-  | "native_only";
+  | "native_only"
+  | "blocked";
 
 const STREAM_VALIDATABLE_FORMATS = new Set<AssetFormat>([
-  "mp4",
-  "mov",
-  "m4a",
-  "wav",
-  "mp3",
   "png",
   "jpeg",
   "gif",
@@ -77,14 +70,6 @@ const PREFIX_INSPECTABLE_FORMATS = new Set<AssetFormat>([
   "otf",
   "woff",
   "woff2",
-  "mp4",
-  "mov",
-  "m4a",
-  "webm",
-  "wav",
-  "mp3",
-  "ogg",
-  "flac",
 ]);
 
 export function completeBufferLimitForFormat(format: AssetFormat): number {
@@ -93,22 +78,6 @@ export function completeBufferLimitForFormat(format: AssetFormat): number {
   }
   if (format === "hdr" || format === "ktx2") {
     return OPERATION_CEILINGS.completeTextureBufferBytes;
-  }
-  if (
-    format === "mp4" ||
-    format === "webm" ||
-    format === "mov" ||
-    format === "mp3" ||
-    format === "wav" ||
-    format === "m4a" ||
-    format === "ogg" ||
-    format === "flac"
-  ) {
-    return OPERATION_CEILINGS.completeMediaBufferBytes;
-  }
-  const extended = extendedFormat(format);
-  if (extended && extended.category !== "image") {
-    return OPERATION_CEILINGS.completeMediaBufferBytes;
   }
   return OPERATION_CEILINGS.completeAssetBufferBytes;
 }
@@ -128,12 +97,8 @@ export function supportsPrefixInspection(format: AssetFormat): boolean {
 export function selectAcquisitionStrategy(
   asset: Pick<Asset, "format" | "size" | "observedSize" | "mediaStatus">,
 ): AcquisitionStrategy {
-  if (
-    asset.mediaStatus === "protected" ||
-    asset.mediaStatus === "stream_manifest" ||
-    asset.mediaStatus === "unresolved_stream"
-  ) {
-    return "native_only";
+  if (isMediaFormat(asset.format) || asset.mediaStatus) {
+    return "blocked";
   }
   const knownBytes = asset.size ?? asset.observedSize ?? null;
   const completeLimit = completeBufferLimitForFormat(asset.format);

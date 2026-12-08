@@ -1,8 +1,8 @@
 import type { Asset, AssetFormat } from "../../types/asset";
 import { httpUrl } from "../runtime/http-url";
 import { assetTrust, hasStreamValidatedRaster } from "./asset-trust";
-import { classifyExtendedExtension, extendedFormat } from "./extended-formats";
-import { isMediaAsset, isMediaFormat } from "./media";
+import { extendedFormat } from "./extended-formats";
+import { isMediaAsset, isMediaUrl } from "./media";
 import {
   assetFilename,
   maxBytesForFormat,
@@ -123,14 +123,13 @@ export function canDownloadUnverifiedOriginal(
   asset: Asset,
   source: unknown,
 ): boolean {
-  if (isMediaAsset(asset)) return false;
+  const url = httpUrl(source);
+  if (!url || isMediaAsset(asset) || isMediaUrl(url)) return false;
   const definition = extendedFormat(asset.format);
   if (definition) {
-    const url = httpUrl(source);
-    const ext = url?.pathname.split(".").pop()?.toLowerCase();
+    const ext = url.pathname.split(".").pop()?.toLowerCase();
     return Boolean(
-      url &&
-        ext &&
+      ext &&
         definition.extensions.includes(ext) &&
         !isDownloadBlockedByPolicy(asset),
     );
@@ -142,8 +141,7 @@ export function canDownloadUnverifiedOriginal(
   // larger images, models (glb/gltf), textures (hdr/ktx2), and fonts that
   // exceed complete-body buffering limits (or CORS-unavailable HDR) with
   // matching filename extensions when not blocked by security/policy.
-  const url = httpUrl(source);
-  if (!url || isDownloadBlockedByPolicy(asset)) return false;
+  if (isDownloadBlockedByPolicy(asset)) return false;
   if (
     asset.status &&
     !["ready", "loading", "source_unavailable", "size_limit_exceeded"].includes(
@@ -180,14 +178,7 @@ export async function requestImageDownload(
   const url = httpUrl(value);
   if (!url) throw new Error("unavailable");
   const filename = sanitizeLeafFilename(url.pathname.split("/").pop() ?? "");
-  const extension = url.pathname.split(".").pop()?.toLowerCase() ?? "";
-  const classification = classifyExtendedExtension(extension);
-  if (
-    (asset && isMediaAsset(asset)) ||
-    (classification && isMediaAsset(classification)) ||
-    isMediaFormat(extension as AssetFormat) ||
-    ["opus", "m3u8", "mpd"].includes(extension)
-  )
+  if ((asset && isMediaAsset(asset)) || isMediaUrl(url))
     throw new Error("unavailable");
   const extended = asset && extendedFormat(asset.format);
   const advancedOrLarge =

@@ -1,5 +1,6 @@
 import type { Asset } from "../../types/asset";
 import { extendedFormat } from "./extended-formats";
+import { isMediaAsset } from "./media";
 import { maxBytesForFormat } from "./resource";
 import type { SvgDiagnostic } from "./svg/types";
 
@@ -27,7 +28,7 @@ export function diagnosticTrust(
 }
 
 export function assetTrust(asset: Asset): AssetTrust {
-  if (asset.mediaStatus === "protected") return "unverified";
+  if (isMediaAsset(asset) || asset.mediaStatus) return "unverified";
   if (asset.diagnostic) return diagnosticTrust(asset.diagnostic);
   if (extendedFormat(asset.format)) return "unverified";
   const metadata = asset.advancedMetadata;
@@ -90,12 +91,10 @@ export function withinAutomaticPreviewLimit(asset: Asset): boolean {
 
 /** An observed format and byte count are not content validation. */
 export function needsPreviewVerification(asset: Asset): boolean {
+  if (isMediaAsset(asset) || asset.mediaStatus) return false;
   const canVerify =
     withinAutomaticPreviewLimit(asset) ||
-    (asset.mediaStatus !== "protected" &&
-      asset.mediaStatus !== "stream_manifest" &&
-      asset.mediaStatus !== "unresolved_stream" &&
-      STREAMABLE_RASTER_FORMATS.has(asset.format));
+    STREAMABLE_RASTER_FORMATS.has(asset.format);
   return (
     hasPreviewEvidence(asset) &&
     canVerify &&
