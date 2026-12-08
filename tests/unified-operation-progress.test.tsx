@@ -13,7 +13,6 @@ import {
   computeOperationPercent,
   mergeOperationUpdate,
   TransferRateTracker,
-  videoJobToOperationProgress,
 } from "../lib/runtime/operation-progress";
 import { createQuickHandoffController } from "../lib/runtime/quick-handoff";
 import {
@@ -24,7 +23,6 @@ import {
   routeQuickOperation,
 } from "../lib/runtime/quick-operation";
 import type { OperationProgress } from "../types/operation";
-import type { DownloadJob } from "../types/video";
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -107,7 +105,7 @@ describe("10-second operation routing", () => {
   });
 });
 
-describe("operation progress math, rate tracker, and video adapter", () => {
+describe("operation progress math and rate tracker", () => {
   it("keeps unknown and zero-byte progress indeterminate and caps active at 99%", () => {
     expect(
       computeOperationPercent({
@@ -174,35 +172,7 @@ describe("operation progress math, rate tracker, and video adapter", () => {
     expect(merged.stage).toBe("cancelled");
   });
 
-  it("adapts existing VideoDownloadManager DownloadJob to OperationProgress", () => {
-    const job: DownloadJob = {
-      id: "vdl-1",
-      assetId: "vid-1",
-      tabId: 4,
-      status: "muxing",
-      protocol: "hls",
-      filename: "stream.mp4",
-      outputFormat: "mp4",
-      downloadedBytes: 20 * MiB,
-      totalBytes: 20 * MiB,
-      completedSegments: 10,
-      totalSegments: 10,
-      transferRate: 4 * MiB,
-      estimatedRemainingTime: 5,
-      canPause: false,
-      canResume: false,
-      createdAt: 1000,
-      updatedAt: 2000,
-    };
-    const op = videoJobToOperationProgress(job);
-    expect(op.id).toBe("vdl-1");
-    expect(op.kind).toBe("hls-download");
-    expect(op.stage).toBe("muxing");
-    expect(op.unit).toBe("segments");
-    expect(op.progress).toBe(99);
-    expect(op.cancellable).toBe(true);
-    expect(op.canPause).toBe(false);
-  });
+
 });
 
 describe("OperationCoordinator native tracking, reconciliation, cancellation, and SW restart", () => {

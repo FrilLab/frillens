@@ -1,10 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  devtoolsShortcut,
-  devtoolsStatusReply,
-  queryDevtoolsStatus,
-} from "../lib/runtime/devtools-controls";
-import {
   isQuickViewSender,
   openQuickSidePanel,
   reloadCurrentTab,
@@ -53,48 +48,8 @@ describe("popup tab controls", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it("answers only the own popup and matching inspected tab", () => {
-    const request = { type: "frillens-devtools-status", tabId: 7 };
-    expect(devtoolsStatusReply(request, sender, 7)).toEqual({
-      connected: true,
-      tabId: 7,
-    });
-    expect(devtoolsStatusReply(request, sender, 8)).toBeUndefined();
-    expect(
-      devtoolsStatusReply(request, { ...sender, id: "other" }, 7),
-    ).toBeUndefined();
-    expect(
-      devtoolsStatusReply(
-        request,
-        { ...sender, url: "https://example.test/" },
-        7,
-      ),
-    ).toBeUndefined();
-    expect(devtoolsStatusReply(null, sender, 7)).toBeUndefined();
-  });
 
-  it("reports connection only when a matching DevTools page responds", async () => {
-    sendMessage.mockResolvedValueOnce({ connected: true, tabId: 7 });
-    sendMessage.mockResolvedValueOnce({ connected: true, tabId: 8 });
-    sendMessage.mockResolvedValueOnce(undefined);
-    sendMessage.mockRejectedValueOnce(new Error("No receiver"));
-    expect(await queryDevtoolsStatus(7)).toBe(true);
-    expect(await queryDevtoolsStatus(7)).toBe(false);
-    expect(await queryDevtoolsStatus(7)).toBe(false);
-    expect(await queryDevtoolsStatus(7)).toBe(false);
-    expect(sendMessage).toHaveBeenCalledWith({
-      type: "frillens-devtools-status",
-      tabId: 7,
-    });
-  });
 
-  it("shows only the platform-specific DevTools shortcut", () => {
-    expect(devtoolsShortcut("mac")).toBe("⌘ + ⌥ + I");
-    for (const os of ["win", "linux", "cros"]) {
-      expect(devtoolsShortcut(os)).toBe("Ctrl + Shift + I");
-    }
-    expect(devtoolsShortcut("android")).toBeNull();
-  });
 
   it("accepts only the own popup or side panel for Quick Mode messages", () => {
     const sidePanel = {

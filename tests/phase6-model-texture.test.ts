@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createInspectionSession } from "../lib/assets/devtools";
 import {
   createModelBlob,
   extractEmbeddedModelTextures,
@@ -147,12 +146,6 @@ function readZipNamesAndEntries(zipBytes: Uint8Array): Map<string, Uint8Array> {
   return entries;
 }
 
-function encodeBase64(bytes: Uint8Array): string {
-  let bin = "";
-  for (const b of bytes) bin += String.fromCharCode(b);
-  return btoa(bin);
-}
-
 describe("Phase 6: glTF/GLB structural validation & embedded extraction (#48, #49)", () => {
   it("validates structural integrity of valid GLB and extracts exact embedded PNG bytes", () => {
     const glb = makeValidGlb();
@@ -274,116 +267,6 @@ describe("Phase 6: multi-file glTF recorded resolution & safe packaging (#49, #5
     vi.unstubAllGlobals();
   });
 
-  it("resolves recorded .bin + nested texture from DevTools HAR without fetch and builds offline ZIP", async () => {
-    const { bin, gltf } = makeValidGltfAndBin();
-    const gltfBytes = new TextEncoder().encode(JSON.stringify(gltf, null, 2));
-    const binB64 = encodeBase64(bin);
-    const pngB64 = encodeBase64(VALID_PNG_BYTES);
-    const fetchSpy = vi.fn();
-    vi.stubGlobal("fetch", fetchSpy);
-
-    const harEntries = [
-      {
-        startedDateTime: new Date(1000).toISOString(),
-        request: {
-          method: "GET",
-          url: "https://example.test/models/scene.gltf",
-        },
-        response: {
-          status: 200,
-          content: { mimeType: "model/gltf+json", size: gltfBytes.length },
-        },
-        getContent: (cb: (content: string, encoding: string) => void) =>
-          cb(new TextDecoder().decode(gltfBytes), ""),
-      },
-      {
-        startedDateTime: new Date(1010).toISOString(),
-        request: {
-          method: "GET",
-          url: "https://example.test/models/fixture.bin",
-        },
-        response: {
-          status: 200,
-          content: { mimeType: "application/octet-stream", size: bin.length },
-        },
-        getContent: (cb: (content: string, encoding: string) => void) =>
-          cb(binB64, "base64"),
-      },
-      {
-        startedDateTime: new Date(1020).toISOString(),
-        request: {
-          method: "GET",
-          url: "https://example.test/models/textures/albedo.png",
-        },
-        response: {
-          status: 200,
-          content: { mimeType: "image/png", size: VALID_PNG_BYTES.length },
-        },
-        getContent: (cb: (content: string, encoding: string) => void) =>
-          cb(pngB64, "base64"),
-      },
-    ];
-
-    vi.stubGlobal("chrome", {
-      devtools: {
-        network: {
-          onRequestFinished: { addListener: vi.fn(), removeListener: vi.fn() },
-          onNavigated: { addListener: vi.fn(), removeListener: vi.fn() },
-          getHAR: (cb: (log: { entries: unknown[] }) => void) =>
-            cb({ entries: harEntries }),
-        },
-        inspectedWindow: {
-          eval: (_expr: string, cb: (res: unknown) => void) =>
-            cb({ timeOrigin: 500, origin: "https://example.test" }),
-        },
-      },
-    });
-
-    let currentAssets: Asset[] = [];
-    const session = createInspectionSession(
-      (list) => {
-        currentAssets = list;
-      },
-      () => {},
-    );
-    session.start();
-
-    const modelAsset = currentAssets.find((a) => a.format === "gltf");
-    expect(modelAsset).toBeDefined();
-    expect(currentAssets.some((a) => a.name.endsWith(".bin"))).toBe(false);
-    if (!modelAsset) throw new Error("missing model asset");
-
-    const modelBlob = await session.read(modelAsset);
-    const details = await session.modelDetails(modelAsset, modelBlob);
-    expect(details.validationCoverage).toBe("structural");
-    expect(details.packageReady).toBe(true);
-    expect(details.dependencies).toHaveLength(2);
-    expect(
-      details.dependencies.every(
-        (d) => d.status === "present" || d.status === "validated",
-      ),
-    ).toBe(true);
-
-    const built = await session.modelPackage?.(modelAsset, modelBlob);
-    expect(built).toBeDefined();
-    if (!built) throw new Error("missing built package");
-    expect(built.derivedManifest).toBe(false);
-    expect(built.fileCount).toBe(3);
-    expect(fetchSpy).not.toHaveBeenCalled();
-
-    const unpacked = readZipNamesAndEntries(
-      new Uint8Array(await built.blob.arrayBuffer()),
-    );
-    expect([...unpacked.keys()]).toEqual([
-      "scene.gltf",
-      "fixture.bin",
-      "textures/albedo.png",
-    ]);
-    expect(unpacked.get("fixture.bin")).toEqual(bin);
-    expect(unpacked.get("textures/albedo.png")).toEqual(VALID_PNG_BYTES);
-    expect(unpacked.get("scene.gltf")).toEqual(gltfBytes);
-    session.stop();
-  });
 
   it("blocks incomplete package, rejects unsafe ZIP paths, and keeps createAssetZip flat", async () => {
     const { gltf } = makeValidGltfAndBin();

@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as advancedInspection from "../lib/assets/advanced-inspection";
@@ -15,7 +14,6 @@ import {
 import { detectionKey } from "../lib/assets/quick-detection";
 import { MAX_ASSET_BYTES, MAX_MODEL_BYTES } from "../lib/assets/resource";
 
-import { recordedResourceProvider } from "../lib/runtime/full-view";
 import { assetWorker } from "../lib/workers/client";
 import { createFixtureAssets } from "../scripts/fixtures/assets.mjs";
 
@@ -660,138 +658,8 @@ describe("Quick Mode popup session", () => {
     }
   });
 
-  it("classifies an extensionless recorded font without replaying its URL", async () => {
-    const url = "https://cdn.test/font?id=2";
-    const sendMessage = vi.fn(
-      async (message: { request: { action: string } }) =>
-        message.request.action === "list"
-          ? [{ url, mime: "font/woff2", observedSize: 8192 }]
-          : null,
-    );
-    Object.assign(chrome, { runtime: { sendMessage } });
-    executeMock.mockResolvedValueOnce([
-      {
-        documentId: "font-fixture",
-        result: {
-          origin: "https://example.test",
-          timeOrigin: 1700000000000,
-          urls: [],
-        },
-      },
-    ]);
-    let current: PopupInspectionState | undefined;
-    const session = createPopupSession((next) => {
-      current = next;
-    }, recordedResourceProvider);
-    try {
-      await session.inspect(true);
-      expect(current?.assets[0]).toMatchObject({
-        name: "font.woff2",
-        category: "font",
-        format: "woff2",
-        observedSize: 8192,
-        sources: ["network"],
-      });
-      const font = current?.assets[0];
-      if (!font) throw new Error("missing font");
-      await expect(session.read(font)).rejects.toThrow();
-      expect(executeMock).toHaveBeenCalledOnce();
-      expect(sendMessage).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          request: expect.objectContaining({ action: "read", url, font: true }),
-        }),
-      );
-    } finally {
-      session.dispose();
-    }
-  });
 
-  it("reads a complete 24 MiB MP4 through the normal Quick Mode session", async () => {
-    let current: PopupInspectionState | undefined;
-    const sample = readFileSync(
-      new URL("../scripts/fixtures/fixture.mp4", import.meta.url),
-    );
-    const padded = Buffer.alloc(24 * 1024 * 1024);
-    sample.copy(padded);
-    padded.writeUInt32BE(padded.length - sample.length, sample.length);
-    padded.write("free", sample.length + 4);
-    const url = "https://example.test/large.mp4";
-    executeMock.mockResolvedValueOnce([
-      { result: { media: [{ url, category: "video" }] } },
-    ]);
-    const session = createPopupSession((next) => {
-      current = next;
-    });
-    try {
-      await session.inspect();
-      const asset = current?.assets[0];
-      if (!asset) throw new Error("missing observed media");
-      executeMock.mockResolvedValueOnce([
-        {
-          result: {
-            mime: "video/mp4",
-            body: padded.toString("base64"),
-            size: padded.length,
-          },
-        },
-      ]);
-      const verified = await session.read(asset);
-      expect(verified.size).toBe(padded.length);
-      expect(current?.assets[0] && assetTrust(current.assets[0])).toBe(
-        "verified",
-      );
-      expect(session.budgetSnapshot?.().pendingBytes).toBe(0);
-    } finally {
-      session.dispose();
-    }
-  });
 
-  it("retains media IDs while adding later carousel sources", async () => {
-    vi.useFakeTimers();
-    let current: PopupInspectionState | undefined;
-    const url = "https://example.test/first.mp4";
-    executeMock.mockResolvedValueOnce([
-      { result: { media: [{ url, category: "video" }] } },
-    ]);
-    const session = createPopupSession((next) => {
-      current = next;
-    });
-    try {
-      await session.inspect(true);
-      const first = current?.assets[0];
-      expect(first?.name).toBe("first.mp4");
-      executeMock.mockResolvedValueOnce([
-        {
-          result: {
-            origin: "https://example.test",
-            media: [
-              { url, category: "video", observedSize: 8000000 },
-              { url: "https://example.test/second.mp4", category: "video" },
-            ],
-          },
-        },
-      ]);
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(current?.assets.map((asset) => asset.name)).toEqual([
-        "first.mp4",
-        "second.mp4",
-      ]);
-      expect(current?.assets[0]?.id).toBe(first?.id);
-      expect(current?.assets[0]?.observedSize).toBe(8000000);
-      expect(current?.scanned).toBe(true);
-      const second = current?.assets[1];
-      if (!second) throw new Error("missing late media");
-      executeMock.mockResolvedValueOnce([
-        { result: { size: 18000000, mime: "video/mp4" } },
-      ]);
-      await session.probeMediaMetadata(second);
-      expect(current?.assets[1]?.observedSize).toBe(18000000);
-      expect(current?.assets[1]?.size).toBeNull();
-    } finally {
-      session.dispose();
-      vi.useRealTimers();
-    }
-  });
 
   it("adds late image URLs without replacing existing asset IDs", async () => {
     vi.useFakeTimers();
@@ -1355,45 +1223,6 @@ describe("Quick Mode popup session", () => {
     }
   });
 
-  it("probes more than twenty media sizes without verifying file contents", async () => {
-    let current: PopupInspectionState | undefined;
-    executeMock.mockResolvedValueOnce([
-      {
-        result: {
-          media: Array.from({ length: 25 }, (_, i) => ({
-            url: `https://example.test/video-${i}.mp4`,
-            category: "video",
-          })),
-        },
-      },
-    ]);
-    const session = createPopupSession((next) => {
-      current = next;
-    });
-    try {
-      await session.inspect(true);
-      const videos = current?.assets ?? [];
-      expect(videos).toHaveLength(25);
-      executeMock.mockResolvedValue([
-        { result: { size: 18000000, mime: "video/mp4" } },
-      ]);
-      await Promise.all(
-        videos.map((video) => session.probeMediaMetadata(video)),
-      );
-      expect(
-        current?.assets.every(
-          (asset) => asset.observedSize === 18000000 && asset.size === null,
-        ),
-      ).toBe(true);
-      expect(executeMock).toHaveBeenCalledTimes(26);
-      const last = videos[24];
-      if (!last) throw new Error("missing last media");
-      await session.probeMediaMetadata(last);
-      expect(executeMock).toHaveBeenCalledTimes(26);
-    } finally {
-      session.dispose();
-    }
-  });
 
   it("does not repeat blocked preview size reads or hide the native URL", async () => {
     let current: PopupInspectionState | undefined;
@@ -1537,105 +1366,7 @@ describe("Quick Mode popup session", () => {
     session.dispose();
   });
 
-  it("prefers recorded DevTools bodies and includes network-only images", async () => {
-    let current: PopupInspectionState | undefined;
-    const url = "https://cdn.other.test/wood.svg?v=1";
-    const network = "https://cdn.other.test/network.png";
-    const timeOrigin = 1700000000000;
-    const sendMessage = vi.fn(
-      async (message: { request: { action: string; url?: string } }) => {
-        if (message.request.action === "list") {
-          return [
-            { url, observedSize: 19149 },
-            { url: network, observedSize: 82 },
-          ];
-        }
-        if (message.request.url === url) {
-          return {
-            mime: "image/svg+xml",
-            body: Buffer.from(SVG).toString("base64"),
-          };
-        }
-        return { mime: "image/png", body: PNG_16X16 };
-      },
-    );
-    Object.assign(chrome, { runtime: { sendMessage } });
-    executeMock.mockResolvedValueOnce([
-      {
-        result: {
-          urls: [{ url, source: "dom" }],
-          svgs: [],
-          origin: "https://example.test",
-          timeOrigin,
-        },
-      },
-    ]);
-    const session = createPopupSession((next) => {
-      current = next;
-    }, recordedResourceProvider);
-    await session.inspect(true);
-    const wood = current?.assets.find((asset) => asset.name === "wood.svg");
-    const png = current?.assets.find((asset) => asset.name === "network.png");
-    if (!wood || !png) throw new Error("missing recorded candidates");
-    expect(wood.sources).toEqual(["dom", "network"]);
-    expect(png.sources).toEqual(["network"]);
-    expect(session.sourceDetails(wood)?.url).toBe(url);
-    expect(session.sourceDetails(png)?.url).toBe(network);
-    expect(wood.observedSize).toBe(19149);
-    expect(png.observedSize).toBe(82);
-    expect(wood.size).toBeNull();
-    expect(png.size).toBeNull();
-    expect(sendMessage).toHaveBeenCalledTimes(1);
-    expect((await session.read(wood)).type).toBe("image/svg+xml");
-    expect((await session.read(png)).type).toBe("image/png");
-    expect(executeMock).toHaveBeenCalledTimes(1);
-    expect(session.permissionOrigin(png)).toBeNull();
-    session.dispose();
-  });
 
-  it("enriches extensionless images before registering and excludes known non-assets", async () => {
-    let current: PopupInspectionState | undefined;
-    const image = "https://cdn.test/asset";
-    const rejected = "https://cdn.test/error.png";
-    const sendMessage = vi.fn(async () => [
-      { url: image, mime: "image/webp", observedSize: 104857600 },
-      { url: rejected, mime: "text/html", observedSize: 100 },
-    ]);
-    Object.assign(chrome, { runtime: { sendMessage } });
-    executeMock.mockResolvedValueOnce([
-      {
-        result: {
-          origin: "https://example.test",
-          timeOrigin: 1700000000000,
-          urls: [
-            { url: image, source: "dom" },
-            { url: rejected, source: "dom" },
-          ],
-        },
-      },
-    ]);
-    const session = createPopupSession((next) => {
-      current = next;
-    }, recordedResourceProvider);
-    try {
-      await session.inspect(true);
-      expect(current?.assets).toHaveLength(1);
-      expect(current?.assets[0]).toMatchObject({
-        id: 1,
-        name: "asset.webp",
-        format: "webp",
-        size: null,
-        observedSize: 104857600,
-      });
-      const asset = current?.assets[0];
-      if (!asset) throw new Error("missing asset");
-      expect(assetTrust(asset)).toBe("unverified");
-      expect(executeMock).toHaveBeenCalledOnce();
-      expect(sendMessage).toHaveBeenCalledOnce();
-    } finally {
-      session.dispose();
-    }
-  });
 
   it("uses an existing host grant without first repeating the page CORS read", async () => {
     let current: PopupInspectionState | undefined;

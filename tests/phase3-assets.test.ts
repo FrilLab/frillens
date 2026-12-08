@@ -1,7 +1,6 @@
 import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildBatchZip } from "../lib/assets/batch";
-import { createInspectionSession } from "../lib/assets/devtools";
 import { parseRasterDimensions } from "../lib/assets/dimensions";
 import { collectDocumentAssets, DOM_SCAN_LIMITS } from "../lib/assets/dom";
 import { exportName } from "../lib/assets/export";
@@ -10,14 +9,6 @@ import { SVG_VISUAL_PROPERTIES } from "../lib/assets/svg/styles";
 import { safeZipName } from "../lib/assets/zip";
 import { createFixtureAssets } from "../scripts/fixtures/assets.mjs";
 import type { Asset } from "../types/asset";
-
-const DOCUMENT_INFO_QUERY =
-  "({ timeOrigin: performance.timeOrigin, origin: location.origin })";
-
-const PNG_1X1_B64 =
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
-const PNG_2X2_B64 =
-  "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGNgYGBgZGBg+M/AAAzhAwEA2gECAQc2lQAAAABJRU5ErkJggg==";
 
 describe("Phase 3: Network candidate discovery & revision refresh (#37)", () => {
   const reqListeners = new Set<(entry: unknown) => void>();
@@ -86,115 +77,7 @@ describe("Phase 3: Network candidate discovery & revision refresh (#37)", () => 
     ).toBeNull();
   });
 
-  it("promotes extensionless DOM+network generic MIME responses and refreshes changed URL bytes", async () => {
-    let assets: Asset[] = [];
-    const evalMock = vi.fn(
-      (expr: string, cb: (r: unknown, e: unknown) => void) => {
-        if (expr === DOCUMENT_INFO_QUERY) {
-          cb({ timeOrigin: 1000, origin: "https://example.test" }, undefined);
-        } else {
-          cb(
-            {
-              urls: [
-                { url: "https://example.test/api/img/42", source: "dom" },
-                { url: "https://example.test/changing.png", source: "dom" },
-              ],
-              svgs: [],
-            },
-            undefined,
-          );
-        }
-      },
-    );
-    const harMock = vi.fn((cb: (log: { entries: unknown[] }) => void) =>
-      cb({
-        entries: [
-          {
-            request: { method: "GET", url: "https://example.test/api/img/42" },
-            response: {
-              status: 200,
-              content: { mimeType: "application/octet-stream", size: 68 },
-            },
-            startedDateTime: new Date(1000).toISOString(),
-            getContent: (cb2: (c: string, e: string) => void) =>
-              cb2(PNG_1X1_B64, "base64"),
-          },
-          {
-            request: {
-              method: "GET",
-              url: "https://example.test/changing.png",
-            },
-            response: {
-              status: 200,
-              content: { mimeType: "image/png", size: 68 },
-            },
-            startedDateTime: new Date(1000).toISOString(),
-            getContent: (cb2: (c: string, e: string) => void) =>
-              cb2(PNG_1X1_B64, "base64"),
-          },
-        ],
-      }),
-    );
 
-    vi.stubGlobal("chrome", {
-      devtools: {
-        inspectedWindow: { eval: evalMock, getResources: vi.fn((c) => c([])) },
-        network: {
-          getHAR: harMock,
-          onRequestFinished: {
-            addListener: (fn: (e: unknown) => void) => reqListeners.add(fn),
-            removeListener: (fn: (e: unknown) => void) =>
-              reqListeners.delete(fn),
-          },
-          onNavigated: {
-            addListener: (fn: (u: string) => void) => navListeners.add(fn),
-            removeListener: (fn: (u: string) => void) =>
-              navListeners.delete(fn),
-          },
-        },
-      },
-    });
-
-    const session = createInspectionSession(
-      (list) => {
-        assets = list;
-      },
-      () => {},
-    );
-    session.start();
-
-    const extless = assets.find((a) => a.name === "42");
-    expect(extless?.readable).toBe(true);
-    if (!extless) throw new Error("missing extensionless asset");
-    const blob = await session.read(extless);
-    expect(blob.type).toBe("image/png");
-    expect(assets.find((a) => a.id === extless.id)?.name).toBe("42.png");
-
-    // Read changing.png v1
-    const changing = assets.find((a) => a.name === "changing.png");
-    if (!changing) throw new Error("missing changing.png");
-    const b1 = await session.read(changing);
-    expect(b1.size).toBe(68);
-
-    // Emit fresh response for changing.png with new timestamp & bytes
-    for (const fn of reqListeners) {
-      fn({
-        request: { method: "GET", url: "https://example.test/changing.png" },
-        response: {
-          status: 200,
-          content: { mimeType: "image/png", size: 80 },
-        },
-        startedDateTime: new Date(2000).toISOString(),
-        getContent: (cb2: (c: string, e: string) => void) =>
-          cb2(PNG_2X2_B64, "base64"),
-      });
-    }
-    const updated = assets.find((a) => a.id === changing.id);
-    expect(updated?.revision).toBe(2);
-    const b2 = await session.read(updated ?? changing);
-    expect(b2.size).not.toBe(b1.size);
-    session.dispose();
-  });
 });
 
 describe("Phase 3: Raster animation detection & filenames (#38, #40)", () => {

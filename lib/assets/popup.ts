@@ -151,7 +151,6 @@ export function createPopupSession(
   const glbSources = new Map<number, string>();
   const observedHttp = new Map<number, { url: string; dom: boolean }>();
   const previewVerificationAttempts = new Set<number>();
-  let mediaProbeTail: Promise<void> = Promise.resolve();
   let discoveryLimitReached = false;
   let linkObservedModelTextures: (() => boolean) | undefined;
 
