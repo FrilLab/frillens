@@ -1,16 +1,7 @@
 import type { AcquisitionAttempt, Asset, AssetSource } from "../../types/asset";
 import type { SequenceSource } from "../../types/image-sequence";
-import type {
-  RecordedResourceMetadata,
-  RecordedResourceProvider,
-} from "../../types/recorded-resource";
 import type { AssetDomContext } from "../../types/semantic";
 import { createAssetSessionBudget } from "../runtime/budget";
-import {
-  createFrameSessionRegistry,
-  revokeRemovedPermissionOrigins,
-  syncAuthorizedChildFrames,
-} from "../runtime/frame-session-registry";
 import { hostPermissionPattern, httpUrl } from "../runtime/http-url";
 import type { QuickDocumentScope } from "../runtime/quick-operation";
 import { parseResourceMetadataList } from "../runtime/resource-metadata";
@@ -19,14 +10,12 @@ import {
   sleepWithSignal,
   withOperationTimeout,
 } from "../runtime/session";
-import type { StreamMediaFormat } from "../wasm/iso";
 import { assetWorker, ProcessingError } from "../workers/client";
-import type { ArchivePart, StreamInspection } from "../workers/protocol";
 import { isAdvancedAsset } from "./advanced-format";
 import type { AdvancedPreview } from "./advanced-inspection";
 import { assetTrust } from "./asset-trust";
 import { base64Bytes } from "./base64";
-import { BINARY_CHUNK_BYTES, streamChunks } from "./binary-source";
+import { BINARY_CHUNK_BYTES } from "./binary-source";
 import { classifyAssetMimeType } from "./classify";
 import { createSvgPipelineFromBytes } from "./content";
 import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
@@ -40,20 +29,16 @@ import {
   collectDocumentAssets,
   DOM_SCAN_LIMITS,
   type DomImage,
-  type DomMedia,
   hasHttpAssetEvidence,
   htmlDocumentUrl,
   isExternalSinglePixel,
   MAX_INLINE_TOTAL,
-  mergeObservedMediaAsset,
-  parseDomImage,
   parseDomSnapshot,
   parseSuppressedImageUrls,
   parseTextureCandidates,
 } from "./dom";
 import { exportName } from "./export";
 import { extendedFormat } from "./extended-formats";
-import { FileDestinationError } from "./file-destination";
 import {
   eligibleSequenceAsset,
   isSequenceFormat,
@@ -62,14 +47,7 @@ import {
 import { isInspectableTabUrl } from "./inspectable-tab";
 import { verifyObservedAssetPreview } from "./large-raster";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
-import { isMediaCategory, isMediaFile, MEDIA_MIME } from "./media";
-import {
-  canAttemptMediaAcquisition,
-  createObservedMediaAsset,
-  createObservedMediaReader,
-  isNonReadableMediaStatus,
-  mediaIdentityKey,
-} from "./media-discovery";
+import { isMediaCategory } from "./media";
 import { assetSourceDetails } from "./metadata";
 import {
   canDownloadUnverifiedOriginal,
@@ -101,16 +79,10 @@ import {
   processObservedResult,
   readAuthorizedImage,
   readDataImage,
-  readObservedMediaMetadata,
   readObservedResource,
 } from "./resource-reader";
 import { classifyAssetsSemantically } from "./semantic-classify";
 import { isRasterFormat } from "./signatures";
-import {
-  inspectMediaStream,
-  largeMediaRoute,
-  streamMediaFormat,
-} from "./stream-media";
 import { SVG_VISUAL_PROPERTIES } from "./svg/styles";
 import {
   SVG_BUDGETS,
@@ -141,7 +113,6 @@ type AssetReadResult = {
 
 export function createPopupSession(
   onChange: (state: PopupInspectionState) => void,
-  recordedProvider?: RecordedResourceProvider,
 ): PopupSession {
   let activeTabId: number | null = null;
   let activeOrigin: string | null = null;
@@ -153,7 +124,6 @@ export function createPopupSession(
 
   const scope = createOperationScope();
   const budget = createAssetSessionBudget();
-  const frameSession = createFrameSessionRegistry();
 
   const assets = new Map<number, Asset>();
   const readers = new Map<number, () => Promise<AssetReadResult>>();
@@ -179,13 +149,9 @@ export function createPopupSession(
   const svgPipelines = new Map<number, SvgPipelineResult>();
   const permissionOrigins = new Map<number, string>();
   const glbSources = new Map<number, string>();
-  const mediaSources = new Map<number, string>();
-  let streaming = false;
   const observedHttp = new Map<number, { url: string; dom: boolean }>();
   const previewVerificationAttempts = new Set<number>();
-  const mediaMetadataAttempts = new Set<number>();
   let mediaProbeTail: Promise<void> = Promise.resolve();
-  let allowExternalMedia = false;
   let discoveryLimitReached = false;
   let linkObservedModelTextures: (() => boolean) | undefined;
 
@@ -450,7 +416,6 @@ export function createPopupSession(
 
   function clear() {
     scope.invalidate();
-    frameSession.dispose();
     activeDocumentId = null;
     documentScope = null;
     sourceIdentities.clear();
@@ -468,19 +433,14 @@ export function createPopupSession(
     svgPipelines.clear();
     permissionOrigins.clear();
     observedHttp.clear();
-    mediaSources.clear();
     glbSources.clear();
     previewVerificationAttempts.clear();
-    mediaMetadataAttempts.clear();
-    mediaProbeTail = Promise.resolve();
-    allowExternalMedia = false;
     discoveryLimitReached = false;
     emit({
       assets: [],
       scanned: false,
       error: null,
       skippedCrossOriginFrames: 0,
-      frameDiagnostics: null,
     });
   }
 
@@ -520,13 +480,8 @@ export function createPopupSession(
     }
   }
 
-  const onPermissionsRemoved = (p: chrome.permissions.Permissions) => {
-    if (revokeRemovedPermissionOrigins(frameSession, p.origins) > 0)
-      emit({ frameDiagnostics: frameSession.snapshot() });
-  };
   chrome.tabs.onUpdated.addListener(onTabUpdated);
   chrome.tabs.onRemoved.addListener(onTabRemoved);
-  chrome.permissions?.onRemoved?.addListener(onPermissionsRemoved);
 
   async function getTabHost(expectedTabId?: number) {
     const op = scope.begin();
@@ -572,7 +527,6 @@ export function createPopupSession(
     }
 
     const origin = check.origin;
-    allowExternalMedia = external;
     try {
       const mask = external
         ? await readDiscoveryMask(tabId)
@@ -618,20 +572,11 @@ export function createPopupSession(
           href: rawResult.href,
           generation: rawResult.generation,
         };
-        frameSession.reconcileParent(documentScope);
       }
       const target = documentId
         ? { tabId, documentIds: [documentId] }
         : { tabId };
       const snapshot = parseDomSnapshot(rawResult);
-      if (selected.media && documentScope && snapshot.coverage) {
-        await syncAuthorizedChildFrames({
-          registry: frameSession,
-          parentScope: documentScope,
-          coverage: snapshot.coverage,
-          signal: op.signal,
-        });
-      }
       const documentUrl = htmlDocumentUrl(
         rawResult?.href,
         rawResult?.documentMime,
@@ -642,69 +587,8 @@ export function createPopupSession(
       )) {
         suppressImage(url);
       }
-      const timeOrigin =
-        typeof rawResult?.timeOrigin === "number" &&
-        Number.isFinite(rawResult.timeOrigin) &&
-        rawResult.timeOrigin > 0
-          ? rawResult.timeOrigin
-          : null;
-      const recordedScope =
-        recordedProvider && external && timeOrigin !== null
-          ? { tabId, origin, timeOrigin }
-          : null;
-      const recordedUrls = new Map<string, RecordedResourceMetadata>();
-      let nextRecordedRefresh = 0;
-      async function refreshRecordedMetadata(): Promise<boolean> {
-        if (
-          !recordedProvider ||
-          !recordedScope ||
-          !op.isCurrent() ||
-          Date.now() < nextRecordedRefresh
-        )
-          return false;
-        nextRecordedRefresh = Date.now() + 10000;
-        try {
-          const list = await recordedProvider.list(recordedScope, op.signal);
-          if (!op.isCurrent() || !list) return false;
-          for (const item of list) {
-            if (recordedUrls.size < MAX_ASSETS || recordedUrls.has(item.url)) {
-              const previous = recordedUrls.get(item.url);
-              recordedUrls.set(
-                item.url,
-                item.mime && previous?.mime !== item.mime
-                  ? item
-                  : { ...previous, ...item },
-              );
-            }
-          }
-          return true;
-        } catch {
-          return false;
-        }
-      }
-      if (recordedScope) await refreshRecordedMetadata();
       if (!op.isCurrent()) return;
       const observed = new Set(snapshot.urls.map((item) => item.url));
-      for (const url of recordedUrls.keys()) {
-        if (
-          suppressedImages.has(url) ||
-          observed.has(url) ||
-          snapshot.urls.length >= MAX_ASSETS
-        )
-          continue;
-        const metadata = recordedUrls.get(url);
-        const classification = classifyAssetMimeType(metadata?.mime ?? "");
-        if (
-          isNonAssetMime(metadata?.mime ?? "") ||
-          (classification &&
-            ((isAdvancedAsset(classification) &&
-              classification.category !== "font") ||
-              isMediaCategory(classification.category)))
-        )
-          continue;
-        const item = parseDomImage({ url, source: "dom" });
-        if (item) snapshot.urls.push(item);
-      }
       const urls = new Map<string, number>();
       let inlineBytes = 0;
       let localBytes = 0;
@@ -712,11 +596,6 @@ export function createPopupSession(
       const mergeSources = (asset: Asset, sources: AssetSource[]) => [
         ...new Set([...asset.sources, ...sources]),
       ];
-
-      function hasBoundedRecordedFont(url: string) {
-        const size = recordedUrls.get(url)?.observedSize;
-        return typeof size === "number" && size > 0 && size <= MAX_ASSET_BYTES;
-      }
 
       function registerAdvancedReader(asset: Asset, url: string) {
         const id = asset.id;
@@ -744,21 +623,6 @@ export function createPopupSession(
           } | null = null;
           let readStrategy: AcquisitionAttempt["strategy"] = "page_cors";
           let readPermission: AcquisitionAttempt["permission"] | undefined;
-          if (
-            asset.category === "font" &&
-            (!automatic || hasBoundedRecordedFont(url)) &&
-            recordedProvider &&
-            recordedScope &&
-            recordedUrls.has(url)
-          ) {
-            body = await recordedProvider.read(
-              recordedScope,
-              { url, font: true },
-              op.signal,
-            );
-            readStrategy = "recorded_bridge";
-            if (!op.isCurrent()) throw new Error("unavailable");
-          }
           if (!body) {
             // Only page-observed URLs may use bounded credentialless CORS or
             // an explicitly granted optional host permission.
@@ -850,10 +714,7 @@ export function createPopupSession(
         readers.set(id, () =>
           readAdvanced(maxBytesForFormat(asset.format), op.signal),
         );
-        if (
-          observed.has(url) ||
-          (asset.category === "font" && hasBoundedRecordedFont(url))
-        ) {
+        if (observed.has(url)) {
           const autoLimit = completeBufferLimitForFormat(asset.format);
           automaticReaders.set(id, (signal) =>
             readAdvanced(autoLimit, signal, true),
@@ -864,45 +725,24 @@ export function createPopupSession(
       function registerImage(item: DomImage, modelLinked = false): boolean {
         if (item.url === documentUrl)
           return suppressImage(item.url, urls.get(item.url));
-        const recorded = recordedUrls.get(item.url);
-        const recordedClassification = classifyAssetMimeType(
-          recorded?.mime ?? "",
-        );
-        const candidate =
-          recordedClassification?.category === "font" &&
-          (!item.classification || item.classification.category === "font")
-            ? recordedClassification
-            : item.classification;
-        const advanced = candidate && isAdvancedAsset(candidate);
-        const font = candidate?.category === "font";
-        const recordedFont = recordedClassification?.category === "font";
+        const classification = item.classification;
+        const advanced = classification && isAdvancedAsset(classification);
+        const font = classification?.category === "font";
         const sameOriginCandidate = new URL(item.url).origin === origin;
         if (
           advanced &&
           (!documentId ||
-            (font
-              ? (!sameOriginCandidate && !external) ||
-                (!observed.has(item.url) && !(external && recordedFont))
-              : (!sameOriginCandidate && !external) || !observed.has(item.url)))
+            (!sameOriginCandidate && !external) ||
+            !observed.has(item.url))
         )
           return false;
         if (!advanced) {
-          if (isNonAssetMime(recorded?.mime ?? ""))
-            return suppressImage(item.url, urls.get(item.url), false);
           if (isExternalSinglePixel(item.url, origin, item.dimensions)) {
             return suppressImage(item.url, urls.get(item.url));
           }
           if (item.dimensions) suppressedImages.delete(item.url);
           if (suppressedImages.has(item.url)) return false;
         }
-        const mimeClassification = classifyAssetMimeType(recorded?.mime ?? "");
-        const classification =
-          !advanced &&
-          mimeClassification &&
-          !isAdvancedAsset(mimeClassification) &&
-          !isMediaCategory(mimeClassification.category)
-            ? mimeClassification
-            : candidate;
         if (
           !allowsDiscoveryClassification(mask, classification) &&
           !(selected.models && modelLinked)
@@ -910,11 +750,10 @@ export function createPopupSession(
           return false;
         if (classification && isMediaCategory(classification.category))
           return false;
-        const observedSize = item.observedSize ?? recorded?.observedSize;
+        const observedSize = item.observedSize;
         const itemSources: AssetSource[] = observed.has(item.url)
           ? [...(item.sources ?? [item.source])]
           : [];
-        if (recordedUrls.has(item.url)) itemSources.push("network");
         const existingId = urls.get(item.url);
         const existing =
           existingId === undefined ? undefined : assets.get(existingId);
@@ -955,7 +794,7 @@ export function createPopupSession(
             font &&
             next.category === "font" &&
             (existing.category !== "font" ||
-              ((observed.has(item.url) || hasBoundedRecordedFont(item.url)) &&
+              (observed.has(item.url) &&
                 !automaticReaders.has(next.id)))
           )
             registerAdvancedReader(next, item.url);
@@ -1021,10 +860,7 @@ export function createPopupSession(
         sourceIdentities.set(id, `resource:${item.url}`);
         if (item.domContext) domContexts.set(id, item.domContext);
         assets.set(id, asset);
-        if (
-          external &&
-          (observed.has(item.url) || recordedUrls.has(item.url))
-        ) {
+        if (external && observed.has(item.url)) {
           observedHttp.set(id, {
             url: item.url,
             dom: observed.has(item.url),
@@ -1049,27 +885,6 @@ export function createPopupSession(
               activeDocumentId !== targetDocId
             ) {
               throw new Error("unavailable");
-            }
-            if (recordedProvider && recordedScope) {
-              const body = await recordedProvider.read(
-                recordedScope,
-                { url: targetUrl },
-                op.signal,
-              );
-              if (!op.isCurrent()) throw new Error("unavailable");
-              recordAttempt(
-                id,
-                describeRead(
-                  "recorded_bridge",
-                  body ? "available" : "unavailable",
-                  body ?? undefined,
-                ),
-              );
-              if (body)
-                return processObservedResult(
-                  body,
-                  assets.get(id)?.format ?? asset.format,
-                );
             }
             // Network-only candidates must not trigger a new request.
             if (!observed.has(targetUrl)) {
@@ -1174,131 +989,6 @@ export function createPopupSession(
         return changed;
       };
 
-      const mediaIds = new Map<string, number>();
-      function attachMediaAcquisition(
-        id: number,
-        item: DomMedia,
-        url: URL | null,
-        isBlob: boolean,
-        canAttempt: boolean,
-      ) {
-        if (
-          external &&
-          url &&
-          !item.status &&
-          (isMediaFile(item.format) || extendedFormat(item.format))
-        ) {
-          observedHttp.set(id, { url: url.href, dom: true });
-        }
-        if (canAttempt && (isBlob || url?.origin === origin))
-          mediaSources.set(id, item.url);
-        if (!canAttempt || readers.has(id)) return;
-        readers.set(
-          id,
-          createObservedMediaReader({
-            id,
-            item,
-            url,
-            isBlob,
-            origin,
-            external,
-            target,
-            op,
-            assets,
-            readers,
-            mediaSources,
-            recordedProvider,
-            recordedScope,
-            withTimeout: withOperationTimeout,
-            recordAttempt,
-            emitAssets: () => emit({ assets: [...assets.values()] }),
-          }),
-        );
-      }
-      function registerMedia(item: DomMedia): boolean {
-        if (!selected.media) return false;
-        const recorded = recordedUrls.get(item.url);
-        const observedSize =
-          classifyAssetMimeType(recorded?.mime ?? "")?.format === item.format
-            ? (item.observedSize ?? recorded?.observedSize)
-            : item.observedSize;
-        const isBlob =
-          isLocalBlobUrl(item.url) && new URL(item.url).origin === origin;
-        const url = httpUrl(item.url);
-        const mediaKey = mediaIdentityKey(item);
-        const knownId = mediaIds.get(mediaKey);
-        const existing =
-          knownId === undefined ? undefined : assets.get(knownId);
-        if (existing) {
-          let next = mergeObservedMediaAsset(existing, item, observedSize);
-          if (isNonReadableMediaStatus(next.mediaStatus)) {
-            readers.delete(existing.id);
-            mediaSources.delete(existing.id);
-            observedHttp.delete(existing.id);
-            readCache.delete(existing.id);
-            budget.evict(`popup:${existing.id}`);
-          } else {
-            const canAttempt = canAttemptMediaAcquisition({
-              format: next.format,
-              mediaStatus: next.mediaStatus,
-              url,
-              isBlob,
-              origin,
-              external,
-            });
-            if (canAttempt && !next.readable) {
-              next = { ...next, readable: true };
-            }
-            if (canAttempt) {
-              attachMediaAcquisition(
-                existing.id,
-                { ...item, format: next.format },
-                url,
-                isBlob,
-                true,
-              );
-            }
-          }
-          if (JSON.stringify(next) === JSON.stringify(existing)) return false;
-          assets.set(existing.id, next);
-          return true;
-        }
-        if (assets.size >= MAX_ASSETS) {
-          discoveryLimitReached = true;
-          return false;
-        }
-        const canAttempt = canAttemptMediaAcquisition({
-          format: item.format,
-          mediaStatus: item.status,
-          url,
-          isBlob,
-          origin,
-          external,
-        });
-        const id = ++nextId;
-        mediaIds.set(mediaKey, id);
-        sourceIdentities.set(
-          id,
-          item.url
-            ? `media:${item.url}`
-            : `media-element:${item.elementId ?? id}`,
-        );
-        assets.set(
-          id,
-          createObservedMediaAsset({
-            id,
-            item,
-            url,
-            isBlob,
-            canAttempt,
-            observedSize,
-          }),
-        );
-        attachMediaAcquisition(id, item, url, isBlob, canAttempt);
-        return true;
-      }
-      for (const item of snapshot.media ?? []) registerMedia(item);
-
       // Poll only metadata retained by the existing opt-in isolated observer.
       // Keep IDs, cached reads, selections and download history intact.
       async function pollObservedAssets() {
@@ -1311,7 +1001,7 @@ export function createPopupSession(
               args: [
                 origin,
                 [
-                  ...new Set([...urls.keys(), ...mediaIds.keys(), ...observed]),
+                  ...new Set([...urls.keys(), ...observed]),
                 ].slice(0, 200),
               ],
             }),
@@ -1344,11 +1034,8 @@ export function createPopupSession(
             observed.add(item.url);
             if (registerImage(item)) changed = true;
           }
-          for (const item of live.media ?? []) {
-            if (registerMedia(item)) changed = true;
-          }
           for (const item of parseResourceMetadataList(result.sizeUpdates)) {
-            const id = urls.get(item.url) ?? mediaIds.get(item.url);
+            const id = urls.get(item.url);
             const asset = id === undefined ? undefined : assets.get(id);
             if (
               !asset &&
@@ -1379,41 +1066,6 @@ export function createPopupSession(
           }
           retainTextureCandidates(result.textureCandidates);
           if (linkObservedModelTextures?.()) changed = true;
-          if (changed) emit({ assets: [...assets.values()] });
-          changed = false;
-          if (recordedScope && (await refreshRecordedMetadata())) {
-            if (!op.isCurrent()) return;
-            for (const [url, metadata] of recordedUrls) {
-              const mediaId = mediaIds.get(url);
-              const media =
-                mediaId === undefined ? undefined : assets.get(mediaId);
-              const classification = classifyAssetMimeType(metadata.mime ?? "");
-              if (media) {
-                if (
-                  metadata.observedSize &&
-                  media.observedSize !== metadata.observedSize &&
-                  classification?.format === media.format
-                ) {
-                  assets.set(media.id, {
-                    ...media,
-                    observedSize: metadata.observedSize,
-                  });
-                  changed = true;
-                }
-                continue;
-              }
-              if (
-                !observed.has(url) &&
-                classification &&
-                ((isAdvancedAsset(classification) &&
-                  classification.category !== "font") ||
-                  isMediaCategory(classification.category))
-              )
-                continue;
-              const item = parseDomImage({ url, source: "dom" });
-              if (item && registerImage(item)) changed = true;
-            }
-          }
           if (changed) emit({ assets: [...assets.values()] });
         } catch {
           // The observer may expire or the inspected document may navigate.
@@ -1677,7 +1329,6 @@ export function createPopupSession(
         error: null,
         skippedCrossOriginFrames:
           snapshot.coverage?.skippedCrossOriginFrames ?? 0,
-        frameDiagnostics: frameSession.snapshot(),
       });
     } catch {
       if (op.isCurrent()) {
@@ -2410,65 +2061,6 @@ export function createPopupSession(
     emit({ assets: [...assets.values()] });
   }
 
-  async function probeMediaMetadata(asset: Asset): Promise<void> {
-    const current = assets.get(asset.id);
-    const entry = observedHttp.get(asset.id);
-    if (
-      !state.scanned ||
-      !current ||
-      !entry?.dom ||
-      !activeOrigin ||
-      activeTabId === null ||
-      !isMediaCategory(current.category) ||
-      current.mediaStatus ||
-      current.size !== null ||
-      current.observedSize ||
-      mediaMetadataAttempts.has(asset.id)
-    )
-      return;
-    mediaMetadataAttempts.add(asset.id);
-    const op = scope.begin();
-    const origin = activeOrigin;
-    const target = activeDocumentId
-      ? { tabId: activeTabId, documentIds: [activeDocumentId] }
-      : { tabId: activeTabId };
-    const task = mediaProbeTail.then(async () => {
-      try {
-        if (!op.isCurrent() || assets.get(asset.id)?.mediaStatus) return;
-        const results = await withOperationTimeout(
-          chrome.scripting.executeScript({
-            target,
-            func: readObservedMediaMetadata,
-            args: [entry.url, origin, allowExternalMedia],
-          }),
-          6000,
-          op.signal,
-        );
-        const result = results[0]?.result;
-        const latest = assets.get(asset.id);
-        if (
-          !op.isCurrent() ||
-          !latest ||
-          latest.mediaStatus ||
-          observedHttp.get(asset.id) !== entry ||
-          !result ||
-          !Number.isSafeInteger(result.size) ||
-          result.size <= 0 ||
-          classifyAssetMimeType(result.mime)?.format !== latest.format
-        )
-          return;
-        assets.set(asset.id, { ...latest, observedSize: result.size });
-        emit({ assets: [...assets.values()] });
-      } catch {
-        // CORS or HEAD support can prevent an advisory size.
-      } finally {
-        op.cancel();
-      }
-    });
-    mediaProbeTail = task.catch(() => {});
-    await task;
-  }
-
   function previewSource(asset: Asset): string | null {
     const entry = observedHttp.get(asset.id);
     // Network-only records are not replayed automatically for thumbnails.
@@ -2685,304 +2277,15 @@ export function createPopupSession(
     }
   }
 
-  async function openObservedMedia(
-    asset: Asset,
-    userSignal: AbortSignal,
-  ): Promise<
-    | {
-        stream: ReadableStream<Uint8Array>;
-        format: StreamMediaFormat;
-        size: number | null;
-        signal: AbortSignal;
-        close: () => Promise<void>;
-        current: () => boolean;
-        block: (reason: string) => void;
-      }
-    | StreamInspection
-    | null
-  > {
-    const current = assets.get(asset.id);
-    const url = mediaSources.get(asset.id);
-    const { format } = current ?? asset;
-    const localBlob = url !== undefined && isLocalBlobUrl(url);
-    const streamFormat = streamMediaFormat(format);
-    const expectedMime = streamFormat ? MEDIA_MIME[streamFormat] : null;
-    const tabId = activeTabId;
-    const documentId = activeDocumentId;
-    const origin = activeOrigin;
-    if (
-      streaming ||
-      !current ||
-      (current.mediaStatus &&
-        !(localBlob && current.mediaStatus === "stream_or_blob")) ||
-      current.status === "export_restricted" ||
-      current.status === "invalid_svg" ||
-      !url ||
-      tabId === null ||
-      !documentId ||
-      !origin ||
-      userSignal.aborted ||
-      (!streamFormat && !(localBlob && format === "unknown"))
-    )
-      return null;
-    const op = scope.begin();
-    const signal = AbortSignal.any([op.signal, userSignal]);
-    const reservation = budget.reserveRead(
-      `stream:${asset.id}`,
-      4 * BINARY_CHUNK_BYTES,
-    );
-    if (!reservation) {
-      op.cancel();
-      return { scope: "container", status: "limit", bytes: 0 };
-    }
-    const token = crypto.randomUUID();
-    const target = { tabId, documentIds: [documentId] };
-    const execute = (action: "open" | "read" | "close") =>
-      chrome.scripting.executeScript({
-        target,
-        func: observedResourceChunk,
-        args: [
-          token,
-          action,
-          url,
-          origin,
-          expectedMime,
-          Number.MAX_SAFE_INTEGER,
-        ],
-      });
-    function isCurrent() {
-      const latest = assets.get(asset.id);
-      return (
-        !signal.aborted &&
-        mediaSources.get(asset.id) === url &&
-        latest !== undefined &&
-        (!latest.mediaStatus ||
-          (localBlob && latest.mediaStatus === "stream_or_blob")) &&
-        latest.status !== "export_restricted" &&
-        latest.status !== "invalid_svg"
-      );
-    }
-    function block(reason: string) {
-      const latest = assets.get(asset.id);
-      if (!latest || !isCurrent()) return;
-      const error = new SvgStageError(
-        "unsupported",
-        "security_validation",
-        "export_restricted",
-        reason,
-      );
-      assets.set(asset.id, {
-        ...latest,
-        status: error.diagnostic.status,
-        diagnostic: error.diagnostic,
-      });
-      emit({ assets: [...assets.values()] });
-    }
-    streaming = true;
-    let opened = false;
-    let retained = false;
-    const close = async () => {
-      op.cancel();
-      if (opened) {
-        await withOperationTimeout(
-          execute("close"),
-          1000,
-          new AbortController().signal,
-        ).catch(() => {});
-      }
-      reservation.release();
-      streaming = false;
-    };
-    try {
-      const [tab] = await chrome.tabs.query({
-        active: true,
-        currentWindow: true,
-      });
-      if (
-        !isCurrent() ||
-        tab?.id !== tabId ||
-        isInspectableTabUrl(tab.url).origin !== origin
-      )
-        return null;
-      opened = true;
-      const response = await withOperationTimeout(
-        execute("open"),
-        8000,
-        signal,
-      );
-      const source = response[0]?.result;
-      if (!isCurrent() || !source) return null;
-      if (source.reason === "mime" || source.reason === "restricted") {
-        block(
-          source.reason === "mime"
-            ? "unsupported_mime"
-            : "media_source_restricted",
-        );
-        return null;
-      }
-      if (source.reason)
-        return {
-          scope: "container",
-          bytes: 0,
-          status: source.reason === "limit" ? "limit" : "unavailable",
-        };
-      const declared =
-        typeof source.mime === "string"
-          ? classifyAssetMimeType(source.mime)?.format
-          : undefined;
-      if (
-        (declared !== "mp4" &&
-          declared !== "mov" &&
-          declared !== "m4a" &&
-          declared !== "wav" &&
-          declared !== "mp3") ||
-        (streamFormat && streamFormat !== declared)
-      )
-        return null;
-      const size = source.size ?? null;
-      const stream = new ReadableStream<Uint8Array>(
-        {
-          async pull(controller) {
-            if (!isCurrent()) throw new Error("inspection_changed");
-            const response = await withOperationTimeout(
-              execute("read"),
-              8000,
-              signal,
-            );
-            const item = response[0]?.result;
-            if (
-              !isCurrent() ||
-              typeof item?.body !== "string" ||
-              item.body.length > Math.ceil(BINARY_CHUNK_BYTES / 3) * 4
-            )
-              throw new Error("incomplete");
-            const bytes = base64Bytes(item.body);
-            if (
-              bytes.length > BINARY_CHUNK_BYTES ||
-              (!bytes.length && !item.done)
-            )
-              throw new Error("invalid chunk");
-            if (bytes.length) controller.enqueue(bytes);
-            if (item.done) controller.close();
-          },
-        },
-        { highWaterMark: 0 },
-      );
-      retained = true;
-      return {
-        stream,
-        size,
-        format: declared,
-        signal,
-        close,
-        current: isCurrent,
-        block,
-      };
-    } catch {
-      return signal.aborted
-        ? null
-        : { scope: "container", status: "unavailable", bytes: 0 };
-    } finally {
-      if (!retained) await close();
-    }
-  }
-
-  async function inspectLargeMedia(
-    asset: Asset,
-    userSignal: AbortSignal,
-    progress: (bytes: number, total: number) => void,
-    destination?: FileSystemFileHandle,
-  ): Promise<StreamInspection | null> {
-    const current = assets.get(asset.id);
-    if (current && largeMediaRoute(current) === "original") {
-      return {
-        scope: "container",
-        status: "unavailable",
-        bytes: 0,
-      };
-    }
-    const source = await openObservedMedia(asset, userSignal);
-    if (!source || !("stream" in source)) return source;
-    try {
-      const result = await inspectMediaStream(
-        source.stream,
-        source.format,
-        source.size,
-        source.signal,
-        (bytes, total) => {
-          if (source.current()) progress(bytes, total);
-        },
-        destination,
-      );
-      if (!source.current()) return null;
-      if (result.status === "protected" || result.status === "invalid")
-        source.block(
-          result.status === "protected"
-            ? "protected_media_container"
-            : "invalid_media_container",
-        );
-      return result;
-    } catch (error) {
-      if (error instanceof FileDestinationError) throw error;
-      return source.signal.aborted
-        ? null
-        : { scope: "container", status: "unavailable", bytes: 0 };
-    } finally {
-      await source.close();
-    }
-  }
-
-  function canStreamArchive(asset: Asset) {
-    const current = assets.get(asset.id);
-    const url = mediaSources.get(asset.id);
-    return Boolean(
-      current &&
-        url &&
-        activeOrigin &&
-        new URL(url).origin === activeOrigin &&
-        !current.mediaStatus &&
-        current.status !== "export_restricted" &&
-        current.status !== "invalid_svg" &&
-        streamMediaFormat(current.format) &&
-        largeMediaRoute(current) === "stream",
-    );
-  }
-
-  async function* archiveMediaParts(
-    asset: Asset,
-    signal: AbortSignal,
-  ): AsyncIterable<ArchivePart> {
-    if (!canStreamArchive(asset)) throw new Error("media source unavailable");
-    const source = await openObservedMedia(asset, signal);
-    if (!source || !("stream" in source))
-      throw new Error("media source unavailable");
-    try {
-      yield {
-        kind: "media",
-        name: asset.name,
-        size: source.size,
-        format: source.format,
-      };
-      for await (const bytes of streamChunks(source.stream, source.signal))
-        yield { kind: "chunk", bytes };
-      source.signal.throwIfAborted();
-      yield { kind: "end" };
-    } finally {
-      await source.close();
-    }
-  }
-
   function dispose() {
     clear();
     scope.dispose();
     chrome.tabs.onUpdated.removeListener(onTabUpdated);
     chrome.tabs.onRemoved.removeListener(onTabRemoved);
-    chrome.permissions?.onRemoved?.removeListener(onPermissionsRemoved);
   }
 
   return {
     documentScope: () => documentScope,
-    frameSessionSnapshot: () => frameSession.snapshot(),
     assertCurrentDocument,
     sourceIdentity: (id) => sourceIdentities.get(id),
     inspect,
@@ -2998,12 +2301,8 @@ export function createPopupSession(
     readSequenceFrame,
     retainSequencePreview,
     verifyPreview,
-    probeMediaMetadata,
-    inspectLargeMedia,
     inspectLargeGlb,
     readObservedGlbPreview,
-    canStreamArchive,
-    archiveMediaParts,
     hasCachedSvg,
     inspectSvg,
     getTabHost,

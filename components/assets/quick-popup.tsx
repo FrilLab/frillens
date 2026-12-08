@@ -49,12 +49,7 @@ import {
 } from "../../lib/assets/discovery-scope";
 import { exportName, prepareAssetExport } from "../../lib/assets/export";
 import { extendedFormat } from "../../lib/assets/extended-formats";
-import {
-  chooseFileDestination,
-  FileDestinationError,
-  fileDestinationMessage,
-  supportsFileDestination,
-} from "../../lib/assets/file-destination";
+import { supportsFileDestination } from "../../lib/assets/file-destination";
 import { fontFamilyCards } from "../../lib/assets/font-family";
 import {
   isKnownLargeRaster,
@@ -99,10 +94,9 @@ import {
 } from "../../lib/assets/quick-download-state";
 import { canReadAsset, MAX_MODEL_BYTES } from "../../lib/assets/resource";
 import { isRasterFormat } from "../../lib/assets/signatures";
-import { largeMediaRoute, mediaOperation } from "../../lib/assets/stream-media";
 import { editedSvgFilename } from "../../lib/assets/svg/edit";
 import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
-import { SVG_BUDGETS, SvgStageError } from "../../lib/assets/svg/types";
+import { SVG_BUDGETS } from "../../lib/assets/svg/types";
 import {
   canAutoThumbnail,
   thumbnailKey,
@@ -933,7 +927,7 @@ export function QuickAssetExplorer({
       } else {
         const asset = matches[0];
         if (!asset) return;
-        void selectAsset(asset, true);
+        void selectAsset(asset);
       }
       setRestoredOperation(intent.operation);
       setHandoffMessage("operationHandoffReady");
@@ -1063,7 +1057,7 @@ export function QuickAssetExplorer({
     }
   }
 
-  async function selectAsset(asset: Asset, deferLargeMedia = false) {
+  async function selectAsset(asset: Asset) {
     thumbnails.cancelJobs();
     detailExport.current?.abort();
     setRestoredOperation(null);
@@ -1096,62 +1090,6 @@ export function QuickAssetExplorer({
     const signal = detailInspection.current.signal;
     if (!instance) return;
 
-    async function inspectLarge() {
-      if (deferLargeMedia || signal.aborted) return;
-      setLargeProgress(0);
-      const op = operationClient.start({
-        name: asset.name,
-        kind: "asset-inspection",
-        stage: "acquiring",
-        tabId: tabIdRef.current ?? undefined,
-        surface,
-        ...(displayAssetSize(asset)
-          ? { totalBytes: displayAssetSize(asset) ?? undefined }
-          : {}),
-        cancellable: true,
-        signal,
-        onCancel: () => detailInspection.current?.abort(),
-      });
-      const details = await instance?.inspectLargeMedia(
-        asset,
-        signal,
-        (bytes) => {
-          if (current === revision.current) setLargeProgress(bytes);
-          operationClient.update(op.id, {
-            stage: "validating",
-            completedBytes: bytes,
-          });
-        },
-      );
-      if (current !== revision.current) return;
-      setLargeProgress(null);
-      if (!signal.aborted) {
-        if (details && details.status === "valid") {
-          operationClient.complete(op.id, { completedBytes: details.bytes });
-        } else {
-          operationClient.fail(op.id, "mediaStructureUnavailable", false);
-        }
-        setBinaryDetails({
-          structure: details ?? {
-            scope: "container",
-            status: "unavailable",
-            bytes: 0,
-          },
-        });
-      }
-    }
-
-    const mediaRoute = largeMediaRoute(asset);
-    if (mediaRoute === "original") return;
-    if (mediaRoute === "stream") {
-      const request = mediaOperation(asset, "media-inspect");
-      if (
-        !deferLargeMedia &&
-        !routeOperation(request, () => void inspectLarge())
-      )
-        await inspectLarge();
-      return;
-    }
     let attemptedRanges = false;
     async function inspectGlb() {
       attemptedRanges = true;
@@ -1260,24 +1198,6 @@ export function QuickAssetExplorer({
           }
           return;
         }
-        if (
-          isMediaCategory(asset.category) &&
-          error instanceof SvgStageError &&
-          [
-            "response_oversize",
-            "decoded_oversize",
-            "source_bytes_exceeded",
-            "media_bytes_exceeded",
-          ].includes(error.diagnostic.reason ?? "")
-        ) {
-          setPreviewLoading(false);
-          const request = mediaOperation(asset, "media-inspect");
-          if (
-            !deferLargeMedia &&
-            !routeOperation(request, () => void inspectLarge())
-          )
-            await inspectLarge();
-        }
       }
     } finally {
       if (current === revision.current) setPreviewLoading(false);
@@ -1326,84 +1246,6 @@ export function QuickAssetExplorer({
         operationClient.fail(op.id, "modelViewerUnavailable", false);
         setPreviewError("modelViewerUnavailable");
       }
-    } finally {
-      if (current === revision.current) setLargeProgress(null);
-    }
-  }
-
-  async function saveInspectedMedia(asset: Asset) {
-    const current = revision.current;
-    const instance = session.current;
-    if (!instance) return;
-    const controller = new AbortController();
-    detailInspection.current?.abort();
-    detailInspection.current = controller;
-    setLargeProgress(0);
-    setDownloadStatus("");
-    const total = displayAssetSize(asset) ?? undefined;
-    const op = operationClient.start({
-      name: asset.name,
-      kind: "media-save",
-      stage: "preparing",
-      tabId: tabIdRef.current ?? undefined,
-      surface,
-      ...(total ? { totalBytes: total } : {}),
-      cancellable: true,
-      signal: controller.signal,
-      onCancel: () => controller.abort(),
-    });
-    try {
-      const format = asset.format;
-      const accept =
-        format === "mp4"
-          ? { "video/mp4": [".mp4"] }
-          : format === "mov"
-            ? { "video/quicktime": [".mov"] }
-            : format === "m4a"
-              ? { "audio/mp4": [".m4a"] }
-              : undefined;
-      const destination = await chooseFileDestination(asset.name, accept);
-      if (current !== revision.current || controller.signal.aborted) return;
-      if (!destination) {
-        throw new FileDestinationError("context", null);
-      }
-      operationClient.update(op.id, { stage: "saving" }, true);
-      const result = await instance.inspectLargeMedia(
-        asset,
-        controller.signal,
-        (bytes) => {
-          if (current === revision.current) setLargeProgress(bytes);
-          operationClient.update(op.id, {
-            stage: "saving",
-            completedBytes: bytes,
-          });
-        },
-        destination,
-      );
-      if (current === revision.current && !controller.signal.aborted) {
-        if (result?.status === "valid") {
-          operationClient.complete(op.id, { completedBytes: result.bytes });
-          setDownloadStatus("mediaFileSaved");
-        } else {
-          operationClient.fail(op.id, "mediaFileSaveFailed");
-          setDownloadStatus("mediaFileSaveFailed");
-        }
-      }
-    } catch (error) {
-      if (current !== revision.current || controller.signal.aborted) return;
-      if (error instanceof DOMException && error.name === "AbortError") {
-        void operationClient.cancel(op.id);
-        setDownloadStatus("fileDestinationCancelled");
-        return;
-      }
-      if (error instanceof FileDestinationError && error.stage === "context")
-        routeOperation(mediaOperation(asset, "media-save"), () => {}, true);
-      const errKey =
-        error instanceof FileDestinationError
-          ? fileDestinationMessage(error)
-          : "mediaFileSaveFailed";
-      operationClient.fail(op.id, errKey);
-      setDownloadStatus(errKey);
     } finally {
       if (current === revision.current) setLargeProgress(null);
     }
@@ -1904,15 +1746,6 @@ export function QuickAssetExplorer({
               }}
             />
 
-            {(state.frameDiagnostics?.frames.length ?? 0) > 0 && (
-              <p role="status" className="text-[11px] text-muted">
-                {msg(
-                  "embeddedFramesInspected",
-                  String(state.frameDiagnostics?.frames.length ?? 0),
-                )}
-              </p>
-            )}
-
             {(state.skippedCrossOriginFrames ?? 0) > 0 && (
               <p role="status" className="text-[11px] text-muted">
                 {msg(
@@ -1940,14 +1773,6 @@ export function QuickAssetExplorer({
                   activeFilter === "sequences" || activeFilter === "materials"
                 }
                 filePreferred={restoredOperation === "archive"}
-                canStreamArchive={(asset) =>
-                  session.current?.canStreamArchive(asset) ?? false
-                }
-                archiveMediaParts={(asset, signal) => {
-                  const current = session.current;
-                  if (!current) throw new Error("unavailable");
-                  return current.archiveMediaParts(asset, signal);
-                }}
                 selected={batchSelected}
                 visible={selectable}
                 safeMode={safeMode}
@@ -2218,11 +2043,6 @@ export function QuickAssetExplorer({
                       loadingModel={largeProgress !== null}
                     />
                   )}
-                  {selected.mediaStatus && (
-                    <p className="text-xs text-muted">
-                      {msg(`media_${selected.mediaStatus}`)}
-                    </p>
-                  )}
                   {!displayPreview && !canReadAsset(selected) && (
                     <p className="text-xs text-muted">
                       {msg(
@@ -2365,36 +2185,6 @@ export function QuickAssetExplorer({
                   )}
                 </div>
 
-                {(binaryDetails?.structure?.status === "valid" ||
-                  restoredOperation === "media-save") && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={largeProgress !== null}
-                    onClick={() => {
-                      const proceed = () => void saveInspectedMedia(selected);
-                      if (
-                        !routeOperation(
-                          mediaOperation(selected, "media-save"),
-                          proceed,
-                        )
-                      )
-                        proceed();
-                    }}
-                  >
-                    {msg("mediaFileSave")}
-                  </Button>
-                )}
-                {restoredOperation === "media-inspect" && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void selectAsset(selected)}
-                  >
-                    {msg("operationInspectMedia")}
-                  </Button>
-                )}
                 <AssetDetailInfo
                   key={selected.id}
                   asset={selected}
@@ -2597,7 +2387,6 @@ export function QuickAssetExplorer({
                       }
                       disabled={
                         !canReadAsset(selected) ||
-                        largeMediaRoute(selected) !== "body" ||
                         Boolean(extendedFormat(selected.format)) ||
                         downloadBusy ||
                         rasterExportBusy ||
