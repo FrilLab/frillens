@@ -1,0 +1,9 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+  "files": { "includes": ["scripts/**/*.mjs"] },
+  "javascript": { "globals": ["chrome", "ImageDecoder", "OffscreenCanvas"] },
+  "linter": {
+    "enabled": true,
+    "rules": { "correctness": { "noUndeclaredVariables": "error" } }
+  }
+}

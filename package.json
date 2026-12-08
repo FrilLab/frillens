@@ -13,7 +13,8 @@
     "rust:fmt": "cargo fmt --all -- --check",
     "rust:clippy": "cargo clippy --locked --workspace --all-targets -- -D warnings",
     "rust:test": "cargo test --locked --workspace",
-    "lint": "biome check .",
+    "lint": "biome check . && pnpm lint:qa",
+    "lint:qa": "biome lint --config-path=biome.qa.json --only=correctness/noUndeclaredVariables scripts",
     "lint:fix": "biome check --write .",
     "typecheck": "wxt prepare && tsc --noEmit",
     "test": "vitest run",
@@ -21,7 +22,7 @@
     "verify:architecture": "node scripts/verify-architecture.mjs",
     "verify:manifest": "node scripts/verify-manifest.mjs",
     "fixture": "node scripts/asset-fixture.mjs",
-    "test:e2e": "node scripts/verify-chromium-e2e.mjs",
+    "test:e2e": "pnpm lint:qa && node scripts/verify-chromium-e2e.mjs",
     "test:processing": "node scripts/verify-processing-chromium.mjs"
   },
   "dependencies": {

@@ -213,6 +213,31 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
     await sidePanel.getByRole("searchbox").waitFor();
     assert.equal(await panelSwitch.getAttribute("aria-checked"), "true");
 
+    // Wait for the public controls, never turn detection back ON to hide a
+    // regression. Include trusted intent and both surfaces in failure logs.
+    async function waitForDetection(stage) {
+      try {
+        for (const view of [popup, sidePanel]) {
+          await view.getByRole("switch").and(view.locator('button[aria-checked="true"]:enabled')).waitFor();
+          await view.getByRole("searchbox").waitFor();
+        }
+      } catch (error) {
+        const state = await worker.evaluate(async (windowId) => {
+          const [tab] = await chrome.tabs.query({ windowId, active: true });
+          const key = `quick-detection:${tab?.id}`;
+          return {
+            tab: { id: tab?.id, url: tab?.url, pendingUrl: tab?.pendingUrl, status: tab?.status },
+            intent: (await chrome.storage.session.get(key))[key] ?? null,
+          };
+        }, websiteWindow).catch((diagnosticError) => ({ diagnosticError: String(diagnosticError) }));
+        const surfaces = await Promise.all([popup, sidePanel].map((view) =>
+          view.locator("body").innerText({ timeout: 1000 }).catch(String),
+        ));
+        console.error("Detection lifecycle diagnostics:", JSON.stringify({ stage, state, surfaces: surfaces.map((body) => body.slice(0, 2000)) }));
+        throw error;
+      }
+    }
+
     const beginDiscovery = performance.now();
     await website.evaluate(async () => {
       const img = new Image();
@@ -579,11 +604,13 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
     await panelSwitch.evaluate((node) => node.click());
     await popup.getByRole("searchbox").waitFor();
     assert.equal(await popupSwitch.getAttribute("aria-checked"), "true");
+    await waitForDetection("shared OFF/ON transition");
 
     let localAssets;
     if (!full) {
       await website.bringToFront();
       await website.goto(`${primaryOrigin}/local-assets.html`);
+      await waitForDetection("/local-assets.html");
       localAssets = {};
       let staleName;
       for (const [surface, view] of [["popup", popup], ["sidepanel", sidePanel]]) {
@@ -644,6 +671,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
     if (!full) {
       await website.bringToFront();
       await website.goto(`${primaryOrigin}/`);
+      await waitForDetection("raster fixture");
       rasterExports = {};
       for (const [surface, view] of [["popup", popup], ["sidepanel", sidePanel]]) {
         await view.bringToFront();
@@ -826,6 +854,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
     if (!full) {
       await website.bringToFront();
       await website.goto(`${primaryOrigin}/compressed.html`);
+      await waitForDetection("/compressed.html");
       await website.locator('body[data-compressed-ready="true"]').waitFor({ state: "attached" });
       compressedAssets = {};
       for (const [surface, view] of [["popup", popup], ["sidepanel", sidePanel]]) {
@@ -912,6 +941,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       // the production bundles in both detached surface layouts.
       const requestBaseline = await website.evaluate(() => fetch("/advanced-requests.json").then((r) => r.json()));
       await website.goto(`${primaryOrigin}/advanced.html`);
+      await waitForDetection("/advanced.html");
       await website.locator('body[data-advanced-ready="true"]').waitFor();
       advancedMilestone = {};
       for (const [surface, view] of [["popup", popup], ["sidepanel", sidePanel]]) {
@@ -1123,6 +1153,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       await popup.getByRole("button", { name: /render_720_720_0.*18 frames/i }).evaluate((node) => node.click());
       await popup.getByAltText("Frame 1 / 18", { exact: true }).waitFor();
       await website.goto(`${primaryOrigin}/advanced-empty.html`);
+      await waitForDetection("empty fixture after frame navigation");
       for (const view of [popup, sidePanel]) {
         await view.getByRole("button", { name: "Frames", exact: true }).waitFor({ state: "detached" });
         await view.getByRole("button", { name: "All", exact: true }).and(view.locator('[aria-pressed="true"]')).waitFor();
@@ -1170,6 +1201,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         advancedMilestone[modelFile === "cdn-quantized.glb" ? "cdnQuantized" : "cdnTransmission"] = cdnResults;
       }
       await website.goto(`${primaryOrigin}/sequence-file.html`);
+      await waitForDetection("/sequence-file.html");
       await tile(sidePanel, "ordered_8.png").waitFor();
       for (const view of [popup, sidePanel]) {
         await view.getByRole("button", { name: "Images", exact: true }).and(view.locator("button:enabled")).click();
@@ -1297,11 +1329,25 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         fileBackedZip: { name: partialZip.name, size: partialZip.size, header: partialZip.header, entries: partialNames.length },
       };
 
+      // Keep the inspected website foregrounded for the document transition,
+      // just as when a user navigates after a Side Panel handoff.
+      await website.bringToFront();
       await website.goto(`${primaryOrigin}/material-card.html`);
+      await waitForDetection("/material-card.html");
+      const materialSources = await website.locator("section img").evaluateAll(async (images) => {
+        await Promise.all(images.map((image) => image.decode()));
+        return images.map((image) => ({ name: new URL(image.currentSrc).pathname.split("/").at(-1), width: image.naturalWidth, height: image.naturalHeight }));
+      });
+      assert.deepEqual(materialSources, ["paint_albedo.png", "paint_normalgl.png", "paint_roughness.png"].map((name) => ({ name, width: 72, height: 72 })));
       for (const [surface, view] of [["popup", popup], ["sidepanel", sidePanel]]) {
         await view.bringToFront();
         const filter = (name) => view.getByRole("button", { name, exact: true });
-        await filter("Materials").click();
+        try {
+          await filter("Materials").and(view.locator("button:enabled")).click();
+        } catch (error) {
+          console.error(`${surface} material discovery`, await view.locator("body").innerText());
+          throw error;
+        }
         const thumbnail = view.locator("[data-material-thumbnail]").first();
         await thumbnail.waitFor();
         const image = await thumbnail.evaluate(async (img) => {
@@ -1348,7 +1394,9 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       assert.equal(await sidePanel.locator("[data-advanced-thumbnail]").count(), 0);
     }
     assert.deepEqual(errors.flat(), [], "Packaged Quick surfaces must not throw");
-    return { startupMs, discoveryMs, viewers, details, handoff, sharedOriginalDownload, sampleExports, localAssets, rasterExports, compressedAssets, advancedMilestone,
+    // Report only executed asset scenarios. Sequence handoff evidence lives in
+    // advancedMilestone.sequenceHandoff; the former video-only fields were retired.
+    return { startupMs, discoveryMs, viewers, details, sampleExports, localAssets, rasterExports, compressedAssets, advancedMilestone,
       bridgeMessages: bridgeMessages?.map(({ platformLookups, messages }) => ({ platformLookups, messages: [...new Set(messages)] })),
       loopbackGrant: true };
   } finally {
