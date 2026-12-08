@@ -1341,5 +1341,21 @@
   "textureMap_unknown_texture": { "message": "不明なテクスチャ" },
   "embeddedFramesInspected": {
     "message": "検査済みの同一オリジン埋め込みフレーム: $1"
-  }
+  },
+  "assetFilterAndSort": { "message": "絞り込みと並べ替え" },
+  "assetFilterFormat": { "message": "形式" },
+  "assetFilterUnknownFormat": { "message": "形式不明" },
+  "assetFilterResolution": { "message": "最小解像度" },
+  "assetFilterUnknownResolution": { "message": "解像度不明" },
+  "assetFilterSize": { "message": "最小ファイルサイズ" },
+  "assetSortLabel": { "message": "並べ替え" },
+  "assetSortDiscovered": { "message": "検出順" },
+  "assetSortNameAsc": { "message": "名前（昇順）" },
+  "assetSortNameDesc": { "message": "名前（降順）" },
+  "assetSortSizeDesc": { "message": "サイズが大きい順" },
+  "assetSortSizeAsc": { "message": "サイズが小さい順" },
+  "assetSortResolutionDesc": { "message": "解像度が高い順" },
+  "assetSortResolutionAsc": { "message": "解像度が低い順" },
+  "assetFilterMetadataHint": { "message": "取得済みの情報のみを使用し、不明な値は末尾に表示します。" },
+  "assetFilterReset": { "message": "リセット" }
 }

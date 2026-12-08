@@ -1341,5 +1341,23 @@
   "textureMap_unknown_texture": { "message": "Unknown Texture" },
   "embeddedFramesInspected": {
     "message": "Same-origin embedded frames inspected: $1"
-  }
+  },
+  "assetFilterAndSort": { "message": "Filter and sort" },
+  "assetFilterFormat": { "message": "Format" },
+  "assetFilterUnknownFormat": { "message": "Unknown format" },
+  "assetFilterResolution": { "message": "Minimum resolution" },
+  "assetFilterUnknownResolution": { "message": "Unknown resolution" },
+  "assetFilterSize": { "message": "Minimum file size" },
+  "assetSortLabel": { "message": "Sort by" },
+  "assetSortDiscovered": { "message": "Discovery order" },
+  "assetSortNameAsc": { "message": "Name (A–Z)" },
+  "assetSortNameDesc": { "message": "Name (Z–A)" },
+  "assetSortSizeDesc": { "message": "Largest file first" },
+  "assetSortSizeAsc": { "message": "Smallest file first" },
+  "assetSortResolutionDesc": { "message": "Highest resolution" },
+  "assetSortResolutionAsc": { "message": "Lowest resolution" },
+  "assetFilterMetadataHint": {
+    "message": "Uses available metadata only. Unknown values sort last."
+  },
+  "assetFilterReset": { "message": "Reset" }
 }
