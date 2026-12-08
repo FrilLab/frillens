@@ -879,3 +879,250 @@ export function inspectStreamingSegmentBytes(
     reason: "unrecognized_segment_bytes",
   };
 }
+
+export interface Fmp4InitTrackInfo {
+  trackId: number;
+  handlerType: string;
+  timescale: number;
+  stsdBytes: Uint8Array;
+}
+
+export interface Fmp4InitTrackProfile {
+  tracks: Fmp4InitTrackInfo[];
+  trackIds: ReadonlySet<number>;
+}
+
+/**
+ * Extracts track IDs, handler types, timescales, and sample description (stsd)
+ * payloads from a structurally validated fMP4 initialization segment.
+ */
+export function extractFmp4InitTrackProfile(
+  initBytes: Uint8Array,
+): Fmp4InitTrackProfile | null {
+  const topBoxes = parseTopLevelBoxes(initBytes);
+  const moov = topBoxes.find((b) => b.type === "moov");
+  if (!moov) return null;
+
+  const tracks: Fmp4InitTrackInfo[] = [];
+  const trackIds = new Set<number>();
+
+  for (const child of parseTopLevelBoxes(boxBody(moov))) {
+    if (child.type !== "trak") continue;
+    const trakBoxes = parseTopLevelBoxes(boxBody(child));
+    const tkhd = trakBoxes.find((b) => b.type === "tkhd");
+    const mdia = trakBoxes.find((b) => b.type === "mdia");
+    if (!tkhd || !mdia) return null;
+
+    const tkhdBody = boxBody(tkhd);
+    const tkhdVersion = tkhdBody[0] ?? 0;
+    const tkhdIdOff = tkhdVersion === 1 ? 20 : 12;
+    if (tkhdIdOff + 4 > tkhdBody.byteLength) return null;
+    const trackId = new DataView(
+      tkhdBody.buffer,
+      tkhdBody.byteOffset,
+      tkhdBody.byteLength,
+    ).getUint32(tkhdIdOff, false);
+
+    const mdiaBoxes = parseTopLevelBoxes(boxBody(mdia));
+    const mdhd = mdiaBoxes.find((b) => b.type === "mdhd");
+    const hdlr = mdiaBoxes.find((b) => b.type === "hdlr");
+    const minf = mdiaBoxes.find((b) => b.type === "minf");
+    if (!mdhd || !hdlr || !minf) return null;
+
+    const mdhdBody = boxBody(mdhd);
+    const mdhdVersion = mdhdBody[0] ?? 0;
+    const timescaleOff = mdhdVersion === 1 ? 20 : 12;
+    if (timescaleOff + 4 > mdhdBody.byteLength) return null;
+    const timescale = new DataView(
+      mdhdBody.buffer,
+      mdhdBody.byteOffset,
+      mdhdBody.byteLength,
+    ).getUint32(timescaleOff, false);
+
+    const hdlrBody = boxBody(hdlr);
+    if (hdlrBody.byteLength < 12) return null;
+    const handlerType = readAscii(hdlrBody, 8, 4);
+
+    const minfBoxes = parseTopLevelBoxes(boxBody(minf));
+    const stbl = minfBoxes.find((b) => b.type === "stbl");
+    const stblBoxes = stbl ? parseTopLevelBoxes(boxBody(stbl)) : [];
+    const stsd = stblBoxes.find((b) => b.type === "stsd");
+    if (!stsd) return null;
+
+    tracks.push({
+      trackId,
+      handlerType,
+      timescale,
+      stsdBytes: boxBody(stsd),
+    });
+    trackIds.add(trackId);
+  }
+
+  if (tracks.length === 0) return null;
+  return { tracks, trackIds };
+}
+
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.byteLength !== b.byteLength) return false;
+  for (let i = 0; i < a.byteLength; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+/**
+ * Checks whether a newly encountered EXT-X-MAP initialization segment is
+ * structurally compatible with the active muxer initialization segment.
+ * Incompatible codec, resolution/SPS/PPS, timescale, or track-layout changes
+ * are rejected rather than producing a corrupted output file.
+ */
+export function areFmp4InitSegmentsCompatible(
+  activeInitBytes: Uint8Array,
+  nextInitBytes: Uint8Array,
+): { compatible: boolean; protected?: boolean | undefined; reason?: string | undefined } {
+  const nextIso = validateIsoBmffStructure(nextInitBytes, {
+    allowPrefixOnly: false,
+  });
+  if (nextIso.protected) {
+    return {
+      compatible: false,
+      protected: true,
+      reason: nextIso.reason ?? "mp4_protection_box_detected",
+    };
+  }
+  if (!nextIso.valid || !nextIso.isInitSegment) {
+    return {
+      compatible: false,
+      reason: nextIso.reason ?? "invalid_fmp4_init_segment",
+    };
+  }
+
+  const activeProfile = extractFmp4InitTrackProfile(activeInitBytes);
+  const nextProfile = extractFmp4InitTrackProfile(nextInitBytes);
+  if (!activeProfile || !nextProfile) {
+    return { compatible: false, reason: "incomplete_init_moov_tracks" };
+  }
+  if (activeProfile.tracks.length !== nextProfile.tracks.length) {
+    return { compatible: false, reason: "init_track_count_changed" };
+  }
+  for (let i = 0; i < activeProfile.tracks.length; i++) {
+    const a = activeProfile.tracks[i];
+    const b = nextProfile.tracks[i];
+    if (!a || !b) {
+      return { compatible: false, reason: "incomplete_init_moov_tracks" };
+    }
+    if (a.trackId !== b.trackId) {
+      return { compatible: false, reason: "init_track_id_changed" };
+    }
+    if (a.handlerType !== b.handlerType) {
+      return { compatible: false, reason: "init_handler_type_changed" };
+    }
+    if (a.timescale !== b.timescale) {
+      return { compatible: false, reason: "init_timescale_changed" };
+    }
+    if (!bytesEqual(a.stsdBytes, b.stsdBytes)) {
+      return { compatible: false, reason: "init_sample_description_changed" };
+    }
+  }
+  return { compatible: true };
+}
+
+/**
+ * Validates that an fMP4 media fragment is structurally valid, unprotected,
+ * contains no spliced top-level moov box, and references only track_IDs
+ * declared in the active initialization segment.
+ */
+export function validateFmp4FragmentCompatibility(
+  fragmentBytes: Uint8Array,
+  initProfile: Fmp4InitTrackProfile,
+): {
+  compatible: boolean;
+  code?: "PROTECTED_MEDIA" | "UNSUPPORTED_CONTAINER" | "INVALID_MEDIA";
+  reason?: string | undefined;
+} {
+  const checked = inspectStreamingSegmentBytes(fragmentBytes);
+  if (checked.kind === "protected") {
+    return {
+      compatible: false,
+      code: "PROTECTED_MEDIA",
+      reason: checked.reason ?? "mp4_protection_box_detected",
+    };
+  }
+  if (checked.kind === "fmp4_init" || checked.kind === "progressive_mp4") {
+    return {
+      compatible: false,
+      code: "UNSUPPORTED_CONTAINER",
+      reason: "unexpected_moov_in_media_fragment",
+    };
+  }
+  if (checked.kind === "ts") {
+    return {
+      compatible: false,
+      code: "UNSUPPORTED_CONTAINER",
+      reason: "mixed_container_ts_in_fmp4_stream",
+    };
+  }
+  if (checked.kind === "unsupported") {
+    return {
+      compatible: false,
+      code: "UNSUPPORTED_CONTAINER",
+      reason: checked.reason ?? "unsupported_segment_container",
+    };
+  }
+  if (checked.kind !== "fmp4_media") {
+    return {
+      compatible: false,
+      code: "INVALID_MEDIA",
+      reason: checked.reason ?? "invalid_fmp4_media_segment",
+    };
+  }
+
+  const topBoxes = parseTopLevelBoxes(fragmentBytes);
+  let checkedTfhdCount = 0;
+  for (const box of topBoxes) {
+    if (box.type !== "moof") continue;
+    for (const child of parseTopLevelBoxes(boxBody(box))) {
+      if (child.type !== "traf") continue;
+      const trafChildren = parseTopLevelBoxes(boxBody(child));
+      const tfhd = trafChildren.find((b) => b.type === "tfhd");
+      if (!tfhd) {
+        return {
+          compatible: false,
+          code: "INVALID_MEDIA",
+          reason: "missing_tfhd_in_fragment",
+        };
+      }
+      const tfhdBody = boxBody(tfhd);
+      if (tfhdBody.byteLength < 8) {
+        return {
+          compatible: false,
+          code: "INVALID_MEDIA",
+          reason: "truncated_tfhd_in_fragment",
+        };
+      }
+      const trackId = new DataView(
+        tfhdBody.buffer,
+        tfhdBody.byteOffset,
+        tfhdBody.byteLength,
+      ).getUint32(4, false);
+      if (!initProfile.trackIds.has(trackId)) {
+        return {
+          compatible: false,
+          code: "UNSUPPORTED_CONTAINER",
+          reason: "fragment_track_id_mismatch",
+        };
+      }
+      checkedTfhdCount++;
+    }
+  }
+
+  if (checkedTfhdCount === 0) {
+    return {
+      compatible: false,
+      code: "INVALID_MEDIA",
+      reason: "missing_traf_in_fragment",
+    };
+  }
+
+  return { compatible: true };
+}

@@ -20,8 +20,15 @@ export function QuickVideoSection({
   onDimensions: (dimensions: string) => void;
   onPreviewError: () => void;
 }) {
-  const { videoAsset, inspecting, inspectError, jobs, liveState, urlPolicy } =
-    controller;
+  const {
+    videoAsset,
+    inspecting,
+    selectionStale,
+    inspectError,
+    jobs,
+    liveState,
+    urlPolicy,
+  } = controller;
   if (!videoAsset) return null;
 
   const isStreaming =
@@ -32,6 +39,7 @@ export function QuickVideoSection({
   const showMsePreview =
     !displayPreview &&
     isStreaming &&
+    !selectionStale &&
     videoAsset.capabilities.canPreview &&
     !blocked;
   const showPanel =
@@ -120,13 +128,14 @@ export function QuickVideoSection({
           asset={videoAsset}
           jobs={jobs}
           initialSelection={controller.initialSelection}
-          disabled={inspecting || Boolean(inspectError)}
+          disabled={inspecting || selectionStale || Boolean(inspectError)}
           {...(liveState ? { liveState } : {})}
           onStartDownload={controller.startDownload}
           onCancelJob={controller.cancelJob}
           onRetryJob={controller.retryJob}
           onRetryInspection={controller.retryInspection}
           onSelectVariant={controller.inspectVariant}
+          onSelectInspection={controller.inspectSelection}
           onStartLiveRecording={controller.startLiveRecording}
           onStopLiveRecording={controller.stopLiveRecording}
         />

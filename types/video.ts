@@ -186,14 +186,32 @@ export interface VideoMetadata {
     | undefined;
 }
 
+export type VideoOutputMode = "original" | "video_only" | "audio_only";
+
+export type InitSegmentInspectionState =
+  | "not_required"
+  | "required_missing"
+  | "declared_unvalidated"
+  | "structurally_validated"
+  | "invalid";
+
 export interface ManifestInspectionState {
   masterParsed: boolean;
   mediaPlaylistParsed: boolean;
   selectedVariantInspected: boolean;
   audioRenditionInspected: boolean;
+  /** True when the selected stream/container requires an initialization segment before muxing. */
+  initSegmentRequired: boolean;
+  /** True when required initialization segment URI(s) are declared in the manifest. */
+  initSegmentDeclared: boolean;
+  /** True ONLY after actual binary initialization segment bytes have been structurally validated. */
   initSegmentValidated: boolean;
+  /** Orthogonal initialization segment inspection status. */
+  initSegmentState: InitSegmentInspectionState;
   processingSupported: boolean;
   selectedVariantId?: string | undefined;
+  selectedAudioTrackId?: string | undefined;
+  selectedOutputMode?: VideoOutputMode | undefined;
   advisorySegmentFormat?: "ts" | "fmp4" | "unknown" | undefined;
   childFailureCode?: VideoErrorCode | undefined;
   childFailureMessageKey?: string | undefined;

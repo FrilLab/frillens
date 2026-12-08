@@ -46,6 +46,8 @@ export interface HlsMediaPlaylist {
   /** Advisory container inferred from EXT-X-MAP or known suffix; stays "unknown" otherwise until bytes are validated. */
   segmentFormat: "ts" | "fmp4" | "unknown";
   hasInitSegment: boolean;
+  /** True when segments switch between distinct EXT-X-MAP declarations or mix init/no-init segments. */
+  hasInitSegmentChanges: boolean;
   segments: MediaSegmentRef[];
   encryption?: HlsEncryptionInfo;
   tagDiagnostics: HlsTagDiagnostics;
@@ -314,26 +316,21 @@ export function parseHlsManifest(
   return parseMediaPlaylist(lines, manifestUrl, maxSegments);
 }
 
-function parseMasterPlaylist(
-  lines: string[],
-  manifestUrl: string,
-): HlsMasterPlaylist {
-  const variants: VideoVariant[] = [];
-  const audioTracks: AudioTrack[] = [];
-  const subtitleTracks: SubtitleTrack[] = [];
-  let encryption: HlsEncryptionInfo | undefined;
+function scanAllPlaylistTags(lines: readonly string[]): {
+  tagDiagnostics: HlsTagDiagnostics;
+  encryption?: HlsEncryptionInfo;
+} {
   const tagDiagnostics: HlsTagDiagnostics = {
     harmlessUnknownTags: [],
     unsupportedFeatures: [],
     protectionDependentTags: [],
   };
+  let encryption: HlsEncryptionInfo | undefined;
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i] ?? "";
+  for (const line of lines) {
     if (line.startsWith("#EXT")) {
       classifyPlaylistTag(line, tagDiagnostics);
     }
-
     if (
       line.startsWith("#EXT-X-SESSION-KEY:") ||
       line.startsWith("#EXT-X-KEY:")
@@ -347,108 +344,148 @@ function parseMasterPlaylist(
           keyFormat: attrs.KEYFORMAT,
         };
       }
-      continue;
     }
+  }
 
-    if (line.startsWith("#EXT-X-MEDIA:")) {
-      const attrs = parseHlsAttributeList(line.slice("#EXT-X-MEDIA:".length));
-      const type = (attrs.TYPE ?? "").toUpperCase();
-      if (attrs.URI && /\{\$[^}]+\}/.test(attrs.URI)) {
-        if (!tagDiagnostics.unsupportedFeatures.includes("EXT-X-DEFINE_URI")) {
-          tagDiagnostics.unsupportedFeatures.push("EXT-X-DEFINE_URI");
-        }
+  return {
+    tagDiagnostics,
+    ...(encryption ? { encryption } : {}),
+  };
+}
+
+function parseMasterPlaylist(
+  lines: string[],
+  manifestUrl: string,
+): HlsMasterPlaylist {
+  const variants: VideoVariant[] = [];
+  const audioTracks: AudioTrack[] = [];
+  const subtitleTracks: SubtitleTrack[] = [];
+
+  // Pass 1: inspect every manifest tag and encryption declaration independently
+  // of URI lookahead so skipped or interleaved lines can never bypass validation.
+  const { tagDiagnostics, encryption } = scanAllPlaylistTags(lines);
+
+  // Pass 2: parse all #EXT-X-MEDIA declarations independently so they cannot be
+  // skipped by #EXT-X-STREAM-INF lookahead.
+  for (const line of lines) {
+    if (!line.startsWith("#EXT-X-MEDIA:")) continue;
+    const attrs = parseHlsAttributeList(line.slice("#EXT-X-MEDIA:".length));
+    const type = (attrs.TYPE ?? "").toUpperCase();
+    if (attrs.URI && /\{\$[^}]+\}/.test(attrs.URI)) {
+      if (!tagDiagnostics.unsupportedFeatures.includes("EXT-X-DEFINE_URI")) {
+        tagDiagnostics.unsupportedFeatures.push("EXT-X-DEFINE_URI");
       }
-      const resolvedUri = attrs.URI
-        ? resolveManifestUrl(attrs.URI, manifestUrl)
-        : undefined;
-      if (type === "AUDIO") {
-        audioTracks.push({
-          id: `hls-audio-${audioTracks.length}`,
-          label:
-            attrs.NAME || attrs.LANGUAGE || `Audio ${audioTracks.length + 1}`,
-          language: attrs.LANGUAGE,
-          url: resolvedUri ?? undefined,
-          groupId: attrs["GROUP-ID"],
-          channels: attrs.CHANNELS
-            ? Number.parseInt(attrs.CHANNELS, 10) || undefined
-            : undefined,
-          isDefault: attrs.DEFAULT === "YES",
-          isAutoSelect: attrs.AUTOSELECT === "YES",
-        });
-      } else if (type === "SUBTITLES" && resolvedUri) {
-        subtitleTracks.push({
-          id: `hls-sub-${subtitleTracks.length}`,
-          label:
-            attrs.NAME ||
-            attrs.LANGUAGE ||
-            `Subtitle ${subtitleTracks.length + 1}`,
-          language: attrs.LANGUAGE,
-          url: resolvedUri,
-          format: inferSubtitleFormat(resolvedUri),
-          groupId: attrs["GROUP-ID"],
-          isDefault: attrs.DEFAULT === "YES",
-        });
-      }
-      continue;
     }
-
-    if (line.startsWith("#EXT-X-STREAM-INF:")) {
-      const attrs = parseHlsAttributeList(
-        line.slice("#EXT-X-STREAM-INF:".length),
-      );
-      // Find next non-comment URI line
-      let nextIndex = i + 1;
-      while (nextIndex < lines.length && lines[nextIndex]?.startsWith("#")) {
-        nextIndex++;
-      }
-      const uriLine = lines[nextIndex];
-      if (!uriLine) continue;
-      i = nextIndex;
-      if (/\{\$[^}]+\}/.test(uriLine)) {
-        if (!tagDiagnostics.unsupportedFeatures.includes("EXT-X-DEFINE_URI")) {
-          tagDiagnostics.unsupportedFeatures.push("EXT-X-DEFINE_URI");
-        }
-        continue;
-      }
-      const resolvedUrl = resolveManifestUrl(uriLine, manifestUrl);
-      if (!resolvedUrl) continue;
-
-      let width: number | undefined;
-      let height: number | undefined;
-      if (attrs.RESOLUTION) {
-        const [w, h] = attrs.RESOLUTION.split("x").map((v) =>
-          Number.parseInt(v, 10),
-        );
-        if (w && h && w > 0 && h > 0) {
-          width = w;
-          height = h;
-        }
-      }
-      const bandwidth = attrs.BANDWIDTH
-        ? Number.parseInt(attrs.BANDWIDTH, 10) || undefined
-        : undefined;
-      const frameRate = attrs["FRAME-RATE"]
-        ? Number.parseFloat(attrs["FRAME-RATE"]) || undefined
-        : undefined;
-      const { videoCodec, audioCodec } = splitCodecs(attrs.CODECS);
-      const container: VideoContainerFormat = "hls";
-
-      variants.push({
-        id: `hls-variant-${variants.length}`,
-        label: formatResolutionLabel(width, height, bandwidth),
-        url: resolvedUrl,
-        container,
-        width,
-        height,
-        frameRate,
-        bandwidth,
-        videoCodec,
-        audioCodec,
-        audioGroupId: attrs.AUDIO,
-        subtitleGroupId: attrs.SUBTITLES,
-        isAudioOnly: !width && !height && !videoCodec && Boolean(audioCodec),
+    const resolvedUri = attrs.URI
+      ? resolveManifestUrl(attrs.URI, manifestUrl)
+      : undefined;
+    if (type === "AUDIO") {
+      audioTracks.push({
+        id: `hls-audio-${audioTracks.length}`,
+        label:
+          attrs.NAME || attrs.LANGUAGE || `Audio ${audioTracks.length + 1}`,
+        language: attrs.LANGUAGE,
+        url: resolvedUri ?? undefined,
+        groupId: attrs["GROUP-ID"],
+        channels: attrs.CHANNELS
+          ? Number.parseInt(attrs.CHANNELS, 10) || undefined
+          : undefined,
+        isDefault: attrs.DEFAULT === "YES",
+        isAutoSelect: attrs.AUTOSELECT === "YES",
+      });
+    } else if (type === "SUBTITLES" && resolvedUri) {
+      subtitleTracks.push({
+        id: `hls-sub-${subtitleTracks.length}`,
+        label:
+          attrs.NAME || attrs.LANGUAGE || `Subtitle ${subtitleTracks.length + 1}`,
+        language: attrs.LANGUAGE,
+        url: resolvedUri,
+        format: inferSubtitleFormat(resolvedUri),
+        groupId: attrs["GROUP-ID"],
+        isDefault: attrs.DEFAULT === "YES",
       });
     }
+  }
+
+  // Pass 3: parse #EXT-X-STREAM-INF variant entries without skipping past
+  // another #EXT-X-STREAM-INF declaration or stealing its URI.
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    if (!line.startsWith("#EXT-X-STREAM-INF:")) continue;
+    const attrs = parseHlsAttributeList(
+      line.slice("#EXT-X-STREAM-INF:".length),
+    );
+    let nextIndex = i + 1;
+    let malformedMissingUri = false;
+    while (nextIndex < lines.length && lines[nextIndex]?.startsWith("#")) {
+      const candidate = lines[nextIndex] ?? "";
+      if (
+        candidate.startsWith("#EXT-X-STREAM-INF:") ||
+        candidate.startsWith("#EXT-X-I-FRAME-STREAM-INF:")
+      ) {
+        malformedMissingUri = true;
+        break;
+      }
+      nextIndex++;
+    }
+    const uriLine = malformedMissingUri ? undefined : lines[nextIndex];
+    if (!uriLine) {
+      if (
+        !tagDiagnostics.unsupportedFeatures.includes(
+          "MALFORMED_STREAM_INF_MISSING_URI",
+        )
+      ) {
+        tagDiagnostics.unsupportedFeatures.push(
+          "MALFORMED_STREAM_INF_MISSING_URI",
+        );
+      }
+      continue;
+    }
+    i = nextIndex;
+    if (/\{\$[^}]+\}/.test(uriLine)) {
+      if (!tagDiagnostics.unsupportedFeatures.includes("EXT-X-DEFINE_URI")) {
+        tagDiagnostics.unsupportedFeatures.push("EXT-X-DEFINE_URI");
+      }
+      continue;
+    }
+    const resolvedUrl = resolveManifestUrl(uriLine, manifestUrl);
+    if (!resolvedUrl) continue;
+
+    let width: number | undefined;
+    let height: number | undefined;
+    if (attrs.RESOLUTION) {
+      const [w, h] = attrs.RESOLUTION.split("x").map((v) =>
+        Number.parseInt(v, 10),
+      );
+      if (w && h && w > 0 && h > 0) {
+        width = w;
+        height = h;
+      }
+    }
+    const bandwidth = attrs.BANDWIDTH
+      ? Number.parseInt(attrs.BANDWIDTH, 10) || undefined
+      : undefined;
+    const frameRate = attrs["FRAME-RATE"]
+      ? Number.parseFloat(attrs["FRAME-RATE"]) || undefined
+      : undefined;
+    const { videoCodec, audioCodec } = splitCodecs(attrs.CODECS);
+    const container: VideoContainerFormat = "hls";
+
+    variants.push({
+      id: `hls-variant-${variants.length}`,
+      label: formatResolutionLabel(width, height, bandwidth),
+      url: resolvedUrl,
+      container,
+      width,
+      height,
+      frameRate,
+      bandwidth,
+      videoCodec,
+      audioCodec,
+      audioGroupId: attrs.AUDIO,
+      subtitleGroupId: attrs.SUBTITLES,
+      isAudioOnly: !width && !height && !videoCodec && Boolean(audioCodec),
+    });
   }
 
   // Sort highest resolution / bandwidth first
@@ -478,12 +515,10 @@ function parseMediaPlaylist(
   let mediaSequence = 0;
   let playlistType: "VOD" | "EVENT" | undefined;
   let hasEndList = false;
-  let encryption: HlsEncryptionInfo | undefined;
-  const tagDiagnostics: HlsTagDiagnostics = {
-    harmlessUnknownTags: [],
-    unsupportedFeatures: [],
-    protectionDependentTags: [],
-  };
+  // Pass 1: inspect every manifest tag and encryption declaration independently.
+  const scanned = scanAllPlaylistTags(lines);
+  let encryption: HlsEncryptionInfo | undefined = scanned.encryption;
+  const tagDiagnostics = scanned.tagDiagnostics;
   let currentEncrypted = false;
   let currentInitUrl: string | undefined;
   let currentInitRange: ByteRange | undefined;
@@ -498,9 +533,6 @@ function parseMediaPlaylist(
   const segments: MediaSegmentRef[] = [];
 
   for (const line of lines) {
-    if (line.startsWith("#EXT")) {
-      classifyPlaylistTag(line, tagDiagnostics);
-    }
     if (line.startsWith("#EXT-X-TARGETDURATION:")) {
       const val = Number.parseFloat(
         line.slice("#EXT-X-TARGETDURATION:".length),
@@ -639,6 +671,14 @@ function parseMediaPlaylist(
 
   const firstSeg = segments[0];
   const hasInitSegment = segments.some((seg) => Boolean(seg.initSegmentUrl));
+  const distinctInitKeys = new Set(
+    segments.map((seg) =>
+      seg.initSegmentUrl
+        ? `${seg.initSegmentUrl}|${seg.initSegmentByteRange?.start ?? ""}:${seg.initSegmentByteRange?.end ?? ""}`
+        : "none",
+    ),
+  );
+  const hasInitSegmentChanges = distinctInitKeys.size > 1;
   const segmentFormat = firstSeg
     ? inferSegmentContainer(firstSeg.url, hasInitSegment)
     : "unknown";
@@ -655,6 +695,7 @@ function parseMediaPlaylist(
     totalDuration,
     segmentFormat,
     hasInitSegment,
+    hasInitSegmentChanges,
     segments,
     ...(encryption ? { encryption } : {}),
     tagDiagnostics,

@@ -16,6 +16,7 @@ import type {
   DownloadJobOptions,
   LiveRecordingState,
   VideoAsset,
+  VideoOutputMode,
 } from "../../types/video";
 import { Button } from "../ui/button";
 
@@ -54,6 +55,33 @@ export interface VideoInitialSelection {
   outputFormat?: string | undefined;
 }
 
+function selectionPayload(
+  variantId: string | undefined,
+  audioId: string,
+): {
+  variantId?: string | undefined;
+  audioTrackId?: string | undefined;
+  outputMode: VideoOutputMode;
+} {
+  if (audioId === "audio_only") {
+    return {
+      ...(variantId ? { variantId } : {}),
+      outputMode: "audio_only",
+    };
+  }
+  if (audioId === "video_only") {
+    return {
+      ...(variantId ? { variantId } : {}),
+      outputMode: "video_only",
+    };
+  }
+  return {
+    ...(variantId ? { variantId } : {}),
+    ...(audioId && audioId !== "original" ? { audioTrackId: audioId } : {}),
+    outputMode: "original",
+  };
+}
+
 export function VideoDownloadPanel({
   asset,
   jobs,
@@ -65,6 +93,7 @@ export function VideoDownloadPanel({
   onRetryJob,
   onRetryInspection,
   onSelectVariant,
+  onSelectInspection,
   onStartLiveRecording,
   onStopLiveRecording,
 }: {
@@ -78,6 +107,13 @@ export function VideoDownloadPanel({
   onRetryJob: (jobId: string) => void;
   onRetryInspection?: (() => void) | undefined;
   onSelectVariant?: ((variantId: string) => void) | undefined;
+  onSelectInspection?:
+    | ((selection: {
+        variantId?: string | undefined;
+        audioTrackId?: string | undefined;
+        outputMode: VideoOutputMode;
+      }) => void)
+    | undefined;
   onStartLiveRecording?: (options?: {
     variantId?: string | undefined;
     variantUrl?: string | undefined;
@@ -191,8 +227,30 @@ export function VideoDownloadPanel({
             onChange={(e) => {
               const nextId = e.target.value;
               setSelectedVariantId(nextId);
-              if (asset.protocol === "hls") {
-                onSelectVariant?.(nextId);
+              let nextAudioId = selectedAudioId;
+              if (
+                asset.protocol === "hls" &&
+                !["original", "video_only", "audio_only"].includes(
+                  selectedAudioId,
+                )
+              ) {
+                const nextVariant = asset.variants.find((v) => v.id === nextId);
+                const audioStillValid = asset.audioTracks.some(
+                  (t) =>
+                    t.id === selectedAudioId &&
+                    t.groupId === nextVariant?.audioGroupId,
+                );
+                if (!audioStillValid) {
+                  nextAudioId = "original";
+                  setSelectedAudioId("original");
+                }
+              }
+              if (streaming) {
+                if (onSelectInspection) {
+                  onSelectInspection(selectionPayload(nextId, nextAudioId));
+                } else if (asset.protocol === "hls") {
+                  onSelectVariant?.(nextId);
+                }
               }
             }}
           >
@@ -217,7 +275,18 @@ export function VideoDownloadPanel({
           <select
             className="rounded-sm border border-border bg-background px-2 py-1 text-xs"
             value={selectedAudioId}
-            onChange={(e) => setSelectedAudioId(e.target.value)}
+            onChange={(e) => {
+              const nextAudioId = e.target.value;
+              setSelectedAudioId(nextAudioId);
+              if (streaming) {
+                onSelectInspection?.(
+                  selectionPayload(
+                    selectedVariant?.id ?? selectedVariantId,
+                    nextAudioId,
+                  ),
+                );
+              }
+            }}
           >
             <option value="original">{msg("videoAudioOriginal")}</option>
             {missingAudioTrack && (
@@ -345,6 +414,7 @@ export function VideoDownloadPanel({
               disabled ||
               missingRestoredVariant ||
               missingAudioTrack ||
+              asset.manifestInspection?.processingSupported === false ||
               (!streaming &&
                 (selectedAudioId === "audio_only" ||
                   selectedAudioId === "video_only")) ||

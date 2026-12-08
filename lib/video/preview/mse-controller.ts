@@ -1,6 +1,9 @@
 import type { VideoAsset, VideoVariant } from "../../../types/video";
 import {
+  areFmp4InitSegmentsCompatible,
+  extractFmp4InitTrackProfile,
   inspectStreamingSegmentBytes,
+  validateFmp4FragmentCompatibility,
   validateIsoBmffStructure,
   validateMpegTsStructure,
 } from "../inspection/container-validator";
@@ -195,22 +198,55 @@ export function attachStreamingPreview(
               if (!initCheck.valid || !initCheck.isInitSegment) {
                 throw new Error("invalid_fmp4_init_segment");
               }
+              const initProfile = extractFmp4InitTrackProfile(init);
+              if (!initProfile) {
+                throw new Error("incomplete_init_moov_tracks");
+              }
+              const firstInitKey = first.initSegmentByteRange
+                ? `${first.initSegmentUrl}|${first.initSegmentByteRange.start}:${first.initSegmentByteRange.end}`
+                : first.initSegmentUrl;
+              const verifiedInitKeys = new Set<string>([firstInitKey]);
               await appendBufferSafe(sb, muxer.initSingleTrack(init), signal);
               for (const seg of segments) {
                 if (signal.aborted) break;
+                if (seg.isEncrypted) throw new Error("PROTECTED_MEDIA");
+                if (!seg.initSegmentUrl) {
+                  throw new Error("missing_hls_init_after_change");
+                }
+                const segInitKey = seg.initSegmentByteRange
+                  ? `${seg.initSegmentUrl}|${seg.initSegmentByteRange.start}:${seg.initSegmentByteRange.end}`
+                  : seg.initSegmentUrl;
+                if (!verifiedInitKeys.has(segInitKey)) {
+                  const nextInit = await fetchSegmentBytes(
+                    seg.initSegmentUrl,
+                    seg.initSegmentByteRange,
+                    { signal, urlPolicy: options?.urlPolicy },
+                  );
+                  const compat = areFmp4InitSegmentsCompatible(init, nextInit);
+                  if (compat.protected) throw new Error("PROTECTED_MEDIA");
+                  if (!compat.compatible) {
+                    throw new Error(
+                      `incompatible_hls_init_change:${compat.reason ?? "mismatch"}`,
+                    );
+                  }
+                  if (verifiedInitKeys.size < 16) {
+                    verifiedInitKeys.add(segInitKey);
+                  }
+                }
                 const data = await fetchSegmentBytes(seg.url, seg.byteRange, {
                   signal,
                   urlPolicy: options?.urlPolicy,
                 });
-                const segCheck = inspectStreamingSegmentBytes(data);
-                if (segCheck.kind === "protected") {
-                  throw new Error("PROTECTED_MEDIA");
-                }
-                if (
-                  segCheck.kind !== "fmp4_media" &&
-                  segCheck.kind !== "progressive_mp4"
-                ) {
-                  throw new Error(segCheck.reason ?? "invalid_fmp4_segment");
+                const fragCheck = validateFmp4FragmentCompatibility(
+                  data,
+                  initProfile,
+                );
+                if (!fragCheck.compatible) {
+                  throw new Error(
+                    fragCheck.code === "PROTECTED_MEDIA"
+                      ? "PROTECTED_MEDIA"
+                      : (fragCheck.reason ?? "invalid_fmp4_segment"),
+                  );
                 }
                 await appendBufferSafe(
                   sb,
@@ -271,14 +307,26 @@ export function attachStreamingPreview(
                 : 'video/mp4; codecs="avc1.42E01E"',
             );
             const muxer = new IncrementalFmp4AvMuxer();
-            if (repSegs.initSegmentUrl) {
-              const init = await fetchSegmentBytes(
-                repSegs.initSegmentUrl,
-                repSegs.initSegmentByteRange,
-                { signal, urlPolicy: options?.urlPolicy },
-              );
-              await appendBufferSafe(sb, muxer.initSingleTrack(init), signal);
+            if (!repSegs.initSegmentUrl) {
+              throw new Error("missing_dash_video_init");
             }
+            const init = await fetchSegmentBytes(
+              repSegs.initSegmentUrl,
+              repSegs.initSegmentByteRange,
+              { signal, urlPolicy: options?.urlPolicy },
+            );
+            const initCheck = validateIsoBmffStructure(init, {
+              allowPrefixOnly: false,
+            });
+            if (initCheck.protected) throw new Error("PROTECTED_MEDIA");
+            if (!initCheck.valid || !initCheck.isInitSegment) {
+              throw new Error("invalid_dash_init_segment");
+            }
+            const initProfile = extractFmp4InitTrackProfile(init);
+            if (!initProfile) {
+              throw new Error("incomplete_init_moov_tracks");
+            }
+            await appendBufferSafe(sb, muxer.initSingleTrack(init), signal);
             for (const seg of repSegs.segments.slice(
               0,
               MAX_PREVIEW_SEGMENTS_BUFFER,
@@ -288,6 +336,17 @@ export function attachStreamingPreview(
                 signal,
                 urlPolicy: options?.urlPolicy,
               });
+              const fragCheck = validateFmp4FragmentCompatibility(
+                data,
+                initProfile,
+              );
+              if (!fragCheck.compatible) {
+                throw new Error(
+                  fragCheck.code === "PROTECTED_MEDIA"
+                    ? "PROTECTED_MEDIA"
+                    : (fragCheck.reason ?? "invalid_dash_segment"),
+                );
+              }
               await appendBufferSafe(sb, muxer.pushVideoSegment(data), signal);
             }
           }
