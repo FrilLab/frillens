@@ -49,7 +49,8 @@ describe("Runtime integration verification", () => {
   });
 
   it("routes large assets to bounded streaming/range paths instead of blocking on legacy complete-buffer caps", () => {
-    const largePngBytes = completeBufferLimitForFormat("png") + 10 * 1024 * 1024;
+    const largePngBytes =
+      completeBufferLimitForFormat("png") + 10 * 1024 * 1024;
     expect(
       selectAcquisitionStrategy({
         format: "png",
