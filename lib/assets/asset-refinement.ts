@@ -26,9 +26,7 @@ export const DEFAULT_ASSET_REFINEMENT: AssetRefinement = {
 
 export function hasAssetFilters(value: AssetRefinement): boolean {
   return (
-    value.format !== "all" ||
-    value.resolution !== "all" ||
-    value.size !== "all"
+    value.format !== "all" || value.resolution !== "all" || value.size !== "all"
   );
 }
 
@@ -56,9 +54,7 @@ function resolutionPixels(asset: Asset): number | null {
 
 function byteSize(asset: Asset): number | null {
   const bytes = displayAssetSize(asset);
-  return bytes !== null && Number.isFinite(bytes) && bytes >= 0
-    ? bytes
-    : null;
+  return bytes !== null && Number.isFinite(bytes) && bytes >= 0 ? bytes : null;
 }
 
 function matchesMinimum(

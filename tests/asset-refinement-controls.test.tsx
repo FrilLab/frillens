@@ -3,11 +3,29 @@ import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 import { AssetRefinementControls } from "../components/assets/asset-refinement-controls";
-import { DEFAULT_ASSET_REFINEMENT } from "../lib/assets/asset-refinement";
+import {
+  type AssetRefinement,
+  DEFAULT_ASSET_REFINEMENT,
+} from "../lib/assets/asset-refinement";
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
+
+function Harness({ changed }: { changed: (next: AssetRefinement) => void }) {
+  const [value, setValue] = useState(DEFAULT_ASSET_REFINEMENT);
+  return (
+    <AssetRefinementControls
+      value={value}
+      formats={["png", "webp"]}
+      disabled={false}
+      onChange={(next) => {
+        changed(next);
+        setValue(next);
+      }}
+    />
+  );
+}
 
 describe("asset refinement controls", () => {
   it("updates filters and sorting, then resets all controls", async () => {
@@ -19,24 +37,9 @@ describe("asset refinement controls", () => {
     const root = createRoot(container);
     const changed = vi.fn();
 
-    function Harness() {
-      const [value, setValue] = useState(DEFAULT_ASSET_REFINEMENT);
-      return (
-        <AssetRefinementControls
-          value={value}
-          formats={["png", "webp"]}
-          disabled={false}
-          onChange={(next) => {
-            changed(next);
-            setValue(next);
-          }}
-        />
-      );
-    }
-
     try {
       await act(async () => {
-        root.render(<Harness />);
+        root.render(<Harness changed={changed} />);
       });
       const controls = container.querySelectorAll("select");
       const choose = async (index: number, value: string) => {

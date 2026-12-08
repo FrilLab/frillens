@@ -1356,6 +1356,8 @@
   "assetSortSizeAsc": { "message": "サイズが小さい順" },
   "assetSortResolutionDesc": { "message": "解像度が高い順" },
   "assetSortResolutionAsc": { "message": "解像度が低い順" },
-  "assetFilterMetadataHint": { "message": "取得済みの情報のみを使用し、不明な値は末尾に表示します。" },
+  "assetFilterMetadataHint": {
+    "message": "取得済みの情報のみを使用し、不明な値は末尾に表示します。"
+  },
   "assetFilterReset": { "message": "リセット" }
 }
