@@ -1,4 +1,3 @@
-import { startRecordedResourceBroker } from "#profile-background";
 import { clearQuickBinaryDetails } from "../lib/assets/quick-binary-details";
 import {
   createQuickDetectionController,
@@ -14,16 +13,13 @@ import { setQuickActionIcon } from "../lib/runtime/quick-action-icon";
 import { createQuickHandoffController } from "../lib/runtime/quick-handoff";
 import { QUICK_HANDOFF } from "../lib/runtime/quick-operation";
 import { isQuickViewSender } from "../lib/runtime/tab-controls";
-import { cleanupTemporaryMediaStore } from "../lib/video/storage/temporary-media-store";
 
 export default defineBackground(() => {
   const controller = createQuickDetectionController(setQuickActionIcon);
   void setQuickActionIcon();
-  const invalidateRecordedResources = startRecordedResourceBroker?.();
   const handoff = createQuickHandoffController();
   const operations = createOperationCoordinator();
   void operations.hydrateAndReconcile().catch(() => {});
-  void cleanupTemporaryMediaStore().catch(() => {});
 
   async function clearQuickRecords(tabId: number) {
     await Promise.all([
@@ -94,7 +90,6 @@ export default defineBackground(() => {
       const tab = await chrome.tabs.get(message.tabId).catch(() => undefined);
       if (!tab?.active) return false;
       if (message.action === "stop") {
-        invalidateRecordedResources?.(message.tabId);
         void clearQuickRecords(message.tabId).catch(() => {});
       }
       return controller.request(
@@ -126,18 +121,15 @@ export default defineBackground(() => {
 
   chrome.tabs.onUpdated.addListener((tabId, change) => {
     if (change.status === "loading" || change.url) {
-      invalidateRecordedResources?.(tabId);
       void clearQuickRecords(tabId).catch(() => {});
     }
     void controller.updated(tabId, change).catch(() => {});
   });
   chrome.tabs.onRemoved.addListener((tabId) => {
-    invalidateRecordedResources?.(tabId);
     void clearQuickRecords(tabId).catch(() => {});
     void controller.removed(tabId).catch(() => {});
   });
   chrome.tabs.onReplaced.addListener((_added, removed) => {
-    invalidateRecordedResources?.(removed);
     void clearQuickRecords(removed).catch(() => {});
     void controller.removed(removed).catch(() => {});
   });

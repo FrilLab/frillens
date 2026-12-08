@@ -204,31 +204,6 @@ describe("one-shot handoff", () => {
       expect(await worker.offer(invalid)).toBe(false);
   });
 
-  it("preserves individual video track choices across one-shot handoff", async () => {
-    const worker = createQuickHandoffController();
-    for (const exportConfig of [
-      { audioOnly: true, audioTrackId: "audio-1" },
-      { videoOnly: true, variantId: "video-1" },
-    ]) {
-      const intent: QuickHandoff = {
-        ...offer,
-        operation: "hls-download",
-        sources: [offer.sources[0]!],
-        exportConfig,
-      };
-      expect(await worker.offer(intent)).toBe(true);
-      expect(await worker.consume(scope)).toEqual(intent);
-    }
-    expect(
-      await worker.offer({
-        ...offer,
-        operation: "hls-download",
-        sources: [offer.sources[0]!],
-        exportConfig: { audioOnly: true, videoOnly: true },
-      }),
-    ).toBe(false);
-  });
-
   it("expires, cancels, and rejects malformed or duplicate selections", async () => {
     const worker = createQuickHandoffController();
     expect(

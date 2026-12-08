@@ -9,7 +9,6 @@ import { useCallback } from "react";
 import { isAdvancedAsset } from "../../lib/assets/advanced-format";
 import type { AssetFilter } from "../../lib/assets/asset-filter";
 import type { FontFamilyCard } from "../../lib/assets/font-family";
-import { isMediaCategory } from "../../lib/assets/media";
 import { assetMetadata, selectedAssetBytes } from "../../lib/assets/metadata";
 import type { PopupSession } from "../../lib/assets/popup";
 import type { ThumbnailStore } from "../../lib/assets/thumbnail-queue";
@@ -30,7 +29,6 @@ import { AssetCardActions } from "./asset-card-actions";
 import { QuickAssetThumbnail } from "./asset-thumbnail";
 import { AssetTrustLabel } from "./asset-trust";
 import { MaterialGroupCard } from "./material-group-panel";
-import { MediaThumbnail } from "./media-thumbnail";
 import { SequenceCard } from "./sequence-panel";
 
 const msg = (key: string, sub?: string) => chrome.i18n.getMessage(key, sub);
@@ -214,17 +212,7 @@ export function QuickAssetGrid({
               onClick={() => openAsset(asset)}
               className="flex w-full min-w-0 shrink-0 flex-col gap-1 rounded-sm text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {isMediaCategory(asset.category) ? (
-                <MediaThumbnail
-                  key={asset.id}
-                  asset={asset}
-                  source={sessionRef.current?.previewSource(asset) ?? null}
-                  probe={(item) =>
-                    sessionRef.current?.probeMediaMetadata(item) ??
-                    Promise.resolve()
-                  }
-                />
-              ) : isAdvancedAsset(asset) ? (
+              {isAdvancedAsset(asset) ? (
                 <AdvancedThumbnail
                   asset={asset}
                   store={thumbnails}

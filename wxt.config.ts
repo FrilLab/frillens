@@ -7,22 +7,12 @@ import { writePackageInventory } from "./config/package-inventory";
 
 export function createExtensionConfig(name?: string) {
   const profile = buildProfile(name);
-  const full = profile.name === "full";
   const workerChunks = new Map<string, OutputChunk>();
   return defineConfig({
     filterEntrypoints: [...profile.entrypoints],
     outDir: profile.outDir,
     zip: {
       artifactTemplate: `{{name}}-{{packageVersion}}-{{browser}}${profile.archiveSuffix}{{modeSuffix}}.zip`,
-    },
-    alias: {
-      "#profile-shader": profile.shaderWorker,
-      "#profile-background": full
-        ? "lib/runtime/full-background.ts"
-        : "lib/runtime/quick-profile.ts",
-      "#profile-view": full
-        ? "lib/runtime/full-view.ts"
-        : "lib/runtime/quick-profile.ts",
     },
     hooks: {
       "build:before": () => workerChunks.clear(),

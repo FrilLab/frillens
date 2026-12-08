@@ -74,25 +74,6 @@ describe("DOM asset metadata", () => {
     });
   });
 
-  it("merges observed media size and metadata without overwriting them with a duplicate", () => {
-    const url = "https://example.test/clip.mp4";
-    expect(
-      parseDomSnapshot({
-        media: [
-          { url, category: "video", observedSize: 8000000, duration: 10 },
-          { url, category: "video", poster: "https://example.test/poster.jpg" },
-        ],
-      }).media,
-    ).toMatchObject([
-      {
-        url,
-        observedSize: 8000000,
-        duration: 10,
-        poster: "https://example.test/poster.jpg",
-      },
-    ]);
-  });
-
   it("scans bounded non-media timing in accessible same-origin frames only", () => {
     const parent = new JSDOM("<iframe></iframe><iframe></iframe>", {
       url: "https://example.test/",
@@ -158,41 +139,6 @@ describe("DOM asset metadata", () => {
       vi.unstubAllGlobals();
       child.window.close();
       parent.window.close();
-    }
-  });
-
-  it("skips image styling and non-media resources in media-only scans", () => {
-    const dom = new JSDOM(
-      '<img src="/photo.png"><svg></svg><video src="/clip.mp4"></video>',
-      { url: "https://example.test/" },
-    );
-    const style = vi.fn(() => {
-      throw new Error("Disabled image styling must not run");
-    });
-    vi.stubGlobal("document", dom.window.document);
-    vi.stubGlobal("location", dom.window.location);
-    vi.stubGlobal("NodeFilter", dom.window.NodeFilter);
-    vi.stubGlobal("getComputedStyle", style);
-    vi.stubGlobal("performance", {
-      getEntriesByType: () => [],
-      timeOrigin: 1,
-    });
-    try {
-      const result = collectDocumentAssets([], DOM_SCAN_LIMITS, false, true, {
-        images: false,
-        media: true,
-        models: false,
-        fonts: false,
-      });
-      expect(result.urls).toEqual([]);
-      expect(result.svgs).toEqual([]);
-      expect(result.media).toMatchObject([
-        { url: "https://example.test/clip.mp4" },
-      ]);
-      expect(style).not.toHaveBeenCalled();
-    } finally {
-      vi.unstubAllGlobals();
-      dom.window.close();
     }
   });
 

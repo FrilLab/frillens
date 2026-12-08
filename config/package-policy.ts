@@ -7,44 +7,36 @@ const devtoolsModule =
 const devtoolsExecutable =
   /\.devtools\.(?:inspectedWindow|network|panels)\b|["'`](?:frillens-recorded-resources|frillens-recorded-request|frillens-devtools-status|popupDevtoolsHint|popupDevtoolsMenuHint)["'`]/;
 
+const videoModule =
+  /^(?:lib\/video\/|components\/video\/|components\/assets\/(?:video-preview|audio-preview)\.tsx)/;
+
 export function verifyProfileEntrypoints(
   profile: BuildProfile,
   manifest: Record<string, unknown>,
   files: string[],
   modules: string[],
 ) {
-  if (profile === "quick") {
+  assert.equal(profile, "quick");
+  assert.ok(
+    !("devtools_page" in manifest),
+    "Quick manifest registers DevTools",
+  );
+  for (const file of files) {
     assert.ok(
-      !("devtools_page" in manifest),
-      "Quick manifest registers DevTools",
+      !devtoolsEntry.test(file),
+      `DevTools entrypoint in Quick: ${file}`,
     );
-    for (const file of files) {
-      assert.ok(
-        !devtoolsEntry.test(file),
-        `DevTools entrypoint in Quick: ${file}`,
-      );
-    }
-    for (const module of modules) {
-      assert.ok(
-        !devtoolsModule.test(module),
-        `DevTools module in Quick: ${module}`,
-      );
-    }
-    return;
+    assert.ok(
+      !/(?:^|\/)media-processing\.worker[-.]/.test(file),
+      `Video worker in Quick: ${file}`,
+    );
   }
-  assert.equal(manifest.devtools_page, "devtools.html");
-  for (const file of ["devtools.html", "panel.html"]) {
-    assert.ok(files.includes(file), `Missing Full entrypoint: ${file}`);
-  }
-  for (const module of [
-    "entrypoints/devtools/main.ts",
-    "entrypoints/panel/main.tsx",
-    "lib/assets/quick-recorded.ts",
-    "lib/runtime/bridge-broker.ts",
-    "lib/runtime/full-view.ts",
-    "lib/shaders/worker.ts",
-  ]) {
-    assert.ok(modules.includes(module), `Missing Full module: ${module}`);
+  for (const module of modules) {
+    assert.ok(
+      !devtoolsModule.test(module),
+      `DevTools module in Quick: ${module}`,
+    );
+    assert.ok(!videoModule.test(module), `Video module in Quick: ${module}`);
   }
 }
 

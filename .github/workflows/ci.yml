@@ -69,10 +69,6 @@ jobs:
       # using the WASM artifacts compiled above.
       - run: pnpm exec wxt zip
       - run: pnpm verify:manifest
-      - name: Verify Full Profile compatibility
-        run: |
-          time pnpm exec wxt zip --config wxt.full.config.ts
-          pnpm verify:manifest:full
       - name: Retain unpacked extension for browser QA
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -4,9 +4,7 @@ import {
   isTerminalOperationStage,
   type OperationKind,
   type OperationProgress,
-  type OperationStage,
 } from "../../types/operation";
-import type { DownloadJob, DownloadJobStatus } from "../../types/video";
 import { formatAssetBytes } from "../assets/metadata";
 
 export const OPERATION_HISTORY_LIMIT = 50;
@@ -188,99 +186,6 @@ export function mergeOperationUpdate(
   }
 
   return merged;
-}
-
-function mapVideoStatusToStage(status: DownloadJobStatus): OperationStage {
-  switch (status) {
-    case "queued":
-      return "queued";
-    case "preparing":
-      return "preparing";
-    case "downloading":
-      return "downloading";
-    case "processing":
-      return "processing";
-    case "muxing":
-      return "muxing";
-    case "finalizing":
-      return "finalizing";
-    case "saving":
-      return "saving";
-    case "completed":
-      return "completed";
-    case "cancelled":
-      return "cancelled";
-    case "interrupted":
-      return "interrupted";
-    case "paused":
-      return "interrupted";
-    case "failed":
-      return "failed";
-  }
-}
-
-function mapVideoProtocolToKind(job: DownloadJob): OperationKind {
-  if (job.protocol === "hls") return "hls-download";
-  if (job.protocol === "dash") return "dash-download";
-  if (job.outputFormat === "audio") return "audio-download";
-  return "video-download";
-}
-
-/**
- * Adapter that projects an existing VideoDownloadManager DownloadJob into
- * the shared OperationProgress contract without replacing DownloadJob.
- */
-export function videoJobToOperationProgress(
-  job: DownloadJob,
-): OperationProgress {
-  const stage = mapVideoStatusToStage(job.status);
-  const active = isActiveOperationStage(stage);
-  const hasSegments =
-    typeof job.totalSegments === "number" && job.totalSegments > 0;
-
-  const base: OperationProgress = {
-    id: job.id,
-    name: job.filename,
-    kind: mapVideoProtocolToKind(job),
-    stage,
-    tabId: job.tabId,
-    completedBytes: job.downloadedBytes,
-    ...(job.totalBytes !== undefined && job.totalBytes > 0
-      ? { totalBytes: job.totalBytes }
-      : {}),
-    ...(hasSegments
-      ? {
-          completedUnits: job.completedSegments ?? 0,
-          totalUnits: job.totalSegments,
-          unit: "segments" as const,
-        }
-      : {}),
-    ...(active && job.transferRate !== undefined && job.transferRate > 0
-      ? { transferRate: job.transferRate }
-      : {}),
-    ...(active &&
-    job.estimatedRemainingTime !== undefined &&
-    job.estimatedRemainingTime > 0
-      ? { estimatedRemainingSeconds: Math.ceil(job.estimatedRemainingTime) }
-      : {}),
-    startedAt: job.createdAt,
-    updatedAt: job.updatedAt,
-    ...(job.browserDownloadId !== undefined
-      ? { browserDownloadId: job.browserDownloadId }
-      : {}),
-    cancellable: active && job.cancellable !== false,
-    retryable:
-      stage === "failed" || stage === "interrupted" || stage === "cancelled",
-    canPause: false,
-    canResume: false,
-    ...(job.error ? { error: job.error.messageKey } : {}),
-  };
-
-  const progress = computeOperationPercent(base);
-  if (progress !== undefined) {
-    base.progress = progress;
-  }
-  return base;
 }
 
 export function assetOperationKind(

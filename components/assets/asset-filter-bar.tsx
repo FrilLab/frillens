@@ -11,8 +11,6 @@ const filters: { key: AssetFilter; label: string }[] = [
   { key: "image", label: "filterImage" },
   { key: "animation", label: "filterAnimated" },
   { key: "vector", label: "filterSvg" },
-  { key: "video", label: "filterVideo" },
-  { key: "audio", label: "filterAudio" },
   { key: "model", label: "filterModel" },
   { key: "texture", label: "filterTexture" },
   { key: "materials", label: "filterMaterials" },
