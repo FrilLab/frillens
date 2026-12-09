@@ -1,16 +1,22 @@
 import {
   AmbientLight,
   DirectionalLight,
+  MeshBasicMaterial,
   PerspectiveCamera,
   Scene,
   Vector3,
   WebGLRenderer,
 } from "three";
 import type { ModelFormat } from "../../types/asset";
+import { ModelPreviewError } from "../assets/model-preview-failure";
 import { THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from "../assets/thumbnail-queue";
 import { assetWorker } from "../workers/client";
 import { detectGpuTextureCapabilities } from "./gpu-formats";
 import { loadLocalModel, modelBounds } from "./model-source";
+import {
+  allowsWireframeFallback,
+  resizeThumbnailTextures,
+} from "./thumbnail-textures";
 
 export async function renderModelThumbnail(
   blob: Blob,
@@ -22,24 +28,50 @@ export async function renderModelThumbnail(
     signal,
   );
   signal.throwIfAborted();
-  if (!admission.allowed) throw new Error("model thumbnail admission");
+  if (!admission.allowed) {
+    throw new ModelPreviewError(`render_${admission.reason}`);
+  }
   let renderer: WebGLRenderer | undefined;
   let dispose: (() => void) | undefined;
   let lost = false;
+  let wireframe: MeshBasicMaterial | undefined;
+  const retiredImages = new Set<ImageBitmap>();
   const contextLost = () => {
     lost = true;
   };
   try {
-    renderer = new WebGLRenderer({ alpha: true, antialias: true });
+    try {
+      renderer = new WebGLRenderer({ alpha: true, antialias: true });
+    } catch {
+      throw new ModelPreviewError("renderer_unavailable");
+    }
     const gpuCapabilities = detectGpuTextureCapabilities(renderer.getContext());
-    const loaded = await loadLocalModel(blob, signal, admission, {
-      gpuCapabilities,
-      maxTextureDimension: 256,
-      ...(admission.geometryOnly ? { geometryOnly: true } : {}),
-    });
+    const maxTextureDimension = Math.min(
+      256,
+      renderer.capabilities.maxTextureSize,
+    );
+    const load = (geometryOnly: boolean) =>
+      loadLocalModel(blob, signal, admission, {
+        gpuCapabilities,
+        maxTextureDimension,
+        geometryOnly,
+      });
+    const loaded = await load(Boolean(admission.geometryOnly)).catch(
+      (error) => {
+        signal.throwIfAborted();
+        if (admission.geometryOnly) throw error;
+        return load(true);
+      },
+    );
     const model = loaded.model;
     dispose = loaded.dispose;
     signal.throwIfAborted();
+    resizeThumbnailTextures(
+      model.scene,
+      maxTextureDimension,
+      signal,
+      retiredImages,
+    );
     const { size, center, bounds } = modelBounds(model.scene);
     const scene = new Scene();
     const light = new DirectionalLight(0xffffff, 2);
@@ -79,17 +111,34 @@ export async function renderModelThumbnail(
     canvas.addEventListener("webglcontextlost", contextLost);
     renderer.setPixelRatio(1);
     renderer.setSize(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT, false);
-    renderer.render(scene, camera);
-    const png = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, "image/png"),
-    );
+    const activeRenderer = renderer;
+    const draw = async () => {
+      activeRenderer.render(scene, camera);
+      return new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/png"),
+      );
+    };
+    let png = await draw().catch(() => null);
+    signal.throwIfAborted();
+    if (
+      !png &&
+      !lost &&
+      !renderer.getContext().isContextLost() &&
+      allowsWireframeFallback(model.scene)
+    ) {
+      wireframe = new MeshBasicMaterial({ color: 0x1186ce, wireframe: true });
+      scene.overrideMaterial = wireframe;
+      png = await draw();
+    }
     signal.throwIfAborted();
     if (!png || lost || renderer.getContext().isContextLost())
-      throw new Error("model thumbnail unavailable");
+      throw new ModelPreviewError("renderer_unavailable");
     return png;
   } finally {
     try {
       dispose?.();
+      wireframe?.dispose();
+      for (const image of retiredImages) image.close();
     } finally {
       if (renderer) {
         renderer.domElement.removeEventListener(

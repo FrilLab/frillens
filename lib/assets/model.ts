@@ -1376,7 +1376,10 @@ export function modelRenderAdmission(
 
   const parents = new Map<number, number>();
   const roots = new Set<number>();
-  let distinctVertices = 0;
+  // Bound both decoded vertex work and submitted draw work independently.
+  // A triangle index references an existing vertex; it is not a new vertex.
+  let vertexEntries = 0;
+  let indexEntries = 0;
   let drawCalls = 0;
   for (const [index, raw] of nodes.entries()) {
     const node = object(raw);
@@ -1402,10 +1405,12 @@ export function modelRenderAdmission(
         return { allowed: false, reason: "structure" };
       const index =
         typeof primitive.indices === "number" ? primitive.indices : position;
-      distinctVertices += counts[index] ?? 0;
+      vertexEntries += counts[position] ?? 0;
+      indexEntries += counts[index] ?? 0;
       if (
         drawCalls > (thumbnail ? 256 : 1024) ||
-        distinctVertices > (thumbnail ? 500_000 : 3_000_000)
+        vertexEntries > (thumbnail ? 500_000 : 3_000_000) ||
+        indexEntries > (thumbnail ? 2_000_000 : 3_000_000)
       )
         return { allowed: false, reason: "budget" };
     }

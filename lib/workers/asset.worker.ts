@@ -7,6 +7,7 @@ import {
   inspectModel,
   modelRenderAdmission,
 } from "../assets/model";
+import { geometryPreviewFailure } from "../assets/model-preview-failure";
 import {
   MAX_MEDIA_BYTES,
   MAX_MODEL_BYTES,
@@ -147,14 +148,18 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
         async (file) => {
           const details = await inspectGlbFile(file, controller.signal);
           const preview = job.preview
-            ? await localGlbGeometry(file, controller.signal).catch(() => null)
-            : null;
+            ? await localGlbGeometry(file, controller.signal)
+                .then((blob) => ({ preview: blob }))
+                .catch((error) => ({
+                  previewFailure: geometryPreviewFailure(error),
+                }))
+            : {};
           controller.signal.throwIfAborted();
           return {
             details,
             dependencies: [],
             sourceBytes: file.size,
-            ...(preview ? { preview } : {}),
+            ...preview,
           };
         },
         (completed, total) =>

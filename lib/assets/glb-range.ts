@@ -1,6 +1,7 @@
 import { MAX_GLB_CONTAINER_BYTES, MAX_GLB_JSON_BYTES } from "../wasm/glb";
 import { base64Bytes } from "./base64";
 import { BINARY_CHUNK_BYTES } from "./binary-source";
+import { reduceStaticPreviewGeometry } from "./glb-preview-geometry";
 
 export interface GlbRangeSample {
   size: number;
@@ -322,6 +323,7 @@ export async function acquireGlbGeometryThumbnail(
   signal: AbortSignal,
   maxGeometryBytes = MAX_GEOMETRY_THUMBNAIL_BYTES,
   verifiedSample?: GlbRangeSample,
+  options?: { local?: boolean; reduced?: boolean },
 ): Promise<GlbGeometryThumbnailResult> {
   const sample = verifiedSample ?? (await sampleGlbRanges(fetchRange, signal));
   signal.throwIfAborted();
@@ -354,6 +356,7 @@ export async function acquireGlbGeometryThumbnail(
 
   const text = new TextDecoder("utf-8", { fatal: true }).decode(sample.json);
   const model = asObj(JSON.parse(text));
+  if (options?.reduced) reduceStaticPreviewGeometry(model);
   if (asObj(model.asset).version !== "2.0") {
     throw new Error("unsupported glTF version");
   }
@@ -548,7 +551,8 @@ export async function acquireGlbGeometryThumbnail(
     }
     compactOffset = Math.ceil((compactOffset + rangeLen) / 4) * 4;
   }
-  if (requests.length > MAX_GEOMETRY_RANGE_REQUESTS) {
+  const maxRequests = options?.local ? 128 : MAX_GEOMETRY_RANGE_REQUESTS;
+  if (requests.length > maxRequests) {
     throw new RangeError("GLB geometry request budget");
   }
 

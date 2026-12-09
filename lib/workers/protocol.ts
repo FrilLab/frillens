@@ -1,4 +1,8 @@
-import type { ModelFormat, TextureFormat } from "../../types/asset";
+import type {
+  ModelFormat,
+  ModelPreviewFailure,
+  TextureFormat,
+} from "../../types/asset";
 import type { FontDetails } from "../../types/font";
 import type { ModelDetails, TextureMetadata } from "../../types/model";
 import type { PixelAnalysisResult } from "../../types/semantic";
@@ -29,6 +33,7 @@ export interface ModelInspection {
 export interface ModelStreamInspection extends ModelInspection {
   sourceBytes: number;
   preview?: Blob;
+  previewFailure?: ModelPreviewFailure;
 }
 
 export type Job =
@@ -169,6 +174,9 @@ export function matchesResult(job: Job, value: unknown): boolean {
         !Number.isSafeInteger(value.sourceBytes) ||
         value.sourceBytes < 20 ||
         value.sourceBytes > 0xffffffff ||
+        ("previewFailure" in value &&
+          value.previewFailure !== "geometry_budget" &&
+          value.previewFailure !== "geometry_unavailable") ||
         ("preview" in value &&
           (!(value.preview instanceof Blob) ||
             value.preview.type !== "model/gltf-binary" ||

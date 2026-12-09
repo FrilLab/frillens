@@ -11,6 +11,7 @@ import {
   sampleGlbRanges,
 } from "./glb-range";
 import { inspectObservedGlbStream } from "./glb-stream";
+import { ModelPreviewError } from "./model-preview-failure";
 import { SvgStageError } from "./svg/types";
 
 export function isOversizeThumbnailError(error: unknown): boolean {
@@ -187,7 +188,10 @@ export async function acquireObservedGlbThumbnail(
   signal.throwIfAborted();
   if (complete) {
     onMetadata?.(complete.sourceBytes, complete.details, true);
-    if (!complete.preview) throw new Error("GLB preview unavailable");
+    if (!complete.preview)
+      throw new ModelPreviewError(
+        complete.previewFailure ?? "geometry_unavailable",
+      );
     return {
       blob: complete.preview,
       sourceBytes: complete.sourceBytes,
@@ -205,7 +209,15 @@ export async function acquireObservedGlbThumbnail(
     signal,
     undefined,
     sample,
-  );
+  ).catch((error) => {
+    signal.throwIfAborted();
+    throw new ModelPreviewError(
+      error instanceof RangeError ? "geometry_budget" : "geometry_unavailable",
+      error instanceof RangeError
+        ? "GLB geometry thumbnail budget"
+        : "GLB range unavailable",
+    );
+  });
   await assertDocument();
   signal.throwIfAborted();
   return {
@@ -249,5 +261,9 @@ export async function renderObservedGlbThumbnail(options: {
   const png = await options.render(selective.blob, options.signal);
   await options.assertDocument();
   options.signal.throwIfAborted();
+  options.publish((latest) => ({
+    ...latest,
+    previewState: { status: "reduced" },
+  }));
   return png;
 }

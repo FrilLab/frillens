@@ -174,6 +174,16 @@ export interface DeclaredImageCandidate {
   density?: number;
 }
 
+export type ModelPreviewFailure =
+  | "geometry_budget"
+  | "geometry_unavailable"
+  | "render_budget"
+  | "render_dependencies"
+  | "render_extensions"
+  | "render_structure"
+  | "renderer_unavailable"
+  | "render_failed";
+
 export interface Asset extends AssetClassification {
   id: number;
   name: string;
@@ -212,6 +222,7 @@ export interface Asset extends AssetClassification {
     | "limit"
     | "unavailable"
     | "rendering_failed";
+  modelPreviewFailure?: ModelPreviewFailure;
   /** Orthogonal validation stage independent of preview and download state. */
   validationStage?: ValidationStage;
   /** Orthogonal preview availability and quality state. */
