@@ -29,8 +29,10 @@ describe("reduced static model previews", () => {
   });
 
   it("distinguishes a geometry budget error from an unavailable preview", () => {
-    expect(geometryPreviewFailure(new RangeError())).toBe("geometry_budget");
-    expect(geometryPreviewFailure(new Error())).toBe("geometry_unavailable");
+    const budget = new RangeError("geometry budget");
+    const unavailable = new Error("geometry unavailable");
+    expect(geometryPreviewFailure(budget)).toBe("geometry_budget");
+    expect(geometryPreviewFailure(unavailable)).toBe("geometry_unavailable");
   });
 });
 

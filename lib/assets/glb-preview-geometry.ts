@@ -33,9 +33,7 @@ export function reduceStaticPreviewGeometry(model: Record<string, unknown>) {
     collection(model.skins).length ||
     collection(model.animations).length ||
     extensions.some(
-      (ext) =>
-        typeof ext !== "string" ||
-        !OPTIONAL_PREVIEW_EXTENSIONS.has(ext),
+      (ext) => typeof ext !== "string" || !OPTIONAL_PREVIEW_EXTENSIONS.has(ext),
     ) ||
     nodes.some((node) => object(node).extensions !== undefined) ||
     collection(model.bufferViews).some(
