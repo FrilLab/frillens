@@ -10,6 +10,7 @@ import {
   parseGlbPrefix,
   sampleGlbRanges,
 } from "./glb-range";
+import { inspectObservedGlbStream } from "./glb-stream";
 import { SvgStageError } from "./svg/types";
 
 export function isOversizeThumbnailError(error: unknown): boolean {
@@ -84,13 +85,23 @@ export async function inspectObservedGlbRanges(
     { operation: "model.metadata.ranges", sample },
     signal,
   );
-  return { ...result, sourceBytes: sample.size };
+  const complete = await inspectObservedGlbStream(
+    { tabId, documentId, origin },
+    url,
+    signal,
+    false,
+  ).catch(() => null);
+  signal.throwIfAborted();
+  return complete
+    ? { ...complete, streamed: true as const }
+    : { ...result, sourceBytes: sample.size, streamed: false as const };
 }
 
 export function applyGlbMetadata(
   asset: Asset,
   sourceBytes: number,
   details: import("../../types/model").ModelDetails,
+  streamed = false,
 ): Asset {
   // A bounded metadata sample does not prove the complete BIN payload safe.
   const { diagnostic, advancedThumbnailStatus, ...rest } = asset;
@@ -110,6 +121,15 @@ export function applyGlbMetadata(
         }
       : {}),
     size: sourceBytes,
+    ...(streamed
+      ? {
+          validationStage:
+            details.validationCoverage === "structural"
+              ? ("container_validated" as const)
+              : ("header_inspected" as const),
+          originalDownloadState: "unverified_allowed" as const,
+        }
+      : {}),
     formatConfidence: "confirmed",
     status: "ready",
     advancedMetadata: {
@@ -129,6 +149,7 @@ export async function acquireObservedGlbThumbnail(
   onMetadata?: (
     sourceBytes: number,
     details: import("../../types/model").ModelDetails,
+    streamed?: boolean,
   ) => void,
 ): Promise<{
   blob: Blob;
@@ -152,6 +173,28 @@ export async function acquireObservedGlbThumbnail(
   await assertDocument();
   signal.throwIfAborted();
   onMetadata?.(sample.size, meta.details);
+  const complete = await inspectObservedGlbStream(
+    document,
+    url,
+    signal,
+    true,
+  ).catch(() => null);
+  await assertDocument();
+  signal.throwIfAborted();
+  if (complete) {
+    onMetadata?.(complete.sourceBytes, complete.details, true);
+    if (!complete.preview) throw new Error("GLB preview unavailable");
+    return {
+      blob: complete.preview,
+      sourceBytes: complete.sourceBytes,
+      metadata: {
+        kind: "model",
+        meshes: complete.details.meshes,
+        triangles: complete.details.geometry.triangles,
+        coverage: complete.details.validationCoverage,
+      },
+    };
+  }
   const selective = await acquireGlbGeometryThumbnail(
     reader.fetchRange,
     signal,
@@ -179,6 +222,10 @@ export async function renderObservedGlbThumbnail(options: {
   assertDocument: () => Promise<void>;
   publish: (update: (item: Asset) => Asset) => void;
   onInspected: () => void;
+  onStreamInspected?: (
+    sourceBytes: number,
+    details: import("../../types/model").ModelDetails,
+  ) => void;
   render: (blob: Blob, signal: AbortSignal) => Promise<Blob>;
 }): Promise<Blob> {
   const selective = await acquireObservedGlbThumbnail(
@@ -186,11 +233,12 @@ export async function renderObservedGlbThumbnail(options: {
     options.url,
     options.signal,
     options.assertDocument,
-    (sourceBytes, details) => {
+    (sourceBytes, details, streamed) => {
       options.publish((latest) =>
-        applyGlbMetadata(latest, sourceBytes, details),
+        applyGlbMetadata(latest, sourceBytes, details, streamed),
       );
       options.onInspected();
+      if (streamed) options.onStreamInspected?.(sourceBytes, details);
     },
   );
   const png = await options.render(selective.blob, options.signal);

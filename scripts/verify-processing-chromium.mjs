@@ -260,6 +260,30 @@ try {
       const largeModelStart = performance.now();
       const boundedModel = await job(34, { operation: "model.metadata", blob: largeModel });
       const largeModelMs = performance.now() - largeModelStart;
+      const fileStream = (file) => {
+        let offset = 0;
+        return new ReadableStream({
+          async pull(controller) {
+            if (offset === file.size) { controller.close(); return; }
+            const end = Math.min(file.size, offset + 1024 * 1024);
+            controller.enqueue(new Uint8Array(await file.slice(offset, end).arrayBuffer()));
+            offset = end;
+          },
+        });
+      };
+      let streamedModel = null;
+      let truncatedModel = null;
+      let stagingEntries = null;
+      if (phase3) {
+        const stream = fileStream(largeModel);
+        streamedModel = await job(242, { operation: "model.stream", stream, size: largeModel.size, preview: false }, [stream]);
+        const truncated = fileStream(largeModel.slice(0, 2 * 1024 * 1024));
+        truncatedModel = await job(243, { operation: "model.stream", stream: truncated, size: null, preview: false }, [truncated]);
+        const root = await navigator.storage.getDirectory();
+        const directory = await root.getDirectoryHandle("frillens-glb-staging-v1");
+        stagingEntries = 0;
+        for await (const _entry of directory.values()) stagingEntries++;
+      }
 
       const shader = await job(33, { operation: "shader.inspect", language: "wgsl", stage: "unknown",
         source: "@compute @workgroup_size(8, 4) fn main() {}" });
@@ -400,7 +424,7 @@ try {
         operation: "model.metadata.ranges",
         sample: (await import("/bench/baseline.js")).parseGlbPrefix(prefixSample),
       });
-      return { websiteModel, websitePrefix, wasmInitialBytes, destinations, retiredBindings, retiredValidate, retiredStream, retiredDetails, boundedModel, largeModelMs, unknownLength, incomplete, cancelled, cancellationMs, sourceCancelled, raster, texture, model, modelMs, shader, timings, streams, incorrectLength, archiveResult, archiveMs, archiveBytes, smallZip, sampleZip, abi: wasm.abi_version(), bytes: blob.size, wasmInitMs };
+      return { streamedModel, truncatedModel, stagingEntries, websiteModel, websitePrefix, wasmInitialBytes, destinations, retiredBindings, retiredValidate, retiredStream, retiredDetails, boundedModel, largeModelMs, unknownLength, incomplete, cancelled, cancellationMs, sourceCancelled, raster, texture, model, modelMs, shader, timings, streams, incorrectLength, archiveResult, archiveMs, archiveBytes, smallZip, sampleZip, abi: wasm.abi_version(), bytes: blob.size, wasmInitMs };
     } finally {
       worker.terminate();
     }
@@ -431,6 +455,14 @@ try {
   assert.equal(results.boundedModel.result.details.geometry.triangles, 1);
   assert.equal(results.boundedModel.result.details.validationCoverage, "metadata_only");
   assert.equal(results.boundedModel.result.details.packageReady, false);
+  if (phase3) {
+    assert.equal(results.streamedModel.kind, "result");
+    assert.equal(results.streamedModel.result.details.validationCoverage, "structural");
+    assert.equal(results.streamedModel.result.details.geometry.triangles, 1);
+    assert.ok(results.streamedModel.result.sourceBytes > 96 * 1024 * 1024);
+    assert.equal(results.truncatedModel.kind, "error");
+    assert.equal(results.stagingEntries, 0);
+  }
   assert.equal(results.shader.kind, "error", "Quick Worker must reject the Full-only shader job");
   assert.equal(results.archiveResult.result, true);
   assert.equal(results.smallZip.result, true);
