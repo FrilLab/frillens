@@ -118,6 +118,27 @@ export function assetFilename(url: URL, format: Asset["format"]): string {
 const ENDPOINT_EXTENSION =
   /\.(?:php\d*|phtml|asp|aspx|ashx|axd|jsp|jspx|cgi|cfm)$/i;
 
+// Only strip recognized image/endpoint suffixes, not arbitrary dotted names.
+function stripImageSuffixes(stem: string): string {
+  let result = stem;
+  while (result) {
+    const extension = result.match(/\.([^.]+)$/)?.[1]?.toLowerCase();
+    if (!extension) break;
+    const classification = Object.hasOwn(EXT_CLASSIFICATION, extension)
+      ? EXT_CLASSIFICATION[extension]
+      : classifyExtendedExtension(extension);
+    if (
+      !ENDPOINT_EXTENSION.test(result) &&
+      classification?.category !== "image" &&
+      classification?.category !== "animation" &&
+      classification?.category !== "vector"
+    )
+      break;
+    result = result.replace(/\.[^.]*$/, "");
+  }
+  return result;
+}
+
 export function assetFilenameFromName(
   name: string,
   format: Asset["format"],
@@ -136,12 +157,13 @@ export function assetFilenameFromName(
     (format === "jpeg" && extension === "jpg") ||
     (format === "png" && extension === "apng");
   if (matches && safe.length <= 100) {
-    const stem = safe.replace(/\.[^.]*$/, "").replace(ENDPOINT_EXTENSION, "");
-    if (stem === safe.replace(/\.[^.]*$/, "")) return safe;
+    const originalStem = safe.replace(/\.[^.]*$/, "");
+    const stem = stripImageSuffixes(originalStem);
+    if (stem === originalStem) return safe;
     return sanitizeLeafFilename(`${stem || "image"}.${extension}`);
   }
   const stem = (
-    safe.replace(/\.[^.]*$/, "").replace(ENDPOINT_EXTENSION, "") || "image"
+    stripImageSuffixes(safe.replace(/\.[^.]*$/, "")) || "image"
   ).slice(0, 80);
   return `${RESERVED_WINDOWS_STEMS.test(stem) ? `_${stem}` : stem}.${format === "jpeg" ? "jpg" : format}`;
 }
