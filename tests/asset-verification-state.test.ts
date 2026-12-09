@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  assetTrust,
-  assetVerificationState,
-} from "../lib/assets/asset-trust";
+import { assetTrust, assetVerificationState } from "../lib/assets/asset-trust";
 import type { Asset } from "../types/asset";
 
 const image: Asset = {
