@@ -70,7 +70,9 @@ describe("font thumbnail admission", () => {
     expect(thumbnailKey({ ...asset, format: "unknown" })).toBe(
       thumbnailKey(asset),
     );
-    expect(thumbnailKey({ ...asset, revision: 1 })).not.toBe(thumbnailKey(asset));
+    expect(thumbnailKey({ ...asset, revision: 1 })).not.toBe(
+      thumbnailKey(asset),
+    );
   });
 
   it("uses actual cmap coverage instead of system fallback glyphs", () => {
