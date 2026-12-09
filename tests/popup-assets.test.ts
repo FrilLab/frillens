@@ -1165,31 +1165,29 @@ describe("Quick Mode popup session", () => {
       await session.inspect(true);
       const firstId = current?.assets[0]?.id;
       const secondId = current?.assets[1]?.id;
-      executeMock.mockImplementation(
-        async ({ args }: { args: unknown[] }) => {
-          if (args[0] === origin && args.length === 1) return [identity];
-          if (args[0] === origin && args.length === 2) {
-            return [
-              {
-                ...identity,
-                result: {
-                  ...identity.result,
-                  origin,
-                  limitReached: true,
-                  urls: [{ url: `${origin}/late.png`, source: "dom" }],
-                },
+      executeMock.mockImplementation(async ({ args }: { args: unknown[] }) => {
+        if (args[0] === origin && args.length === 1) return [identity];
+        if (args[0] === origin && args.length === 2) {
+          return [
+            {
+              ...identity,
+              result: {
+                ...identity.result,
+                origin,
+                limitReached: true,
+                urls: [{ url: `${origin}/late.png`, source: "dom" }],
               },
-            ];
-          }
-          if (args[0] === "https://cdn.test/font?kit=one") {
-            return new Promise(() => {});
-          }
-          if (args[0] === "https://cdn.test/font?kit=two") {
-            return [{ result: { mime: "font/woff2", body: "d09GMgAAAAA=" } }];
-          }
-          throw new Error("Unexpected browser request");
-        },
-      );
+            },
+          ];
+        }
+        if (args[0] === "https://cdn.test/font?kit=one") {
+          return new Promise(() => {});
+        }
+        if (args[0] === "https://cdn.test/font?kit=two") {
+          return [{ result: { mime: "font/woff2", body: "d09GMgAAAAA=" } }];
+        }
+        throw new Error("Unexpected browser request");
+      });
       await vi.advanceTimersByTimeAsync(2500);
       expect(current?.assets).toHaveLength(3);
       expect(current?.assets[0]?.id).toBe(firstId);
