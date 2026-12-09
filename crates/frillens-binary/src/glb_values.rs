@@ -28,8 +28,8 @@ pub fn validate_glb_values(
         let at = index * stride;
         let value = &bytes[at..at + width];
         if component == 5126 {
-            for axis in value.chunks_exact(4) {
-                let number = f32::from_le_bytes([axis[0], axis[1], axis[2], axis[3]]);
+            for axis in value.as_chunks::<4>().0 {
+                let number = f32::from_le_bytes(*axis);
                 if !number.is_finite() {
                     return false;
                 }
