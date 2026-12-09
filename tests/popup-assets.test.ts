@@ -263,6 +263,55 @@ describe("Quick Mode popup session", () => {
     }
   });
 
+  it("starts full GLB inspection even when both partial reads fail", async () => {
+    const { inspectObservedGlbRanges } = await import(
+      "../lib/assets/glb-thumbnail"
+    );
+    const bytes = createFixtureAssets().models["fixture.glb"]?.[1];
+    if (!bytes) throw new Error("missing GLB fixture");
+    const sourceBytes = 41 * 1024 * 1024;
+    const details = inspectModel(new Uint8Array(bytes), "glb");
+    const worker = vi.spyOn(assetWorker, "run").mockResolvedValue({
+      details,
+      dependencies: [],
+      sourceBytes,
+    });
+    executeMock
+      .mockResolvedValueOnce([{ result: null }])
+      .mockResolvedValueOnce([{ result: null }])
+      .mockResolvedValueOnce([
+        { result: { size: sourceBytes, mime: "application/octet-stream" } },
+      ])
+      .mockResolvedValueOnce([{ result: {} }]);
+    try {
+      const result = await inspectObservedGlbRanges(
+        42,
+        "cdn-large",
+        "https://example.test",
+        "https://cdn.test/model.glb",
+        new AbortController().signal,
+      );
+      expect(result).toMatchObject({ sourceBytes, streamed: true });
+      expect(worker).toHaveBeenCalledOnce();
+      expect(worker).toHaveBeenCalledWith(
+        expect.objectContaining({
+          operation: "model.stream",
+          size: sourceBytes,
+          preview: false,
+        }),
+        expect.any(AbortSignal),
+      );
+      expect(executeMock).toHaveBeenCalledTimes(4);
+      expect(executeMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          args: expect.arrayContaining(["close", "model/gltf-binary"]),
+        }),
+      );
+    } finally {
+      worker.mockRestore();
+    }
+  });
+
   it("retains external GLB prefix metadata when geometry ranges are unavailable", async () => {
     const origin = "https://example.test";
     const url = "https://cdn.test/large.glb";
@@ -328,6 +377,9 @@ describe("Quick Mode popup session", () => {
           },
         ])
         .mockResolvedValueOnce([identity])
+        .mockResolvedValueOnce([identity])
+        .mockResolvedValueOnce([{ result: { reason: "unavailable" } }])
+        .mockResolvedValueOnce([{ result: {} }])
         .mockResolvedValueOnce([identity]);
       const render = vi.fn(async () => new Blob());
       await expect(

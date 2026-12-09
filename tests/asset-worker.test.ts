@@ -85,6 +85,28 @@ describe("asset worker lifecycle", () => {
     expect(fake.terminate).toHaveBeenCalledOnce();
   });
 
+  it("transfers GLB streams and allows bounded long-running validation", async () => {
+    vi.useFakeTimers();
+    const { fake, worker } = setup();
+    const stream = new ReadableStream<Uint8Array>();
+    const waiting = expect(
+      worker.run({
+        operation: "model.stream",
+        stream,
+        size: null,
+        preview: true,
+      }),
+    ).rejects.toMatchObject({ code: "timeout" });
+    expect(fake.postMessage.mock.calls[0]).toEqual([
+      expect.objectContaining({ job: expect.objectContaining({ stream }) }),
+      [stream],
+    ]);
+    await vi.advanceTimersByTimeAsync(119_999);
+    expect(fake.terminate).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await waiting;
+  });
+
   it("expires queued jobs without terminating the running job", async () => {
     vi.useFakeTimers();
     const { fake, worker } = setup();

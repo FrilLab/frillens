@@ -121,6 +121,49 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
       send({ id, session, kind: "result", result: true });
       return;
     }
+    if ("operation" in job && job.operation === "model.stream") {
+      if (
+        !("stream" in job) ||
+        !(job.stream instanceof ReadableStream) ||
+        !("size" in job) ||
+        (job.size !== null &&
+          (typeof job.size !== "number" ||
+            !Number.isSafeInteger(job.size) ||
+            job.size < 20 ||
+            job.size > 0xffffffff)) ||
+        !("preview" in job) ||
+        typeof job.preview !== "boolean"
+      ) {
+        send({ id, session, kind: "error", code: "invalid" });
+        return;
+      }
+      const { localGlbGeometry, withStagedGlb } = await import(
+        "../assets/glb-staging"
+      );
+      const { inspectGlbFile } = await import("../assets/glb-file-inspection");
+      const result = await withStagedGlb(
+        job.stream,
+        controller.signal,
+        async (file) => {
+          const details = await inspectGlbFile(file, controller.signal);
+          const preview = job.preview
+            ? await localGlbGeometry(file, controller.signal).catch(() => null)
+            : null;
+          controller.signal.throwIfAborted();
+          return {
+            details,
+            dependencies: [],
+            sourceBytes: file.size,
+            ...(preview ? { preview } : {}),
+          };
+        },
+        (completed, total) =>
+          send({ id, session, kind: "progress", completed, total }),
+        job.size,
+      );
+      send({ id, session, kind: "result", result });
+      return;
+    }
     if (
       "operation" in job &&
       job.operation === "model.metadata.ranges" &&

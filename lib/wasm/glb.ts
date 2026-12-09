@@ -18,23 +18,26 @@ export async function glbHeaders(blob: Blob, signal: AbortSignal) {
     let offset = 12;
     let jsonLength = 0;
     let binLength: number | null = null;
+    let binOffset: number | null = null;
     while (!layout.finished()) {
       const header = await source.read(offset, 8, signal);
       const next = layout.chunk(header);
       const length = next - offset - 8;
       if (offset === 12) jsonLength = length;
-      else if (new DataView(header.buffer).getUint32(4, true) === 0x004e4942)
+      else if (new DataView(header.buffer).getUint32(4, true) === 0x004e4942) {
         binLength = length;
+        binOffset = offset + 8;
+      }
       offset = next;
     }
-    return { jsonLength, binLength };
+    return { jsonLength, binLength, binOffset };
   } finally {
     layout.free();
   }
 }
 
 export async function readGlbMetadata(blob: Blob, signal: AbortSignal) {
-  const { jsonLength, binLength } = await glbHeaders(blob, signal);
+  const { jsonLength, binLength, binOffset } = await glbHeaders(blob, signal);
   if (jsonLength === 0 || jsonLength > MAX_GLB_JSON_BYTES)
     throw new RangeError("GLB JSON size");
   const source = blobSource(blob);
@@ -49,7 +52,7 @@ export async function readGlbMetadata(blob: Blob, signal: AbortSignal) {
       offset,
     );
   }
-  return { jsonBytes, binLength };
+  return { jsonBytes, binLength, binOffset };
 }
 
 export async function verifySampledGlb(
