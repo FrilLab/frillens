@@ -750,6 +750,47 @@ describe("Quick Mode popup session", () => {
       await expect(session.read(first)).rejects.toThrow();
       expect(assetTrust(current?.assets[0] ?? first)).toBe("unsafe");
       expect(session.sourceDetails(second)?.url).toBe(urls[1]);
+      // Stub the already existing structure validator, not the MIME/signature gate.
+      const worker = vi.spyOn(assetWorker, "run").mockResolvedValue({
+        format: "woff2",
+        family: "Example",
+        fullName: "Example Regular",
+        postscript: "Example-Regular",
+        ascent: 800,
+        descent: -200,
+        width: 500,
+        style: "Regular",
+        license: "",
+        glyphs: 2,
+        weight: 400,
+        unitsPerEm: 1000,
+        sampleCoverage: "Aa",
+        axes: [],
+      });
+      try {
+        executeMock.mockResolvedValueOnce([
+          { result: { mime: "font/woff2", body: "d09GMgAAAAA=" } },
+        ]);
+        expect((await session.read(second)).type).toBe("font/woff2");
+        expect(worker).toHaveBeenCalledWith(
+          expect.objectContaining({
+            operation: "font.inspect",
+            format: "woff2",
+          }),
+          expect.any(AbortSignal),
+        );
+        const checked = current?.assets.find((item) => item.id === second.id);
+        expect(checked).toMatchObject({
+          format: "woff2",
+          name: "font.woff2",
+          fontFace: { family: "Example" },
+          status: "ready",
+          formatConfidence: "confirmed",
+        });
+        expect(assetTrust(checked ?? second)).toBe("verified");
+      } finally {
+        worker.mockRestore();
+      }
     } finally {
       session.dispose();
     }

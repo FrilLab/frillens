@@ -1697,9 +1697,11 @@ export function createPopupSession(
         identity !== sourceIdentities.get(asset.id) ||
         !item ||
         (item.format !== asset.format &&
-          !(asset.category === "font" &&
+          !(
+            asset.category === "font" &&
             asset.format === "unknown" &&
-            item.category === "font")) ||
+            item.category === "font"
+          )) ||
         item.revision !== asset.revision ||
         !canAutoThumbnail(item)
       )

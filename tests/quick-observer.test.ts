@@ -133,6 +133,8 @@ describe("isolated document URL observer", () => {
     const second = "https://cdn.test/font?kit=two";
     const css = "https://cdn.test/style?kit=one";
     const failed = "https://cdn.test/font?kit=failed";
+    const opaque = "https://fonts.gstatic.com/l/font?kit=three";
+    const unrelated = "https://other.test/l/font?kit=three";
     const style = document.createElement("style");
     style.textContent = `@font-face { font-family: Subset; src: url("${second}"); }`;
     document.head.append(style);
@@ -142,6 +144,8 @@ describe("isolated document URL observer", () => {
         { name: second, initiatorType: "css" },
         { name: css, initiatorType: "css", contentType: "text/css" },
         { name: failed, initiatorType: "font", responseStatus: 404 },
+        { name: opaque, initiatorType: "css", responseStatus: 0 },
+        { name: unrelated, initiatorType: "css", responseStatus: 0 },
       ].map(
         (entry) =>
           ({ entryType: "resource", ...entry }) as PerformanceResourceTiming,
@@ -153,9 +157,13 @@ describe("isolated document URL observer", () => {
         expect.arrayContaining([
           expect.objectContaining({ url: first, fontEvidence: true }),
           expect.objectContaining({ url: second, fontEvidence: true }),
+          expect.objectContaining({ url: opaque, fontEvidence: true }),
         ]),
       );
       expect(scope.__frillensQuickObservationV1?.urls.has(css)).toBe(false);
+      expect(scope.__frillensQuickObservationV1?.urls.has(unrelated)).toBe(
+        false,
+      );
       expect(scope.__frillensQuickObservationV1?.urls.has(failed)).toBe(false);
       quickObserver("stop", origin);
       expect(

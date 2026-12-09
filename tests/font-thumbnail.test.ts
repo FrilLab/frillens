@@ -5,6 +5,7 @@ import {
   createFontThumbnailQueue,
   fontThumbnailSample,
 } from "../lib/assets/font-thumbnail";
+import { thumbnailKey } from "../lib/assets/thumbnail-policy";
 import type { Asset } from "../types/asset";
 
 const asset: Asset = {
@@ -57,12 +58,19 @@ describe("font thumbnail admission", () => {
   it("admits a bounded observed extensionless font for verification", () => {
     const pending: Asset = { ...asset, format: "unknown" };
     expect(canAutoVerifyFont(pending, true)).toBe(true);
-    expect(
-      canAutoVerifyFont({ ...pending, sources: ["network"] }, true),
-    ).toBe(false);
-    expect(
-      canAutoVerifyFont({ ...pending, readable: false }, true),
-    ).toBe(false);
+    expect(canAutoVerifyFont({ ...pending, sources: ["network"] }, true)).toBe(
+      false,
+    );
+    expect(canAutoVerifyFont({ ...pending, readable: false }, true)).toBe(
+      false,
+    );
+  });
+
+  it("preserves the font thumbnail key during format confirmation", () => {
+    expect(thumbnailKey({ ...asset, format: "unknown" })).toBe(
+      thumbnailKey(asset),
+    );
+    expect(thumbnailKey({ ...asset, revision: 1 })).not.toBe(thumbnailKey(asset));
   });
 
   it("uses actual cmap coverage instead of system fallback glyphs", () => {

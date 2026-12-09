@@ -773,8 +773,11 @@ export function collectDocumentAssets(
     let remaining = 1200;
     function visit(rules: CSSRuleList, base: string, depth: number) {
       if (depth > 4) return;
-      for (const rule of Array.from(rules).slice(0, remaining)) {
-        if (remaining-- <= 0 || result.size >= 160) break;
+      for (let i = 0; i < rules.length && remaining > 0; i++) {
+        if (result.size >= 160) break;
+        remaining -= 1;
+        const rule = rules[i];
+        if (!rule) continue;
         if (rule.type === 5) {
           const src = (rule as CSSFontFaceRule).style.getPropertyValue("src");
           if (src.length > 8192) continue;
@@ -783,8 +786,7 @@ export function collectDocumentAssets(
           )) {
             if (result.size >= 160) break;
             const value = match[1] ?? match[2] ?? match[3];
-            if (!value || value.includes("\\") || value.length > 8192)
-              continue;
+            if (!value || value.includes("\\") || value.length > 8192) continue;
             try {
               const url = new URL(value, base);
               if (
@@ -821,19 +823,29 @@ export function collectDocumentAssets(
     url: URL,
     references: Set<string>,
   ) {
-    const mime = (resource as PerformanceResourceTiming & {
-      contentType?: string;
-    }).contentType ?? "";
+    const mime =
+      (
+        resource as PerformanceResourceTiming & {
+          contentType?: string;
+        }
+      ).contentType ?? "";
     const fontMime =
       /^(?:font\/(?:woff2?|ttf|otf)|application\/(?:x-)?font-(?:woff2?|ttf|otf))(?:;|$)/i.test(
         mime.trim(),
       );
     const initiator = resource.initiatorType;
+    // Google Fonts subset endpoints can hide MIME and CSSOM information.
+    // This is only a candidate hint for an already observed HTTPS URL.
+    const googleSubset =
+      url.origin === "https://fonts.gstatic.com" &&
+      ["/font", "/l/font"].includes(url.pathname) &&
+      Boolean(url.searchParams.get("kit"));
     return (
       fontMime ||
       initiator === "font" ||
       (["css", "link"].includes(initiator) &&
         (references.has(url.href) ||
+          googleSubset ||
           /\.(ttf|otf|woff2?)$/i.test(url.pathname)))
     );
   }
@@ -1086,6 +1098,11 @@ export function collectDocumentAssets(
           break;
         }
         if (typeof url === "string") {
+          if (
+            observation?.fontUrls?.has(url) &&
+            (!selected.fonts || (fonts.size >= 100 && !fonts.has(url)))
+          )
+            continue;
           const dimensions = observation?.imageDimensions?.get(url);
           add(
             url,
@@ -1094,6 +1111,7 @@ export function collectDocumentAssets(
             dimensions?.width,
             dimensions?.height,
           );
+          if (observation?.fontUrls?.has(url)) fonts.add(url);
         }
       }
     }

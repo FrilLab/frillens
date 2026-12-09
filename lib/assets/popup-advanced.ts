@@ -69,9 +69,11 @@ export async function processAdvancedBody(input: {
   if (
     known?.format !== format &&
     !hdrCompatibleMime &&
-    !(!known &&
+    !(
+      !known &&
       (mime === "application/octet-stream" ||
-        (input.fontCandidate && mime === "")))
+        (input.fontCandidate && mime === ""))
+    )
   ) {
     input.onRejectedMime?.();
     throw new SvgStageError(
