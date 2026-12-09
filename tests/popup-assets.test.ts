@@ -1316,6 +1316,104 @@ describe("Quick Mode popup session", () => {
     }
   });
 
+  it("does not re-admit rejected extensionless fonts on repeated observer snapshots", async () => {
+    vi.useFakeTimers();
+    const origin = "https://example.test";
+    const generation = "f".repeat(32);
+    const identity = {
+      frameId: 0,
+      documentId: "font-rejection-loop",
+      result: { generation, href: activeUrl },
+    };
+    Object.assign(chrome, {
+      storage: {
+        session: {
+          get: vi.fn(async () => ({ [detectionKey(42)]: origin })),
+        },
+      },
+    });
+    Object.assign(chrome.tabs, {
+      query: vi.fn(async () => [{ id: 42, url: activeUrl, windowId: 7 }]),
+    });
+    const fonts = Array.from({ length: 8 }, (_, index) => ({
+      url: `https://fonts.gstatic.com/font?kit=bad-${index}`,
+      source: "dom",
+      fontEvidence: true,
+      observedSize: 1200,
+    }));
+    const image = {
+      url: `${origin}/image.png`,
+      source: "dom",
+      observedSize: 128,
+    };
+    const snapshot = (urls: unknown[]) => [
+      {
+        ...identity,
+        result: { ...identity.result, origin, urls },
+      },
+    ];
+    executeMock.mockResolvedValueOnce(snapshot([...fonts, image]));
+    let current: PopupInspectionState | undefined;
+    const session = createPopupSession((state) => {
+      current = state;
+    });
+    const reads = new Map<string, number>();
+    const worker = vi.spyOn(assetWorker, "run");
+    try {
+      await session.inspect(true);
+      expect(current?.assets).toHaveLength(9);
+      const imageId = current?.assets.find((a) => a.category === "image")?.id;
+      const rejectedIds =
+        current?.assets.filter((a) => a.category === "font").map((a) => a.id) ??
+        [];
+      executeMock.mockImplementation(async ({ args }: { args: unknown[] }) => {
+        if (args[0] === origin && args.length === 1) return [identity];
+        if (args[0] === origin && args.length === 2)
+          return snapshot([...fonts, image]);
+        const url = String(args[0]);
+        reads.set(url, (reads.get(url) ?? 0) + 1);
+        if (fonts.some((item) => item.url === url))
+          return [
+            {
+              result: {
+                failed: true,
+                reason: "mime",
+                mime: "text/html",
+                status: 200,
+              },
+            },
+          ];
+        if (url === image.url)
+          return [{ result: { mime: "image/png", body: PNG_16X16 } }];
+        throw new Error("Unexpected read");
+      });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(current?.assets).toHaveLength(1);
+      expect(current?.assets[0]?.id).toBe(imageId);
+      expect(current?.assets[0]?.status).toBe("ready");
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(current?.assets).toHaveLength(1);
+      expect(current?.assets[0]?.id).toBe(imageId);
+      expect(reads.size).toBe(9);
+      expect([...reads.values()].every((count) => count === 1)).toBe(true);
+      expect(
+        rejectedIds.every(
+          (id) => session.verificationProgress?.get(id) === undefined,
+        ),
+      ).toBe(true);
+      expect(worker).not.toHaveBeenCalled();
+      expect(session.budgetSnapshot?.().pendingBytes).toBe(0);
+      // Explicit rescan resets rejection evidence.
+      executeMock.mockResolvedValueOnce(snapshot([...fonts, image]));
+      await session.inspect(true);
+      expect(current?.assets).toHaveLength(9);
+    } finally {
+      worker.mockRestore();
+      session.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it("uses the observed page reader immediately without sending bridge messages", async () => {
     const url = "https://example.test/observed.png";
     const sendMessage = vi.fn(() => new Promise(() => {}));
