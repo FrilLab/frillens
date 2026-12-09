@@ -1,5 +1,8 @@
 import { expect, it, vi } from "vitest";
-import { fetchObservedGlbRange, sampleGlbRanges } from "../lib/assets/glb-range";
+import {
+  fetchObservedGlbRange,
+  sampleGlbRanges,
+} from "../lib/assets/glb-range";
 
 function fixture() {
   const size = 100 * 1024 * 1024;
@@ -68,15 +71,16 @@ it("allows only opted-in credentialless CORS range reads for external GLBs", asy
   const { size, bytes } = fixture();
   const url = "https://cdn.test/model.glb";
   const origin = "https://example.test";
-  const fetchMock = vi.fn(async () =>
-    new Response(bytes.slice(0, 12), {
-      status: 206,
-      headers: {
-        "Content-Type": "application/octet-stream",
-        "Content-Range": `bytes 0-11/${size}`,
-        ETag: '"stable"',
-      },
-    }),
+  const fetchMock = vi.fn(
+    async () =>
+      new Response(bytes.slice(0, 12), {
+        status: 206,
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "Content-Range": `bytes 0-11/${size}`,
+          ETag: '"stable"',
+        },
+      }),
   );
   vi.stubGlobal("location", { origin });
   vi.stubGlobal("fetch", fetchMock);

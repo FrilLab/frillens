@@ -93,13 +93,21 @@ export function applyGlbMetadata(
   details: import("../../types/model").ModelDetails,
 ): Asset {
   // A bounded metadata sample does not prove the complete BIN payload safe.
-  const { diagnostic, ...rest } = asset;
+  const { diagnostic, advancedThumbnailStatus, ...rest } = asset;
   return {
     ...rest,
     ...(diagnostic &&
     diagnostic.status !== "size_limit_exceeded" &&
     diagnostic.status !== "source_unavailable"
       ? { diagnostic }
+      : {}),
+    ...(advancedThumbnailStatus
+      ? {
+          advancedThumbnailStatus:
+            advancedThumbnailStatus === "limit"
+              ? ("rendering_failed" as const)
+              : advancedThumbnailStatus,
+        }
       : {}),
     size: sourceBytes,
     formatConfidence: "confirmed",
