@@ -380,3 +380,7 @@ pnpm test:e2e:media-lab
 ## Per-format release acceptance
 
 Use [FORMAT_QA.md](FORMAT_QA.md) for extension-level and cross-origin acceptance. Record exact-candidate evidence for each claimed capability; a recognized suffix alone is not a passing test.
+
+### Large external GLB regression
+
+With the active document enabled, inspect an explicitly observed cross-origin GLB (e.g. a Khronos gallery link to raw.githubusercontent.com) larger than the complete-buffer limit. Verify byte count, mesh/triangle counts and actual metadata coverage before attempting a geometry-only preview. If CORS does not expose a strong ETag and Content-Range, test bounded prefix fallback; a prefix is not full structural or payload validation. If geometry decoding exceeds its budget, retain inspected metadata and distinguish preview failure from source verification. Also verify no unauthorized host, credentialed request, redirects, full-body retry or original-download substitution. Test both Popup and Side Panel.

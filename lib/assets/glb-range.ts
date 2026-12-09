@@ -18,11 +18,12 @@ export async function fetchObservedGlbRange(
   start: number,
   length: number,
   expectedTag: string | null,
+  allowExternal = false,
 ) {
   const parsed = new URL(url);
   if (
     location.origin !== origin ||
-    parsed.origin !== origin ||
+    (!allowExternal && parsed.origin !== origin) ||
     !["http:", "https:"].includes(parsed.protocol) ||
     parsed.username ||
     parsed.password ||
@@ -36,7 +37,7 @@ export async function fetchObservedGlbRange(
   const end = start + length - 1;
   const response = await fetch(url, {
     credentials: "omit",
-    mode: "same-origin",
+    mode: parsed.origin === origin ? "same-origin" : "cors",
     redirect: "error",
     referrerPolicy: "no-referrer",
     cache: "no-store",
@@ -170,11 +171,12 @@ export async function fetchObservedGlbPrefix(
   origin: string,
   maxBytes: number,
   maxJson: number,
+  allowExternal = false,
 ) {
   const parsed = new URL(url);
   if (
     location.origin !== origin ||
-    parsed.origin !== origin ||
+    (!allowExternal && parsed.origin !== origin) ||
     !["http:", "https:"].includes(parsed.protocol) ||
     parsed.username ||
     parsed.password
@@ -182,7 +184,7 @@ export async function fetchObservedGlbPrefix(
     return null;
   const response = await fetch(url, {
     credentials: "omit",
-    mode: "same-origin",
+    mode: parsed.origin === origin ? "same-origin" : "cors",
     redirect: "error",
     referrerPolicy: "no-referrer",
     cache: "no-store",
@@ -307,9 +309,9 @@ export interface GlbGeometryThumbnailResult {
 
 /**
  * Selectively acquires only geometry bufferViews (excluding embedded image
- * textures) from a large same-origin GLB via ETag-pinned HTTP Range requests
+ * textures) from an admitted GLB via ETag-pinned HTTP Range requests
  * and assembles a compact, self-contained geometry-only GLB for thumbnail
- * rendering. Preserves all same-origin, ETag, Content-Range, and budget checks.
+ * rendering. Preserves ETag, Content-Range, origin and budget checks.
  */
 export async function acquireGlbGeometryThumbnail(
   fetchRange: (
@@ -319,8 +321,11 @@ export async function acquireGlbGeometryThumbnail(
   ) => Promise<RangeReply>,
   signal: AbortSignal,
   maxGeometryBytes = MAX_GEOMETRY_THUMBNAIL_BYTES,
+  verifiedSample?: GlbRangeSample,
 ): Promise<GlbGeometryThumbnailResult> {
-  const sample = await sampleGlbRanges(fetchRange, signal);
+  const sample = verifiedSample ?? (await sampleGlbRanges(fetchRange, signal));
+  signal.throwIfAborted();
+  if (sample.prefixOnly) throw new Error("GLB range unavailable");
   const tag = sample.etag ?? null;
   if (!tag) throw new Error("GLB range unavailable");
 

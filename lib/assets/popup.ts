@@ -607,8 +607,13 @@ export function createPopupSession(
       function registerAdvancedReader(asset: Asset, url: string) {
         const id = asset.id;
         const sameOrigin = new URL(url).origin === origin;
-        // Large/range GLB acquisition retains its same-origin restriction.
-        if (asset.format === "glb" && sameOrigin) glbSources.set(id, url);
+        // Admit only explicitly observed sources in the current scan scope.
+        if (
+          asset.format === "glb" &&
+          observed.has(url) &&
+          (sameOrigin || external)
+        )
+          glbSources.set(id, url);
         const readAdvanced = async (
           limit: number,
           signal: AbortSignal,
@@ -2148,8 +2153,13 @@ export function createPopupSession(
     const tabId = activeTabId;
     const documentId = activeDocumentId;
     const origin = activeOrigin;
+    const document = documentScope;
+    const current = assets.get(asset.id);
     if (
       asset.format !== "glb" ||
+      !current ||
+      assetTrust(current) === "unsafe" ||
+      !document ||
       !url ||
       tabId === null ||
       !documentId ||
@@ -2174,13 +2184,34 @@ export function createPopupSession(
       });
       if (tab?.id !== tabId || isInspectableTabUrl(tab.url).origin !== origin)
         throw new Error("unavailable");
-      return await (await import("./glb-thumbnail")).inspectObservedGlbRanges(
+      await assertCurrentDocument(document, signal);
+      const { inspectObservedGlbRanges, applyGlbMetadata } = await import(
+        "./glb-thumbnail"
+      );
+      const result = await inspectObservedGlbRanges(
         tabId,
         documentId,
         origin,
         url,
         signal,
       );
+      await assertCurrentDocument(document, signal);
+      const latest = assets.get(asset.id);
+      if (
+        !op.isCurrent() ||
+        signal.aborted ||
+        !latest ||
+        latest.revision !== current.revision ||
+        glbSources.get(asset.id) !== url ||
+        assetTrust(latest) === "unsafe"
+      )
+        throw new Error("unavailable");
+      assets.set(
+        asset.id,
+        applyGlbMetadata(latest, result.sourceBytes, result.details),
+      );
+      emit({ assets: [...assets.values()] });
+      return result;
     } finally {
       reservation?.release();
       op.cancel();
@@ -2221,6 +2252,7 @@ export function createPopupSession(
           origin,
           "model/gltf-binary",
           MAX_WEBSITE_GLB_PREVIEW_BYTES,
+          new URL(url).origin !== origin,
         ],
       });
     let opened = false;

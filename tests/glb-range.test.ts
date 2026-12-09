@@ -1,5 +1,8 @@
 import { expect, it, vi } from "vitest";
-import { sampleGlbRanges } from "../lib/assets/glb-range";
+import {
+  fetchObservedGlbRange,
+  sampleGlbRanges,
+} from "../lib/assets/glb-range";
 
 function fixture() {
   const size = 100 * 1024 * 1024;
@@ -62,4 +65,45 @@ it("rejects changed resource identity and stops issuing ranges after cancellatio
     name: "AbortError",
   });
   expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it("allows only opted-in credentialless CORS range reads for external GLBs", async () => {
+  const { size, bytes } = fixture();
+  const url = "https://cdn.test/model.glb";
+  const origin = "https://example.test";
+  const fetchMock = vi.fn(
+    async () =>
+      new Response(bytes.slice(0, 12), {
+        status: 206,
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "Content-Range": `bytes 0-11/${size}`,
+          ETag: '"stable"',
+        },
+      }),
+  );
+  vi.stubGlobal("location", { origin });
+  vi.stubGlobal("fetch", fetchMock);
+  try {
+    expect(await fetchObservedGlbRange(url, origin, 0, 12, null)).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(
+      await fetchObservedGlbRange(url, origin, 0, 12, null, true),
+    ).toMatchObject({ total: size, tag: '"stable"' });
+    expect(fetchMock).toHaveBeenCalledWith(
+      url,
+      expect.objectContaining({
+        mode: "cors",
+        credentials: "omit",
+        redirect: "error",
+        headers: { Range: "bytes=0-11" },
+      }),
+    );
+    expect(
+      await fetchObservedGlbRange(url, "https://other.test", 0, 12, null, true),
+    ).toBeNull();
+    expect(fetchMock).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

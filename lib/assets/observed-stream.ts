@@ -1,5 +1,5 @@
 // Executed in the inspected document's isolated world. Keep this function
-// self-contained and call it only for session-owned, observed same-origin URLs.
+// self-contained and call it only for session-owned, observed URLs.
 export async function observedResourceChunk(
   token: string,
   action: "open" | "read" | "close",
@@ -7,6 +7,7 @@ export async function observedResourceChunk(
   origin: string,
   expectedMime: string | null,
   limit: number,
+  allowExternalGlb = false,
 ) {
   type Job = {
     token: string;
@@ -27,7 +28,10 @@ export async function observedResourceChunk(
     if (previous) return { reason: "busy" };
     const parsed = new URL(url);
     if (
-      parsed.origin !== origin ||
+      (parsed.origin !== origin &&
+        (!allowExternalGlb ||
+          expectedMime !== "model/gltf-binary" ||
+          !["http:", "https:"].includes(parsed.protocol))) ||
       parsed.username ||
       parsed.password ||
       !["http:", "https:", "blob:"].includes(parsed.protocol)
@@ -50,7 +54,7 @@ export async function observedResourceChunk(
     isolated.__frillensMediaRead = state;
     try {
       const response = await fetch(parsed.href, {
-        mode: "same-origin",
+        mode: parsed.origin === origin ? "same-origin" : "cors",
         credentials: "omit",
         redirect: "error",
         referrerPolicy: "no-referrer",

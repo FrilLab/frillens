@@ -1235,11 +1235,9 @@
   "advancedPreviewUnavailable": {
     "message": "プレビュー不可"
   },
-  "advancedPreviewLimit": {
-    "message": "サイズ制限"
-  },
+  "advancedPreviewLimit": { "message": "プレビュー制限" },
   "advancedPreviewLimitReason": {
-    "message": "自動プレビューは5 MiBまでです。詳細画面で対応する検査をお試しください。"
+    "message": "自動プレビューの処理上限を超えました。可能な場合はメタデータ検査や元ファイルのダウンロードを個別に利用できます。"
   },
   "advancedPreviewUnavailableReason": {
     "message": "自動プレビューを作成できませんでした。詳細画面で対応する原本検査をお試しください。"

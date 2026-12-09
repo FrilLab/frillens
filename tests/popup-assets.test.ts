@@ -238,13 +238,20 @@ describe("Quick Mode popup session", () => {
           },
         },
       ]);
+      executeMock.mockResolvedValueOnce([{ result: null }]);
+      executeMock.mockResolvedValueOnce([{ result: null }]);
       await expect(
         session.renderThumbnail(model, signal, render),
       ).rejects.toThrow("body size");
-      expect(executeMock).toHaveBeenLastCalledWith(
+      expect(executeMock).toHaveBeenCalledWith(
         expect.objectContaining({
           target: { tabId: 42, documentIds: ["cdn-automatic"] },
           args: [url, MAX_MODEL_BYTES, origin, true],
+        }),
+      );
+      expect(executeMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          args: [url, origin, 0, 12, null, true],
         }),
       );
       expect(render).not.toHaveBeenCalled();
@@ -252,6 +259,102 @@ describe("Quick Mode popup session", () => {
       expect(assetTrust(model)).toBe("unverified");
       expect(session.canDownloadOriginal(model)).toBe(false);
     } finally {
+      session.dispose();
+    }
+  });
+
+  it("retains external GLB prefix metadata when geometry ranges are unavailable", async () => {
+    const origin = "https://example.test";
+    const url = "https://cdn.test/large.glb";
+    const identity = {
+      frameId: 0,
+      documentId: "cdn-large",
+      result: { generation: "e".repeat(32), href: activeUrl },
+    };
+    Object.assign(chrome, {
+      storage: {
+        session: {
+          get: vi.fn(async () => ({ [detectionKey(42)]: origin })),
+        },
+      },
+    });
+    Object.assign(chrome.tabs, {
+      query: vi.fn(async () => [{ id: 42, url: activeUrl, windowId: 7 }]),
+    });
+    const bytes = createFixtureAssets().models["fixture.glb"]?.[1];
+    if (!bytes) throw new Error("missing model fixture");
+    const size = 100 * 1024 * 1024;
+    const lead = Buffer.from(bytes.subarray(0, 20));
+    lead.writeUInt32LE(size, 8);
+    const jsonLength = lead.readUInt32LE(12);
+    const details = {
+      ...inspectModel(new Uint8Array(bytes), "glb"),
+      validationCoverage: "prefix_only" as const,
+      packageReady: false,
+    };
+    const worker = vi.spyOn(assetWorker, "run").mockResolvedValue({
+      details,
+      dependencies: [],
+    });
+    executeMock.mockResolvedValueOnce([
+      {
+        ...identity,
+        result: {
+          ...identity.result,
+          origin,
+          urls: [{ url, source: "dom", observedSize: size }],
+        },
+      },
+    ]);
+    let current: PopupInspectionState | undefined;
+    const session = createPopupSession((state) => {
+      current = state;
+    });
+    try {
+      await session.inspect(true);
+      const model = current?.assets[0];
+      if (!model) throw new Error("missing large CDN model");
+      executeMock
+        .mockResolvedValueOnce([identity])
+        .mockResolvedValueOnce([{ result: null }])
+        .mockResolvedValueOnce([
+          {
+            result: {
+              size,
+              prefix: lead.subarray(0, 12).toString("base64"),
+              header: lead.subarray(12).toString("base64"),
+              json: bytes.subarray(20, 20 + jsonLength).toString("base64"),
+            },
+          },
+        ])
+        .mockResolvedValueOnce([identity])
+        .mockResolvedValueOnce([identity]);
+      const render = vi.fn(async () => new Blob());
+      await expect(
+        session.renderThumbnail(model, new AbortController().signal, render),
+      ).rejects.toThrow("GLB range unavailable");
+      expect(worker).toHaveBeenCalledWith(
+        expect.objectContaining({ operation: "model.metadata.ranges" }),
+        expect.any(AbortSignal),
+      );
+      expect(render).not.toHaveBeenCalled();
+      const checked = current?.assets[0];
+      if (!checked) throw new Error("missing inspected model");
+      expect(checked).toMatchObject({
+        size,
+        status: "ready",
+        advancedThumbnailStatus: "rendering_failed",
+        advancedMetadata: {
+          kind: "model",
+          meshes: details.meshes,
+          triangles: details.geometry.triangles,
+          coverage: "prefix_only",
+        },
+      });
+      expect(assetTrust(checked)).toBe("unverified");
+      expect(session.budgetSnapshot?.().pendingBytes).toBe(0);
+    } finally {
+      worker.mockRestore();
       session.dispose();
     }
   });

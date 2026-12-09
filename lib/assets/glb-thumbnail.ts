@@ -21,7 +21,8 @@ export function isOversizeThumbnailError(error: unknown): boolean {
   );
 }
 
-export async function inspectObservedGlbRanges(
+// Only called with URLs already admitted by the active document session.
+function observedGlbReader(
   tabId: number,
   documentId: string,
   origin: string,
@@ -29,31 +30,56 @@ export async function inspectObservedGlbRanges(
   signal: AbortSignal,
 ) {
   const target = { tabId, documentIds: [documentId] };
-  const sample = await sampleGlbRanges(async (start, length, tag) => {
+  const allowExternal = new URL(url).origin !== origin;
+  const fetchRange = async (
+    start: number,
+    length: number,
+    tag: string | null,
+  ) => {
     const [reply] = await withOperationTimeout(
       chrome.scripting.executeScript({
         target,
         func: fetchObservedGlbRange,
-        args: [url, origin, start, length, tag],
+        args: [url, origin, start, length, tag, allowExternal],
       }),
       8000,
       signal,
     );
     return reply?.result ?? null;
-  }, signal).catch(async () => {
-    signal.throwIfAborted();
-    const [reply] = await withOperationTimeout(
-      chrome.scripting.executeScript({
-        target,
-        func: fetchObservedGlbPrefix,
-        args: [url, origin, MAX_GLB_CONTAINER_BYTES, MAX_GLB_JSON_BYTES],
-      }),
-      8000,
-      signal,
-    );
-    signal.throwIfAborted();
-    return parseGlbPrefix(reply?.result ?? null);
-  });
+  };
+  const sample = () =>
+    sampleGlbRanges(fetchRange, signal).catch(async () => {
+      signal.throwIfAborted();
+      const [reply] = await withOperationTimeout(
+        chrome.scripting.executeScript({
+          target,
+          func: fetchObservedGlbPrefix,
+          args: [
+            url,
+            origin,
+            MAX_GLB_CONTAINER_BYTES,
+            MAX_GLB_JSON_BYTES,
+            allowExternal,
+          ],
+        }),
+        8000,
+        signal,
+      );
+      signal.throwIfAborted();
+      return parseGlbPrefix(reply?.result ?? null);
+    });
+  return { fetchRange, sample };
+}
+
+export async function inspectObservedGlbRanges(
+  tabId: number,
+  documentId: string,
+  origin: string,
+  url: string,
+  signal: AbortSignal,
+) {
+  const reader = observedGlbReader(tabId, documentId, origin, url, signal);
+  const sample = await reader.sample();
   const result = await assetWorker.run(
     { operation: "model.metadata.ranges", sample },
     signal,
@@ -61,41 +87,78 @@ export async function inspectObservedGlbRanges(
   return { ...result, sourceBytes: sample.size };
 }
 
+export function applyGlbMetadata(
+  asset: Asset,
+  sourceBytes: number,
+  details: import("../../types/model").ModelDetails,
+): Asset {
+  // A bounded metadata sample does not prove the complete BIN payload safe.
+  const { diagnostic, advancedThumbnailStatus, ...rest } = asset;
+  return {
+    ...rest,
+    ...(diagnostic &&
+    diagnostic.status !== "size_limit_exceeded" &&
+    diagnostic.status !== "source_unavailable"
+      ? { diagnostic }
+      : {}),
+    ...(advancedThumbnailStatus
+      ? {
+          advancedThumbnailStatus:
+            advancedThumbnailStatus === "limit"
+              ? ("rendering_failed" as const)
+              : advancedThumbnailStatus,
+        }
+      : {}),
+    size: sourceBytes,
+    formatConfidence: "confirmed",
+    status: "ready",
+    advancedMetadata: {
+      kind: "model",
+      meshes: details.meshes,
+      triangles: details.geometry.triangles,
+      coverage: details.validationCoverage,
+    },
+  };
+}
+
 export async function acquireObservedGlbThumbnail(
   document: QuickDocumentScope,
   url: string,
   signal: AbortSignal,
   assertDocument: () => Promise<void>,
+  onMetadata?: (
+    sourceBytes: number,
+    details: import("../../types/model").ModelDetails,
+  ) => void,
 ): Promise<{
   blob: Blob;
   sourceBytes: number;
   metadata: Extract<NonNullable<Asset["advancedMetadata"]>, { kind: "model" }>;
 }> {
-  const target = {
-    tabId: document.tabId,
-    documentIds: [document.documentId],
-  };
-  const selective = await acquireGlbGeometryThumbnail(
-    async (start, length, tag) => {
-      const [reply] = await withOperationTimeout(
-        chrome.scripting.executeScript({
-          target,
-          func: fetchObservedGlbRange,
-          args: [url, document.origin, start, length, tag],
-        }),
-        8000,
-        signal,
-      );
-      return reply?.result ?? null;
-    },
+  const reader = observedGlbReader(
+    document.tabId,
+    document.documentId,
+    document.origin,
+    url,
+    signal,
+  );
+  const sample = await reader.sample();
+  await assertDocument();
+  signal.throwIfAborted();
+  const meta = await assetWorker.run(
+    { operation: "model.metadata.ranges", sample },
     signal,
   );
   await assertDocument();
   signal.throwIfAborted();
-  const meta = await assetWorker.run(
-    { operation: "model.metadata.ranges", sample: selective.sample },
+  onMetadata?.(sample.size, meta.details);
+  const selective = await acquireGlbGeometryThumbnail(
+    reader.fetchRange,
     signal,
+    undefined,
+    sample,
   );
+  await assertDocument();
   signal.throwIfAborted();
   return {
     blob: selective.blob,
@@ -123,15 +186,13 @@ export async function renderObservedGlbThumbnail(options: {
     options.url,
     options.signal,
     options.assertDocument,
+    (sourceBytes, details) => {
+      options.publish((latest) =>
+        applyGlbMetadata(latest, sourceBytes, details),
+      );
+      options.onInspected();
+    },
   );
-  options.publish((latest) => ({
-    ...latest,
-    size: selective.sourceBytes,
-    formatConfidence: "confirmed",
-    status: "ready",
-    advancedMetadata: selective.metadata,
-  }));
-  options.onInspected();
   const png = await options.render(selective.blob, options.signal);
   await options.assertDocument();
   options.signal.throwIfAborted();

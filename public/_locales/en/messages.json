@@ -1235,11 +1235,9 @@
   "advancedPreviewUnavailable": {
     "message": "Preview unavailable"
   },
-  "advancedPreviewLimit": {
-    "message": "Size limit"
-  },
+  "advancedPreviewLimit": { "message": "Preview limit" },
   "advancedPreviewLimitReason": {
-    "message": "Automatic preview is limited to 5 MiB. Open details to try the existing supported inspection path."
+    "message": "The automatic preview exceeded its processing budget. This does not prevent metadata inspection or original download when available."
   },
   "advancedPreviewUnavailableReason": {
     "message": "Automatic preview could not be created. Open details to inspect the original where supported."
