@@ -17,7 +17,10 @@ import {
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { RenderAdmission } from "../assets/model";
 import { THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from "../assets/thumbnail-queue";
-import { encodeCanvasPreview, loadDetailModel } from "../runtime/native-preview";
+import {
+  encodeCanvasPreview,
+  loadDetailModel,
+} from "../runtime/native-preview";
 import { detectGpuTextureCapabilities } from "./gpu-formats";
 import { loadLocalModel, modelBounds } from "./model-source";
 

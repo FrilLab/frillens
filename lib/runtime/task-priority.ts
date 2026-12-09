@@ -17,7 +17,11 @@ export function taskPriority(signal?: AbortSignal): TaskPriority {
 const ranks = { manual: 0, visible: 1, automatic: 2 } as const;
 
 /** Age waiting work towards manual priority so a busy user cannot starve it. */
-export function taskRank(priority: TaskPriority, queuedAt: number, now: number) {
+export function taskRank(
+  priority: TaskPriority,
+  queuedAt: number,
+  now: number,
+) {
   return Math.max(0, ranks[priority] - Math.floor((now - queuedAt) / 2000));
 }
 
