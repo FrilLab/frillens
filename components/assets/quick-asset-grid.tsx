@@ -311,7 +311,10 @@ export function QuickAssetGrid({
                 tabId={tabId}
               />
             )}
-            <AssetTrustLabel asset={asset} />
+            <AssetTrustLabel
+              asset={asset}
+              progressStore={instance?.verificationProgress}
+            />
           </li>
         );
       })}
