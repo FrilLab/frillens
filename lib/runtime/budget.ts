@@ -73,7 +73,7 @@ export class SessionResourceBudget {
   private readonly maxConcurrentReads: number;
   private readonly maxEstimatedGpuBytes: number;
   private readonly cache = new Map<string, CacheRecord>();
-  private readonly pending = new Map<string, number>();
+  private readonly pending = new Map<string, { bytes: number }>();
   private readonly gpuEstimates = new Map<
     string,
     { kind: EstimatedGpuResourceKind; bytes: number }
@@ -134,6 +134,7 @@ export class SessionResourceBudget {
     key: string,
     estimatedBytes: number = MAX_ASSET_BYTES,
   ): BudgetReservation | null {
+    if (!Number.isFinite(estimatedBytes)) return null;
     const safeBytes = Math.max(0, Math.trunc(estimatedBytes));
     if (safeBytes > this.maxPendingBytes || safeBytes > this.maxCacheBytes) {
       return null;
@@ -150,7 +151,8 @@ export class SessionResourceBudget {
     if (!this.evictOldest(safeBytes, key)) {
       return null;
     }
-    this.pending.set(key, safeBytes);
+    const entry = { bytes: safeBytes };
+    this.pending.set(key, entry);
     this.pendingBytes += safeBytes;
     let released = false;
     return {
@@ -160,9 +162,9 @@ export class SessionResourceBudget {
         if (released) return;
         released = true;
         const held = this.pending.get(key);
-        if (held !== undefined) {
+        if (held === entry) {
           this.pending.delete(key);
-          this.pendingBytes = Math.max(0, this.pendingBytes - held);
+          this.pendingBytes = Math.max(0, this.pendingBytes - held.bytes);
         }
       },
     };
@@ -178,6 +180,7 @@ export class SessionResourceBudget {
     kind: EstimatedGpuResourceKind,
     estimatedBytes: number,
   ): BudgetReservation | null {
+    if (!Number.isFinite(estimatedBytes)) return null;
     const safeBytes = Math.max(0, Math.trunc(estimatedBytes));
     const currentGpu =
       this.estimatedGpuTextureBytes + this.estimatedGpuRenderTargetBytes;
@@ -199,7 +202,8 @@ export class SessionResourceBudget {
         );
       }
     }
-    this.gpuEstimates.set(key, { kind, bytes: safeBytes });
+    const entry = { kind, bytes: safeBytes };
+    this.gpuEstimates.set(key, entry);
     if (kind === "gpu_texture") {
       this.estimatedGpuTextureBytes += safeBytes;
     } else {
@@ -213,7 +217,7 @@ export class SessionResourceBudget {
         if (released) return;
         released = true;
         const held = this.gpuEstimates.get(key);
-        if (!held) return;
+        if (held !== entry) return;
         this.gpuEstimates.delete(key);
         if (held.kind === "gpu_texture") {
           this.estimatedGpuTextureBytes = Math.max(
@@ -271,6 +275,7 @@ export class SessionResourceBudget {
     kind: BudgetResourceKind,
     options?: { pinned?: boolean; onEvict?: () => void },
   ): boolean {
+    if (!Number.isFinite(bytes)) return false;
     const safeBytes = Math.max(0, Math.trunc(bytes));
     if (safeBytes > this.maxCacheBytes) return false;
     const prev = this.cache.get(key);

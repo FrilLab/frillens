@@ -261,6 +261,8 @@ export function withOperationTimeout<T>(
   signal: AbortSignal,
 ): Promise<T> {
   if (signal.aborted) {
+    // The caller has already started this promise. Consume a late rejection.
+    void promise.catch(() => {});
     return Promise.reject(new SessionOperationError("cancelled"));
   }
   return new Promise<T>((resolve, reject) => {

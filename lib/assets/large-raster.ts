@@ -1,7 +1,7 @@
 import type { Asset } from "../../types/asset";
 import type { StreamRasterFormat, StreamRasterResult } from "../wasm/raster";
 import { assetWorker } from "../workers/client";
-import { needsPreviewVerification } from "./asset-trust";
+import { assetTrust, needsPreviewVerification } from "./asset-trust";
 import { isMediaCategory } from "./media";
 import { canPreviewNative } from "./native-download";
 import {
@@ -47,24 +47,42 @@ export async function validateLargeRasterUrl(
   format: StreamRasterFormat,
   signal: AbortSignal,
 ): Promise<StreamRasterResult | null> {
-  const lifetime = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
-  const response = await fetch(url, {
-    method: "GET",
-    credentials: "omit",
-    redirect: "error",
-    referrerPolicy: "no-referrer",
-    signal: lifetime,
-  });
-  if (!response.ok || !response.body) {
-    await response.body?.cancel().catch(() => {});
-    return null;
+  const controller = new AbortController();
+  const lifetime = AbortSignal.any([
+    signal,
+    controller.signal,
+    AbortSignal.timeout(120_000),
+  ]);
+  try {
+    const response = await fetch(url, {
+      method: "GET",
+      credentials: "omit",
+      redirect: "error",
+      referrerPolicy: "no-referrer",
+      signal: lifetime,
+    });
+    if (
+      response.status !== 200 ||
+      response.headers.has("content-range") ||
+      !response.body
+    )
+      return null;
+    const encoding = response.headers.get("content-encoding");
+    const headerLen = Number(response.headers.get("content-length") ?? "");
+    const size =
+      (!encoding || encoding.toLowerCase() === "identity") &&
+      Number.isSafeInteger(headerLen) &&
+      headerLen > 0
+        ? headerLen
+        : null;
+    return await assetWorker.run(
+      { operation: "raster.stream", stream: response.body, format, size },
+      lifetime,
+    );
+  } finally {
+    // Also abort the response when the Worker rejects admission or times out.
+    controller.abort();
   }
-  const headerLen = Number(response.headers.get("content-length") ?? "");
-  const size = Number.isFinite(headerLen) && headerLen > 0 ? headerLen : null;
-  return await assetWorker.run(
-    { operation: "raster.stream", stream: response.body, format, size },
-    lifetime,
-  );
 }
 
 export function applyLargeRasterResult(
@@ -126,6 +144,13 @@ export function applyLargeRasterResult(
 
   return {
     ...asset,
+    status: "source_unavailable",
+    diagnostic: {
+      stage: "network_acquisition",
+      status: "source_unavailable",
+      reason:
+        result.status === "incomplete" ? "incomplete_response" : "stream_unavailable",
+    },
     ...(size !== null ? { size } : {}),
     ...(dimensions ? { dimensions } : {}),
   };
@@ -140,7 +165,16 @@ export async function runLargeRasterVerification(
   const fmt = streamRasterFormat(asset.format);
   if (!fmt) return null;
   const result = await validateLargeRasterUrl(url, fmt, signal);
-  if (!result) return null;
+  if (!result)
+    return {
+      ...asset,
+      status: "source_unavailable",
+      diagnostic: {
+        stage: "network_acquisition",
+        status: "source_unavailable",
+        reason: "stream_unavailable",
+      },
+    };
   return applyLargeRasterResult(asset, result);
 }
 
@@ -186,10 +220,12 @@ export async function verifyObservedAssetPreview(params: {
     streamRasterFormat(asset.format) !== null;
 
   const finishVerification = params.beginVerification?.();
+  let streamStarted = false;
   try {
     if (isKnownLargeStream) {
       await params.verifyDocumentScope?.();
       if (!params.isCurrent() || signal.aborted) return;
+      streamStarted = true;
       const updated = await runLargeRasterVerification(
         asset,
         observed.url,
@@ -208,6 +244,25 @@ export async function verifyObservedAssetPreview(params: {
     // fall back to bounded Rust/WASM streaming validation instead of leaving it unverified.
     if (!params.isCurrent() || signal.aborted) return;
     const latest = params.getLatestAsset?.(asset.id);
+    if (
+      streamStarted &&
+      latest &&
+      latest.status === undefined &&
+      assetTrust(latest) === "unverified"
+    ) {
+      params.applyUpdate(
+        {
+          ...latest,
+          status: "source_unavailable",
+          diagnostic: {
+            stage: "network_acquisition",
+            status: "source_unavailable",
+            reason: "stream_unavailable",
+          },
+        },
+        asset.revision,
+      );
+    }
     if (
       latest &&
       !latest.declaredImage &&
