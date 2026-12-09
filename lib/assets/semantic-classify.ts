@@ -798,7 +798,9 @@ function directoryKey(url?: string): string | null {
   }
 }
 
-function cacheKeyFor(input: SemanticClassificationInput): string {
+export function semanticClassificationKey(
+  input: SemanticClassificationInput,
+): string {
   const { asset, url, domContext, pixelAnalysis } = input;
   return JSON.stringify([
     asset.id,
@@ -820,7 +822,7 @@ function cacheKeyFor(input: SemanticClassificationInput): string {
 export function classifyAssetSemantically(
   input: SemanticClassificationInput,
 ): SemanticClassification {
-  const key = cacheKeyFor(input);
+  const key = semanticClassificationKey(input);
   const cached = classificationCache.get(key);
   if (cached) return cached;
   const result = classifySingleAsset(input);

@@ -3,10 +3,12 @@ import type { SequenceSource } from "../../types/image-sequence";
 import type { AssetDomContext } from "../../types/semantic";
 import { createAssetSessionBudget } from "../runtime/budget";
 import { hostPermissionPattern, httpUrl } from "../runtime/http-url";
+import { processingMetrics } from "../runtime/processing-metrics";
 import type { QuickDocumentScope } from "../runtime/quick-operation";
 import { parseResourceMetadataList } from "../runtime/resource-metadata";
 import {
   createOperationScope,
+  SessionOperationError,
   sleepWithSignal,
   withOperationTimeout,
 } from "../runtime/session";
@@ -45,7 +47,7 @@ import {
   sequenceDimensions,
 } from "./image-sequence";
 import { isInspectableTabUrl } from "./inspectable-tab";
-import { verifyObservedAssetPreview } from "./large-raster";
+import { isKnownLargeRaster, verifyObservedAssetPreview } from "./large-raster";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
 import { isMediaCategory, isMediaUrl } from "./media";
 import { assetSourceDetails } from "./metadata";
@@ -82,7 +84,10 @@ import {
   readDataImage,
   readObservedResource,
 } from "./resource-reader";
-import { classifyAssetsSemantically } from "./semantic-classify";
+import {
+  classifyAssetsSemantically,
+  semanticClassificationKey,
+} from "./semantic-classify";
 import { isRasterFormat } from "./signatures";
 import { SVG_VISUAL_PROPERTIES } from "./svg/styles";
 import {
@@ -176,8 +181,13 @@ export function createPopupSession(
     discoveryLimitReached: false,
   };
 
+  let previousSemanticKeys: string[] = [];
+
   function refreshSemanticClassifications() {
-    if (assets.size === 0) return;
+    if (assets.size === 0) {
+      previousSemanticKeys = [];
+      return;
+    }
     const inputs = [...assets.values()].map((asset) => {
       const identity = sourceIdentities.get(asset.id);
       const url = identity?.startsWith("resource:")
@@ -190,7 +200,14 @@ export function createPopupSession(
         ...(domContext ? { domContext } : {}),
       };
     });
+    const keys = inputs.map(semanticClassificationKey);
+    if (
+      keys.length === previousSemanticKeys.length &&
+      keys.every((key, index) => key === previousSemanticKeys[index])
+    )
+      return;
     const classified = classifyAssetsSemantically(inputs);
+    previousSemanticKeys = keys;
     for (const [id, item] of assets) {
       const semantic = classified.get(id);
       const meaningful =
@@ -218,6 +235,7 @@ export function createPopupSession(
   }
 
   function emit(next: Partial<PopupInspectionState>) {
+    const finish = processingMetrics.start("publish");
     if (next.assets) {
       if (modelTextures.size) {
         linkObservedModelTextures?.();
@@ -228,6 +246,7 @@ export function createPopupSession(
     }
     state = { ...state, ...next, discoveryLimitReached };
     onChange(state);
+    finish();
   }
 
   function refreshTextureUsages() {
@@ -1127,7 +1146,8 @@ export function createPopupSession(
       if (external) op.setTimeout(() => void pollObservedAssets(), 2000);
 
       // Automatic verification uses only observed, opted-in document
-      // sources. The expensive advanced preview/range path remains separate.
+      // sources. Only small, known-size advanced assets are read eagerly;
+      // large model/texture range and preview paths remain demand-driven.
       const verificationScheduler = createVerificationScheduler(
         op,
         (lane, attempted) =>
@@ -1141,26 +1161,68 @@ export function createPopupSession(
               readCache.has(item.id)
             )
               return false;
-            return lane === "font"
-              ? item.category === "font" &&
-                  canAutoThumbnail(item) &&
-                  automaticReaders.has(item.id)
-              : !isAdvancedAsset(item) &&
-                  !previewVerificationAttempts.has(item.id) &&
-                  canReadAsset(item) &&
-                  canPreviewNative(item) &&
-                  needsPreviewVerification(item);
+            if (lane === "font")
+              return (
+                item.category === "font" &&
+                canAutoThumbnail(item) &&
+                automaticReaders.has(item.id)
+              );
+            if (isAdvancedAsset(item)) {
+              const size = item.size ?? item.observedSize ?? 0;
+              return (
+                lane === "heavy" &&
+                item.category !== "font" &&
+                size > 0 &&
+                size <= MAX_ASSET_BYTES &&
+                !item.advancedThumbnailStatus &&
+                canAutoThumbnail(item) &&
+                automaticReaders.has(item.id)
+              );
+            }
+            return (
+              (lane === "heavy") === isKnownLargeRaster(item) &&
+              !previewVerificationAttempts.has(item.id) &&
+              canReadAsset(item) &&
+              canPreviewNative(item) &&
+              needsPreviewVerification(item)
+            );
           }),
         async (lane, candidate) => {
           if (!op.isCurrent() || !documentScope || !external) return;
-          if (lane === "raster") {
+          if (lane === "raster" || !isAdvancedAsset(candidate)) {
             await verifyPreview(candidate);
             return;
           }
           const automatic = automaticReaders.get(candidate.id);
-          if (automatic) {
+          if (!automatic) return;
+          try {
             await assertCurrentDocument(documentScope, op.signal);
-            await readEntry(candidate, automatic);
+          } catch (error) {
+            if (
+              error instanceof SessionOperationError &&
+              error.reason === "timeout"
+            )
+              return "retry";
+            throw error;
+          }
+          const latest = assets.get(candidate.id);
+          if (
+            !latest ||
+            latest.status !== undefined ||
+            latest.advancedThumbnailStatus ||
+            readCache.has(candidate.id)
+          )
+            return;
+          await readEntry(latest, automatic);
+        },
+        (candidate) => {
+          const latest = assets.get(candidate.id);
+          if (op.isCurrent() && latest && latest.status === undefined) {
+            assets.set(latest.id, {
+              ...latest,
+              status: "source_unavailable",
+            });
+            emit({ assets: [...assets.values()] });
           }
         },
       );
@@ -1683,13 +1745,24 @@ export function createPopupSession(
   ): Promise<AssetReadResult> {
     const op = scope.begin();
     const revision = op.revision;
+    const finish = processingMetrics.start("acquire", asset.category);
     const latestAsset = assets.get(asset.id);
     const progress =
       latestAsset && assetTrust(latestAsset) !== "verified"
         ? verificationProgress.begin(asset.id)
         : undefined;
     try {
-      return await acquireEntry(asset, op, readBoundedFont, progress?.acquired);
+      const result = await acquireEntry(
+        asset,
+        op,
+        readBoundedFont,
+        progress?.acquired,
+      );
+      finish();
+      return result;
+    } catch (error) {
+      finish(op.signal.aborted ? "cancelled" : "error");
+      throw error;
     } finally {
       progress?.finish();
       op.cancel();
