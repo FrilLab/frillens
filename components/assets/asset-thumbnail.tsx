@@ -190,7 +190,6 @@ export function AssetThumbnail({
     asset.category !== "video" &&
     asset.category !== "audio";
   const automatic =
-    !asset.declaredImage &&
     readable &&
     !hasStreamValidatedRaster(asset) &&
     (withinLimit || streamEligible) &&
@@ -262,13 +261,16 @@ export function AssetThumbnail({
     asset.status && asset.status !== "ready" && asset.status !== "loading"
       ? statusMessageKey(asset.status)
       : "statusSourceUnavailable";
-  const status = asset.declaredImage
-    ? "imageCandidatePending"
-    : !withinLimit
-      ? "statusSizeLimitExceeded"
-      : !automatic
-        ? assetStatusKey
-        : failed || "previewLoading";
+  const status =
+    asset.status && asset.status !== "ready" && asset.status !== "loading"
+      ? assetStatusKey
+      : asset.declaredImage && !automatic
+        ? "imageCandidatePending"
+        : !withinLimit
+          ? "statusSizeLimitExceeded"
+          : !automatic
+            ? assetStatusKey
+            : failed || "previewLoading";
   return (
     <span
       ref={ref}
@@ -339,8 +341,11 @@ export function QuickAssetThumbnail({
 }) {
   const prepare = useCallback(
     async (item: Asset) => {
-      if (item.declaredImage) return null;
       const current = await verifyPreview(item);
+      // A pending candidate may only acquire bytes through the verification
+      // path. Never fall through to an unrestricted retry or native fetch.
+      if (item.declaredImage && (!current || current.declaredImage))
+        return null;
       if (current && hasStreamValidatedRaster(current)) return null;
       if (current && assetTrust(current) === "unsafe") return null;
       if (isKnownLargeRaster(current ?? item)) return null;

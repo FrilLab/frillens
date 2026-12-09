@@ -183,7 +183,7 @@ export interface Asset extends AssetClassification {
   /** Opted-in page-observed CDN model/texture; permits a capped visible read. */
   observedCdnAdvanced?: true;
   dimensions?: { width: number; height: number };
-  /** Unrequested candidate: acquire only after an explicit user action. */
+  /** Page-declared candidate, not yet verified or observed as loaded. */
   declaredImage?: DeclaredImageCandidate;
   textureUsage?: (ModelTextureUsage & {
     modelAssetId: number;

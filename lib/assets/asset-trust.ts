@@ -49,14 +49,26 @@ export function assetTrust(asset: Asset): AssetTrust {
   return "unverified";
 }
 
+/** A declared variant is eligible only for bounded ordinary image reads. */
+export function canAutoVerifyDeclaredImage(asset: Asset): boolean {
+  return (
+    Boolean(asset.declaredImage) &&
+    asset.readable !== false &&
+    ["png", "jpeg", "webp", "gif", "avif", "bmp", "ico", "svg"].includes(
+      asset.format,
+    ) &&
+    ["image", "animation", "vector"].includes(asset.category) &&
+    withinAutomaticPreviewLimit(asset)
+  );
+}
+
 /** Keep unknown resources in the existing list. Use available evidence to
  * decide whether an automatic body read is warranted, not whether it is safe.
  * Computed CSS image references are evidence even without a file extension.
  * The session still requires observed URLs and origin/permission checks.
  */
 export function hasPreviewEvidence(asset: Asset): boolean {
-  // Pending responsive variants must not trigger automatic requests.
-  if (asset.declaredImage) return false;
+  if (asset.declaredImage) return canAutoVerifyDeclaredImage(asset);
   return Boolean(
     asset.format !== "unknown" ||
       asset.dimensions ||

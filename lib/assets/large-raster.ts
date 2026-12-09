@@ -167,6 +167,7 @@ export async function verifyObservedAssetPreview(params: {
     isMediaCategory(asset.category) ||
     (!needsPreviewVerification(asset) &&
       !(
+        !asset.declaredImage &&
         asset.status === "size_limit_exceeded" &&
         streamRasterFormat(asset.format) !== null
       )) ||
@@ -206,6 +207,7 @@ export async function verifyObservedAssetPreview(params: {
     const latest = params.getLatestAsset?.(asset.id);
     if (
       latest &&
+      !latest.declaredImage &&
       latest.status === "size_limit_exceeded" &&
       streamRasterFormat(latest.format) !== null
     ) {
