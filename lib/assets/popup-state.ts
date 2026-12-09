@@ -31,6 +31,7 @@ export interface PopupSession {
   dispose: () => void;
   read: (asset: Asset) => Promise<Blob>;
   readThumbnail: (asset: Asset) => Promise<Blob>;
+  readIsolatedPreview?: (asset: Asset, signal: AbortSignal) => Promise<Blob>;
   renderThumbnail: (
     asset: Asset,
     signal: AbortSignal,

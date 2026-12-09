@@ -493,7 +493,7 @@ describe("Quick Mode popup session", () => {
       const checked = current?.assets[0];
       if (!checked) throw new Error("missing checked model");
       expect(checked.advancedThumbnailStatus).toBe("rendering_failed");
-      expect(assetTrust(checked)).toBe("verified");
+      expect(assetTrust(checked)).toBe("unverified");
       const read = await session.read(checked);
       expect(new Uint8Array(await read.arrayBuffer())).toEqual(
         new Uint8Array(bytes),
@@ -2437,14 +2437,34 @@ describe("Quick Mode popup session", () => {
     }
   });
 
-  it("keeps native URL previews and raw downloads independent of CORS reads", async () => {
+  it("keeps explicit raw downloads independent of CORS reads within the current document", async () => {
     let current: PopupInspectionState | undefined;
     const url = "https://cdn.other.test/wood.svg?v=1";
     const download = vi.fn(async () => 42);
     Object.assign(chrome, { downloads: { download } });
+    const origin = "https://example.test";
+    const identity = {
+      frameId: 0,
+      documentId: "download-document",
+      result: { generation: "a".repeat(32), href: activeUrl },
+    };
+    Object.assign(chrome, {
+      storage: {
+        session: {
+          get: vi.fn(async () => ({ [detectionKey(42)]: origin })),
+          set: vi.fn(async () => {}),
+        },
+      },
+    });
+    Object.assign(chrome.tabs, {
+      query: vi.fn(async () => [{ id: 42, url: activeUrl, windowId: 7 }]),
+    });
     executeMock.mockResolvedValueOnce([
       {
+        ...identity,
         result: {
+          ...identity.result,
+          origin,
           urls: [{ url, source: "dom" }],
           svgs: [],
         },
@@ -2463,13 +2483,22 @@ describe("Quick Mode popup session", () => {
     await expect(session.read(asset)).rejects.toThrow("unavailable");
     expect(session.previewSource(asset)).toBe(url);
     expect(session.canDownloadOriginal(asset)).toBe(true);
+    executeMock.mockResolvedValueOnce([identity]);
     await expect(session.downloadOriginal(asset)).resolves.toBe(42);
     expect(download).toHaveBeenCalledWith({
       url,
       filename: "wood.svg",
       conflictAction: "uniquify",
     });
-    expect(executeMock).toHaveBeenCalledTimes(2);
+    expect(executeMock).toHaveBeenCalledTimes(3);
+    executeMock.mockResolvedValueOnce([
+      {
+        ...identity,
+        result: { ...identity.result, generation: "b".repeat(32) },
+      },
+    ]);
+    await expect(session.downloadOriginal(asset)).rejects.toThrow("unavailable");
+    expect(download).toHaveBeenCalledTimes(1);
     session.clear();
     expect(session.previewSource(asset)).toBeNull();
     await expect(session.downloadOriginal(asset)).rejects.toThrow(

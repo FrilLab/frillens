@@ -72,7 +72,6 @@ import {
   selectedAssetBytes,
 } from "../../lib/assets/metadata";
 import {
-  canUseNativeDetailPreview,
   waitForDownloadCompletion,
   watchImageDownload,
 } from "../../lib/assets/native-download";
@@ -1108,6 +1107,16 @@ export function QuickAssetExplorer({
     if (!instance) return;
 
     let attemptedRanges = false;
+    async function inspectIsolatedRaster(item: Asset) {
+      const blob = await instance?.readIsolatedPreview?.(item, signal);
+      if (!blob || current !== revision.current || signal.aborted) return;
+      const url = urlsRef.current.create(blob);
+      previewUrl.current = url;
+      setPreview(url);
+      setPreviewError("");
+      // A display snapshot is not an export authorization for the original URL.
+      setExportRestricted(true);
+    }
     async function inspectGlb() {
       attemptedRanges = true;
       const result = await instance?.inspectLargeGlb(asset, signal);
@@ -1136,7 +1145,10 @@ export function QuickAssetExplorer({
       if (isKnownLargeRaster(asset) || hasStreamValidatedRaster(asset)) {
         const verified = await instance.verifyPreview(asset);
         if (current !== revision.current || signal.aborted) return;
-        if (verified && hasStreamValidatedRaster(verified)) return;
+        if (verified && hasStreamValidatedRaster(verified)) {
+          await inspectIsolatedRaster(verified);
+          return;
+        }
         setPreviewError("statusSourceUnavailable");
         return;
       }
@@ -1202,7 +1214,15 @@ export function QuickAssetExplorer({
       if (current === revision.current) {
         setPreviewError(previewErrorKey(error));
         if (isRasterBufferLimitError(asset, error)) {
-          await instance.verifyPreview(asset);
+          const verified = await instance.verifyPreview(asset);
+          if (verified && hasStreamValidatedRaster(verified)) {
+            try {
+              await inspectIsolatedRaster(verified);
+            } catch (previewError) {
+              if (current === revision.current)
+                setPreviewError(previewErrorKey(previewError));
+            }
+          }
           return;
         }
         if (asset.format === "glb") {
@@ -1214,6 +1234,13 @@ export function QuickAssetExplorer({
               setPreviewError("modelRangeUnavailable");
           }
           return;
+        }
+        if (instance.previewSource(asset)) {
+          try {
+            await inspectIsolatedRaster(asset);
+          } catch {
+            // Keep the original failure; never replay a raw URL in an image element.
+          }
         }
       }
     } finally {
@@ -1520,14 +1547,7 @@ export function QuickAssetExplorer({
     batchIds.includes(asset.id),
   );
 
-  const nativeSource =
-    selected &&
-    enabled &&
-    !nativeFailed &&
-    canUseNativeDetailPreview(selected, previewLoading, Boolean(previewError))
-      ? session.current?.previewSource(selected)
-      : null;
-  const displayPreview = svgDraft.last?.url || preview || nativeSource;
+  const displayPreview = svgDraft.last?.url || preview;
   const downloadLabel =
     msg(
       selected?.diagnostic?.stage === "sanitization"

@@ -109,6 +109,12 @@ export function QuickAssetGrid({
       Promise.reject(new Error("unavailable")),
     [sessionRef],
   );
+  const readIsolatedPreview = useCallback(
+    (asset: Asset, signal: AbortSignal) =>
+      sessionRef.current?.readIsolatedPreview?.(asset, signal) ??
+      Promise.reject(new Error("unavailable")),
+    [sessionRef],
+  );
   const verifyPreview = useCallback(
     (asset: Asset) =>
       sessionRef.current?.verifyPreview(asset) ?? Promise.resolve(undefined),
@@ -229,6 +235,7 @@ export function QuickAssetGrid({
                 <QuickAssetThumbnail
                   asset={asset}
                   read={readThumbnail}
+                  readIsolatedPreview={readIsolatedPreview}
                   verifyPreview={verifyPreview}
                   onDimensions={reportDimensions}
                   onDecoded={reportDecodedFrame}

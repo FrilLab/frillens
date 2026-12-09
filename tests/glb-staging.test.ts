@@ -33,20 +33,33 @@ function storage() {
     abort: vi.fn(async () => {}),
   };
   const directory = {
+    entries: async function* () {},
     getFileHandle: vi.fn(async () => ({
       createWritable: async () => writer,
       getFile: async () => new File(parts, "test.glb"),
     })),
     removeEntry: vi.fn(async () => {}),
   };
+  const estimate = vi.fn(async () => ({
+    usage: 0,
+    quota: 1024 * 1024 * 1024,
+  }));
   vi.stubGlobal("navigator", {
+    locks: {
+      request: async (
+        _name: string,
+        _opts: unknown,
+        work: () => Promise<unknown>,
+      ) => work(),
+    },
     storage: {
+      estimate,
       getDirectory: async () => ({
         getDirectoryHandle: async () => directory,
       }),
     },
   });
-  return { writer, directory };
+  return { writer, directory, estimate };
 }
 
 describe("GLB temporary staging", () => {
@@ -66,6 +79,22 @@ describe("GLB temporary staging", () => {
     expect(writer.close).toHaveBeenCalledOnce();
     expect(writer.abort).not.toHaveBeenCalled();
     expect(directory.removeEntry).toHaveBeenCalledOnce();
+  });
+
+  it("rejects a declared file when the disk budget is insufficient", async () => {
+    const { writer, directory, estimate } = storage();
+    estimate.mockResolvedValue({ usage: 1000, quota: 1030 });
+    await expect(
+      withStagedGlb(
+        stream(fixture()),
+        new AbortController().signal,
+        vi.fn(),
+        undefined,
+        24,
+      ),
+    ).rejects.toThrow("GLB storage budget");
+    expect(directory.getFileHandle).not.toHaveBeenCalled();
+    expect(writer.write).not.toHaveBeenCalled();
   });
 
   it("rejects truncated input before handing a file to the validator", async () => {

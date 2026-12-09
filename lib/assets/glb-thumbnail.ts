@@ -3,6 +3,7 @@ import type { QuickDocumentScope } from "../runtime/quick-operation";
 import { withOperationTimeout } from "../runtime/session";
 import { MAX_GLB_CONTAINER_BYTES, MAX_GLB_JSON_BYTES } from "../wasm/glb";
 import { assetWorker } from "../workers/client";
+import { assetTrust } from "./asset-trust";
 import {
   acquireGlbGeometryThumbnail,
   fetchObservedGlbPrefix,
@@ -108,6 +109,7 @@ export function applyGlbMetadata(
   streamed = false,
 ): Asset {
   // A bounded metadata sample does not prove the complete BIN payload safe.
+  if (assetTrust(asset) === "unsafe") return asset;
   const { diagnostic, advancedThumbnailStatus, ...rest } = asset;
   return {
     ...rest,
@@ -125,15 +127,11 @@ export function applyGlbMetadata(
         }
       : {}),
     size: sourceBytes,
-    ...(streamed
-      ? {
-          validationStage:
-            details.validationCoverage === "structural"
-              ? ("container_validated" as const)
-              : ("header_inspected" as const),
-          originalDownloadState: "unverified_allowed" as const,
-        }
-      : {}),
+    validationStage:
+      streamed && details.validationCoverage === "structural"
+        ? "container_validated"
+        : "header_inspected",
+    originalDownloadState: "unverified_allowed",
     formatConfidence: "confirmed",
     status: "ready",
     advancedMetadata: {

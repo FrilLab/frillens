@@ -31,14 +31,19 @@ export function diagnosticTrust(
 
 export function assetTrust(asset: Asset): AssetTrust {
   if (isMediaAsset(asset) || asset.mediaStatus) return "unverified";
+  if (asset.validationStage === "invalid") return "unsafe";
   if (asset.diagnostic) return diagnosticTrust(asset.diagnostic);
+  if (
+    asset.originalDownloadState === "unverified_allowed" ||
+    asset.originalDownloadState === "restricted" ||
+    (asset.validationStage && asset.validationStage !== "payload_validated")
+  )
+    return "unverified";
   if (extendedFormat(asset.format)) return "unverified";
   const metadata = asset.advancedMetadata;
   if (
     metadata &&
-    (metadata.kind === "model"
-      ? metadata.coverage !== "structural"
-      : metadata.coverage !== "validated_payload")
+    (metadata.kind === "model" || metadata.coverage !== "validated_payload")
   )
     return "unverified";
   if (

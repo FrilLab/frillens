@@ -193,18 +193,15 @@ export function AssetThumbnail({
   read,
   onDimensions,
   onDecoded,
-  fallbackSource,
 }: {
   asset: Asset;
-  read: (asset: Asset) => Promise<Blob | null>;
+  read: (asset: Asset, signal: AbortSignal) => Promise<Blob | null>;
   onDimensions?: DimensionsReporter | undefined;
   onDecoded?: DecodedReporter | undefined;
-  fallbackSource?: string | null | undefined;
 }) {
   const ref = useRef<HTMLSpanElement | null>(null);
   const [src, setSrc] = useState("");
   const [failed, setFailed] = useState("");
-  const [failedFallback, setFailedFallback] = useState<string | null>(null);
   const readable = canReadAsset(asset);
   const withinLimit = withinAutomaticPreviewLimit(asset);
   const streamEligible =
@@ -213,7 +210,6 @@ export function AssetThumbnail({
     asset.category !== "audio";
   const automatic =
     readable &&
-    !hasStreamValidatedRaster(asset) &&
     (withinLimit || streamEligible) &&
     hasPreviewEvidence(asset) &&
     assetTrust(asset) !== "unsafe";
@@ -241,7 +237,7 @@ export function AssetThumbnail({
         )
           return;
         try {
-          const blob = await read(latest.current);
+          const blob = await read(latest.current, controller.signal);
           if (!blob || cancelled || latest.current.revision !== revision)
             return;
           const sprite =
@@ -268,6 +264,8 @@ export function AssetThumbnail({
           setSrc(url);
         } catch (error) {
           if (!cancelled) setFailed(previewErrorKey(error));
+        } finally {
+          controller.abort();
         }
       });
     });
@@ -310,31 +308,6 @@ export function AssetThumbnail({
             setFailed("statusRenderingFailed");
           }}
         />
-      ) : !asset.declaredImage &&
-        (failed || hasStreamValidatedRaster(asset)) &&
-        fallbackSource &&
-        failedFallback !== fallbackSource ? (
-        <img
-          src={fallbackSource}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          referrerPolicy="no-referrer"
-          className="h-full w-full object-contain"
-          onLoad={(event) => {
-            const { naturalWidth, naturalHeight } = event.currentTarget;
-            if (
-              !naturalWidth ||
-              !naturalHeight ||
-              naturalWidth * naturalHeight > SVG_BUDGETS.maxDecodedPixels
-            ) {
-              setFailedFallback(fallbackSource);
-            } else {
-              onDimensions?.(asset.id, naturalWidth, naturalHeight);
-            }
-          }}
-          onError={() => setFailedFallback(fallbackSource)}
-        />
       ) : (
         <span className="flex flex-col items-center gap-1 p-1 text-center text-[10px] text-muted">
           <ImageIcon size={18} aria-hidden="true" />
@@ -352,6 +325,7 @@ export function QuickAssetThumbnail({
   asset,
   read,
   source,
+  readIsolatedPreview,
   onDimensions,
   onDecoded,
   verifyPreview,
@@ -359,23 +333,33 @@ export function QuickAssetThumbnail({
   asset: Asset;
   read: (asset: Asset) => Promise<Blob>;
   source: string | null;
+  readIsolatedPreview?: (asset: Asset, signal: AbortSignal) => Promise<Blob>;
   onDimensions?: DimensionsReporter | undefined;
   onDecoded?: DecodedReporter | undefined;
   verifyPreview: (asset: Asset) => Promise<Asset | undefined>;
 }) {
   const prepare = useCallback(
-    async (item: Asset) => {
+    async (item: Asset, signal: AbortSignal) => {
       const current = await verifyPreview(item);
       // A pending candidate may only acquire bytes through the verification
       // path. Never fall through to an unrestricted retry or native fetch.
       if (item.declaredImage && (!current || current.declaredImage))
         return null;
-      if (current && hasStreamValidatedRaster(current)) return null;
-      if (current && assetTrust(current) === "unsafe") return null;
-      if (isKnownLargeRaster(current ?? item)) return null;
-      return read(item);
+      const latest = current ?? item;
+      if (assetTrust(latest) === "unsafe") return null;
+      if (hasStreamValidatedRaster(latest) || isKnownLargeRaster(latest)) {
+        if (!source || !readIsolatedPreview) return null;
+        return readIsolatedPreview(latest, signal);
+      }
+      try {
+        return await read(item);
+      } catch (error) {
+        if (!source || !readIsolatedPreview) throw error;
+        // The session rechecks current trust and source before any fallback read.
+        return readIsolatedPreview(latest, signal);
+      }
     },
-    [read, verifyPreview],
+    [read, readIsolatedPreview, source, verifyPreview],
   );
   return (
     <AssetThumbnail
@@ -383,13 +367,6 @@ export function QuickAssetThumbnail({
       read={prepare}
       onDimensions={onDimensions}
       onDecoded={onDecoded}
-      fallbackSource={
-        (asset.status === "source_unavailable" ||
-          hasStreamValidatedRaster(asset)) &&
-        assetTrust(asset) !== "unsafe"
-          ? source
-          : null
-      }
     />
   );
 }
