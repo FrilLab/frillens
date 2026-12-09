@@ -128,6 +128,58 @@ describe("isolated document URL observer", () => {
     vi.restoreAllMocks();
   });
 
+  it("retains distinct extensionless font subsets using observed evidence", () => {
+    const first = "https://cdn.test/font?kit=one";
+    const second = "https://cdn.test/font?kit=two";
+    const css = "https://cdn.test/style?kit=one";
+    const failed = "https://cdn.test/font?kit=failed";
+    const opaque = "https://fonts.gstatic.com/l/font?kit=three";
+    const unrelated = "https://other.test/l/font?kit=three";
+    const style = document.createElement("style");
+    style.textContent = `@font-face { font-family: Subset; src: url("${second}"); }`;
+    document.head.append(style);
+    const timing = vi.spyOn(performance, "getEntriesByType").mockReturnValue(
+      [
+        { name: first, initiatorType: "css", contentType: "font/woff2" },
+        { name: second, initiatorType: "css" },
+        { name: css, initiatorType: "css", contentType: "text/css" },
+        { name: failed, initiatorType: "font", responseStatus: 404 },
+        { name: opaque, initiatorType: "css", responseStatus: 0 },
+        { name: unrelated, initiatorType: "css", responseStatus: 0 },
+      ].map(
+        (entry) =>
+          ({ entryType: "resource", ...entry }) as PerformanceResourceTiming,
+      ),
+    );
+    try {
+      expect(quickObserver("start", origin)).toBe(true);
+      expect(quickMediaSnapshot(origin)?.urls).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ url: first, fontEvidence: true }),
+          expect.objectContaining({ url: second, fontEvidence: true }),
+          expect.objectContaining({ url: opaque, fontEvidence: true }),
+        ]),
+      );
+      expect(scope.__frillensQuickObservationV1?.urls.has(css)).toBe(false);
+      expect(scope.__frillensQuickObservationV1?.urls.has(unrelated)).toBe(
+        false,
+      );
+      expect(scope.__frillensQuickObservationV1?.urls.has(failed)).toBe(false);
+      quickObserver("stop", origin);
+      expect(
+        quickObserver("start", origin, {
+          images: true,
+          media: false,
+          models: false,
+          fonts: false,
+        }),
+      ).toBe(true);
+      expect(scope.__frillensQuickObservationV1?.urls.has(first)).toBe(false);
+    } finally {
+      timing.mockRestore();
+    }
+  });
+
   it("retains fetch raster candidates without admitting unrelated images", () => {
     const texture = `${origin}/albedo.png?v=1`;
     const rejected = `${origin}/failed.jpg`;

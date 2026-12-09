@@ -714,6 +714,7 @@ export function createPopupSession(
             body: body.body,
             mime: body.mime,
             format: asset.format,
+            fontCandidate: asset.category === "font",
             limit,
             url,
             signal,
@@ -835,6 +836,7 @@ export function createPopupSession(
           return true;
         }
         if (
+          !font &&
           !hasHttpAssetEvidence(
             item.url,
             origin,
@@ -1705,7 +1707,12 @@ export function createPopupSession(
         !identity ||
         identity !== sourceIdentities.get(asset.id) ||
         !item ||
-        item.format !== asset.format ||
+        (item.format !== asset.format &&
+          !(
+            asset.category === "font" &&
+            asset.format === "unknown" &&
+            item.category === "font"
+          )) ||
         item.revision !== asset.revision ||
         !canAutoThumbnail(item)
       )

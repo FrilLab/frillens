@@ -37,6 +37,21 @@ describe("DOM asset metadata", () => {
     expect(hasHttpAssetEvidence(`${origin}/image`, origin)).toBe(true);
   });
 
+  it("classifies observed extensionless font URLs without guessing their format", () => {
+    const url = "https://cdn.test/font?kit=one";
+    expect(parseDomImage({ url, source: "dom" })?.classification).toBeNull();
+    expect(
+      parseDomImage({ url, source: "dom", fontEvidence: true }),
+    ).toMatchObject({
+      url,
+      classification: { format: "unknown", category: "font" },
+    });
+    expect(
+      parseDomImage({ url, source: "background", fontEvidence: true })
+        ?.classification,
+    ).toBeNull();
+  });
+
   it("keeps extensionless references for network matching", () => {
     expect(
       parseDomImage({ url: "https://example.test/image/1", source: "dom" }),
@@ -99,6 +114,10 @@ describe("DOM asset metadata", () => {
       value: () => [
         timing("/frame-image.png", "img"),
         timing("/frame-font.woff2", "css"),
+        {
+          ...timing("/font?kit=one", "css"),
+          contentType: "font/woff2",
+        },
         timing("/frame-model.glb", "fetch"),
         timing("/frame-playlist.m3u8", "fetch"),
         timing("/opaque", "fetch"),
@@ -125,6 +144,7 @@ describe("DOM asset metadata", () => {
           `${origin}/poster.png`,
           `${origin}/frame-image.png`,
           `${origin}/frame-font.woff2`,
+          `${origin}/font?kit=one`,
           `${origin}/frame-model.glb`,
         ]),
       );

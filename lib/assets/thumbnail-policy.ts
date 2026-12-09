@@ -27,5 +27,6 @@ export function canAutoThumbnail(asset: Asset): boolean {
 // Asset IDs are allocated monotonically by the view's session. Clearing the
 // session also clears the store. The suffix versions the rendering settings.
 export function thumbnailKey(asset: Asset) {
-  return `${asset.id}:${asset.revision ?? 0}:${asset.format}:192x112-v1`;
+  const kind = asset.category === "font" ? "font" : asset.format;
+  return `${asset.id}:${asset.revision ?? 0}:${kind}:192x112-v1`;
 }

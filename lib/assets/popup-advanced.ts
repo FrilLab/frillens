@@ -7,12 +7,14 @@ import {
 } from "./advanced-inspection";
 import { base64Bytes } from "./base64";
 import { classifyAssetMimeType } from "./classify";
+import { isFontFormat } from "./font";
 import { SvgStageError } from "./svg/types";
 
 export async function processAdvancedBody(input: {
   body: string;
   mime?: string | undefined;
   format: AssetFormat;
+  fontCandidate?: boolean;
   limit: number;
   url: string;
   signal: AbortSignal;
@@ -24,9 +26,40 @@ export async function processAdvancedBody(input: {
   advancedMetadata?: Asset["advancedMetadata"];
   modelPreview?: Extract<AdvancedPreview, { kind: "model" }>;
 }> {
-  const { body, format, limit, url, signal } = input;
+  const { body, limit, url, signal } = input;
+  let format = input.format;
   const mime = input.mime?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
   const known = classifyAssetMimeType(mime);
+  if (body.length > Math.ceil(limit / 3) * 4) throw new RangeError("body size");
+  const bytes = base64Bytes(body);
+  if (!bytes.length || bytes.length > limit) throw new RangeError("body size");
+  if (input.fontCandidate && format === "unknown") {
+    const magic = String.fromCharCode(...bytes.subarray(0, 4));
+    const detected =
+      magic === "wOF2"
+        ? "woff2"
+        : magic === "wOFF"
+          ? "woff"
+          : magic === "OTTO"
+            ? "otf"
+            : magic === "\x00\x01\x00\x00" || magic === "true"
+              ? "ttf"
+              : null;
+    if (
+      !detected ||
+      (known && (!isFontFormat(known.format) || known.format !== detected)) ||
+      (!known && mime !== "application/octet-stream" && mime !== "")
+    ) {
+      input.onRejectedMime?.();
+      throw new SvgStageError(
+        "unsupported",
+        "security_validation",
+        "export_restricted",
+        "signature_mismatch",
+      );
+    }
+    format = detected;
+  }
   const hdrCompatibleMime =
     format === "hdr" &&
     (mime === "" ||
@@ -36,7 +69,11 @@ export async function processAdvancedBody(input: {
   if (
     known?.format !== format &&
     !hdrCompatibleMime &&
-    !(!known && mime === "application/octet-stream")
+    !(
+      !known &&
+      (mime === "application/octet-stream" ||
+        (input.fontCandidate && mime === ""))
+    )
   ) {
     input.onRejectedMime?.();
     throw new SvgStageError(
@@ -46,9 +83,6 @@ export async function processAdvancedBody(input: {
       "unsupported_mime",
     );
   }
-  if (body.length > Math.ceil(limit / 3) * 4) throw new RangeError("body size");
-  const bytes = base64Bytes(body);
-  if (!bytes.length || bytes.length > limit) throw new RangeError("body size");
   input.onAcceptedBytes?.(bytes.length);
   const canonical =
     format === "glb"
