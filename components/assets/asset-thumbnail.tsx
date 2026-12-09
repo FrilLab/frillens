@@ -20,6 +20,10 @@ import {
   SvgStageError,
   type SvgStatus,
 } from "../../lib/assets/svg/types";
+import {
+  decodeRasterPreview,
+  encodeCanvasPreview,
+} from "../../lib/runtime/native-preview";
 import type { Asset } from "../../types/asset";
 
 // At most two full-size reads/decodes at once. Only a small, static
@@ -32,10 +36,12 @@ function pump() {
     const job = pending.shift();
     if (!job) break;
     running += 1;
-    void job().finally(() => {
-      running -= 1;
-      pump();
-    });
+    void job()
+      .catch(() => {})
+      .finally(() => {
+        running -= 1;
+        pump();
+      });
   }
 }
 
@@ -50,8 +56,10 @@ function enqueue(job: () => Promise<void>) {
 
 async function thumbnail(
   blob: Blob,
+  signal: AbortSignal,
   onDimensions?: (width: number, height: number) => void,
 ): Promise<Blob> {
+  signal.throwIfAborted();
   const fmt = imageFormat(blob.type);
   if (fmt && fmt !== "svg") {
     const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -65,11 +73,19 @@ async function thumbnail(
       );
     }
   }
+  signal.throwIfAborted();
   const url = URL.createObjectURL(blob);
+  const image = new Image();
   try {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
+    await decodeRasterPreview(
+      () => {
+        image.src = url;
+        return image.decode();
+      },
+      signal,
+      8000,
+    );
+    signal.throwIfAborted();
     const { naturalWidth: width, naturalHeight: height } = image;
     if (!width || !height || width * height > SVG_BUDGETS.maxDecodedPixels) {
       throw new SvgStageError(
@@ -95,21 +111,26 @@ async function thumbnail(
       );
     }
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob((value) => {
-        if (value) resolve(value);
-        else {
-          reject(
-            new SvgStageError(
-              "renderingFailed",
-              "thumbnail_generation",
-              "rendering_failed",
-              "thumbnail_encode_failed",
-            ),
-          );
-        }
-      }, "image/png");
-    });
+    return await encodeCanvasPreview(
+      () =>
+        new Promise<Blob>((resolve, reject) => {
+          canvas.toBlob((value) => {
+            if (value) resolve(value);
+            else {
+              reject(
+                new SvgStageError(
+                  "renderingFailed",
+                  "thumbnail_generation",
+                  "rendering_failed",
+                  "thumbnail_encode_failed",
+                ),
+              );
+            }
+          }, "image/png");
+        }),
+      signal,
+      5000,
+    );
   } catch (error) {
     if (error instanceof SvgStageError) throw error;
     throw new SvgStageError(
@@ -119,6 +140,7 @@ async function thumbnail(
       "browser_image_decode_failed",
     );
   } finally {
+    image.removeAttribute("src");
     URL.revokeObjectURL(url);
   }
 }
@@ -205,6 +227,7 @@ export function AssetThumbnail({
     setFailed("");
     if (!automatic || !ref.current) return;
     let cancelled = false;
+    const controller = new AbortController();
     let url = "";
     let cancelQueued: (() => void) | undefined;
     const observer = new IntersectionObserver((entries) => {
@@ -229,7 +252,7 @@ export function AssetThumbnail({
           let decoded: { width: number; height: number } | undefined;
           const small = grid
             ? new Blob([grid.source], { type: "image/svg+xml" })
-            : await thumbnail(blob, (width, height) => {
+            : await thumbnail(blob, controller.signal, (width, height) => {
                 if (!sprite) decoded = { width, height };
               });
           if (cancelled) return;
@@ -251,6 +274,7 @@ export function AssetThumbnail({
     observer.observe(ref.current);
     return () => {
       cancelled = true;
+      controller.abort();
       observer.disconnect();
       cancelQueued?.();
       if (url) URL.revokeObjectURL(url);

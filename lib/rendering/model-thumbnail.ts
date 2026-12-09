@@ -10,6 +10,11 @@ import {
 import type { ModelFormat } from "../../types/asset";
 import { ModelPreviewError } from "../assets/model-preview-failure";
 import { THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from "../assets/thumbnail-queue";
+import {
+  encodeCanvasPreview,
+  loadModelPreview,
+} from "../runtime/native-preview";
+import { SessionOperationError } from "../runtime/session";
 import { assetWorker } from "../workers/client";
 import { detectGpuTextureCapabilities } from "./gpu-formats";
 import { loadLocalModel, modelBounds } from "./model-source";
@@ -50,16 +55,35 @@ export async function renderModelThumbnail(
       256,
       renderer.capabilities.maxTextureSize,
     );
-    const load = (geometryOnly: boolean) =>
-      loadLocalModel(blob, signal, admission, {
-        gpuCapabilities,
-        maxTextureDimension,
-        geometryOnly,
-      });
+    const load = async (geometryOnly: boolean) => {
+      const controller = new AbortController();
+      const lifetime = AbortSignal.any([signal, controller.signal]);
+      try {
+        return await loadModelPreview(
+          () =>
+            loadLocalModel(blob, lifetime, admission, {
+              gpuCapabilities,
+              maxTextureDimension,
+              geometryOnly,
+            }),
+          lifetime,
+          20_000,
+          (late) => late.dispose(),
+        );
+      } catch (error) {
+        controller.abort();
+        throw error;
+      }
+    };
     const loaded = await load(Boolean(admission.geometryOnly)).catch(
       (error) => {
         signal.throwIfAborted();
-        if (admission.geometryOnly) throw error;
+        if (
+          admission.geometryOnly ||
+          error instanceof SessionOperationError ||
+          (error instanceof Error && error.message === "native_preview_busy")
+        )
+          throw error;
         return load(true);
       },
     );
@@ -114,11 +138,23 @@ export async function renderModelThumbnail(
     const activeRenderer = renderer;
     const draw = async () => {
       activeRenderer.render(scene, camera);
-      return new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, "image/png"),
+      return encodeCanvasPreview(
+        () =>
+          new Promise<Blob | null>((resolve) =>
+            canvas.toBlob(resolve, "image/png"),
+          ),
+        signal,
+        5000,
       );
     };
-    let png = await draw().catch(() => null);
+    let png = await draw().catch((error) => {
+      if (
+        error instanceof SessionOperationError ||
+        (error instanceof Error && error.message === "native_preview_busy")
+      )
+        throw error;
+      return null;
+    });
     signal.throwIfAborted();
     if (
       !png &&

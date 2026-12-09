@@ -1,3 +1,4 @@
+import { processingMetrics } from "../runtime/processing-metrics";
 import {
   hasJobId,
   type Job,
@@ -60,6 +61,8 @@ export class AssetWorker {
       this.sessions.set(signal, session);
     }
     return new Promise((resolve, reject) => {
+      const finishQueue = processingMetrics.start("queue", job.operation);
+      let finishWorker: ReturnType<typeof processingMetrics.start> | undefined;
       let cancellationTimer: ReturnType<typeof setTimeout> | undefined;
       const cancel = () => {
         if (this.current === pending) {
@@ -83,22 +86,32 @@ export class AssetWorker {
         } else {
           this.queue = this.queue.filter((item) => item !== pending);
           pending.cleanup();
-          reject(new ProcessingError("cancelled"));
+          pending.reject(new ProcessingError("cancelled"));
         }
       };
       const queueTimer = setTimeout(() => {
         this.queue = this.queue.filter((item) => item !== pending);
         pending.cleanup();
-        reject(new ProcessingError("queue_timeout"));
+        pending.reject(new ProcessingError("queue_timeout"));
       }, 20_000);
       let timer: ReturnType<typeof setTimeout> | undefined;
       const pending: Pending = {
         request: { kind: "run", id: ++this.nextId, session, job },
-        resolve: (value) => resolve(value as JobResult<T>),
-        reject,
+        resolve: (value) => {
+          finishWorker?.();
+          resolve(value as JobResult<T>);
+        },
+        reject: (error) => {
+          const outcome = error.code === "cancelled" ? "cancelled" : "error";
+          finishQueue(outcome);
+          finishWorker?.(outcome);
+          reject(error);
+        },
         cancelling: false,
         start: () => {
           clearTimeout(queueTimer);
+          finishQueue();
+          finishWorker = processingMetrics.start("worker", job.operation);
           timer = setTimeout(
             () => {
               this.reset();
