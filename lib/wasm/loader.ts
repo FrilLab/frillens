@@ -23,6 +23,13 @@ interface CoreBindings {
       }
     | undefined;
   raster_header: (bytes: Uint8Array) => Uint32Array;
+  validate_glb_values: (
+    bytes: Uint8Array,
+    stride: number,
+    count: number,
+    component: number,
+    limit: number,
+  ) => boolean;
   GlbHeaders: new (
     prefix: Uint8Array,
     total: number,

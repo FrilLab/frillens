@@ -227,7 +227,8 @@ try {
       const texture = await job(31, { operation: "texture.inspect", format: "hdr", blob: hdr });
       const json = JSON.stringify({
         asset: { version: "2.0" },
-        accessors: [{ type: "VEC3", componentType: 5126, count: 3 }],
+        bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 36 }],
+        accessors: [{ bufferView: 0, type: "VEC3", componentType: 5126, count: 3 }],
         meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
         buffers: [{ byteLength: 12 * 1024 * 1024 }],
       });
@@ -458,6 +459,7 @@ try {
   if (phase3) {
     assert.equal(results.streamedModel.kind, "result");
     assert.equal(results.streamedModel.result.details.validationCoverage, "structural");
+    assert.equal(results.streamedModel.result.details.geometryPayload, "checked");
     assert.equal(results.streamedModel.result.details.geometry.triangles, 1);
     assert.ok(results.streamedModel.result.sourceBytes > 96 * 1024 * 1024);
     assert.equal(results.truncatedModel.kind, "error");

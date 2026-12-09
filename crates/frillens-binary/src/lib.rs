@@ -5,6 +5,8 @@ pub use status::Status;
 
 mod model;
 pub use model::{GlbLayout, InvalidGlb};
+mod glb_values;
+pub use glb_values::validate_glb_values;
 
 mod image;
 pub use image::{RasterHeader, raster_header};

@@ -91,7 +91,15 @@ export function AdvancedAssetPreview({
               onSnapshot={onModelSnapshot}
             />
           )}
-          <ModelDetails details={value.details} />
+          {value.reduced && (
+            <p className="text-xs text-[#1186ce]">
+              {msg("modelReducedDetailNotice")}
+            </p>
+          )}
+          <ModelDetails
+            details={value.details}
+            hasPreview={Boolean(value.blob)}
+          />
         </>
       )}
       {value.kind === "texture" && (
