@@ -2497,7 +2497,9 @@ describe("Quick Mode popup session", () => {
         result: { ...identity.result, generation: "b".repeat(32) },
       },
     ]);
-    await expect(session.downloadOriginal(asset)).rejects.toThrow("unavailable");
+    await expect(session.downloadOriginal(asset)).rejects.toThrow(
+      "unavailable",
+    );
     expect(download).toHaveBeenCalledTimes(1);
     session.clear();
     expect(session.previewSource(asset)).toBeNull();

@@ -138,7 +138,9 @@ describe("Independent original download policy", () => {
       },
     });
     expect(canDownloadUnverifiedOriginal(asset, url)).toBe(false);
-    await expect(requestImageDownload(url, asset)).rejects.toThrow("unavailable");
+    await expect(requestImageDownload(url, asset)).rejects.toThrow(
+      "unavailable",
+    );
     expect(download).not.toHaveBeenCalled();
   });
 

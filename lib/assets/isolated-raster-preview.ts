@@ -1,6 +1,6 @@
 import { httpUrl } from "../runtime/http-url";
-import { assetWorker } from "../workers/client";
 import type { StreamRasterFormat } from "../wasm/raster";
+import { assetWorker } from "../workers/client";
 import { readStream } from "./binary-source";
 import { MAX_MEDIA_BYTES } from "./resource";
 

@@ -29,8 +29,8 @@ describe("consistent asset trust", () => {
 
   it("does not promote invalid or header-only data with a confirmed format", () => {
     expect(assetTrust({ ...model, validationStage: "invalid" })).toBe("unsafe");
-    expect(
-      assetTrust({ ...model, validationStage: "header_inspected" }),
-    ).toBe("unverified");
+    expect(assetTrust({ ...model, validationStage: "header_inspected" })).toBe(
+      "unverified",
+    );
   });
 });

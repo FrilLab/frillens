@@ -11,7 +11,9 @@ type IterableDirectory = FileSystemDirectoryHandle & {
  * workers. A terminated worker releases its lock; the next owner reaps debris.
  */
 async function cleanDirectory(directory: FileSystemDirectoryHandle) {
-  for await (const [name, handle] of (directory as IterableDirectory).entries()) {
+  for await (const [name, handle] of (
+    directory as IterableDirectory
+  ).entries()) {
     if (/^glb-[a-f0-9-]{36}\.tmp$/.test(name) && handle.kind === "file")
       await directory.removeEntry(name).catch(() => {});
   }

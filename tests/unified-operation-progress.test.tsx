@@ -315,8 +315,7 @@ describe("OperationCoordinator native tracking, reconciliation, cancellation, an
       },
     ]);
     for (const listener of downloadChangedListeners) {
-      listener({ id: 42, byExtensionId: "frillens-test",
-        state: { current: "complete" } });
+      listener({ id: 42, state: { current: "complete" } });
     }
     await vi.advanceTimersByTimeAsync(50);
     const done = (await coordinator.list())[0];
@@ -351,7 +350,13 @@ describe("OperationCoordinator native tracking, reconciliation, cancellation, an
       cancellable: true,
     });
     searchImpl.mockResolvedValue([
-      { id: 77, byExtensionId: "frillens-test", state: "in_progress", bytesReceived: 1000, totalBytes: 5000 },
+      {
+        id: 77,
+        byExtensionId: "frillens-test",
+        state: "in_progress",
+        bytesReceived: 1000,
+        totalBytes: 5000,
+      },
     ]);
     await coordinator.attachBrowserDownload("op-cancel", 77);
 
@@ -439,7 +444,9 @@ describe("OperationCoordinator native tracking, reconciliation, cancellation, an
       { id: 88, byExtensionId: "another-extension", state: "in_progress" },
     ]);
     expect(await coordinator.attachBrowserDownload(op.id, 88)).toBeNull();
-    expect(await coordinator.upsert({ ...op, browserDownloadId: 88 })).toBeNull();
+    expect(
+      await coordinator.upsert({ ...op, browserDownloadId: 88 }),
+    ).toBeNull();
     await coordinator.cancel(op.id);
     expect(cancelImpl).not.toHaveBeenCalled();
     expect(await coordinator.openFile(op.id)).toBe(false);
