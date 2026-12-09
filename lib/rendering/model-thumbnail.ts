@@ -184,7 +184,8 @@ export async function renderModelThumbnail(
     signal.throwIfAborted();
     if (lost || renderer.getContext().isContextLost())
       throw new ModelPreviewError("renderer_unavailable");
-    if (!png) throw new ModelPreviewError("render_failed", "Empty model preview");
+    if (!png)
+      throw new ModelPreviewError("render_failed", "Empty model preview");
     return png;
   } finally {
     try {

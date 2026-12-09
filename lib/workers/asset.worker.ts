@@ -147,13 +147,14 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
         controller.signal,
         async (file) => {
           const details = await inspectGlbFile(file, controller.signal);
-          const preview = job.preview && details.geometryPayload !== "invalid"
-            ? await localGlbGeometry(file, controller.signal)
-                .then((blob) => ({ preview: blob }))
-                .catch((error) => ({
-                  previewFailure: geometryPreviewFailure(error),
-                }))
-            : {};
+          const preview =
+            job.preview && details.geometryPayload !== "invalid"
+              ? await localGlbGeometry(file, controller.signal)
+                  .then((blob) => ({ preview: blob }))
+                  .catch((error) => ({
+                    previewFailure: geometryPreviewFailure(error),
+                  }))
+              : {};
           controller.signal.throwIfAborted();
           return {
             details,

@@ -2612,9 +2612,16 @@ export function createPopupSession(
     )
       throw new Error("unavailable");
     if (
-      (current.size ?? current.observedSize ?? 0) > MAX_WEBSITE_GLB_PREVIEW_BYTES
+      (current.size ?? current.observedSize ?? 0) >
+      MAX_WEBSITE_GLB_PREVIEW_BYTES
     )
-      return readReducedGlbPreview(current, document, url, userSignal, progress);
+      return readReducedGlbPreview(
+        current,
+        document,
+        url,
+        userSignal,
+        progress,
+      );
     const { tabId, documentId, origin, href } = document;
     const op = scope.begin();
     const lifetime = AbortSignal.any([op.signal, userSignal]);
