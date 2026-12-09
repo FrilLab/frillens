@@ -109,7 +109,20 @@ export function sanitizeLeafFilename(raw: string, fallback = "image"): string {
 }
 
 export function assetFilename(url: URL, format: Asset["format"]): string {
-  const safe = sanitizeLeafFilename(url.pathname.split("/").pop() || "image");
+  return assetFilenameFromName(
+    url.pathname.split("/").pop() || "image",
+    format,
+  );
+}
+
+const ENDPOINT_EXTENSION =
+  /\.(?:php\d*|phtml|asp|aspx|ashx|axd|jsp|jspx|cgi|cfm)$/i;
+
+export function assetFilenameFromName(
+  name: string,
+  format: Asset["format"],
+): string {
+  const safe = sanitizeLeafFilename(name);
   if (format === "unknown") return safe;
   const extension = safe.match(/\.([^.]+)$/)?.[1]?.toLowerCase();
   const matches =
@@ -122,8 +135,14 @@ export function assetFilename(url: URL, format: Asset["format"]): string {
     (format === "ogg" && extension === "opus") ||
     (format === "jpeg" && extension === "jpg") ||
     (format === "png" && extension === "apng");
-  if (matches && safe.length <= 100) return safe;
-  const stem = (safe.replace(/\.[^.]*$/, "") || "image").slice(0, 80);
+  if (matches && safe.length <= 100) {
+    const stem = safe.replace(/\.[^.]*$/, "").replace(ENDPOINT_EXTENSION, "");
+    if (stem === safe.replace(/\.[^.]*$/, "")) return safe;
+    return sanitizeLeafFilename(`${stem || "image"}.${extension}`);
+  }
+  const stem = (
+    safe.replace(/\.[^.]*$/, "").replace(ENDPOINT_EXTENSION, "") || "image"
+  ).slice(0, 80);
   return `${RESERVED_WINDOWS_STEMS.test(stem) ? `_${stem}` : stem}.${format === "jpeg" ? "jpg" : format}`;
 }
 

@@ -7,6 +7,7 @@ import { inspectFontBlob, isFontFormat } from "./font";
 import { imageFormat } from "./local";
 import { isMediaAsset } from "./media";
 import { modelFormat } from "./model-container";
+import { assetFilenameFromName } from "./resource";
 import { matchesRasterSignature } from "./signatures";
 import { resolveSvgExportArtifact } from "./svg/export";
 import { prepareSvgPipelineFromSource } from "./svg/preview";
@@ -33,13 +34,7 @@ export function exportName(asset: Asset, blob: Blob): string {
     textureFormat(blob.type) ??
     modelFormat(blob.type) ??
     classifyAssetMimeType(blob.type)?.format;
-  if (!format || asset.format === format) return asset.name;
-  if (format === "png" && /\.apng$/i.test(asset.name)) return asset.name;
-  const stem = asset.name.replace(
-    /\.(?:png|apng|jpe?g|webp|avif|gif|svg|bmp|ico|ktx2|hdr|glb|gltf|mp4|webm|mov|mp3|wav|m4a|ogg|opus|flac|unknown)$/i,
-    "",
-  );
-  return `${stem}.${format === "jpeg" ? "jpg" : format}`;
+  return format ? assetFilenameFromName(asset.name, format) : asset.name;
 }
 
 export async function assertExportable(blob: Blob): Promise<void> {

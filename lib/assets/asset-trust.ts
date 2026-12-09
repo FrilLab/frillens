@@ -51,14 +51,18 @@ export function assetTrust(asset: Asset): AssetTrust {
 
 /** Keep unknown resources in the existing list. Use available evidence to
  * decide whether an automatic body read is warranted, not whether it is safe.
+ * Computed CSS image references are evidence even without a file extension.
+ * The session still requires observed URLs and origin/permission checks.
  */
 export function hasPreviewEvidence(asset: Asset): boolean {
+  // Pending responsive variants must not trigger automatic requests.
+  if (asset.declaredImage) return false;
   return Boolean(
     asset.format !== "unknown" ||
       asset.dimensions ||
       asset.observedSize ||
       asset.sources.some((source) =>
-        ["network", "data", "blob", "inline"].includes(source),
+        ["network", "data", "blob", "inline", "background"].includes(source),
       ),
   );
 }
