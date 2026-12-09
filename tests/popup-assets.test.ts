@@ -733,7 +733,7 @@ describe("Quick Mode popup session", () => {
 
   it("verifies a visible declared CDN image and reuses the acquired bytes", async () => {
     let state: PopupInspectionState | undefined;
-    const url = "https://example.test/120px-Wikibooks-logo.svg.png";
+    const url = "https://cdn.test/120px-Wikibooks-logo.svg.png";
     executeMock.mockResolvedValueOnce([
       {
         result: {
@@ -752,7 +752,7 @@ describe("Quick Mode popup session", () => {
       expect(asset.dimensions).toBeUndefined();
       expect(assetTrust(asset)).toBe("unverified");
       executeMock.mockResolvedValueOnce([
-        { result: { mime: "image/png", body: PNG_1X1 } },
+        { result: { mime: "image/png", body: PNG_16X16 } },
       ]);
       await session.verifyPreview(asset);
       expect(state?.assets[0]).toMatchObject({
@@ -760,7 +760,7 @@ describe("Quick Mode popup session", () => {
         format: "png",
         status: "ready",
         formatConfidence: "confirmed",
-        dimensions: { width: 1, height: 1 },
+        dimensions: { width: 16, height: 16 },
       });
       expect(state?.assets[0]?.declaredImage).toBeUndefined();
       expect(assetTrust(state?.assets[0] ?? asset)).toBe("verified");
