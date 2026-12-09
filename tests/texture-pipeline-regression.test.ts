@@ -218,7 +218,13 @@ describe("Semantic texture classification (textures.com and PBR maps)", () => {
       format: "jpeg",
       category: "image",
       size: 12000,
-      textureRole: "base_color",
+      semantic: {
+        roles: ["image", "texture_map"],
+        textureMapType: "base_color",
+        confidence: "high",
+        evidence: [],
+        isTexture: true,
+      },
       sources: ["dom"],
     };
     const ordinaryAsset: Asset = {
@@ -234,6 +240,12 @@ describe("Semantic texture classification (textures.com and PBR maps)", () => {
     expect(matchesAssetFilter(albedoAsset, "texture")).toBe(true);
     expect(matchesAssetFilter(ordinaryAsset, "image")).toBe(true);
     expect(matchesAssetFilter(ordinaryAsset, "texture")).toBe(false);
+    expect(
+      matchesAssetFilter(
+        { ...ordinaryAsset, textureRole: "base_color" },
+        "texture",
+      ),
+    ).toBe(false);
 
     expect(defaultMaterialMode(undefined, undefined, "normal")).toBe("normal");
     expect(defaultMaterialMode(undefined, undefined, "roughness")).toBe(

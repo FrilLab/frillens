@@ -220,18 +220,17 @@ function mapGltfRole(usages: NonNullable<Asset["textureUsage"]>): {
 
 function matchDomMapType(
   text: string,
-  allowAmbiguous: boolean,
+  materialContext: boolean,
 ): TextureMapType | undefined {
-  for (const entry of MAP_DOM_PATTERNS) {
-    if (entry.ambiguous && !allowAmbiguous) continue;
-    if (entry.pattern.test(text)) return entry.type;
+  const labels = materialContext ? text.split(/\s+[·|–—-]\s+/) : [text];
+  for (const label of labels) {
+    const value = label.trim().replace(/\s+(?:map|texture)$/i, "");
+    for (const entry of MAP_DOM_PATTERNS) {
+      const match = entry.pattern.exec(value);
+      if (match && match[0].length === value.length) return entry.type;
+    }
   }
   return undefined;
-}
-
-function isConciseLabel(text: string): boolean {
-  const words = text.trim().split(/\s+/).filter(Boolean);
-  return words.length > 0 && words.length <= 5 && text.length <= 64;
 }
 
 function tokenizeName(name: string): string[] {
@@ -639,11 +638,12 @@ function classifySingleAsset(
         domIsMaterialThumbnail = true;
       }
       if (!domMapType) {
-        const allowAmbiguous =
+        const matched = matchDomMapType(
+          field.value,
           Boolean(field.structured) ||
-          isConciseLabel(field.value) ||
-          domHasMaterialContext;
-        const matched = matchDomMapType(field.value, allowAmbiguous);
+            domHasMaterialContext ||
+            /\b(?:8bit|16bit|32bit|seamless|tileable)\b/i.test(field.value),
+        );
         if (matched) {
           domMapType = matched;
           evidence.push({
@@ -753,7 +753,7 @@ function classifySingleAsset(
     roles.add("image");
     confidence = filenameMatch?.mapType === domMapType ? "high" : "high";
     isTexture = true;
-  } else if (filenameMatch?.unambiguous) {
+  } else if (filenameMatch?.unambiguous && urlInfo.hasTexturePath) {
     roles.add(
       filenameMatch.mapType === "environment"
         ? "environment_map"
@@ -763,8 +763,7 @@ function classifySingleAsset(
     confidence = "medium";
     isTexture = true;
   } else if (filenameMatch) {
-    // Ambiguous single filename token (e.g. "normal.png"): record low-confidence evidence,
-    // keep isTexture=false until corroborated by related assets or DOM context.
+    // A filename token alone is advisory, not proof of texture usage.
     roles.add("image");
     confidence = "low";
     isTexture = false;
@@ -836,7 +835,8 @@ export function classifyAssetSemantically(
 /**
  * Classify a set of assets together, applying cross-asset sibling corroboration
  * (`related_assets`) where multiple distinct texture maps share a DOM container
- * or URL directory without promoting unrelated images.
+ * or URL directory. Only already classified textures participate; neighboring
+ * images cannot turn an uncorroborated filename into a texture.
  */
 export function classifyAssetsSemantically(
   inputs: readonly SemanticClassificationInput[],
@@ -859,7 +859,7 @@ export function classifyAssetsSemantically(
 
   for (const input of inputs) {
     const current = results.get(input.asset.id);
-    if (!current?.textureMapType) continue;
+    if (!current?.isTexture || !current.textureMapType) continue;
     if (
       current.roles.includes("material_preview") ||
       current.roles.includes("material_thumbnail")
@@ -886,7 +886,7 @@ export function classifyAssetsSemantically(
 
     for (const member of members) {
       const current = results.get(member.asset.id);
-      if (!current?.textureMapType) continue;
+      if (!current?.isTexture || !current.textureMapType) continue;
       if (current.confidence === "confirmed") continue;
       const alreadyHas = current.evidence.some(
         (e) => e.source === "related_assets",

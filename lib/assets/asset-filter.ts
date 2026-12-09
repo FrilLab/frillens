@@ -17,7 +17,6 @@ export function matchesAssetFilter(asset: Asset, filter: AssetFilter): boolean {
       (isSpecializedTextureFormat(asset.format) ||
         (asset.category === "image" &&
           (Boolean(asset.textureUsage?.length) ||
-            Boolean(asset.textureRole) ||
             Boolean(asset.semantic?.isTexture)))))
   );
 }

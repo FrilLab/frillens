@@ -254,6 +254,48 @@ describe("semantic asset classification & material grouping", () => {
     expect(groups[0]?.previewEligible).toBe(true);
   });
 
+  it("keeps rendered model screenshots out of textures despite map-like names", () => {
+    const inputs = [
+      "ChronographWatch.webp",
+      "DiffuseTransmissionTeacup.webp",
+      "SpecularSilkPouf.webp",
+      "DiffuseTransmissionPlant.webp",
+    ].map((name, index) => ({
+      asset: makeImage(index + 100, name, {
+        format: "webp",
+        dimensions: { width: 1920, height: 1080 },
+        ...(index === 3
+          ? { category: "animation" as const, animated: true }
+          : {}),
+      }),
+      url: `https://example.test/images/${name}`,
+      domContext: {
+        alt: name.replace(/\.webp$/, "").replace(/([a-z])([A-Z])/g, "$1 $2"),
+        pageHeading: "glTF Sample Assets",
+        containerKey: "gallery",
+      },
+    }));
+    const results = classifyAssetsSemantically(inputs);
+    for (const { asset } of inputs) {
+      const semantic = results.get(asset.id);
+      expect(semantic?.isTexture).toBe(false);
+      expect(matchesAssetFilter(withSemantic(asset, semantic), "texture")).toBe(
+        false,
+      );
+    }
+    const plant = inputs[3]?.asset;
+    if (!plant) throw new Error("missing animation fixture");
+    expect(matchesAssetFilter(plant, "animation")).toBe(true);
+    expect(
+      groupMaterialAssets(
+        inputs.map((input) => ({
+          ...input,
+          asset: withSemantic(input.asset, results.get(input.asset.id)),
+        })),
+      ),
+    ).toEqual([]);
+  });
+
   it("keeps ordinary photographs out of Texture filter and never classifies grayscale as roughness", () => {
     const photo = makeImage(20, "IMG_4821.jpg");
     const proseNormal = makeImage(21, "beach.jpg");

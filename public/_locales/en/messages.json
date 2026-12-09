@@ -79,7 +79,7 @@
     "message": "Images"
   },
   "filterAnimated": {
-    "message": "GIFs"
+    "message": "Animated"
   },
   "filterAnimatedTooltip": {
     "message": "GIF, Animated WebP, APNG & AVIF"
