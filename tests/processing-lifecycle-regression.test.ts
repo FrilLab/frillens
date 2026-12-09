@@ -69,9 +69,9 @@ describe("processing lifecycle regressions", () => {
   });
 
   it("does not validate a partial raster response as the full source", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(new Uint8Array(10), { status: 206 }),
-    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response(new Uint8Array(10), { status: 206 }));
     vi.stubGlobal("fetch", fetchMock);
     const worker = vi.spyOn(assetWorker, "run");
     await expect(
@@ -86,11 +86,13 @@ describe("processing lifecycle regressions", () => {
   });
 
   it("releases a streaming fetch when Worker admission fails", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(new Uint8Array(10), { status: 200 }),
-    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response(new Uint8Array(10), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
-    vi.spyOn(assetWorker, "run").mockRejectedValue(new ProcessingError("limit"));
+    vi.spyOn(assetWorker, "run").mockRejectedValue(
+      new ProcessingError("limit"),
+    );
     await expect(
       validateLargeRasterUrl(
         "https://example.test/large.png",

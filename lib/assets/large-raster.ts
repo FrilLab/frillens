@@ -149,7 +149,9 @@ export function applyLargeRasterResult(
       stage: "network_acquisition",
       status: "source_unavailable",
       reason:
-        result.status === "incomplete" ? "incomplete_response" : "stream_unavailable",
+        result.status === "incomplete"
+          ? "incomplete_response"
+          : "stream_unavailable",
     },
     ...(size !== null ? { size } : {}),
     ...(dimensions ? { dimensions } : {}),
