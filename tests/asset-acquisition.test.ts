@@ -40,7 +40,7 @@ const image: Asset = {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("asset acquisition and independent export", () => {
-  it("uses CSS image evidence without automatically reading pending variants", () => {
+  it("uses CSS and bounded declared image evidence for verification", () => {
     const background: Asset = { ...image, sources: ["background"] };
     expect(hasPreviewEvidence(background)).toBe(true);
     expect(needsPreviewVerification(background)).toBe(true);
@@ -50,6 +50,17 @@ describe("asset acquisition and independent export", () => {
         ...background,
         format: "png",
         declaredImage: { width: 2400 },
+      }),
+    ).toBe(true);
+    expect(
+      hasPreviewEvidence({ ...image, declaredImage: { width: 2400 } }),
+    ).toBe(false);
+    expect(
+      hasPreviewEvidence({
+        ...background,
+        format: "png",
+        declaredImage: { density: 2 },
+        observedSize: MAX_ASSET_BYTES + 1,
       }),
     ).toBe(false);
   });

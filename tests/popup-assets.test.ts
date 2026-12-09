@@ -658,7 +658,7 @@ describe("Quick Mode popup session", () => {
     }
   });
 
-  it("keeps declared candidates metadata-only until explicitly read or loaded", async () => {
+  it("retains declared candidates until a verified read or page load", async () => {
     vi.useFakeTimers();
     const url = "https://example.test/full.png";
     const candidate = { url, source: "dom", declaredImage: { width: 2400 } };
@@ -728,6 +728,89 @@ describe("Quick Mode popup session", () => {
     } finally {
       session.dispose();
       vi.useRealTimers();
+    }
+  });
+
+  it("verifies a visible declared CDN image and reuses the acquired bytes", async () => {
+    let state: PopupInspectionState | undefined;
+    const url = "https://cdn.test/120px-Wikibooks-logo.svg.png";
+    executeMock.mockResolvedValueOnce([
+      {
+        result: {
+          urls: [{ url, source: "dom", declaredImage: { density: 2 } }],
+        },
+      },
+    ]);
+    const session = createPopupSession((next) => {
+      state = next;
+    });
+    try {
+      await session.inspect(true);
+      const asset = state?.assets[0];
+      if (!asset) throw new Error("missing responsive candidate");
+      expect(asset.declaredImage).toEqual({ density: 2 });
+      expect(asset.dimensions).toBeUndefined();
+      expect(assetTrust(asset)).toBe("unverified");
+      executeMock.mockResolvedValueOnce([
+        { result: { mime: "image/png", body: PNG_16X16 } },
+      ]);
+      await session.verifyPreview(asset);
+      expect(state?.assets[0]).toMatchObject({
+        id: asset.id,
+        format: "png",
+        status: "ready",
+        formatConfidence: "confirmed",
+        dimensions: { width: 16, height: 16 },
+      });
+      expect(state?.assets[0]?.declaredImage).toBeUndefined();
+      expect(assetTrust(state?.assets[0] ?? asset)).toBe("verified");
+      expect((await session.readThumbnail(asset)).type).toBe("image/png");
+      await session.verifyPreview(asset);
+      expect(executeMock).toHaveBeenCalledTimes(2);
+    } finally {
+      session.dispose();
+    }
+  });
+
+  it("does not retry rejected declared candidates automatically", async () => {
+    let state: PopupInspectionState | undefined;
+    executeMock.mockResolvedValueOnce([
+      {
+        result: {
+          urls: [
+            {
+              url: "https://example.test/large.png",
+              source: "dom",
+              declaredImage: { width: 2400 },
+            },
+          ],
+        },
+      },
+    ]);
+    const session = createPopupSession((next) => {
+      state = next;
+    });
+    try {
+      await session.inspect(true);
+      const asset = state?.assets[0];
+      if (!asset) throw new Error("missing responsive candidate");
+      executeMock.mockResolvedValueOnce([
+        {
+          result: {
+            failed: true,
+            reason: "mime",
+            mime: "text/html",
+            status: 200,
+          },
+        },
+      ]);
+      await session.verifyPreview(asset);
+      await session.verifyPreview(asset);
+      expect(executeMock).toHaveBeenCalledTimes(2);
+      expect(state?.assets[0]?.declaredImage).toBeDefined();
+      expect(assetTrust(state?.assets[0] ?? asset)).not.toBe("verified");
+    } finally {
+      session.dispose();
     }
   });
 

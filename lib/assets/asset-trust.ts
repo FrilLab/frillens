@@ -6,6 +6,8 @@ import type { SvgDiagnostic } from "./svg/types";
 
 export type AssetTrust = "verified" | "unverified" | "unsafe";
 
+export type AssetVerificationState = AssetTrust | "pending" | "verifying";
+
 export function diagnosticTrust(
   diagnostic: SvgDiagnostic | undefined,
 ): AssetTrust {
@@ -49,14 +51,50 @@ export function assetTrust(asset: Asset): AssetTrust {
   return "unverified";
 }
 
+/** Presentation only: do not use progress labels as download trust decisions. */
+export function assetVerificationState(asset: Asset): AssetVerificationState {
+  const trust = assetTrust(asset);
+  if (trust !== "unverified") return trust;
+  if (
+    asset.status === "loading" ||
+    asset.advancedThumbnailStatus === "checking" ||
+    asset.validationStage === "checking"
+  ) {
+    return "verifying";
+  }
+  if (
+    asset.status ||
+    asset.diagnostic ||
+    asset.advancedThumbnailStatus ||
+    asset.advancedMetadata ||
+    (asset.validationStage && asset.validationStage !== "not_checked") ||
+    asset.acquisition?.length
+  ) {
+    return "unverified";
+  }
+  return "pending";
+}
+
+/** A declared variant is eligible only for bounded ordinary image reads. */
+export function canAutoVerifyDeclaredImage(asset: Asset): boolean {
+  return (
+    Boolean(asset.declaredImage) &&
+    asset.readable !== false &&
+    ["png", "jpeg", "webp", "gif", "avif", "bmp", "ico", "svg"].includes(
+      asset.format,
+    ) &&
+    ["image", "animation", "vector"].includes(asset.category) &&
+    withinAutomaticPreviewLimit(asset)
+  );
+}
+
 /** Keep unknown resources in the existing list. Use available evidence to
  * decide whether an automatic body read is warranted, not whether it is safe.
  * Computed CSS image references are evidence even without a file extension.
  * The session still requires observed URLs and origin/permission checks.
  */
 export function hasPreviewEvidence(asset: Asset): boolean {
-  // Pending responsive variants must not trigger automatic requests.
-  if (asset.declaredImage) return false;
+  if (asset.declaredImage) return canAutoVerifyDeclaredImage(asset);
   return Boolean(
     asset.format !== "unknown" ||
       asset.dimensions ||

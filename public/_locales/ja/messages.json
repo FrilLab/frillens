@@ -805,7 +805,7 @@
     "message": "検査上限を超えたため検証できませんでした。"
   },
   "trustPendingReason": {
-    "message": "まだ内容を検証していません。表示中の対応画像を順次検証します。詳細を開いて直接検証できます。"
+    "message": "まだ検証していません。表示中の自動検証対象は順次検査し、その他は詳細画面から検査できます。"
   },
   "trustDownloadWarning": {
     "message": "ダウンロードの警告"
@@ -870,12 +870,8 @@
   "detailLensManual": {
     "message": "公開検索に適したURLがありません。保存した画像を手動でアップロードするためGoogle画像検索を開きますか？FrilLensから画像やURLは送信されません。"
   },
-  "trustChecking": {
-    "message": "検証中…"
-  },
-  "trustNotChecked": {
-    "message": "未確認"
-  },
+  "trustChecking": { "message": "検証中…" },
+  "trustNotChecked": { "message": "検証待ち" },
   "batchVerifyProgress": {
     "message": "検証中 $1/$2"
   },
