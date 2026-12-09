@@ -56,9 +56,12 @@ export function createReadAdmission(budget: SessionResourceBudget) {
       priority: TaskPriority,
       signal: AbortSignal,
       obsolete?: () => boolean,
-    ): Promise<BudgetReservation | null> {
-      if (signal.aborted || obsolete?.() || waiting.length >= 200)
-        return Promise.resolve(null);
+    ): BudgetReservation | null | Promise<BudgetReservation | null> {
+      if (signal.aborted || obsolete?.() || waiting.length >= 200) return null;
+      if (!waiting.length) {
+        const immediate = budget.reserveRead(key, bytes);
+        if (immediate || !budget.snapshot().inFlightReads) return immediate;
+      }
       const metric = processingMetrics.start("queue", `read.${priority}`);
       return new Promise((resolve) => {
         const abort = () => {

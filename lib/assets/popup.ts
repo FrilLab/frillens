@@ -1512,7 +1512,7 @@ export function createPopupSession(
     while (!pending) {
       if (!op.isCurrent() || readers.get(asset.id) !== reader)
         throw new Error("unavailable");
-      const reservation = await readAdmission.reserve(
+      const admission = readAdmission.reserve(
         `popup:${asset.id}`,
         asset.size ??
           maxBytesForFormat(asset.category === "model" ? "glb" : asset.format),
@@ -1520,6 +1520,8 @@ export function createPopupSession(
         op.signal,
         () => readCache.has(asset.id) || readers.get(asset.id) !== reader,
       );
+      const reservation =
+        admission instanceof Promise ? await admission : admission;
       if (!op.isCurrent() || readers.get(asset.id) !== reader) {
         reservation?.release();
         throw new Error("unavailable");
