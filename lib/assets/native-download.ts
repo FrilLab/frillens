@@ -268,6 +268,7 @@ export function waitForDownloadCompletion(
       else finish(new Error("download_status_timeout"));
     }, timeoutMs);
     let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let polling = false;
 
     function finish(error?: Error) {
       if (settled) return;
@@ -296,7 +297,8 @@ export function waitForDownloadCompletion(
     }
 
     function pollProgress() {
-      if (settled || !chrome.downloads?.search) return;
+      if (settled || polling || !chrome.downloads?.search) return;
+      polling = true;
       void chrome.downloads
         .search({ id })
         .then(([item]) => {
@@ -309,7 +311,10 @@ export function waitForDownloadCompletion(
           }
           settle(item.state);
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          polling = false;
+        });
     }
 
     function changed(delta: chrome.downloads.DownloadDelta) {

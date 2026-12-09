@@ -1464,12 +1464,22 @@ export function createPopupSession(
           pending = readCache.get(asset.id);
           continue;
         }
-        throw new SvgStageError(
+        const error = new SvgStageError(
           "oversize",
           "decoding",
           "size_limit_exceeded",
           "session_budget_exceeded",
         );
+        const latest = assets.get(asset.id);
+        if (op.isCurrent() && latest && latest.status === undefined) {
+          assets.set(asset.id, {
+            ...latest,
+            status: error.diagnostic.status,
+            diagnostic: error.diagnostic,
+          });
+          emit({ assets: [...assets.values()] });
+        }
+        throw error;
       }
       pending = (readBoundedFont ? readBoundedFont(op.signal) : reader())
         .then((result) => {
@@ -1545,7 +1555,7 @@ export function createPopupSession(
     onAcquired?.();
     const { blob, svg } = result;
     if (svg) svgPipelines.set(asset.id, svg);
-    const current = assets.get(asset.id);
+    let current = assets.get(asset.id);
     const classification = classifyAssetMimeType(blob.type);
     if (classification && isMediaCategory(classification.category)) {
       throw new Error("Media assets are outside the public product scope");
@@ -1558,7 +1568,8 @@ export function createPopupSession(
           classification.format,
         );
       }
-      if (!op.isCurrent() || !assets.has(asset.id))
+      current = assets.get(asset.id);
+      if (!op.isCurrent() || !current || current.mediaStatus === "protected")
         throw new Error("unavailable");
       const animated = rasterInfo?.animated;
       const category =
@@ -2199,7 +2210,15 @@ export function createPopupSession(
       readComplete: read,
       getLatestAsset: (id) => assets.get(id),
       applyUpdate: (updated, expectedRevision) => {
-        if (assets.get(asset.id)?.revision !== expectedRevision) return;
+        const latest = assets.get(asset.id);
+        if (
+          !latest ||
+          latest.revision !== expectedRevision ||
+          latest.status === "loading" ||
+          assetTrust(latest) !== "unverified" ||
+          latest.validationStage === "container_validated"
+        )
+          return;
         assets.set(asset.id, updated);
         emit({ assets: [...assets.values()] });
       },
