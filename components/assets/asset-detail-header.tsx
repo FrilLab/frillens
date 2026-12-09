@@ -21,7 +21,7 @@ export function AssetDetailHeader({
       onClose={onClose}
       actions={actions}
     >
-      <AssetTrustLabel asset={asset} />
+      <AssetTrustLabel asset={asset} showVerified />
     </DetailHeader>
   );
 }

@@ -6,6 +6,8 @@ import type { SvgDiagnostic } from "./svg/types";
 
 export type AssetTrust = "verified" | "unverified" | "unsafe";
 
+export type AssetVerificationState = AssetTrust | "pending" | "verifying";
+
 export function diagnosticTrust(
   diagnostic: SvgDiagnostic | undefined,
 ): AssetTrust {
@@ -47,6 +49,30 @@ export function assetTrust(asset: Asset): AssetTrust {
     return "verified";
   }
   return "unverified";
+}
+
+/** Presentation only: do not use progress labels as download trust decisions. */
+export function assetVerificationState(asset: Asset): AssetVerificationState {
+  const trust = assetTrust(asset);
+  if (trust !== "unverified") return trust;
+  if (
+    asset.status === "loading" ||
+    asset.advancedThumbnailStatus === "checking" ||
+    asset.validationStage === "checking"
+  ) {
+    return "verifying";
+  }
+  if (
+    asset.status ||
+    asset.diagnostic ||
+    asset.advancedThumbnailStatus ||
+    asset.advancedMetadata ||
+    (asset.validationStage && asset.validationStage !== "not_checked") ||
+    asset.acquisition?.length
+  ) {
+    return "unverified";
+  }
+  return "pending";
 }
 
 /** A declared variant is eligible only for bounded ordinary image reads. */

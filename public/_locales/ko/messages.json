@@ -805,7 +805,7 @@
     "message": "검사 한도를 초과하여 검증하지 못했습니다."
   },
   "trustPendingReason": {
-    "message": "아직 내용을 검사하지 않았습니다. 화면에 표시되는 지원 이미지부터 순차적으로 검사합니다. 상세보기에서 직접 검사할 수 있습니다."
+    "message": "아직 검증하지 않았습니다. 화면에 표시되는 자동 검증 대상은 순차적으로 검사하며, 나머지는 상세보기에서 검사할 수 있습니다."
   },
   "trustDownloadWarning": {
     "message": "다운로드 경고"
@@ -870,12 +870,8 @@
   "detailLensManual": {
     "message": "공개 검색에 적합한 URL이 없습니다. 저장한 이미지를 직접 업로드할 수 있도록 Google 이미지를 열까요? FrilLens는 이미지나 URL을 전송하지 않습니다."
   },
-  "trustChecking": {
-    "message": "검증 중…"
-  },
-  "trustNotChecked": {
-    "message": "검증 대기"
-  },
+  "trustChecking": { "message": "검증 중…" },
+  "trustNotChecked": { "message": "검증 대기" },
   "batchVerifyProgress": {
     "message": "검증 중 $1/$2"
   },
