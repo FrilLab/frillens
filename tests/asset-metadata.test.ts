@@ -108,7 +108,7 @@ describe("asset metadata", () => {
         },
         advancedThumbnailStatus: "rendering_failed",
       }),
-    ).toBe("verified");
+    ).toBe("unverified");
     expect(
       needsPreviewVerification({
         ...asset,

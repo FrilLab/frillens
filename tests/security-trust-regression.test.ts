@@ -27,6 +27,24 @@ describe("consistent asset trust", () => {
     ).toBe("unverified");
   });
 
+  it("keeps validated texture payloads verified", () => {
+    expect(
+      assetTrust({
+        ...model,
+        name: "texture.hdr",
+        category: "image",
+        format: "hdr",
+        validationStage: "payload_validated",
+        advancedMetadata: {
+          kind: "texture",
+          width: 16,
+          height: 16,
+          coverage: "validated_payload",
+        },
+      }),
+    ).toBe("verified");
+  });
+
   it("does not promote invalid or header-only data with a confirmed format", () => {
     expect(assetTrust({ ...model, validationStage: "invalid" })).toBe("unsafe");
     expect(assetTrust({ ...model, validationStage: "header_inspected" })).toBe(
