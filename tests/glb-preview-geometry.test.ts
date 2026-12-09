@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { reduceStaticPreviewGeometry } from "../lib/assets/glb-preview-geometry";
+import { MAX_SAMPLED_TRIANGLES } from "../lib/assets/glb-sampled-preview";
 import { localGlbGeometry } from "../lib/assets/glb-staging";
 import { modelRenderAdmission } from "../lib/assets/model";
+import { parseContainer } from "../lib/assets/model-container";
 import { geometryPreviewFailure } from "../lib/assets/model-preview-failure";
 
 describe("reduced static model previews", () => {
@@ -150,5 +152,52 @@ describe("bounded indexed model rendering", () => {
     );
     expect(admission.allowed).toBe(true);
     expect(original.size).toBe(bytes.length);
+  });
+});
+
+describe("sampled large model fallback", () => {
+  it("samples original triangles when vertex admission fails", async () => {
+    const bytes = indexedFixture(600_000, 600_000, false);
+    const { jsonBytes, binChunk } = parseContainer(bytes, "glb", bytes.length);
+    if (!binChunk) throw new Error("Missing fixture BIN");
+    const view = new DataView(binChunk.buffer, binChunk.byteOffset);
+    view.setFloat32(12, 1, true);
+    view.setFloat32(28, 1, true);
+    for (let i = 0; i < 600_000; i++) {
+      view.setUint32(600_000 * 12 + i * 4, i % 3, true);
+    }
+    const original = new Blob([bytes], { type: "model/gltf-binary" });
+    const preview = await localGlbGeometry(
+      original,
+      new AbortController().signal,
+    );
+    const output = new Uint8Array(await preview.arrayBuffer());
+    const compact = parseContainer(output, "glb");
+    const model = JSON.parse(new TextDecoder().decode(compact.jsonBytes));
+    expect(model.accessors[0].count).toBe(MAX_SAMPLED_TRIANGLES * 3);
+    expect(modelRenderAdmission(output, "glb", true).allowed).toBe(true);
+    expect(output.length).toBeLessThan(1024 * 1024);
+    expect(original.size).toBe(bytes.length);
+    const originalJson = await original
+      .slice(20, 20 + jsonBytes.length)
+      .arrayBuffer();
+    expect(new Uint8Array(originalJson)).toEqual(jsonBytes);
+  });
+
+  it("does not sample an out-of-range index", async () => {
+    const bytes = indexedFixture(600_000, 600_000, false);
+    const { binChunk } = parseContainer(bytes, "glb", bytes.length);
+    if (!binChunk) throw new Error("Missing fixture BIN");
+    new DataView(binChunk.buffer, binChunk.byteOffset).setUint32(
+      600_000 * 12,
+      600_000,
+      true,
+    );
+    await expect(
+      localGlbGeometry(
+        new Blob([bytes], { type: "model/gltf-binary" }),
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow("Sampled index out of range");
   });
 });

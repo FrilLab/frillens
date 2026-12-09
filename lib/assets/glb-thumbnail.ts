@@ -213,6 +213,9 @@ export async function acquireObservedGlbThumbnail(
     signal.throwIfAborted();
     throw new ModelPreviewError(
       error instanceof RangeError ? "geometry_budget" : "geometry_unavailable",
+      error instanceof RangeError
+        ? "GLB geometry thumbnail budget"
+        : "GLB range unavailable",
     );
   });
   await assertDocument();
@@ -258,5 +261,9 @@ export async function renderObservedGlbThumbnail(options: {
   const png = await options.render(selective.blob, options.signal);
   await options.assertDocument();
   options.signal.throwIfAborted();
+  options.publish((latest) => ({
+    ...latest,
+    previewState: { status: "reduced" },
+  }));
   return png;
 }

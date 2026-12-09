@@ -1,8 +1,11 @@
 import type { ModelPreviewFailure } from "../../types/asset";
 
 export class ModelPreviewError extends Error {
-  constructor(readonly reason: ModelPreviewFailure) {
-    super(reason);
+  constructor(
+    readonly reason: ModelPreviewFailure,
+    message: string = reason,
+  ) {
+    super(message);
     this.name = "ModelPreviewError";
   }
 }

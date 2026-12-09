@@ -1789,10 +1789,15 @@ export function createPopupSession(
           if (assetTrust(item) !== "verified")
             progress = verificationProgress.begin(asset.id);
           started = true;
-          publish(({ modelPreviewFailure: _failure, ...item }) => ({
-            ...item,
-            advancedThumbnailStatus: "checking",
-          }));
+          publish(
+            ({ modelPreviewFailure: _failure, previewState, ...item }) => ({
+              ...item,
+              ...(previewState && previewState.status !== "reduced"
+                ? { previewState }
+                : {}),
+              advancedThumbnailStatus: "checking",
+            }),
+          );
         }
         const glbRangeUrl =
           item.format === "glb" ? glbSources.get(asset.id) : undefined;
@@ -1840,7 +1845,13 @@ export function createPopupSession(
               readError,
             )
           ) {
-            return await runSelective(glbRangeUrl);
+            try {
+              return await runSelective(glbRangeUrl);
+            } catch (previewError) {
+              signal.throwIfAborted();
+              if (inspected && previewError instanceof ModelPreviewError)
+                throw previewError;
+            }
           }
           throw readError;
         }

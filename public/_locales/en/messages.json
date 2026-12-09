@@ -1232,6 +1232,15 @@
   "svgEditExportShort": {
     "message": "Export"
   },
+  "modelPreviewReduced": {
+    "message": "Reduced preview"
+  },
+  "trustStructuralOnly": {
+    "message": "Structural"
+  },
+  "trustStructuralOnlyReason": {
+    "message": "Only structure was checked. The original download is not verified."
+  },
   "modelPreviewFailure_geometry_budget": {
     "message": "Geometry preview exceeds the bounded memory or range budget."
   },

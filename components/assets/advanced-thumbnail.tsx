@@ -116,6 +116,12 @@ export function AdvancedThumbnail({
             alt=""
             className={`absolute inset-0 size-full object-contain ${asset.category === "font" ? "bg-white" : ""}`}
           />
+          {asset.category === "model" &&
+            asset.previewState?.status === "reduced" && (
+              <span className="absolute bottom-1 right-1 rounded bg-background/90 px-1 text-[10px] text-[#1186ce]">
+                {chrome.i18n.getMessage("modelPreviewReduced")}
+              </span>
+            )}
           {asset.category === "font" && (
             <span className="absolute bottom-1 text-[10px] text-neutral-600">
               {asset.format.toUpperCase()}

@@ -1,6 +1,7 @@
 import { MAX_GLB_CONTAINER_BYTES } from "../wasm/glb";
 import { BINARY_CHUNK_BYTES, streamChunks } from "./binary-source";
-import { acquireGlbGeometryThumbnail } from "./glb-range";
+import { acquireGlbGeometryThumbnail, sampleGlbRanges } from "./glb-range";
+import { sampleStaticGlbPreview } from "./glb-sampled-preview";
 import { modelRenderAdmission } from "./model";
 
 const STAGING_DIRECTORY = "frillens-glb-staging-v1";
@@ -111,8 +112,9 @@ export async function localGlbGeometry(file: Blob, signal: AbortSignal) {
     }
     return { tag: '"local-snapshot"', total: file.size, body: btoa(binary) };
   };
+  const sample = await sampleGlbRanges(fetchRange, signal);
   const acquire = (reduced: boolean) =>
-    acquireGlbGeometryThumbnail(fetchRange, signal, undefined, undefined, {
+    acquireGlbGeometryThumbnail(fetchRange, signal, undefined, sample, {
       local: true,
       reduced,
     });
@@ -129,7 +131,18 @@ export async function localGlbGeometry(file: Blob, signal: AbortSignal) {
     signal.throwIfAborted();
     if (!(error instanceof RangeError)) throw error;
   }
-  const reduced = await acquire(true);
-  signal.throwIfAborted();
-  return reduced.blob;
+  try {
+    const reduced = await acquire(true);
+    const admission = modelRenderAdmission(
+      new Uint8Array(await reduced.blob.arrayBuffer()),
+      "glb",
+      true,
+    );
+    signal.throwIfAborted();
+    if (admission.allowed || admission.reason !== "budget") return reduced.blob;
+  } catch (error) {
+    signal.throwIfAborted();
+    if (!(error instanceof RangeError)) throw error;
+  }
+  return sampleStaticGlbPreview(file, sample, signal);
 }

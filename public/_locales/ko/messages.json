@@ -1230,6 +1230,15 @@
   "svgEditExportShort": {
     "message": "내보내기"
   },
+  "modelPreviewReduced": {
+    "message": "경량 미리보기"
+  },
+  "trustStructuralOnly": {
+    "message": "구조 검사"
+  },
+  "trustStructuralOnlyReason": {
+    "message": "구조만 검사했습니다. 원본 다운로드는 검증되지 않았습니다."
+  },
   "modelPreviewFailure_geometry_budget": {
     "message": "경량 메시가 메모리 또는 범위 읽기 예산을 초과했습니다."
   },

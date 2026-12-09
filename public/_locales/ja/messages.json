@@ -1232,6 +1232,15 @@
   "svgEditExportShort": {
     "message": "エクスポート"
   },
+  "modelPreviewReduced": {
+    "message": "軽量プレビュー"
+  },
+  "trustStructuralOnly": {
+    "message": "構造検査"
+  },
+  "trustStructuralOnlyReason": {
+    "message": "構造のみ検査済みです。元のダウンロードは未検証です。"
+  },
   "modelPreviewFailure_geometry_budget": {
     "message": "ジオメトリがメモリまたは範囲読み取りの上限を超えました。"
   },
