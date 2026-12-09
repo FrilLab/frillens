@@ -65,7 +65,9 @@ describe("processing performance and isolation", () => {
     await vi.advanceTimersByTimeAsync(100);
     await first;
     const next = vi.fn(async () => "next");
-    await expect(gate(next, signal, 100)).rejects.toThrow("native_preview_busy");
+    await expect(gate(next, signal, 100)).rejects.toThrow(
+      "native_preview_busy",
+    );
     expect(next).not.toHaveBeenCalled();
     complete("late");
     await vi.advanceTimersByTimeAsync(0);

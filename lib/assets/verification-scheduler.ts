@@ -40,7 +40,11 @@ export function createVerificationScheduler(
         })
         .then((outcome) => {
           finish(
-            !scope.isCurrent() ? "cancelled" : outcome === "retry" ? "error" : "ok",
+            !scope.isCurrent()
+              ? "cancelled"
+              : outcome === "retry"
+                ? "error"
+                : "ok",
           );
           if (!scope.isCurrent() || outcome !== "retry") return;
           if (retries.has(asset.id)) {
