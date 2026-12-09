@@ -16,6 +16,7 @@ export function quickObserver(
     imageDimensions: Map<string, { width: number; height: number }>;
     declaredImages: Map<string, { width?: number; density?: number }>;
     fontUrls: Set<string>;
+    limitReached: boolean;
     stop: () => void;
   };
   const scope = globalThis as typeof globalThis & {
@@ -52,8 +53,7 @@ export function quickObserver(
   let mutationObserver: MutationObserver | undefined;
 
   function add(value: string) {
-    if (stopped || urls.size >= 200 || !value.trim() || value.length > 8192)
-      return;
+    if (stopped || !value.trim() || value.length > 8192) return;
     try {
       const url = new URL(value, document.baseURI);
       if (
@@ -72,12 +72,11 @@ export function quickObserver(
         page.hash = "";
         if (page.href === url.href) return;
       }
-      if (
-        pixelUrls.has(url.href) ||
-        urls.has(url.href) ||
-        retained + url.href.length > 524288
-      )
+      if (pixelUrls.has(url.href) || urls.has(url.href)) return;
+      if (urls.size >= 200 || retained + url.href.length > 524288) {
+        observation.limitReached = true;
         return;
+      }
       urls.add(url.href);
       retained += url.href.length;
       if (declaredImages.delete(url.href)) declaredChars -= url.href.length;
@@ -416,11 +415,17 @@ export function quickObserver(
             (selected.fonts &&
               /\.(ttf|otf|woff2?)$/i.test(new URL(href).pathname))));
       if (observedFont) {
-        if (fontUrls.size >= 100 && !fontUrls.has(href)) continue;
+        if (fontUrls.size >= 100 && !fontUrls.has(href)) {
+          observation.limitReached = true;
+          continue;
+        }
         add(href);
         if (urls.has(href)) fontUrls.add(href);
       } else if (isAdvanced) {
-        if (advanced.size >= 30 && !advanced.has(href)) continue;
+        if (advanced.size >= 30 && !advanced.has(href)) {
+          observation.limitReached = true;
+          continue;
+        }
         advanced.add(href);
       } else if (
         (!selected.images || resource.initiatorType !== "img") &&
@@ -480,6 +485,7 @@ export function quickObserver(
     imageDimensions,
     declaredImages,
     fontUrls,
+    limitReached: false,
     stop,
   };
   scope.__frillensQuickObservationV1 = observation;
@@ -549,6 +555,7 @@ export function quickMediaSnapshot(
       imageDimensions?: Map<string, { width: number; height: number }>;
       declaredImages?: Map<string, { width?: number; density?: number }>;
       fontUrls?: Set<string>;
+      limitReached?: boolean;
     };
   };
   const observation = scope.__frillensQuickObservationV1;
@@ -575,6 +582,7 @@ export function quickMediaSnapshot(
     origin: location.origin,
     href: location.href,
     generation: observation.generation,
+    limitReached: observation.limitReached === true,
     textureCandidates: [...(observation.textureCandidates ?? [])].map(
       ([url, observedSize]) => ({ url, source: "dom", observedSize }),
     ),
