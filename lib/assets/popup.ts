@@ -441,8 +441,7 @@ export function createPopupSession(
     ) {
       const url = identity.slice("resource:".length);
       if (rejectedResourceUrls.size < MAX_ASSETS) rejectedResourceUrls.add(url);
-      if (suppressImage(url, id, false))
-        emit({ assets: [...assets.values()] });
+      if (suppressImage(url, id, false)) emit({ assets: [...assets.values()] });
       return;
     }
     if (asset)
