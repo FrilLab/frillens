@@ -109,6 +109,7 @@ export class AssetWorker {
               );
             },
             job.operation === "raster.stream" ||
+              job.operation === "model.stream" ||
               job.operation === "archive.stream"
               ? 120_000
               : job.operation === "archive.write"
@@ -218,7 +219,10 @@ export class AssetWorker {
         };
       }
       const request = this.current?.request;
-      if (request?.job.operation === "raster.stream") {
+      if (
+        request?.job.operation === "raster.stream" ||
+        request?.job.operation === "model.stream"
+      ) {
         this.worker.postMessage(request, [request.job.stream]);
       } else if (request?.job.operation === "archive.stream") {
         this.worker.postMessage(request, [
@@ -248,6 +252,7 @@ export const assetWorker = {
   ): Promise<JobResult<T>> {
     const lane =
       job.operation === "raster.stream" ||
+      job.operation === "model.stream" ||
       job.operation === "archive.write" ||
       job.operation === "archive.stream"
         ? bulk

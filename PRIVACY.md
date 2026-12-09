@@ -57,3 +57,5 @@ Quick Mode can restrict inspection to selected asset groups before detection is 
 ## User controls
 
 Turn detection OFF to clear the active tab's detection scope and pending inspection state. Close the inspection view to release its previews and memory. Chrome controls downloaded files and the retention of granted site permissions; users can remove optional site access through Chrome's extension settings. Downloaded files remain under the user's control. The release candidate still requires native verification of permission denial, revocation, and cleanup.
+
+Large GLB inspection can read the complete observed response sequentially into a temporary file in the extension's origin-private file system (OPFS). The file is used for local bounded structure and embedded-image inspection and optional compact geometry preview, then removed; abandoned temporary files are cleaned on a later inspection. This does not grant new host permissions, upload files, or validate a later independent URL download. The original save path remains separate.

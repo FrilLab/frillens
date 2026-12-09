@@ -149,6 +149,14 @@ export function createPopupSession(
   const svgPipelines = new Map<number, SvgPipelineResult>();
   const permissionOrigins = new Map<number, string>();
   const glbSources = new Map<number, string>();
+  const glbInspections = new Map<
+    number,
+    {
+      sourceBytes: number;
+      details: import("../../types/model").ModelDetails;
+      revision: Asset["revision"];
+    }
+  >();
   const observedHttp = new Map<number, { url: string; dom: boolean }>();
   const previewVerificationAttempts = new Set<number>();
   let discoveryLimitReached = false;
@@ -441,6 +449,7 @@ export function createPopupSession(
     permissionOrigins.clear();
     observedHttp.clear();
     glbSources.clear();
+    glbInspections.clear();
     previewVerificationAttempts.clear();
     discoveryLimitReached = false;
     emit({
@@ -465,6 +474,8 @@ export function createPopupSession(
     svgPipelines.delete(id);
     permissionOrigins.delete(id);
     observedHttp.delete(id);
+    glbSources.delete(id);
+    glbInspections.delete(id);
     previewVerificationAttempts.delete(id);
     budget.evict(`popup:${id}`);
     return true;
@@ -1774,6 +1785,14 @@ export function createPopupSession(
             onInspected: () => {
               inspected = true;
             },
+            onStreamInspected: (sourceBytes, details) => {
+              if (op.isCurrent() && !signal.aborted)
+                glbInspections.set(asset.id, {
+                  sourceBytes,
+                  details,
+                  revision: asset.revision,
+                });
+            },
           });
         if (
           !cached &&
@@ -2177,11 +2196,11 @@ export function createPopupSession(
     const signal = AbortSignal.any([
       op.signal,
       userSignal,
-      AbortSignal.timeout(30000),
+      AbortSignal.timeout(120_000),
     ]);
     const reservation = budget.reserveRead(
       `glb:${asset.id}`,
-      4 * BINARY_CHUNK_BYTES,
+      16 * BINARY_CHUNK_BYTES,
     );
     try {
       if (!reservation) throw new Error("limit");
@@ -2192,6 +2211,14 @@ export function createPopupSession(
       if (tab?.id !== tabId || isInspectableTabUrl(tab.url).origin !== origin)
         throw new Error("unavailable");
       await assertCurrentDocument(document, signal);
+      const cached = glbInspections.get(asset.id);
+      if (
+        cached &&
+        cached.revision === current.revision &&
+        current.advancedMetadata?.kind === "model" &&
+        current.originalDownloadState === "unverified_allowed"
+      )
+        return { ...cached, dependencies: [] };
       const { inspectObservedGlbRanges, applyGlbMetadata } = await import(
         "./glb-thumbnail"
       );
@@ -2215,8 +2242,19 @@ export function createPopupSession(
         throw new Error("unavailable");
       assets.set(
         asset.id,
-        applyGlbMetadata(latest, result.sourceBytes, result.details),
+        applyGlbMetadata(
+          latest,
+          result.sourceBytes,
+          result.details,
+          result.streamed,
+        ),
       );
+      if (result.streamed)
+        glbInspections.set(asset.id, {
+          sourceBytes: result.sourceBytes,
+          details: result.details,
+          revision: latest.revision,
+        });
       emit({ assets: [...assets.values()] });
       return result;
     } finally {

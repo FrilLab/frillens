@@ -26,6 +26,11 @@ export interface ModelInspection {
   dependencies: DependencyResolutionRequest[];
 }
 
+export interface ModelStreamInspection extends ModelInspection {
+  sourceBytes: number;
+  preview?: Blob;
+}
+
 export type Job =
   | {
       operation: "model.render-admission";
@@ -35,6 +40,12 @@ export type Job =
     }
   | { operation: "font.inspect"; blob: Blob; format: FontDetails["format"] }
   | { operation: "model.metadata"; blob: Blob }
+  | {
+      operation: "model.stream";
+      stream: ReadableStream<Uint8Array>;
+      size: number | null;
+      preview: boolean;
+    }
   | { operation: "model.metadata.ranges"; sample: GlbRangeSample }
   | { operation: "model.inspect"; blob: Blob; format: ModelFormat }
   | {
@@ -76,28 +87,30 @@ export type Job =
 
 export type JobResult<T extends Job> = T extends { operation: "model.texture" }
   ? Blob
-  : T extends { operation: "raster.inspect" }
-    ? BinaryDetails
-    : T extends { operation: "raster.stream" }
-      ? StreamRasterResult
-      : T extends { operation: "hdr.preview" }
-        ? StreamHdrPreviewResult
-        : T extends { operation: "semantic.pixel-analyze" }
-          ? PixelAnalysisResult
-          : T extends { operation: "font.inspect" }
-            ? FontDetails
-            : T extends { operation: "model.render-admission" }
-              ? RenderAdmission
-              : T extends {
-                    operation:
-                      | "model.inspect"
-                      | "model.metadata"
-                      | "model.metadata.ranges";
-                  }
-                ? ModelInspection
-                : T extends { operation: "texture.inspect" }
-                  ? TextureMetadata
-                  : true;
+  : T extends { operation: "model.stream" }
+    ? ModelStreamInspection
+    : T extends { operation: "raster.inspect" }
+      ? BinaryDetails
+      : T extends { operation: "raster.stream" }
+        ? StreamRasterResult
+        : T extends { operation: "hdr.preview" }
+          ? StreamHdrPreviewResult
+          : T extends { operation: "semantic.pixel-analyze" }
+            ? PixelAnalysisResult
+            : T extends { operation: "font.inspect" }
+              ? FontDetails
+              : T extends { operation: "model.render-admission" }
+                ? RenderAdmission
+                : T extends {
+                      operation:
+                        | "model.inspect"
+                        | "model.metadata"
+                        | "model.metadata.ranges";
+                    }
+                  ? ModelInspection
+                  : T extends { operation: "texture.inspect" }
+                    ? TextureMetadata
+                    : true;
 
 export interface JobId {
   id: number;
@@ -148,6 +161,27 @@ export function matchesResult(job: Job, value: unknown): boolean {
         ["image/png", "image/jpeg", "image/webp", "image/ktx2"].includes(
           value.type,
         )
+      );
+    case "model.stream":
+      if (
+        !("sourceBytes" in value) ||
+        typeof value.sourceBytes !== "number" ||
+        !Number.isSafeInteger(value.sourceBytes) ||
+        value.sourceBytes < 20 ||
+        value.sourceBytes > 0xffffffff ||
+        ("preview" in value &&
+          (!(value.preview instanceof Blob) ||
+            value.preview.type !== "model/gltf-binary" ||
+            value.preview.size > 12 * 1024 * 1024))
+      )
+        return false;
+      return (
+        "details" in value &&
+        typeof value.details === "object" &&
+        value.details !== null &&
+        "dependencies" in value &&
+        Array.isArray(value.dependencies) &&
+        value.dependencies.length <= 200
       );
     case "model.inspect":
     case "model.metadata":
