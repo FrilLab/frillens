@@ -1232,6 +1232,30 @@
   "svgEditExportShort": {
     "message": "Export"
   },
+  "modelPreviewFailure_geometry_budget": {
+    "message": "Geometry preview exceeds the bounded memory or range budget."
+  },
+  "modelPreviewFailure_geometry_unavailable": {
+    "message": "Geometry preview could not be assembled."
+  },
+  "modelPreviewFailure_render_budget": {
+    "message": "Model rendering exceeds the resource budget."
+  },
+  "modelPreviewFailure_render_dependencies": {
+    "message": "Model rendering requires unavailable dependencies."
+  },
+  "modelPreviewFailure_render_extensions": {
+    "message": "Model rendering requires unsupported extensions."
+  },
+  "modelPreviewFailure_render_structure": {
+    "message": "Model structure was rejected for rendering."
+  },
+  "modelPreviewFailure_renderer_unavailable": {
+    "message": "WebGL renderer is unavailable or lost its context."
+  },
+  "modelPreviewFailure_render_failed": {
+    "message": "Model preview rendering failed."
+  },
   "advancedPreviewUnavailable": {
     "message": "Preview unavailable"
   },

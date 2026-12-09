@@ -1,6 +1,7 @@
 import { MAX_GLB_CONTAINER_BYTES } from "../wasm/glb";
 import { BINARY_CHUNK_BYTES, streamChunks } from "./binary-source";
 import { acquireGlbGeometryThumbnail } from "./glb-range";
+import { modelRenderAdmission } from "./model";
 
 const STAGING_DIRECTORY = "frillens-glb-staging-v1";
 const STALE_MS = 10 * 60 * 1000;
@@ -95,22 +96,40 @@ export async function withStagedGlb<T>(
  * or CORS-exposed range headers are needed for local file slices.
  */
 export async function localGlbGeometry(file: Blob, signal: AbortSignal) {
-  const result = await acquireGlbGeometryThumbnail(
-    async (start, length, _tag) => {
-      signal.throwIfAborted();
-      if (length > BINARY_CHUNK_BYTES || start + length > file.size)
-        return null;
-      const bytes = new Uint8Array(
-        await file.slice(start, start + length).arrayBuffer(),
-      );
-      signal.throwIfAborted();
-      let binary = "";
-      for (let offset = 0; offset < bytes.length; offset += 8192) {
-        binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-      }
-      return { tag: '"local-snapshot"', total: file.size, body: btoa(binary) };
-    },
-    signal,
-  );
-  return result.blob;
+  const fetchRange = async (start: number, length: number) => {
+    signal.throwIfAborted();
+    if (length > BINARY_CHUNK_BYTES || start + length > file.size) {
+      return null;
+    }
+    const bytes = new Uint8Array(
+      await file.slice(start, start + length).arrayBuffer(),
+    );
+    signal.throwIfAborted();
+    let binary = "";
+    for (let offset = 0; offset < bytes.length; offset += 8192) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+    }
+    return { tag: '"local-snapshot"', total: file.size, body: btoa(binary) };
+  };
+  const acquire = (reduced: boolean) =>
+    acquireGlbGeometryThumbnail(fetchRange, signal, undefined, undefined, {
+      local: true,
+      reduced,
+    });
+  try {
+    const result = await acquire(false);
+    const admission = modelRenderAdmission(
+      new Uint8Array(await result.blob.arrayBuffer()),
+      "glb",
+      true,
+    );
+    signal.throwIfAborted();
+    if (admission.allowed || admission.reason !== "budget") return result.blob;
+  } catch (error) {
+    signal.throwIfAborted();
+    if (!(error instanceof RangeError)) throw error;
+  }
+  const reduced = await acquire(true);
+  signal.throwIfAborted();
+  return reduced.blob;
 }

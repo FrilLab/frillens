@@ -7,6 +7,7 @@ import {
   WebGLRenderer,
 } from "three";
 import type { ModelFormat } from "../../types/asset";
+import { ModelPreviewError } from "../assets/model-preview-failure";
 import { THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from "../assets/thumbnail-queue";
 import { assetWorker } from "../workers/client";
 import { detectGpuTextureCapabilities } from "./gpu-formats";
@@ -22,7 +23,9 @@ export async function renderModelThumbnail(
     signal,
   );
   signal.throwIfAborted();
-  if (!admission.allowed) throw new Error("model thumbnail admission");
+  if (!admission.allowed) {
+    throw new ModelPreviewError(`render_${admission.reason}`);
+  }
   let renderer: WebGLRenderer | undefined;
   let dispose: (() => void) | undefined;
   let lost = false;
@@ -30,7 +33,11 @@ export async function renderModelThumbnail(
     lost = true;
   };
   try {
-    renderer = new WebGLRenderer({ alpha: true, antialias: true });
+    try {
+      renderer = new WebGLRenderer({ alpha: true, antialias: true });
+    } catch {
+      throw new ModelPreviewError("renderer_unavailable");
+    }
     const gpuCapabilities = detectGpuTextureCapabilities(renderer.getContext());
     const loaded = await loadLocalModel(blob, signal, admission, {
       gpuCapabilities,
@@ -85,7 +92,7 @@ export async function renderModelThumbnail(
     );
     signal.throwIfAborted();
     if (!png || lost || renderer.getContext().isContextLost())
-      throw new Error("model thumbnail unavailable");
+      throw new ModelPreviewError("renderer_unavailable");
     return png;
   } finally {
     try {

@@ -185,6 +185,9 @@ export function trustReason(asset: Asset): string {
   ) {
     return "trustUnavailableReason";
   }
+  if (asset.modelPreviewFailure) {
+    return `modelPreviewFailure_${asset.modelPreviewFailure}`;
+  }
   if (asset.advancedMetadata && assetTrust(asset) === "unverified")
     return "advancedCoverageReason";
   const previewIssue = advancedPreviewIssue(asset);

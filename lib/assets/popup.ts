@@ -49,6 +49,7 @@ import { verifyObservedAssetPreview } from "./large-raster";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
 import { isMediaCategory, isMediaUrl } from "./media";
 import { assetSourceDetails } from "./metadata";
+import { ModelPreviewError } from "./model-preview-failure";
 import {
   canDownloadUnverifiedOriginal,
   canPreviewNative,
@@ -1534,6 +1535,7 @@ export function createPopupSession(
         fontFace: _oldFontFace,
         advancedMetadata: _oldAdvancedMetadata,
         advancedThumbnailStatus: previousThumbnailStatus,
+        modelPreviewFailure: previousModelPreviewFailure,
         declaredImage: _declaredImage,
         ...base
       } = current;
@@ -1560,7 +1562,12 @@ export function createPopupSession(
             }
           : {}),
         ...(previousThumbnailStatus === "rendering_failed" && !changedThumbnail
-          ? { advancedThumbnailStatus: previousThumbnailStatus }
+          ? {
+              advancedThumbnailStatus: previousThumbnailStatus,
+              ...(previousModelPreviewFailure
+                ? { modelPreviewFailure: previousModelPreviewFailure }
+                : {}),
+            }
           : {}),
         ...(!isMediaCategory(classification.category) && mediaStatus
           ? { mediaStatus }
@@ -1588,6 +1595,7 @@ export function createPopupSession(
         JSON.stringify(current.advancedMetadata) !==
           JSON.stringify(updated.advancedMetadata) ||
         current.advancedThumbnailStatus !== updated.advancedThumbnailStatus ||
+        current.modelPreviewFailure !== updated.modelPreviewFailure ||
         current.animated !== updated.animated ||
         current.dimensions?.width !== updated.dimensions?.width ||
         current.dimensions?.height !== updated.dimensions?.height
@@ -1781,7 +1789,10 @@ export function createPopupSession(
           if (assetTrust(item) !== "verified")
             progress = verificationProgress.begin(asset.id);
           started = true;
-          publish((item) => ({ ...item, advancedThumbnailStatus: "checking" }));
+          publish(({ modelPreviewFailure: _failure, ...item }) => ({
+            ...item,
+            advancedThumbnailStatus: "checking",
+          }));
         }
         const glbRangeUrl =
           item.format === "glb" ? glbSources.get(asset.id) : undefined;
@@ -1829,9 +1840,7 @@ export function createPopupSession(
               readError,
             )
           ) {
-            const png = await runSelective(glbRangeUrl).catch(() => null);
-            signal.throwIfAborted();
-            if (png) return png;
+            return await runSelective(glbRangeUrl);
           }
           throw readError;
         }
@@ -1896,7 +1905,18 @@ export function createPopupSession(
           (error instanceof Error && error.message === "limit");
         publish((item) => {
           if (inspected)
-            return { ...item, advancedThumbnailStatus: "rendering_failed" };
+            return {
+              ...item,
+              advancedThumbnailStatus: "rendering_failed",
+              ...(item.category === "model"
+                ? {
+                    modelPreviewFailure:
+                      error instanceof ModelPreviewError
+                        ? error.reason
+                        : "render_failed",
+                  }
+                : {}),
+            };
           if (
             error instanceof SvgStageError &&
             !limit &&
@@ -1911,6 +1931,9 @@ export function createPopupSession(
           return {
             ...item,
             advancedThumbnailStatus: limit ? "limit" : "unavailable",
+            ...(error instanceof ModelPreviewError
+              ? { modelPreviewFailure: error.reason }
+              : {}),
           };
         });
       }

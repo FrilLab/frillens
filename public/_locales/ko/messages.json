@@ -1230,6 +1230,30 @@
   "svgEditExportShort": {
     "message": "내보내기"
   },
+  "modelPreviewFailure_geometry_budget": {
+    "message": "경량 메시가 메모리 또는 범위 읽기 예산을 초과했습니다."
+  },
+  "modelPreviewFailure_geometry_unavailable": {
+    "message": "경량 메시를 구성할 수 없습니다."
+  },
+  "modelPreviewFailure_render_budget": {
+    "message": "모델 렌더링 리소스 예산을 초과했습니다."
+  },
+  "modelPreviewFailure_render_dependencies": {
+    "message": "렌더링에 필요한 의존성을 사용할 수 없습니다."
+  },
+  "modelPreviewFailure_render_extensions": {
+    "message": "지원하지 않는 렌더링 확장입니다."
+  },
+  "modelPreviewFailure_render_structure": {
+    "message": "렌더링용 모델 구조 검증에 실패했습니다."
+  },
+  "modelPreviewFailure_renderer_unavailable": {
+    "message": "WebGL 렌더러를 사용할 수 없거나 컨텍스트가 손실되었습니다."
+  },
+  "modelPreviewFailure_render_failed": {
+    "message": "모델 미리보기 렌더링에 실패했습니다."
+  },
   "advancedPreviewUnavailable": {
     "message": "미리보기 불가"
   },

@@ -1232,6 +1232,30 @@
   "svgEditExportShort": {
     "message": "エクスポート"
   },
+  "modelPreviewFailure_geometry_budget": {
+    "message": "ジオメトリがメモリまたは範囲読み取りの上限を超えました。"
+  },
+  "modelPreviewFailure_geometry_unavailable": {
+    "message": "ジオメトリプレビューを構築できません。"
+  },
+  "modelPreviewFailure_render_budget": {
+    "message": "モデル描画のリソース上限を超えました。"
+  },
+  "modelPreviewFailure_render_dependencies": {
+    "message": "描画に必要な依存リソースを利用できません。"
+  },
+  "modelPreviewFailure_render_extensions": {
+    "message": "未対応の描画拡張です。"
+  },
+  "modelPreviewFailure_render_structure": {
+    "message": "描画用モデル構造の検証に失敗しました。"
+  },
+  "modelPreviewFailure_renderer_unavailable": {
+    "message": "WebGL が利用できないかコンテキストが失われました。"
+  },
+  "modelPreviewFailure_render_failed": {
+    "message": "モデルプレビューの描画に失敗しました。"
+  },
   "advancedPreviewUnavailable": {
     "message": "プレビュー不可"
   },
