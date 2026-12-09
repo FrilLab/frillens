@@ -65,12 +65,18 @@ export function createFontThumbnailQueue() {
 // Exact validated Blob identity, never a URL or untrusted font family.
 const thumbnails = new WeakMap<Blob, { format: FontFormat; src: string }>();
 
+// A browser FontFace.load() cannot be aborted. If it never settles, allow
+// other verification/preview work to proceed, but do not start another
+// font rasterization until the outstanding browser operation has settled.
+let rasterizing = false;
+
 async function rasterize(
   blob: Blob,
   sample: string,
   signal: AbortSignal,
 ): Promise<string> {
   signal.throwIfAborted();
+  if (rasterizing) throw new Error("Font rasterizer busy");
   const frame = document.createElement("iframe");
   frame.hidden = true;
   frame.setAttribute("sandbox", "allow-same-origin");
@@ -139,15 +145,20 @@ async function rasterize(
         throw new Error("font thumbnail limit exceeded");
       return src;
     };
+    rasterizing = true;
     const work = render();
+    const release = () => {
+      rasterizing = false;
+    };
+    void work.then(release, release);
     try {
       return await Promise.race([work, deadline]);
     } finally {
       disposed = true;
       cancelLoad?.();
       frame.remove();
-      // FontFace.load() is not abortable. Keep the lane until it settles.
-      await work.catch(() => {});
+      // The late result is ignored by the disposed checks. The dedicated
+      // rasterizer guard remains held until the native promise settles.
     }
   } finally {
     disposed = true;

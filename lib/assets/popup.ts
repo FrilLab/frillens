@@ -686,11 +686,15 @@ export function createPopupSession(
             } else {
               // The injected reader has its own network deadline. Wait for it
               // to settle even if this card is cancelled while it is running.
-              const response = await chrome.scripting.executeScript({
-                target,
-                func: readObservedResource,
-                args: [url, limit, origin, !sameOrigin && external],
-              });
+              const response = await withOperationTimeout(
+                chrome.scripting.executeScript({
+                  target,
+                  func: readObservedResource,
+                  args: [url, limit, origin, !sameOrigin && external],
+                }),
+                12_000,
+                op.signal,
+              );
               body = response[0]?.result ?? null;
               readStrategy = "page_cors";
               if (permission) readPermission = "unavailable";
@@ -1060,7 +1064,8 @@ export function createPopupSession(
           }
           if (!result) return;
           if (result.origin !== origin) return;
-          let changed = false;
+          let changed = result.limitReached === true && !discoveryLimitReached;
+          if (result.limitReached === true) discoveryLimitReached = true;
           const live = parseDomSnapshot(result);
           for (const url of parseSuppressedImageUrls(
             result.suppressedImageUrls,
@@ -1113,6 +1118,42 @@ export function createPopupSession(
           op.setTimeout(() => void pollObservedAssets(), 2000);
       }
       if (external) op.setTimeout(() => void pollObservedAssets(), 2000);
+
+      // Validation does not require a mounted card or native FontFace
+      // rasterization. Admit only observed font candidates in this document,
+      // one at a time, through the same bounded acquisition/cache path.
+      const fontAttempts = new Set<number>();
+      async function verifyNextObservedFont() {
+        const document = documentScope;
+        if (!op.isCurrent() || !document || !external) return;
+        const candidate = [...assets.values()].find(
+          (item) =>
+            item.category === "font" &&
+            assetTrust(item) === "unverified" &&
+            item.status === undefined &&
+            canAutoThumbnail(item) &&
+            automaticReaders.has(item.id) &&
+            !readCache.has(item.id) &&
+            !fontAttempts.has(item.id),
+        );
+        if (candidate) {
+          const automatic = automaticReaders.get(candidate.id);
+          fontAttempts.add(candidate.id);
+          if (automatic) {
+            try {
+              await assertCurrentDocument(document, op.signal);
+              await readEntry(candidate, () => automatic(op.signal));
+            } catch {
+              // Individual failures do not stop discovery or the next font.
+            }
+          }
+        }
+        if (op.isCurrent())
+          op.setTimeout(
+            () => void verifyNextObservedFont(),
+            candidate ? 250 : 2000,
+          );
+      }
 
       for (const item of snapshot.locals) {
         if (item.modelReference ? !selected.models : !selected.images) continue;
@@ -1369,6 +1410,8 @@ export function createPopupSession(
         skippedCrossOriginFrames:
           snapshot.coverage?.skippedCrossOriginFrames ?? 0,
       });
+      if (external && documentScope)
+        op.setTimeout(() => void verifyNextObservedFont(), 500);
     } catch {
       if (op.isCurrent()) {
         emit({
@@ -1391,6 +1434,7 @@ export function createPopupSession(
     const reader = readers.get(asset.id);
     if (!reader || !activeOrigin) throw new Error("unavailable");
     let pending = readCache.get(asset.id);
+    const waitUntil = Date.now() + 10_000;
     if (pending) budget.touch(`popup:${asset.id}`);
     while (!pending) {
       if (!op.isCurrent() || readers.get(asset.id) !== reader)
@@ -1405,6 +1449,7 @@ export function createPopupSession(
         // Wait instead of dropping a visible image or calling it oversized.
         if (
           budget.snapshot().inFlightReads > 0 &&
+          Date.now() < waitUntil &&
           (await sleepWithSignal(50, op.signal))
         ) {
           pending = readCache.get(asset.id);
@@ -1679,10 +1724,14 @@ export function createPopupSession(
     if (!state.scanned || document !== documentScope)
       throw new Error("unavailable");
     const key = detectionKey(document.tabId);
-    const [[tab], opts] = await Promise.all([
-      chrome.tabs.query({ active: true, currentWindow: true }),
-      chrome.storage.session.get(key),
-    ]);
+    const [[tab], opts] = await withOperationTimeout(
+      Promise.all([
+        chrome.tabs.query({ active: true, currentWindow: true }),
+        chrome.storage.session.get(key),
+      ]),
+      5000,
+      signal,
+    );
     signal.throwIfAborted();
     if (
       document !== documentScope ||
@@ -1692,12 +1741,16 @@ export function createPopupSession(
       opts[key] !== document.origin
     )
       throw new Error("unavailable");
-    const [reply] = await chrome.scripting.executeScript({
-      target: { tabId: document.tabId, documentIds: [document.documentId] },
-      world: "ISOLATED",
-      func: quickDocumentIdentity,
-      args: [document.origin],
-    });
+    const [reply] = await withOperationTimeout(
+      chrome.scripting.executeScript({
+        target: { tabId: document.tabId, documentIds: [document.documentId] },
+        world: "ISOLATED",
+        func: quickDocumentIdentity,
+        args: [document.origin],
+      }),
+      5000,
+      signal,
+    );
     signal.throwIfAborted();
     if (
       document !== documentScope ||
@@ -1766,6 +1819,19 @@ export function createPopupSession(
       current();
       await assertCurrentDocument(document, signal);
       const item = current();
+      // Font acquisition already owns its reservation in readEntry. Do not
+      // hold a second read slot while waiting for the first one to be granted.
+      if (item.category === "font" && automatic) {
+        const { blob } = await readEntry(item, () => automatic(signal));
+        signal.throwIfAborted();
+        await assertCurrentDocument(document, signal);
+        current();
+        const png = await render(blob, signal);
+        current();
+        signal.throwIfAborted();
+        thumbnailSources.set(asset.id, new WeakRef(blob));
+        return png;
+      }
       const thumbnailBufferLimit = completeBufferLimitForFormat(item.format);
       const knownThumbSize = item.size ?? item.observedSize ?? null;
       const reserveBytes =
@@ -1776,7 +1842,12 @@ export function createPopupSession(
         `thumbnail:${asset.id}`,
         reserveBytes,
       );
-      while (!reservation && budget.snapshot().inFlightReads > 0) {
+      const waitUntil = Date.now() + 10_000;
+      while (
+        !reservation &&
+        budget.snapshot().inFlightReads > 0 &&
+        Date.now() < waitUntil
+      ) {
         if (!(await sleepWithSignal(50, signal)))
           throw new Error("unavailable");
         current();
@@ -1832,11 +1903,7 @@ export function createPopupSession(
           return await runSelective(glbRangeUrl);
         let result: AssetReadResult | undefined;
         try {
-          result = cached
-            ? await cached
-            : item.category === "font" && automatic
-              ? await readEntry(item, () => automatic(op.signal))
-              : await automatic?.(signal);
+          result = cached ? await cached : await automatic?.(signal);
         } catch (readError) {
           if (
             glbRangeUrl &&

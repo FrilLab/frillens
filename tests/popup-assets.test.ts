@@ -848,6 +848,162 @@ describe("Quick Mode popup session", () => {
     }
   });
 
+  it("verifies an extensionless font with only one read reservation", async () => {
+    const origin = "https://example.test";
+    const url = "https://cdn.test/font?kit=one";
+    const generation = "c".repeat(32);
+    Object.assign(chrome, {
+      storage: {
+        session: {
+          get: vi.fn(async () => ({ [detectionKey(42)]: origin })),
+        },
+      },
+    });
+    Object.assign(chrome.tabs, {
+      query: vi.fn(async () => [{ id: 42, url: activeUrl, windowId: 7 }]),
+    });
+    const identity = {
+      frameId: 0,
+      documentId: "font-reservation",
+      result: { generation, href: activeUrl },
+    };
+    executeMock.mockResolvedValueOnce([
+      {
+        ...identity,
+        result: {
+          ...identity.result,
+          origin,
+          urls: [
+            { url, source: "dom", fontEvidence: true, observedSize: 1200 },
+          ],
+        },
+      },
+    ]);
+    let current: PopupInspectionState | undefined;
+    const session = createPopupSession((state) => {
+      current = state;
+    });
+    const worker = vi.spyOn(assetWorker, "run").mockResolvedValue({
+      format: "woff2",
+      family: "Example",
+      fullName: "Example Regular",
+      postscript: "Example-Regular",
+      ascent: 800,
+      descent: -200,
+      width: 500,
+      style: "Regular",
+      license: "",
+      glyphs: 2,
+      weight: 400,
+      unitsPerEm: 1000,
+      sampleCoverage: "Aa",
+      axes: [],
+    });
+    try {
+      await session.inspect(true);
+      const font = current?.assets[0];
+      if (!font) throw new Error("Missing font fixture");
+      executeMock
+        .mockResolvedValueOnce([identity])
+        .mockImplementationOnce(async () => {
+          expect(session.budgetSnapshot?.().inFlightReads).toBe(1);
+          return [{ result: { mime: "font/woff2", body: "d09GMgAAAAA=" } }];
+        })
+        .mockResolvedValueOnce([identity]);
+      const render = vi.fn(async () => {
+        expect(session.budgetSnapshot?.().inFlightReads).toBe(0);
+        return new Blob(["png"], { type: "image/png" });
+      });
+      await session.renderThumbnail(font, new AbortController().signal, render);
+      expect(render).toHaveBeenCalledOnce();
+      expect(current?.assets[0]?.format).toBe("woff2");
+      expect(assetTrust(current?.assets[0] ?? font)).toBe("verified");
+      expect(session.budgetSnapshot?.().pendingBytes).toBe(0);
+      expect(session.verificationProgress?.get(font.id)).toBeUndefined();
+    } finally {
+      worker.mockRestore();
+      session.dispose();
+    }
+  });
+
+  it("verifies observed fonts without mounting their thumbnail cards", async () => {
+    vi.useFakeTimers();
+    const origin = "https://example.test";
+    const generation = "d".repeat(32);
+    const identity = {
+      frameId: 0,
+      documentId: "font-verification",
+      result: { generation, href: activeUrl },
+    };
+    Object.assign(chrome, {
+      storage: {
+        session: {
+          get: vi.fn(async () => ({ [detectionKey(42)]: origin })),
+        },
+      },
+    });
+    Object.assign(chrome.tabs, {
+      query: vi.fn(async () => [{ id: 42, url: activeUrl, windowId: 7 }]),
+    });
+    executeMock.mockResolvedValueOnce([
+      {
+        ...identity,
+        result: {
+          ...identity.result,
+          origin,
+          urls: ["one", "two"].map((kit) => ({
+            url: `https://cdn.test/font?kit=${kit}`,
+            source: "dom",
+            fontEvidence: true,
+            observedSize: 1200,
+          })),
+        },
+      },
+    ]);
+    let current: PopupInspectionState | undefined;
+    const session = createPopupSession((state) => {
+      current = state;
+    });
+    const worker = vi.spyOn(assetWorker, "run").mockResolvedValue({
+      format: "woff2",
+      family: "Example",
+      fullName: "Example Regular",
+      postscript: "Example-Regular",
+      ascent: 800,
+      descent: -200,
+      width: 500,
+      style: "Regular",
+      license: "",
+      glyphs: 2,
+      weight: 400,
+      unitsPerEm: 1000,
+      sampleCoverage: "Aa",
+      axes: [],
+    });
+    try {
+      await session.inspect(true);
+      const fontResponse = [
+        { result: { mime: "font/woff2", body: "d09GMgAAAAA=" } },
+      ];
+      executeMock
+        .mockResolvedValueOnce([identity])
+        .mockResolvedValueOnce(fontResponse)
+        .mockResolvedValueOnce([identity])
+        .mockResolvedValueOnce(fontResponse);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(current?.assets).toHaveLength(2);
+      expect(
+        current?.assets.every((asset) => assetTrust(asset) === "verified"),
+      ).toBe(true);
+      expect(worker).toHaveBeenCalledTimes(2);
+      expect(session.budgetSnapshot?.().pendingBytes).toBe(0);
+    } finally {
+      worker.mockRestore();
+      session.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it("uses the observed page reader immediately without sending bridge messages", async () => {
     const url = "https://example.test/observed.png";
     const sendMessage = vi.fn(() => new Promise(() => {}));
