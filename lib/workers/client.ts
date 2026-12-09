@@ -241,29 +241,37 @@ export class AssetWorker {
   }
 }
 
-const interactive = new AssetWorker();
-const bulk = new AssetWorker();
+export function createAssetWorkerPool(createLane = () => new AssetWorker()) {
+  const interactive = createLane();
+  const bulk = createLane();
+  const fonts = createLane();
 
-export const assetWorker = {
-  run<T extends Job>(
-    job: T,
-    signal?: AbortSignal,
-    progress?: Pending["progress"],
-  ): Promise<JobResult<T>> {
-    const lane =
-      job.operation === "raster.stream" ||
-      job.operation === "model.stream" ||
-      job.operation === "archive.write" ||
-      job.operation === "archive.stream"
-        ? bulk
-        : interactive;
-    return lane.run(job, signal, progress);
-  },
-  close() {
-    interactive.close();
-    bulk.close();
-  },
-};
+  return {
+    run<T extends Job>(
+      job: T,
+      signal?: AbortSignal,
+      progress?: Pending["progress"],
+    ): Promise<JobResult<T>> {
+      const lane =
+        job.operation === "font.inspect"
+          ? fonts
+          : job.operation === "raster.stream" ||
+              job.operation === "model.stream" ||
+              job.operation === "archive.write" ||
+              job.operation === "archive.stream"
+            ? bulk
+            : interactive;
+      return lane.run(job, signal, progress);
+    },
+    close() {
+      interactive.close();
+      bulk.close();
+      fonts.close();
+    },
+  };
+}
+
+export const assetWorker = createAssetWorkerPool();
 
 if (typeof window !== "undefined")
   window.addEventListener("pagehide", () => assetWorker.close());

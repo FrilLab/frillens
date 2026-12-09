@@ -10,6 +10,13 @@ export function createVerificationProgressStore() {
     for (const listener of listeners.get(id) ?? []) listener();
   }
 
+  function acquired(id: number) {
+    const entry = active.get(id);
+    if (!entry || entry.progress >= 50) return;
+    entry.progress = 50;
+    notify(id);
+  }
+
   function begin(id: number) {
     const entry = active.get(id) ?? { count: 0, progress: 0 };
     entry.count++;
@@ -22,8 +29,7 @@ export function createVerificationProgressStore() {
       acquired() {
         if (finished || active.get(id) !== entry || entry.progress >= 50)
           return;
-        entry.progress = 50;
-        notify(id);
+        acquired(id);
       },
       finish() {
         if (finished) return;
@@ -56,6 +62,7 @@ export function createVerificationProgressStore() {
 
   return {
     begin,
+    acquired,
     subscribe,
     clear,
     get: (id: number) => active.get(id)?.progress,

@@ -5,6 +5,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { assetTrust } from "../../lib/assets/asset-trust";
 import { base64Bytes } from "../../lib/assets/base64";
 import { classifyAssetMimeType } from "../../lib/assets/classify";
 import { isFontFormat } from "../../lib/assets/font";
@@ -38,7 +39,9 @@ export function AdvancedThumbnail({
   const latest = useRef(asset);
   latest.current = asset;
   const key = thumbnailKey(asset);
-  const eligible = canAutoThumbnail(asset);
+  const eligible =
+    canAutoThumbnail(asset) &&
+    (asset.category !== "font" || assetTrust(asset) === "verified");
   const subscribe = useCallback(
     (notify: () => void) => store.subscribe(key, notify),
     [store, key],
