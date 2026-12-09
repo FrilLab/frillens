@@ -415,11 +415,17 @@ export function quickObserver(
             (selected.fonts &&
               /\.(ttf|otf|woff2?)$/i.test(new URL(href).pathname))));
       if (observedFont) {
-        if (fontUrls.size >= 100 && !fontUrls.has(href)) continue;
+        if (fontUrls.size >= 100 && !fontUrls.has(href)) {
+          observation.limitReached = true;
+          continue;
+        }
         add(href);
         if (urls.has(href)) fontUrls.add(href);
       } else if (isAdvanced) {
-        if (advanced.size >= 30 && !advanced.has(href)) continue;
+        if (advanced.size >= 30 && !advanced.has(href)) {
+          observation.limitReached = true;
+          continue;
+        }
         advanced.add(href);
       } else if (
         (!selected.images || resource.initiatorType !== "img") &&

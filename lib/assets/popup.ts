@@ -1142,7 +1142,7 @@ export function createPopupSession(
           if (automatic) {
             try {
               await assertCurrentDocument(document, op.signal);
-              await readEntry(candidate, () => automatic(op.signal));
+              await readEntry(candidate, automatic);
             } catch {
               // Individual failures do not stop discovery or the next font.
             }
@@ -1428,7 +1428,7 @@ export function createPopupSession(
   async function acquireEntry(
     asset: Asset,
     op: ReturnType<typeof scope.begin>,
-    readBoundedFont?: () => Promise<AssetReadResult>,
+    readBoundedFont?: (signal: AbortSignal) => Promise<AssetReadResult>,
     onAcquired?: () => void,
   ): Promise<AssetReadResult> {
     const reader = readers.get(asset.id);
@@ -1462,7 +1462,7 @@ export function createPopupSession(
           "session_budget_exceeded",
         );
       }
-      pending = (readBoundedFont ?? reader)()
+      pending = (readBoundedFont ? readBoundedFont(op.signal) : reader())
         .then((result) => {
           if (
             !op.isCurrent() ||
@@ -1659,7 +1659,7 @@ export function createPopupSession(
   // All entry points (thumbnail, detail and batch) share status updates.
   async function readEntry(
     asset: Asset,
-    readBoundedFont?: () => Promise<AssetReadResult>,
+    readBoundedFont?: (signal: AbortSignal) => Promise<AssetReadResult>,
   ): Promise<AssetReadResult> {
     const op = scope.begin();
     const revision = op.revision;
@@ -1821,8 +1821,9 @@ export function createPopupSession(
       const item = current();
       // Font acquisition already owns its reservation in readEntry. Do not
       // hold a second read slot while waiting for the first one to be granted.
+      // The shared read belongs to the document, not the mounted card.
       if (item.category === "font" && automatic) {
-        const { blob } = await readEntry(item, () => automatic(signal));
+        const { blob } = await readEntry(item, automatic);
         signal.throwIfAborted();
         await assertCurrentDocument(document, signal);
         current();
