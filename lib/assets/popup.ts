@@ -74,13 +74,13 @@ import { completeBufferLimitForFormat } from "./processing-policy";
 import { detectionKey } from "./quick-detection";
 import { quickDownloadKey } from "./quick-download-state";
 import { collectObservedUrls } from "./quick-gltf";
+import { quickDocumentIdentity, quickMediaSnapshot } from "./quick-observer";
 import {
   DISK_RASTER_DETAIL_EDGE,
   DISK_RASTER_THUMBNAIL_EDGE,
   DISK_RASTER_WORKING_BYTES,
   type IsolatedRasterPreview,
 } from "./raster-preview-policy";
-import { quickDocumentIdentity, quickMediaSnapshot } from "./quick-observer";
 import {
   assetFilename,
   canReadAsset,

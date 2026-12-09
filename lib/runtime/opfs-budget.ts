@@ -14,7 +14,10 @@ async function cleanDirectory(directory: FileSystemDirectoryHandle) {
   for await (const [name, handle] of (
     directory as IterableDirectory
   ).entries()) {
-    if (/^(?:glb|raster)-[a-f0-9-]{36}\.tmp$/.test(name) && handle.kind === "file")
+    if (
+      /^(?:glb|raster)-[a-f0-9-]{36}\.tmp$/.test(name) &&
+      handle.kind === "file"
+    )
       await directory.removeEntry(name).catch(() => {});
   }
 }

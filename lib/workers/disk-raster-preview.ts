@@ -60,7 +60,8 @@ export async function diskRasterPreview(
       await output.close();
       committed = true;
       const file = await handle.getFile();
-      if (file.size !== total) throw new Error("raster staging length mismatch");
+      if (file.size !== total)
+        throw new Error("raster staging length mismatch");
       signal.throwIfAborted();
       const target = reducedRasterSize(result.width, result.height, edge);
       const bitmap = await createImageBitmap(

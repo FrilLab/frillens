@@ -38,6 +38,8 @@ describe("disk raster preview policy", () => {
     expect(
       matchesResult(job, { ...result, sourceBytes: MAX_DISK_RASTER_BYTES + 1 }),
     ).toBe(false);
-    expect(matchesResult(job, { ...result, blob: new Blob(["x"]) })).toBe(false);
+    expect(matchesResult(job, { ...result, blob: new Blob(["x"]) })).toBe(
+      false,
+    );
   });
 });
