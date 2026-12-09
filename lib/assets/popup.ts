@@ -1616,12 +1616,7 @@ export function createPopupSession(
         ? verificationProgress.begin(asset.id)
         : undefined;
     try {
-      return await acquireEntry(
-        asset,
-        op,
-        readBoundedFont,
-        progress?.acquired,
-      );
+      return await acquireEntry(asset, op, readBoundedFont, progress?.acquired);
     } finally {
       progress?.finish();
       op.cancel();

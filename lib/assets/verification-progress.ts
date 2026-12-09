@@ -20,7 +20,8 @@ export function createVerificationProgressStore() {
     let finished = false;
     return {
       acquired() {
-        if (finished || active.get(id) !== entry || entry.progress >= 50) return;
+        if (finished || active.get(id) !== entry || entry.progress >= 50)
+          return;
         entry.progress = 50;
         notify(id);
       },
