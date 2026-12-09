@@ -1,5 +1,5 @@
 import type { ModelDetails } from "../../types/model";
-import { loadCore } from "../wasm/loader";
+import { loadGlbValueValidator } from "../wasm/glb";
 import { BINARY_CHUNK_BYTES } from "./binary-source";
 import { collection, nonNegSafeInt, object } from "./model-container";
 
@@ -26,7 +26,7 @@ export async function inspectGlbGeometryPayload(
     return "partial";
   const startOfBin = binOffset;
   const lengthOfBin = binLength;
-  const core = await loadCore();
+  const validate = await loadGlbValueValidator();
   signal.throwIfAborted();
   const scanned = new Set<string>();
   let bytesRead = 0;
@@ -96,7 +96,7 @@ export async function inspectGlbGeometryPayload(
       reads++;
       if (
         bytes.length !== length ||
-        !core.validate_glb_values(bytes, stride, entries, component, limit)
+        !validate(bytes, stride, entries, component, limit)
       )
         return "invalid";
     }
