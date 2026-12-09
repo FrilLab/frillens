@@ -68,6 +68,17 @@ describe("asset acquisition and independent export", () => {
     ).toBe("icon.v2.svg");
   });
 
+  it("normalizes converted image names without modifying the acquired bytes", async () => {
+    const blob = new Blob([Buffer.from(png, "base64")], { type: "image/png" });
+    expect(
+      exportName({ ...image, name: "logo.svg.png", format: "png" }, blob),
+    ).toBe("logo.png");
+    expect(
+      exportName({ ...image, name: "logo.svg.webp", format: "webp" }, blob),
+    ).toBe("logo.png");
+    expect(Buffer.from(await blob.arrayBuffer()).toString("base64")).toBe(png);
+  });
+
   it("preserves cross-origin and query-specific discovery without guessing a format", () => {
     const first = "https://assets.example.test/file?variant=1";
     const second = "https://assets.example.test/file?variant=2";

@@ -95,6 +95,35 @@ describe("network image metadata", () => {
     ).toBe("image.png");
   });
 
+  it.each([
+    ["40px-Wiktionary-logo.svg.png", "40px-Wiktionary-logo.png"],
+    [
+      "40px-Magnify-clip_%28sans_arrow%29.svg.png",
+      "40px-Magnify-clip__sans_arrow_.png",
+    ],
+    ["logo.svg.svg.png", "logo.png"],
+    ["logo.v2.svg.png", "logo.v2.png"],
+    ["logo.v2.png", "logo.v2.png"],
+    ["load.php.svg.png", "load.png"],
+    ["CON.svg.png", "_CON.png"],
+  ])("normalizes image suffixes in %s", (name, expected) => {
+    const url = new URL(`https://example.test/thumb/${name}?variant=1`);
+    expect(assetFilename(url, "png")).toBe(expected);
+    expect(url.pathname).toContain(name);
+  });
+
+  it("preserves unknown names and valid aliases", () => {
+    expect(
+      assetFilename(new URL("https://example.test/logo.svg.png"), "unknown"),
+    ).toBe("logo.svg.png");
+    expect(
+      assetFilename(new URL("https://example.test/photo.png.jpeg"), "jpeg"),
+    ).toBe("photo.jpeg");
+    expect(
+      assetFilename(new URL("https://example.test/icon.svg.apng"), "png"),
+    ).toBe("icon.apng");
+  });
+
   it.each(["POST", "PUT", "DELETE"])("rejects %s requests", (method) => {
     expect(
       networkImage({ ...entry, request: { ...entry.request, method } }),
