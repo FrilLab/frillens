@@ -498,6 +498,21 @@ try {
     }
   }
   const { sampleZip: _sampleZip, ...evidence } = results;
+  evidence.browserVersion = context.browser()?.version() ?? await page.evaluate(() => navigator.userAgent);
+  evidence.offscreenCanvas = await page.evaluate(async () => {
+    if (typeof OffscreenCanvas !== "function") return { available: false };
+    const canvas = new OffscreenCanvas(192, 112);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return { available: false };
+    const started = performance.now();
+    ctx.fillStyle = "#1186ce";
+    ctx.fillRect(0, 0, 192, 112);
+    const blob = await canvas.convertToBlob({ type: "image/png" });
+    const ms = performance.now() - started;
+    const image = await createImageBitmap(blob);
+    try { return { available: true, ms, bytes: blob.size, width: image.width, height: image.height }; }
+    finally { image.close(); canvas.width = 0; canvas.height = 0; }
+  });
   evidence.memory = { mainPageHeapBefore: heapBefore, mainPageHeapAfter: await heap(), wasmMainInitialBytes: results.wasmInitialBytes };
   if (phase4) {
     assert.ok(archiveHeapSamples.length > 0, "Sample JS heap while the 1 GiB file is written");

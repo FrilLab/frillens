@@ -4,14 +4,15 @@ import type { AssetDomContext } from "../../types/semantic";
 import { createAssetSessionBudget } from "../runtime/budget";
 import { hostPermissionPattern, httpUrl } from "../runtime/http-url";
 import { processingMetrics } from "../runtime/processing-metrics";
+import { createReadAdmission } from "../runtime/read-admission";
 import type { QuickDocumentScope } from "../runtime/quick-operation";
 import { parseResourceMetadataList } from "../runtime/resource-metadata";
 import {
   createOperationScope,
   SessionOperationError,
-  sleepWithSignal,
   withOperationTimeout,
 } from "../runtime/session";
+import { markTaskPriority, type TaskPriority } from "../runtime/task-priority";
 import { assetWorker, ProcessingError } from "../workers/client";
 import { isAdvancedAsset } from "./advanced-format";
 import type { AdvancedPreview } from "./advanced-inspection";
@@ -132,6 +133,7 @@ export function createPopupSession(
 
   const scope = createOperationScope();
   const budget = createAssetSessionBudget();
+  const readAdmission = createReadAdmission(budget);
   const verificationProgress = createVerificationProgressStore();
 
   const assets = new Map<number, Asset>();
@@ -1190,7 +1192,7 @@ export function createPopupSession(
         async (lane, candidate) => {
           if (!op.isCurrent() || !documentScope || !external) return;
           if (lane === "raster" || !isAdvancedAsset(candidate)) {
-            await verifyPreview(candidate);
+            await verifyPreview(candidate, "automatic");
             return;
           }
           const automatic = automaticReaders.get(candidate.id);
@@ -1213,7 +1215,7 @@ export function createPopupSession(
             readCache.has(candidate.id)
           )
             return;
-          await readEntry(latest, automatic);
+          await readEntry(latest, automatic, "automatic");
         },
         (candidate) => {
           const latest = assets.get(candidate.id);
@@ -1501,31 +1503,33 @@ export function createPopupSession(
     op: ReturnType<typeof scope.begin>,
     readBoundedFont?: (signal: AbortSignal) => Promise<AssetReadResult>,
     onAcquired?: () => void,
+    priority: TaskPriority = "manual",
   ): Promise<AssetReadResult> {
     const reader = readers.get(asset.id);
     if (!reader || !activeOrigin) throw new Error("unavailable");
     let pending = readCache.get(asset.id);
-    const waitUntil = Date.now() + 10_000;
     if (pending) budget.touch(`popup:${asset.id}`);
     while (!pending) {
       if (!op.isCurrent() || readers.get(asset.id) !== reader)
         throw new Error("unavailable");
-      const reservation = budget.reserveRead(
+      const reservation = await readAdmission.reserve(
         `popup:${asset.id}`,
         asset.size ??
           maxBytesForFormat(asset.category === "model" ? "glb" : asset.format),
+        priority,
+        op.signal,
+        () => readCache.has(asset.id) || readers.get(asset.id) !== reader,
       );
+      if (!op.isCurrent() || readers.get(asset.id) !== reader) {
+        reservation?.release();
+        throw new Error("unavailable");
+      }
+      pending = readCache.get(asset.id);
+      if (pending) {
+        reservation?.release();
+        continue;
+      }
       if (!reservation) {
-        // A concurrent detail or media read may temporarily occupy the budget.
-        // Wait instead of dropping a visible image or calling it oversized.
-        if (
-          budget.snapshot().inFlightReads > 0 &&
-          Date.now() < waitUntil &&
-          (await sleepWithSignal(50, op.signal))
-        ) {
-          pending = readCache.get(asset.id);
-          continue;
-        }
         const error = new SvgStageError(
           "oversize",
           "decoding",
@@ -1742,8 +1746,10 @@ export function createPopupSession(
   async function readEntry(
     asset: Asset,
     readBoundedFont?: (signal: AbortSignal) => Promise<AssetReadResult>,
+    priority: TaskPriority = "manual",
   ): Promise<AssetReadResult> {
     const op = scope.begin();
+    markTaskPriority(op.signal, priority);
     const revision = op.revision;
     const finish = processingMetrics.start("acquire", asset.category);
     const latestAsset = assets.get(asset.id);
@@ -1757,6 +1763,7 @@ export function createPopupSession(
         op,
         readBoundedFont,
         progress?.acquired,
+        priority,
       );
       finish();
       return result;
@@ -1806,7 +1813,7 @@ export function createPopupSession(
     ) {
       throw new Error("unavailable");
     }
-    return read(current);
+    return (await readEntry(current, undefined, "visible")).blob;
   }
 
   async function assertCurrentDocument(
@@ -1864,7 +1871,10 @@ export function createPopupSession(
     const identity = sourceIdentities.get(asset.id);
     const automatic = automaticReaders.get(asset.id);
     const op = scope.begin();
-    const signal = AbortSignal.any([op.signal, userSignal]);
+    const signal = markTaskPriority(
+      AbortSignal.any([op.signal, userSignal]),
+      "visible",
+    );
     function current() {
       const item = assets.get(asset.id);
       if (
@@ -1916,7 +1926,7 @@ export function createPopupSession(
       // hold a second read slot while waiting for the first one to be granted.
       // The shared read belongs to the document, not the mounted card.
       if (item.category === "font" && automatic) {
-        const { blob } = await readEntry(item, automatic);
+        const { blob } = await readEntry(item, automatic, "visible");
         signal.throwIfAborted();
         await assertCurrentDocument(document, signal);
         current();
@@ -1932,23 +1942,16 @@ export function createPopupSession(
         knownThumbSize && knownThumbSize > 0
           ? Math.min(knownThumbSize, thumbnailBufferLimit)
           : thumbnailBufferLimit;
-      let reservation = budget.reserveRead(
+      const reservation = await readAdmission.reserve(
         `thumbnail:${asset.id}`,
         reserveBytes,
+        "visible",
+        signal,
       );
-      const waitUntil = Date.now() + 10_000;
-      while (
-        !reservation &&
-        budget.snapshot().inFlightReads > 0 &&
-        Date.now() < waitUntil
-      ) {
-        if (!(await sleepWithSignal(50, signal)))
-          throw new Error("unavailable");
-        current();
-        reservation = budget.reserveRead(`thumbnail:${asset.id}`, reserveBytes);
-      }
       if (!reservation) throw new Error("limit");
       try {
+        signal.throwIfAborted();
+        current();
         const cached = readCache.get(asset.id);
         if (advanced) {
           if (assetTrust(item) !== "verified")
@@ -2263,10 +2266,14 @@ export function createPopupSession(
     return () => budget.evict(key);
   }
 
-  function verifyPreview(asset: Asset): Promise<Asset | undefined> {
+  function verifyPreview(
+    asset: Asset,
+    priority: TaskPriority = "visible",
+  ): Promise<Asset | undefined> {
     const existing = previewVerifications.get(asset.id);
     if (existing) return existing;
     const op = scope.begin();
+    markTaskPriority(op.signal, priority);
     const currentScope = documentScope;
     const pending = verifyObservedAssetPreview({
       asset: assets.get(asset.id),
@@ -2280,7 +2287,8 @@ export function createPopupSession(
       verifyDocumentScope: currentScope
         ? () => assertCurrentDocument(currentScope, op.signal)
         : undefined,
-      readComplete: read,
+      readComplete: async (item) =>
+        (await readEntry(item, undefined, priority)).blob,
       getLatestAsset: (id) => assets.get(id),
       applyUpdate: (updated, expectedRevision) => {
         const latest = assets.get(asset.id);
@@ -2426,9 +2434,11 @@ export function createPopupSession(
       userSignal,
       AbortSignal.timeout(120_000),
     ]);
-    const reservation = budget.reserveRead(
+    const reservation = await readAdmission.reserve(
       `glb:${asset.id}`,
       16 * BINARY_CHUNK_BYTES,
+      "manual",
+      signal,
     );
     try {
       if (!reservation) throw new Error("limit");
@@ -2504,9 +2514,11 @@ export function createPopupSession(
     const op = scope.begin();
     const lifetime = AbortSignal.any([op.signal, userSignal]);
     const signal = AbortSignal.any([lifetime, AbortSignal.timeout(30_000)]);
-    const reservation = budget.reserveRead(
+    const reservation = await readAdmission.reserve(
       `glb-preview:${asset.id}`,
       MAX_WEBSITE_GLB_PREVIEW_BYTES + 4 * BINARY_CHUNK_BYTES,
+      "manual",
+      signal,
     );
     if (!reservation) {
       op.cancel();

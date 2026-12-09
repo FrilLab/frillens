@@ -17,6 +17,7 @@ import {
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { RenderAdmission } from "../assets/model";
 import { THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from "../assets/thumbnail-queue";
+import { encodeCanvasPreview, loadDetailModel } from "../runtime/native-preview";
 import { detectGpuTextureCapabilities } from "./gpu-formats";
 import { loadLocalModel, modelBounds } from "./model-source";
 
@@ -40,17 +41,26 @@ export async function createModelViewer(
   const renderer = new WebGLRenderer({ alpha: true, antialias: true });
   const gpuCapabilities = detectGpuTextureCapabilities(renderer.getContext());
   let model: Awaited<ReturnType<typeof loadLocalModel>>["model"];
-  let disposeSource: () => void;
+  let disposeSource: () => void = () => {};
   let framing: ReturnType<typeof modelBounds>;
   try {
-    const loaded = await loadLocalModel(blob, signal, admission, {
-      gpuCapabilities,
+    const controller = new AbortController();
+    const lifetime = AbortSignal.any([signal, controller.signal]);
+    const loaded = await loadDetailModel(
+      () => loadLocalModel(blob, lifetime, admission, { gpuCapabilities }),
+      lifetime,
+      45_000,
+      (late) => late.dispose(),
+    ).catch((error) => {
+      controller.abort();
+      throw error;
     });
     model = loaded.model;
     disposeSource = loaded.dispose;
     signal.throwIfAborted();
     framing = modelBounds(model.scene);
   } catch (error) {
+    disposeSource();
     renderer.dispose();
     renderer.forceContextLoss();
     throw error;
@@ -315,8 +325,13 @@ export async function createModelViewer(
       const dx = Math.floor((THUMBNAIL_WIDTH - drawW) / 2);
       const dy = Math.floor((THUMBNAIL_HEIGHT - drawH) / 2);
       ctx.drawImage(canvas, dx, dy, drawW, drawH);
-      return await new Promise<Blob | null>((resolve) =>
-        target.toBlob(resolve, "image/png"),
+      return await encodeCanvasPreview(
+        () =>
+          new Promise<Blob | null>((resolve) =>
+            target.toBlob(resolve, "image/png"),
+          ),
+        signal,
+        5000,
       );
     },
   };

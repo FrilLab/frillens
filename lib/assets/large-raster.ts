@@ -1,4 +1,5 @@
 import type { Asset } from "../../types/asset";
+import { markTaskPriority, taskPriority } from "../runtime/task-priority";
 import type { StreamRasterFormat, StreamRasterResult } from "../wasm/raster";
 import { assetWorker } from "../workers/client";
 import { assetTrust, needsPreviewVerification } from "./asset-trust";
@@ -48,11 +49,10 @@ export async function validateLargeRasterUrl(
   signal: AbortSignal,
 ): Promise<StreamRasterResult | null> {
   const controller = new AbortController();
-  const lifetime = AbortSignal.any([
-    signal,
-    controller.signal,
-    AbortSignal.timeout(120_000),
-  ]);
+  const lifetime = markTaskPriority(
+    AbortSignal.any([signal, controller.signal, AbortSignal.timeout(120_000)]),
+    taskPriority(signal),
+  );
   try {
     const response = await fetch(url, {
       method: "GET",

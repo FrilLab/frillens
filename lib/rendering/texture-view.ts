@@ -10,6 +10,7 @@ import {
   sniffTextureFormat,
   textureFormat,
 } from "../assets/texture";
+import { decodeDetailBitmap } from "../runtime/native-preview";
 import { assetWorker } from "../workers/client";
 import {
   decodeHdrPreview,
@@ -315,7 +316,12 @@ export async function texturePixels(
         );
   const downsampled =
     target.width !== dimensions.width || target.height !== dimensions.height;
-  const image = await createImageBitmap(blob);
+  const image = await decodeDetailBitmap(
+    () => createImageBitmap(blob),
+    signal,
+    15_000,
+    (late) => late.close(),
+  );
   try {
     signal.throwIfAborted();
     if (
