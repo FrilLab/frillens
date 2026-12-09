@@ -15,6 +15,7 @@ export function quickObserver(
     pixelUrls: Set<string>;
     imageDimensions: Map<string, { width: number; height: number }>;
     declaredImages: Map<string, { width?: number; density?: number }>;
+    fontUrls: Set<string>;
     stop: () => void;
   };
   const scope = globalThis as typeof globalThis & {
@@ -43,6 +44,7 @@ export function quickObserver(
   let declaredChars = 0;
   let retained = 0;
   const advanced = new Set<string>();
+  const fontUrls = new Set<string>();
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let expiry: ReturnType<typeof setTimeout> | undefined;
@@ -278,7 +280,80 @@ export function quickObserver(
     }
   }
 
+  function fontReferences(doc: Document) {
+    const result = new Set<string>();
+    let remaining = 1200;
+    function visit(rules: CSSRuleList, base: string, depth: number) {
+      if (depth > 4) return;
+      for (const rule of Array.from(rules).slice(0, remaining)) {
+        if (remaining-- <= 0 || result.size >= 160) break;
+        if (rule.type === 5) {
+          const src = (rule as CSSFontFaceRule).style.getPropertyValue("src");
+          if (src.length > 8192) continue;
+          for (const match of src.matchAll(
+            /url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s)]+))\s*\)/gi,
+          )) {
+            if (result.size >= 160) break;
+            const value = match[1] ?? match[2] ?? match[3];
+            if (!value || value.includes("\\") || value.length > 8192)
+              continue;
+            try {
+              const url = new URL(value, base);
+              if (
+                !["http:", "https:"].includes(url.protocol) ||
+                url.username ||
+                url.password ||
+                url.href.length > 8192
+              )
+                continue;
+              url.hash = "";
+              result.add(url.href);
+            } catch {}
+          }
+        } else if ("cssRules" in rule) {
+          try {
+            visit((rule as CSSGroupingRule).cssRules, base, depth + 1);
+          } catch {}
+        }
+      }
+    }
+    for (const sheet of Array.from(doc.styleSheets).slice(0, 40)) {
+      if (remaining <= 0 || result.size >= 160) break;
+      try {
+        visit(sheet.cssRules, sheet.href ?? doc.baseURI, 0);
+      } catch {
+        // CSSOM access is restricted for some cross-origin stylesheets.
+      }
+    }
+    return result;
+  }
+
+  function fontTiming(
+    resource: PerformanceResourceTiming,
+    url: URL,
+    references: Set<string>,
+  ) {
+    const mime = (resource as PerformanceResourceTiming & {
+      contentType?: string;
+    }).contentType ?? "";
+    const fontMime =
+      /^(?:font\/(?:woff2?|ttf|otf)|application\/(?:x-)?font-(?:woff2?|ttf|otf))(?:;|$)/i.test(
+        mime.trim(),
+      );
+    const initiator = resource.initiatorType;
+    return (
+      fontMime ||
+      initiator === "font" ||
+      (["css", "link"].includes(initiator) &&
+        (references.has(url.href) ||
+          /\.(ttf|otf|woff2?)$/i.test(url.pathname)))
+    );
+  }
+
   function observeEntries(entries: PerformanceEntry[]) {
+    const fontRefs = selected.fonts
+      ? fontReferences(document)
+      : new Set<string>();
     for (const entry of entries.slice(-1000)) {
       if (entry.entryType !== "resource") continue;
       const resource = entry as PerformanceResourceTiming;
@@ -305,8 +380,7 @@ export function quickObserver(
       const observedFont =
         selected.fonts &&
         href !== undefined &&
-        /\.(ttf|otf|woff2?)$/i.test(new URL(href).pathname) &&
-        ["css", "link", "font"].includes(resource.initiatorType) &&
+        fontTiming(resource, new URL(href), fontRefs) &&
         (!resource.responseStatus ||
           resource.responseStatus === 200 ||
           resource.responseStatus === 304);
@@ -329,7 +403,11 @@ export function quickObserver(
             /\.(glb|gltf|ktx2|hdr)$/i.test(new URL(href).pathname)) ||
             (selected.fonts &&
               /\.(ttf|otf|woff2?)$/i.test(new URL(href).pathname))));
-      if (isAdvanced) {
+      if (observedFont) {
+        if (fontUrls.size >= 100 && !fontUrls.has(href)) continue;
+        add(href);
+        if (urls.has(href)) fontUrls.add(href);
+      } else if (isAdvanced) {
         if (advanced.size >= 30 && !advanced.has(href)) continue;
         advanced.add(href);
       } else if (
@@ -369,6 +447,7 @@ export function quickObserver(
     pixelUrls.clear();
     imageDimensions.clear();
     declaredImages.clear();
+    fontUrls.clear();
     advanced.clear();
     if (scope.__frillensQuickObservationV1 === observation) {
       delete scope.__frillensQuickObservationV1;
@@ -388,6 +467,7 @@ export function quickObserver(
     pixelUrls,
     imageDimensions,
     declaredImages,
+    fontUrls,
     stop,
   };
   scope.__frillensQuickObservationV1 = observation;
@@ -456,6 +536,7 @@ export function quickMediaSnapshot(
       pixelUrls?: Set<string>;
       imageDimensions?: Map<string, { width: number; height: number }>;
       declaredImages?: Map<string, { width?: number; density?: number }>;
+      fontUrls?: Set<string>;
     };
   };
   const observation = scope.__frillensQuickObservationV1;
@@ -494,6 +575,7 @@ export function quickMediaSnapshot(
         url,
         source: "dom",
         observedSize: observation.sizes?.get(url),
+        ...(observation.fontUrls?.has(url) ? { fontEvidence: true } : {}),
         ...(observation.imageDimensions?.has(url)
           ? { dimensions: observation.imageDimensions.get(url) }
           : {}),

@@ -715,6 +715,46 @@ describe("Quick Mode popup session", () => {
     }
   });
 
+  it("keeps font kit subsets separate and validates actual font signatures", async () => {
+    const urls = ["one", "two"].map(
+      (kit) => `https://cdn.test/font?kit=${kit}`,
+    );
+    let current: PopupInspectionState | undefined;
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    executeMock.mockResolvedValueOnce([
+      {
+        documentId: "font-kits",
+        result: {
+          origin: "https://example.test",
+          urls: urls.map((url) => ({
+            url,
+            source: "dom",
+            fontEvidence: true,
+          })),
+        },
+      },
+    ]);
+    try {
+      await session.inspect(true);
+      expect(current?.assets).toHaveLength(2);
+      const [first, second] = current?.assets ?? [];
+      if (!first || !second) throw new Error("missing font candidates");
+      expect(first.id).not.toBe(second.id);
+      expect(first).toMatchObject({ category: "font", format: "unknown" });
+      expect(second).toMatchObject({ category: "font", format: "unknown" });
+      executeMock.mockResolvedValueOnce([
+        { result: { mime: "font/woff2", body: "YWJj" } },
+      ]);
+      await expect(session.read(first)).rejects.toThrow();
+      expect(assetTrust(current?.assets[0] ?? first)).toBe("unsafe");
+      expect(session.sourceDetails(second)?.url).toBe(urls[1]);
+    } finally {
+      session.dispose();
+    }
+  });
+
   it("uses the observed page reader immediately without sending bridge messages", async () => {
     const url = "https://example.test/observed.png";
     const sendMessage = vi.fn(() => new Promise(() => {}));

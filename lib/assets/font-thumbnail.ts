@@ -22,7 +22,8 @@ export function canAutoVerifyFont(
   const size = asset.size ?? asset.observedSize;
   return (
     asset.category === "font" &&
-    isFontFormat(asset.format) &&
+    (isFontFormat(asset.format) ||
+      (asset.format === "unknown" && asset.sources.includes("dom"))) &&
     canReadAsset(asset) &&
     assetTrust(asset) !== "unsafe" &&
     !asset.diagnostic &&

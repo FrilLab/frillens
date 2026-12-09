@@ -54,6 +54,17 @@ describe("font thumbnail admission", () => {
     expect(canAutoPreviewFont(unknown)).toBe(false);
   });
 
+  it("admits a bounded observed extensionless font for verification", () => {
+    const pending: Asset = { ...asset, format: "unknown" };
+    expect(canAutoVerifyFont(pending, true)).toBe(true);
+    expect(
+      canAutoVerifyFont({ ...pending, sources: ["network"] }, true),
+    ).toBe(false);
+    expect(
+      canAutoVerifyFont({ ...pending, readable: false }, true),
+    ).toBe(false);
+  });
+
   it("uses actual cmap coverage instead of system fallback glyphs", () => {
     expect(fontThumbnailSample("AZaz09")).toBe("Aa");
     expect(fontThumbnailSample("A0")).toBe("A0");

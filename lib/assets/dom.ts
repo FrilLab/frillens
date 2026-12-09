@@ -58,6 +58,7 @@ export function collectDocumentAssets(
     dimensions?: { width: number; height: number };
     domContext?: AssetDomContext;
     declaredImage?: DeclaredImageCandidate;
+    fontEvidence?: true;
   }[] = [];
   const media: {
     url: string;
@@ -767,6 +768,76 @@ export function collectDocumentAssets(
     }
   };
 
+  function fontReferences(doc: Document) {
+    const result = new Set<string>();
+    let remaining = 1200;
+    function visit(rules: CSSRuleList, base: string, depth: number) {
+      if (depth > 4) return;
+      for (const rule of Array.from(rules).slice(0, remaining)) {
+        if (remaining-- <= 0 || result.size >= 160) break;
+        if (rule.type === 5) {
+          const src = (rule as CSSFontFaceRule).style.getPropertyValue("src");
+          if (src.length > 8192) continue;
+          for (const match of src.matchAll(
+            /url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s)]+))\s*\)/gi,
+          )) {
+            if (result.size >= 160) break;
+            const value = match[1] ?? match[2] ?? match[3];
+            if (!value || value.includes("\\") || value.length > 8192)
+              continue;
+            try {
+              const url = new URL(value, base);
+              if (
+                !["http:", "https:"].includes(url.protocol) ||
+                url.username ||
+                url.password ||
+                url.href.length > 8192
+              )
+                continue;
+              url.hash = "";
+              result.add(url.href);
+            } catch {}
+          }
+        } else if ("cssRules" in rule) {
+          try {
+            visit((rule as CSSGroupingRule).cssRules, base, depth + 1);
+          } catch {}
+        }
+      }
+    }
+    for (const sheet of Array.from(doc.styleSheets).slice(0, 40)) {
+      if (remaining <= 0 || result.size >= 160) break;
+      try {
+        visit(sheet.cssRules, sheet.href ?? doc.baseURI, 0);
+      } catch {
+        // CSSOM access is restricted for some cross-origin stylesheets.
+      }
+    }
+    return result;
+  }
+
+  function fontTiming(
+    resource: PerformanceResourceTiming,
+    url: URL,
+    references: Set<string>,
+  ) {
+    const mime = (resource as PerformanceResourceTiming & {
+      contentType?: string;
+    }).contentType ?? "";
+    const fontMime =
+      /^(?:font\/(?:woff2?|ttf|otf)|application\/(?:x-)?font-(?:woff2?|ttf|otf))(?:;|$)/i.test(
+        mime.trim(),
+      );
+    const initiator = resource.initiatorType;
+    return (
+      fontMime ||
+      initiator === "font" ||
+      (["css", "link"].includes(initiator) &&
+        (references.has(url.href) ||
+          /\.(ttf|otf|woff2?)$/i.test(url.pathname)))
+    );
+  }
+
   const root = document.documentElement;
   if (!root) {
     return {
@@ -791,20 +862,34 @@ export function collectDocumentAssets(
     .getEntriesByType("resource")
     .slice(-1000);
   const frameResourceEntries: PerformanceEntry[] = [];
+  const fontRefs = selected.fonts
+    ? fontReferences(document)
+    : new Set<string>();
   // Same-origin, already accessible documents only. The existing scan
   // session can safely use advisory non-media metadata for these URLs.
   // Do not promote child media requests to the top-document download scope.
   for (const frameDoc of frameTimingDocuments) {
     try {
       if (frameDoc.location?.origin !== location.origin) continue;
+      const frameFontRefs = selected.fonts
+        ? fontReferences(frameDoc)
+        : new Set<string>();
+      for (const url of frameFontRefs) {
+        if (fontRefs.size >= 160) break;
+        fontRefs.add(url);
+      }
       const entries = frameDoc.defaultView?.performance
         .getEntriesByType("resource")
         .slice(-32);
       for (const entry of entries ?? []) {
         const resource = entry as PerformanceResourceTiming;
         const url = new URL(entry.name);
-        if (url.origin !== location.origin) continue;
+        url.hash = "";
+        const observedFont =
+          selected.fonts && fontTiming(resource, url, frameFontRefs);
+        if (url.origin !== location.origin && !observedFont) continue;
         if (
+          observedFont ||
           resource.initiatorType === "img" ||
           /\.(glb|gltf|ktx2|hdr|ttf|otf|woff2?)$/i.test(url.pathname)
         ) {
@@ -817,24 +902,25 @@ export function collectDocumentAssets(
   }
   const resourceEntries = [...topResourceEntries, ...frameResourceEntries];
   let advanced = 0;
+  const fonts = new Set<string>();
   for (const entry of resourceEntries) {
-    if (advanced >= 30) break;
     try {
       const url = new URL(entry.name);
       const resource = entry as PerformanceResourceTiming;
-      const font = selected.fonts && /\.(ttf|otf|woff2?)$/i.test(url.pathname);
+      url.hash = "";
+      const font = selected.fonts && fontTiming(resource, url, fontRefs);
       const model =
         selected.models && /\.(glb|gltf|ktx2|hdr)$/i.test(url.pathname);
       const observedFont =
         font &&
-        ["css", "link", "font"].includes(resource.initiatorType) &&
         (!resource.responseStatus ||
           resource.responseStatus === 200 ||
           resource.responseStatus === 304);
       const sameOriginAdvanced =
         includeAdvancedHistory &&
         url.origin === location.origin &&
-        (model || font) &&
+        (model ||
+          (selected.fonts && /\.(ttf|otf|woff2?)$/i.test(url.pathname))) &&
         resource.responseStatus === 200;
       // Cross-origin timing can hide status/size without implying failure.
       // These are candidates, not validated resources.
@@ -848,8 +934,19 @@ export function collectDocumentAssets(
           resource.responseStatus === 304);
       if (!observedFont && !sameOriginAdvanced && !observedExternalAdvanced)
         continue;
-      add(url.href, "dom", document.baseURI);
-      advanced += 1;
+      if (font) {
+        if (fonts.size >= 100 && !fonts.has(url.href)) continue;
+        add(url.href, "dom", document.baseURI);
+        const index = urlIndex.get(url.href);
+        const item = index === undefined ? undefined : urls[index];
+        if (item) {
+          item.fontEvidence = true;
+          fonts.add(url.href);
+        }
+      } else if (advanced < 30) {
+        add(url.href, "dom", document.baseURI);
+        advanced += 1;
+      }
     } catch {}
   }
   for (const entry of resourceEntries) {
@@ -961,6 +1058,7 @@ export function collectDocumentAssets(
         imageDimensions?: Map<string, { width: number; height: number }>;
         pixelUrls?: Set<string>;
         declaredImages?: Map<string, DeclaredImageCandidate>;
+        fontUrls?: Set<string>;
       };
     };
     const current = scope.__frillensQuickObservationV1;
@@ -996,6 +1094,17 @@ export function collectDocumentAssets(
             dimensions?.width,
             dimensions?.height,
           );
+        }
+      }
+    }
+    if (selected.fonts && observation?.fontUrls instanceof Set) {
+      for (const url of observation.fontUrls) {
+        if (fonts.size >= 100 && !fonts.has(url)) continue;
+        const index = urlIndex.get(url);
+        const item = index === undefined ? undefined : urls[index];
+        if (item) {
+          item.fontEvidence = true;
+          fonts.add(url);
         }
       }
     }
@@ -1269,10 +1378,16 @@ export function parseDomImage(value: unknown): DomImage | null {
   url.hash = "";
   const extension = url.pathname.split(".").pop()?.toLowerCase() ?? "";
   const extended = classifyExtendedExtension(extension);
-  const classification =
+  const inferred =
     classifyAssetMimeType(
       Object.hasOwn(extensions, extension) ? (extensions[extension] ?? "") : "",
     ) ?? (extended?.category === "image" ? extended : null);
+  const classification: AssetClassification | null =
+    item.source === "dom" &&
+    item.fontEvidence === true &&
+    inferred?.category !== "font"
+      ? { format: "unknown", category: "font" }
+      : inferred;
   const dimensions = parseDimensions(item.dimensions);
   const domContext = parseDomContext(item.domContext);
   const declaredImage =

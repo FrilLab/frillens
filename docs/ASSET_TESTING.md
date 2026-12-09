@@ -384,3 +384,7 @@ Use [FORMAT_QA.md](FORMAT_QA.md) for extension-level and cross-origin acceptance
 ### Large external GLB regression
 
 With the active document enabled, inspect an explicitly observed cross-origin GLB (e.g. a Khronos gallery link to raw.githubusercontent.com) larger than the complete-buffer limit. Verify byte count, mesh/triangle counts and actual metadata coverage before attempting a geometry-only preview. If CORS does not expose a strong ETag and Content-Range, test bounded prefix fallback; a prefix is not full structural or payload validation. If geometry decoding exceeds its budget, retain inspected metadata and distinguish preview failure from source verification. Also verify no unauthorized host, credentialed request, redirects, full-body retry or original-download substitution. Test both Popup and Side Panel.
+
+### Extensionless web font regression
+
+Test Google Fonts font kit/subset URLs and a controlled page that declares extensionless font sources via @font-face. Confirm successful font Resource Timing evidence or an exact accessible font-face reference can admit a font candidate, without treating unrelated CSS URLs as fonts. Verify separate query-specific IDs, format signature and font structure validation, family grouping only after validated metadata, bounded visible-card reads, font scope OFF, and no new cross-origin frame access. Record actual observed font count versus distinct admitted URLs; the existing overall 200 asset limit remains, with up to 100 observed font candidates separately from model candidates.

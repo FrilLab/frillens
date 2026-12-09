@@ -74,6 +74,7 @@ export function classifyAssetMimeType(
       return { format: "woff", category: "font" };
     case "font/woff2":
     case "application/font-woff2":
+    case "application/x-font-woff2":
       return { format: "woff2", category: "font" };
     case "model/gltf-binary":
       return { format: "glb", category: "model" };

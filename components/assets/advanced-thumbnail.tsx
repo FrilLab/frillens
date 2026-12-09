@@ -6,6 +6,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { base64Bytes } from "../../lib/assets/base64";
+import { classifyAssetMimeType } from "../../lib/assets/classify";
 import { isFontFormat } from "../../lib/assets/font";
 import {
   canAutoThumbnail,
@@ -68,12 +69,22 @@ export function AdvancedThumbnail({
       const { format } = current;
       return read(current, signal, async (blob, lifetime) => {
         lifetime.throwIfAborted();
-        if (isFontFormat(format)) {
+        const acquiredFormat = classifyAssetMimeType(blob.type)?.format;
+        if (
+          current.category === "font" &&
+          acquiredFormat &&
+          isFontFormat(acquiredFormat)
+        ) {
           const { makeFontThumbnail } = await import(
             "../../lib/assets/font-thumbnail"
           );
           lifetime.throwIfAborted();
-          const src = await makeFontThumbnail(blob, format, lifetime, false);
+          const src = await makeFontThumbnail(
+            blob,
+            acquiredFormat,
+            lifetime,
+            false,
+          );
           const bytes = base64Bytes(src.slice(src.indexOf(",") + 1));
           return new Blob([bytes], { type: "image/png" });
         }
