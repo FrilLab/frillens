@@ -219,6 +219,18 @@ try {
       const ancillaryBlob = new Blob([ancillary]);
       const largePng = (mib) => new Blob([png.slice(0, png.size - 12), ...Array(mib).fill(ancillaryBlob), png.slice(png.size - 12)], { type: "image/png" });
       const blob = largePng(24);
+      const diskCanvas = new OffscreenCanvas(2048, 1024);
+      diskCanvas.getContext("2d").fillRect(0, 0, 2048, 1024);
+      const diskPng = await diskCanvas.convertToBlob({ type: "image/png" });
+      const diskSource = new Blob([diskPng.slice(0, diskPng.size - 12), ...Array(24).fill(ancillaryBlob), diskPng.slice(diskPng.size - 12)], { type: "image/png" });
+      const diskStream = bounded(diskSource.stream());
+      const diskPreview = await job(244, { operation: "raster.disk-preview", stream: diskStream, format: "png", size: diskSource.size, edge: 1024 }, [diskStream]);
+      const diskTruncated = bounded(diskSource.slice(0, diskSource.size - 1).stream());
+      const diskInvalid = await job(245, { operation: "raster.disk-preview", stream: diskTruncated, format: "png", size: null, edge: 180 }, [diskTruncated]);
+      const diskDirectory = await (await navigator.storage.getDirectory()).getDirectoryHandle("frillens-glb-staging-v1");
+      let diskStagingEntries = 0;
+      for await (const _entry of diskDirectory.values()) diskStagingEntries++;
+      const diskResult = diskPreview.kind === "result" ? { ...diskPreview, result: { ...diskPreview.result, blob: undefined, previewBytes: diskPreview.result.blob.size } } : diskPreview;
       const retiredValidate = await job(1, { operation: "media.validate", format: "mp4", blob: png });
       const retiredStreamInput = bounded(png.stream());
       const retiredStream = await job(2, { operation: "media.stream", format: "mp4", size: png.size, stream: retiredStreamInput }, [retiredStreamInput]);
@@ -424,13 +436,22 @@ try {
         operation: "model.metadata.ranges",
         sample: (await import("/bench/baseline.js")).parseGlbPrefix(prefixSample),
       });
-      return { streamedModel, truncatedModel, stagingEntries, websiteModel, websitePrefix, wasmInitialBytes, destinations, retiredBindings, retiredValidate, retiredStream, retiredDetails, boundedModel, largeModelMs, unknownLength, incomplete, cancelled, cancellationMs, sourceCancelled, raster, texture, model, modelMs, shader, timings, streams, incorrectLength, archiveResult, archiveMs, archiveBytes, smallZip, sampleZip, abi: wasm.abi_version(), bytes: blob.size, wasmInitMs };
+      return { diskResult, diskInvalid, diskStagingEntries, streamedModel, truncatedModel, stagingEntries, websiteModel, websitePrefix, wasmInitialBytes, destinations, retiredBindings, retiredValidate, retiredStream, retiredDetails, boundedModel, largeModelMs, unknownLength, incomplete, cancelled, cancellationMs, sourceCancelled, raster, texture, model, modelMs, shader, timings, streams, incorrectLength, archiveResult, archiveMs, archiveBytes, smallZip, sampleZip, abi: wasm.abi_version(), bytes: blob.size, wasmInitMs };
     } finally {
       worker.terminate();
     }
   }, { workerName, baseline, phase2, phase3, phase4, websiteSample, prefixSample });
   clearInterval(timer);
   assert.equal(results.abi, 2);
+  assert.equal(results.diskResult.kind, "result", JSON.stringify(results.diskResult));
+  assert.ok(results.diskResult.result.sourceBytes > 16 * 1024 * 1024);
+  assert.equal(results.diskResult.result.sourceWidth, 2048);
+  assert.equal(results.diskResult.result.sourceHeight, 1024);
+  assert.equal(results.diskResult.result.previewWidth, 1024);
+  assert.equal(results.diskResult.result.previewHeight, 512);
+  assert.ok(results.diskResult.result.previewBytes > 0 && results.diskResult.result.previewBytes < 5 * 1024 * 1024);
+  assert.equal(results.diskInvalid.kind, "error");
+  assert.equal(results.diskStagingEntries, 0);
   assert.deepEqual(results.retiredBindings, []);
   for (const result of [results.retiredValidate, results.retiredStream, results.retiredDetails]) {
     assert.equal(result.kind, "error", "Retired Worker commands must fail");

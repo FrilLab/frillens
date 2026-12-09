@@ -50,6 +50,7 @@ import {
 import { isInspectableTabUrl } from "./inspectable-tab";
 import {
   MAX_ISOLATED_PREVIEW_BYTES,
+  readDiskRasterPreview,
   readIsolatedRasterPreview,
 } from "./isolated-raster-preview";
 import {
@@ -73,6 +74,12 @@ import { completeBufferLimitForFormat } from "./processing-policy";
 import { detectionKey } from "./quick-detection";
 import { quickDownloadKey } from "./quick-download-state";
 import { collectObservedUrls } from "./quick-gltf";
+import {
+  DISK_RASTER_DETAIL_EDGE,
+  DISK_RASTER_THUMBNAIL_EDGE,
+  DISK_RASTER_WORKING_BYTES,
+  type IsolatedRasterPreview,
+} from "./raster-preview-policy";
 import { quickDocumentIdentity, quickMediaSnapshot } from "./quick-observer";
 import {
   assetFilename,
@@ -1846,7 +1853,8 @@ export function createPopupSession(
   async function readIsolatedPreview(
     asset: Asset,
     userSignal: AbortSignal,
-  ): Promise<Blob> {
+    purpose: "thumbnail" | "detail" = "thumbnail",
+  ): Promise<IsolatedRasterPreview> {
     const document = documentScope;
     const current = assets.get(asset.id);
     const url = previewSource(asset);
@@ -1854,26 +1862,38 @@ export function createPopupSession(
     if (!document || !current || !url || !format || current.declaredImage)
       throw new Error("unavailable");
     const op = scope.begin();
-    const signal = AbortSignal.any([op.signal, userSignal]);
-    const size =
-      current.size ?? current.observedSize ?? MAX_ISOLATED_PREVIEW_BYTES;
-    const limit = Math.min(MAX_ISOLATED_PREVIEW_BYTES, size);
+    const priority = purpose === "detail" ? "manual" : "visible";
+    const signal = markTaskPriority(
+      AbortSignal.any([op.signal, userSignal]),
+      priority,
+    );
+    const size = current.size ?? current.observedSize ?? null;
+    const disk = size === null || size > MAX_ISOLATED_PREVIEW_BYTES;
+    const limit = size ?? MAX_ISOLATED_PREVIEW_BYTES;
     const key = `isolated-preview:${asset.id}:${crypto.randomUUID()}`;
     let retained = false;
     try {
-      if (size > MAX_ISOLATED_PREVIEW_BYTES || limit <= 0)
-        throw new Error("oversize");
+      if (limit <= 0) throw new Error("oversize");
       await assertCurrentDocument(document, signal);
       const reservation = await readAdmission.reserve(
         key,
-        limit * 2,
-        "visible",
+        disk ? DISK_RASTER_WORKING_BYTES : limit * 2,
+        priority,
         signal,
       );
       if (!reservation) throw new Error("oversize");
-      let blob: Blob;
+      let result: IsolatedRasterPreview;
       try {
-        blob = await readIsolatedRasterPreview(url, format, limit, signal);
+        result = disk
+          ? await readDiskRasterPreview(
+              url,
+              format,
+              purpose === "detail"
+                ? DISK_RASTER_DETAIL_EDGE
+                : DISK_RASTER_THUMBNAIL_EDGE,
+              signal,
+            )
+          : await readIsolatedRasterPreview(url, format, limit, signal);
         await assertCurrentDocument(document, signal);
         const latest = assets.get(asset.id);
         if (
@@ -1883,6 +1903,7 @@ export function createPopupSession(
           assetTrust(latest) === "unsafe"
         )
           throw new Error("unavailable");
+        const blob = result instanceof Blob ? result : result.blob;
         if (!budget.commit(key, blob.size, "derived_preview", { pinned: true }))
           throw new Error("oversize");
       } finally {
@@ -1898,7 +1919,7 @@ export function createPopupSession(
         throw new Error("unavailable");
       }
       retained = true;
-      return blob;
+      return result;
     } finally {
       if (!retained) op.cancel();
     }

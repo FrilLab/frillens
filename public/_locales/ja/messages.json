@@ -1232,6 +1232,9 @@
   "svgEditExportShort": {
     "message": "エクスポート"
   },
+  "rasterReducedPreviewNotice": {
+    "message": "縮小画像プレビューです。アニメーションは最初のフレームのみ表示し、元のファイルは別途ダウンロードできます。"
+  },
   "modelPreviewReduced": {
     "message": "軽量プレビュー"
   },

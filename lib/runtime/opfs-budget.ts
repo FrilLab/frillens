@@ -14,7 +14,7 @@ async function cleanDirectory(directory: FileSystemDirectoryHandle) {
   for await (const [name, handle] of (
     directory as IterableDirectory
   ).entries()) {
-    if (/^glb-[a-f0-9-]{36}\.tmp$/.test(name) && handle.kind === "file")
+    if (/^(?:glb|raster)-[a-f0-9-]{36}\.tmp$/.test(name) && handle.kind === "file")
       await directory.removeEntry(name).catch(() => {});
   }
 }
@@ -53,7 +53,7 @@ export async function withGlbStorageBudget<T>(
   });
 }
 
-/** Startup cleanup shares the exact staging lock and never deletes active files. */
+/** Startup cleanup shares the exact staging lock for GLB and raster files. */
 export async function cleanAbandonedGlbFiles(): Promise<void> {
   await navigator.locks.request(LOCK, { ifAvailable: true }, async (lock) => {
     if (lock) await cleanDirectory(await directory());

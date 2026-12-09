@@ -5,6 +5,7 @@ import type { BudgetSnapshot } from "../runtime/budget";
 import type { QuickDocumentScope } from "../runtime/quick-operation";
 import type { AdvancedPreview } from "./advanced-inspection";
 import type { AssetSourceDetails } from "./metadata";
+import type { IsolatedRasterPreview } from "./raster-preview-policy";
 import type { SvgPipelineResult } from "./svg/types";
 import type { VerificationProgressStore } from "./verification-progress";
 
@@ -31,7 +32,11 @@ export interface PopupSession {
   dispose: () => void;
   read: (asset: Asset) => Promise<Blob>;
   readThumbnail: (asset: Asset) => Promise<Blob>;
-  readIsolatedPreview?: (asset: Asset, signal: AbortSignal) => Promise<Blob>;
+  readIsolatedPreview?: (
+    asset: Asset,
+    signal: AbortSignal,
+    purpose?: "thumbnail" | "detail",
+  ) => Promise<IsolatedRasterPreview>;
   renderThumbnail: (
     asset: Asset,
     signal: AbortSignal,

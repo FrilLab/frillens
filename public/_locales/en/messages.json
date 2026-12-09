@@ -1232,6 +1232,9 @@
   "svgEditExportShort": {
     "message": "Export"
   },
+  "rasterReducedPreviewNotice": {
+    "message": "Reduced raster preview (first frame for animations). Original download is separate."
+  },
   "modelPreviewReduced": {
     "message": "Reduced preview"
   },

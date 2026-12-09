@@ -1230,6 +1230,9 @@
   "svgEditExportShort": {
     "message": "내보내기"
   },
+  "rasterReducedPreviewNotice": {
+    "message": "축소 이미지 미리보기입니다. 애니메이션은 첫 프레임만 표시하며 원본 다운로드는 별도입니다."
+  },
   "modelPreviewReduced": {
     "message": "경량 미리보기"
   },

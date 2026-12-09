@@ -131,6 +131,7 @@ export class AssetWorker {
               );
             },
             job.operation === "raster.stream" ||
+              job.operation === "raster.disk-preview" ||
               job.operation === "model.stream" ||
               job.operation === "archive.stream"
               ? 120_000
@@ -244,6 +245,7 @@ export class AssetWorker {
       const request = this.current?.request;
       if (
         request?.job.operation === "raster.stream" ||
+        request?.job.operation === "raster.disk-preview" ||
         request?.job.operation === "model.stream"
       ) {
         this.worker.postMessage(request, [request.job.stream]);
@@ -283,6 +285,7 @@ export function createAssetWorkerPool(createLane = () => new AssetWorker()) {
               job.operation === "archive.stream"
             ? exporting
             : job.operation === "raster.stream" ||
+                job.operation === "raster.disk-preview" ||
                 job.operation === "model.stream"
               ? streaming
               : interactive;

@@ -13,6 +13,7 @@ import {
 import { isKnownLargeRaster } from "../../lib/assets/large-raster";
 import { imageFormat } from "../../lib/assets/local";
 import { selectAcquisitionStrategy } from "../../lib/assets/processing-policy";
+import type { IsolatedRasterPreview } from "../../lib/assets/raster-preview-policy";
 import { canReadAsset } from "../../lib/assets/resource";
 import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import {
@@ -195,7 +196,10 @@ export function AssetThumbnail({
   onDecoded,
 }: {
   asset: Asset;
-  read: (asset: Asset, signal: AbortSignal) => Promise<Blob | null>;
+  read: (
+    asset: Asset,
+    signal: AbortSignal,
+  ) => Promise<IsolatedRasterPreview | null>;
   onDimensions?: DimensionsReporter | undefined;
   onDecoded?: DecodedReporter | undefined;
 }) {
@@ -240,6 +244,13 @@ export function AssetThumbnail({
           const blob = await read(latest.current, controller.signal);
           if (!blob || cancelled || latest.current.revision !== revision)
             return;
+          if (!(blob instanceof Blob)) {
+            // Do not report reduced dimensions or a derived PNG as source data.
+            onDimensions?.(id, blob.sourceWidth, blob.sourceHeight);
+            url = URL.createObjectURL(blob.blob);
+            setSrc(url);
+            return;
+          }
           const sprite =
             blob.type === "image/svg+xml"
               ? inspectSvgSprite(await blob.text())
@@ -333,7 +344,10 @@ export function QuickAssetThumbnail({
   asset: Asset;
   read: (asset: Asset) => Promise<Blob>;
   source: string | null;
-  readIsolatedPreview?: (asset: Asset, signal: AbortSignal) => Promise<Blob>;
+  readIsolatedPreview?: (
+    asset: Asset,
+    signal: AbortSignal,
+  ) => Promise<IsolatedRasterPreview>;
   onDimensions?: DimensionsReporter | undefined;
   onDecoded?: DecodedReporter | undefined;
   verifyPreview: (asset: Asset) => Promise<Asset | undefined>;

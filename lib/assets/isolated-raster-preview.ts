@@ -1,7 +1,12 @@
 import { httpUrl } from "../runtime/http-url";
+import { markTaskPriority, taskPriority } from "../runtime/task-priority";
 import type { StreamRasterFormat } from "../wasm/raster";
 import { assetWorker } from "../workers/client";
-import { readStream } from "./binary-source";
+import { BINARY_CHUNK_BYTES, readStream } from "./binary-source";
+import {
+  type DiskRasterPreview,
+  MAX_DISK_RASTER_BYTES,
+} from "./raster-preview-policy";
 import { MAX_MEDIA_BYTES } from "./resource";
 
 // Two copies (network chunks and immutable Blob) fit the existing pending budget.
@@ -78,5 +83,74 @@ export async function readIsolatedRasterPreview(
     return blob;
   } finally {
     controller.abort();
+  }
+}
+
+/** A transferred BYOB stream gives the Worker bounded chunks with backpressure.
+ * The Worker owns staging and returns only a reduced PNG, never the file.
+ */
+export async function readDiskRasterPreview(
+  source: string,
+  format: StreamRasterFormat,
+  edge: 180 | 1024,
+  signal: AbortSignal,
+): Promise<DiskRasterPreview> {
+  const url = httpUrl(source);
+  if (!url) throw new Error("unavailable");
+  const controller = new AbortController();
+  const lifetime = markTaskPriority(
+    AbortSignal.any([signal, controller.signal, AbortSignal.timeout(120_000)]),
+    taskPriority(signal),
+  );
+  let reader: ReadableStreamBYOBReader | undefined;
+  try {
+    lifetime.throwIfAborted();
+    const response = await fetch(url.href, {
+      credentials: "omit",
+      redirect: "error",
+      referrerPolicy: "no-referrer",
+      cache: "no-store",
+      signal: lifetime,
+    });
+    if (
+      response.status !== 200 ||
+      response.headers.has("content-range") ||
+      !response.body
+    )
+      throw new Error("unavailable");
+    const encoding = response.headers.get("content-encoding");
+    const length = Number(response.headers.get("content-length") ?? "");
+    const size =
+      (!encoding || encoding.toLowerCase() === "identity") &&
+      Number.isSafeInteger(length) &&
+      length > 0
+        ? length
+        : null;
+    if (size !== null && size > MAX_DISK_RASTER_BYTES)
+      throw new Error("oversize");
+    const input = response.body.getReader({ mode: "byob" });
+    reader = input;
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        async pull(output) {
+          lifetime.throwIfAborted();
+          const { done, value } = await input.read(
+            new Uint8Array(BINARY_CHUNK_BYTES),
+          );
+          lifetime.throwIfAborted();
+          if (value?.length) output.enqueue(value);
+          if (done) output.close();
+        },
+        cancel: () => input.cancel(),
+      },
+      { highWaterMark: 0 },
+    );
+    return await assetWorker.run(
+      { operation: "raster.disk-preview", stream, format, size, edge },
+      lifetime,
+    );
+  } finally {
+    controller.abort();
+    void reader?.cancel().catch(() => {});
   }
 }

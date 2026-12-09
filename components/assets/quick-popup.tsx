@@ -340,6 +340,7 @@ export function QuickAssetExplorer({
   const [downloadName, setDownloadName] = useState("");
   const [dimensions, setDimensions] = useState("");
   const [rasterSize, setRasterSize] = useState<RasterSize | null>(null);
+  const [reducedRaster, setReducedRaster] = useState(false);
   const [rasterExportPhase, setRasterExportPhase] =
     useState<RasterExportPhase>("idle");
   const [rasterExportSlot] = useState(() =>
@@ -424,6 +425,7 @@ export function QuickAssetExplorer({
     setDownloadName("");
     setDimensions("");
     setRasterSize(null);
+    setReducedRaster(false);
     setLargeProgress(null);
     setPreviewLoading(false);
     setPreviewError("");
@@ -499,6 +501,7 @@ export function QuickAssetExplorer({
         setDownloadName("");
         setDimensions("");
         setRasterSize(null);
+        setReducedRaster(false);
         setLargeProgress(null);
         setPreviewLoading(false);
         setPreviewError("");
@@ -1096,6 +1099,7 @@ export function QuickAssetExplorer({
     setSvgCopied(false);
     setDimensions("");
     setRasterSize(null);
+    setReducedRaster(false);
     setPreviewError("");
     setNativeFailed(false);
     setDownloadStatus("");
@@ -1108,8 +1112,18 @@ export function QuickAssetExplorer({
 
     let attemptedRanges = false;
     async function inspectIsolatedRaster(item: Asset) {
-      const blob = await instance?.readIsolatedPreview?.(item, signal);
-      if (!blob || current !== revision.current || signal.aborted) return;
+      const result = await instance?.readIsolatedPreview?.(
+        item,
+        signal,
+        "detail",
+      );
+      if (!result || current !== revision.current || signal.aborted) return;
+      const blob = result instanceof Blob ? result : result.blob;
+      if (!(result instanceof Blob)) {
+        setReducedRaster(true);
+        setDimensions(`${result.sourceWidth} × ${result.sourceHeight}`);
+        reportDimensions(item.id, result.sourceWidth, result.sourceHeight);
+      }
       const url = urlsRef.current.create(blob);
       previewUrl.current = url;
       setPreview(url);
@@ -2208,7 +2222,7 @@ export function QuickAssetExplorer({
                         className={`w-full rounded-sm object-contain asset-preview-background ${largePreview ? (expanded ? "h-[clamp(320px,45dvh,560px)] shrink-0" : "h-80 shrink-0") : "max-h-36"}`}
                         onLoad={(event) => {
                           // Edited dimensions belong to the draft, not the source.
-                          if (svgDraft.last) return;
+                          if (svgDraft.last || reducedRaster) return;
                           const img = event.currentTarget;
                           if (
                             !img.naturalWidth ||
@@ -2242,6 +2256,11 @@ export function QuickAssetExplorer({
                       />
                     )}
 
+                  {reducedRaster && (
+                    <p className="text-xs text-muted">
+                      {msg("rasterReducedPreviewNotice")}
+                    </p>
+                  )}
                   {import.meta.env.DEV && (
                     <AssetDiagnostics
                       asset={selected}
