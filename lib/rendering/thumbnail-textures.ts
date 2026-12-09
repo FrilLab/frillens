@@ -1,4 +1,10 @@
-import { InstancedMesh, Mesh, type Object3D, SkinnedMesh, Texture } from "three";
+import {
+  InstancedMesh,
+  Mesh,
+  type Object3D,
+  SkinnedMesh,
+  Texture,
+} from "three";
 
 /** Downsize admitted raster textures before GPU upload. Compressed and data
  * textures keep their existing decoder-selected mip levels.
