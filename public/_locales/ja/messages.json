@@ -79,7 +79,7 @@
     "message": "画像"
   },
   "filterAnimated": {
-    "message": "GIF"
+    "message": "アニメーション"
   },
   "filterAnimatedTooltip": {
     "message": "GIF、アニメーション WebP、APNG、AVIF"

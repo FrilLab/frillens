@@ -186,12 +186,20 @@ export function createPopupSession(
           semantic.evidence.length > 0 ||
           semantic.roles.some((r) => r !== "image"));
       const nextSemantic = meaningful ? semantic : undefined;
-      if (JSON.stringify(item.semantic) === JSON.stringify(nextSemantic))
+      const textureRole =
+        semantic?.isTexture || item.textureUsage?.length
+          ? item.textureRole
+          : undefined;
+      if (
+        JSON.stringify(item.semantic) === JSON.stringify(nextSemantic) &&
+        item.textureRole === textureRole
+      )
         continue;
-      const { semantic: _old, ...rest } = item;
+      const { semantic: _old, textureRole: _role, ...rest } = item;
       assets.set(id, {
         ...rest,
         ...(nextSemantic ? { semantic: nextSemantic } : {}),
+        ...(textureRole ? { textureRole } : {}),
       });
     }
   }
