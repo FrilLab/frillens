@@ -1,7 +1,11 @@
 import { JSDOM } from "jsdom";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  hasPreviewEvidence,
+  needsPreviewVerification,
+} from "../lib/assets/asset-trust";
 import { parseDomSnapshot } from "../lib/assets/dom";
-import { assertExportable } from "../lib/assets/export";
+import { assertExportable, exportName } from "../lib/assets/export";
 import {
   canDownloadUnverifiedImage,
   canDownloadUnverifiedOriginal,
@@ -36,6 +40,34 @@ const image: Asset = {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("asset acquisition and independent export", () => {
+  it("uses CSS image evidence without automatically reading pending variants", () => {
+    const background: Asset = { ...image, sources: ["background"] };
+    expect(hasPreviewEvidence(background)).toBe(true);
+    expect(needsPreviewVerification(background)).toBe(true);
+    expect(hasPreviewEvidence(image)).toBe(false);
+    expect(
+      hasPreviewEvidence({
+        ...background,
+        format: "png",
+        declaredImage: { width: 2400 },
+      }),
+    ).toBe(false);
+  });
+
+  it("normalizes dynamic endpoint names using the acquired format", () => {
+    const svg = new Blob(["<svg/>"], { type: "image/svg+xml" });
+    expect(exportName({ ...image, name: "load.php" }, svg)).toBe("load.svg");
+    expect(
+      exportName({ ...image, name: "load.php.svg", format: "svg" }, svg),
+    ).toBe("load.svg");
+    expect(exportName({ ...image, name: "render.aspx" }, svg)).toBe(
+      "render.svg",
+    );
+    expect(
+      exportName({ ...image, name: "icon.v2.svg", format: "svg" }, svg),
+    ).toBe("icon.v2.svg");
+  });
+
   it("preserves cross-origin and query-specific discovery without guessing a format", () => {
     const first = "https://assets.example.test/file?variant=1";
     const second = "https://assets.example.test/file?variant=2";

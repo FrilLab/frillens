@@ -1317,6 +1317,54 @@ describe("Quick Mode popup session", () => {
     session.dispose();
   });
 
+  it("automatically verifies a dynamic CSS background SVG without size metadata", async () => {
+    let current: PopupInspectionState | undefined;
+    const url = "https://example.test/load.php?image=menu";
+    const svg = `<?xml version="1.0" encoding="UTF-8"?>\n${SVG}`;
+    executeMock.mockResolvedValueOnce([
+      {
+        result: {
+          urls: [
+            { url, source: "background" },
+            { url: "https://other.test/load.php", source: "background" },
+          ],
+        },
+      },
+    ]);
+    const session = createPopupSession((next) => {
+      current = next;
+    });
+    try {
+      await session.inspect(true);
+      expect(current?.assets).toHaveLength(1);
+      const asset = current?.assets[0];
+      if (!asset) throw new Error("missing CSS image");
+      expect(asset.format).toBe("unknown");
+      expect(assetTrust(asset)).toBe("unverified");
+      executeMock.mockResolvedValueOnce([
+        {
+          result: {
+            mime: "image/svg+xml",
+            body: Buffer.from(svg).toString("base64"),
+          },
+        },
+      ]);
+      await session.verifyPreview(asset);
+      expect(current?.assets[0]).toMatchObject({
+        id: asset.id,
+        name: "load.svg",
+        format: "svg",
+        status: "ready",
+        formatConfidence: "confirmed",
+      });
+      expect(assetTrust(current?.assets[0] ?? asset)).toBe("verified");
+      expect(await (await session.readThumbnail(asset)).text()).toBe(svg);
+      expect(executeMock).toHaveBeenCalledTimes(2);
+    } finally {
+      session.dispose();
+    }
+  });
+
   it("enriches unknown HTTP images only when observed evidence warrants a read", async () => {
     let current: PopupInspectionState | undefined;
     const pixel = "https://cdn.other.test/sync.php";
