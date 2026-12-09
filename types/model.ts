@@ -93,6 +93,7 @@ export interface ModelDetails {
   notes: string[];
   references: TextureReference[];
   validationCoverage: ModelValidationCoverage;
+  geometryPayload?: "checked" | "partial" | "invalid";
   checksPerformed: string[];
   dependencies: ModelDependency[];
   embeddedTextures: ExtractedEmbeddedTexture[];

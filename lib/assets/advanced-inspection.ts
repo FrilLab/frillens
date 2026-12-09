@@ -13,6 +13,7 @@ export type AdvancedPreview =
       blob?: Blob;
       format: ModelFormat;
       sourceBytes?: number;
+      reduced?: boolean;
       dependencies?: DependencyResolutionRequest[];
     }
   | { kind: "font"; details: FontDetails; blob: Blob }

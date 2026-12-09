@@ -2520,6 +2520,81 @@ export function createPopupSession(
     }
   }
 
+  async function readReducedGlbPreview(
+    asset: Asset,
+    document: QuickDocumentScope,
+    url: string,
+    userSignal: AbortSignal,
+    progress: (bytes: number) => void,
+  ): Promise<AdvancedPreview> {
+    const op = scope.begin();
+    const lifetime = AbortSignal.any([op.signal, userSignal]);
+    const signal = AbortSignal.any([lifetime, AbortSignal.timeout(120_000)]);
+    const reservation = await readAdmission.reserve(
+      `glb-reduced:${asset.id}`,
+      16 * BINARY_CHUNK_BYTES,
+      "manual",
+      signal,
+    );
+    let retained = false;
+    const release = () => {
+      reservation?.release();
+      op.cancel();
+    };
+    try {
+      if (!reservation) throw new Error("limit");
+      await assertCurrentDocument(document, signal);
+      const { inspectObservedGlbStream } = await import("./glb-stream");
+      const result = await inspectObservedGlbStream(
+        document,
+        url,
+        signal,
+        true,
+        progress,
+      );
+      await assertCurrentDocument(document, signal);
+      const latest = assets.get(asset.id);
+      if (
+        !op.isCurrent() ||
+        signal.aborted ||
+        !latest ||
+        latest.revision !== asset.revision ||
+        glbSources.get(asset.id) !== url ||
+        assetTrust(latest) === "unsafe"
+      )
+        throw new Error("unavailable");
+      const { applyGlbMetadata } = await import("./glb-thumbnail");
+      assets.set(
+        asset.id,
+        applyGlbMetadata(latest, result.sourceBytes, result.details, true),
+      );
+      glbInspections.set(asset.id, {
+        sourceBytes: result.sourceBytes,
+        details: result.details,
+        revision: latest.revision,
+      });
+      emit({ assets: [...assets.values()] });
+      if (!result.preview || result.details.geometryPayload === "invalid")
+        throw new Error("GLB reduced preview unavailable");
+      lifetime.addEventListener("abort", release, { once: true });
+      if (lifetime.aborted) {
+        release();
+        throw new Error("unavailable");
+      }
+      retained = true;
+      return {
+        kind: "model",
+        format: "glb",
+        details: result.details,
+        blob: result.preview,
+        sourceBytes: result.sourceBytes,
+        reduced: true,
+      };
+    } finally {
+      if (!retained) release();
+    }
+  }
+
   async function readObservedGlbPreview(
     asset: Asset,
     userSignal: AbortSignal,
@@ -2527,8 +2602,26 @@ export function createPopupSession(
   ): Promise<AdvancedPreview> {
     const document = documentScope;
     const url = glbSources.get(asset.id);
-    if (!document || !url || asset.format !== "glb")
+    const current = assets.get(asset.id);
+    if (
+      !document ||
+      !url ||
+      asset.format !== "glb" ||
+      !current ||
+      assetTrust(current) === "unsafe"
+    )
       throw new Error("unavailable");
+    if (
+      (current.size ?? current.observedSize ?? 0) >
+      MAX_WEBSITE_GLB_PREVIEW_BYTES
+    )
+      return readReducedGlbPreview(
+        current,
+        document,
+        url,
+        userSignal,
+        progress,
+      );
     const { tabId, documentId, origin, href } = document;
     const op = scope.begin();
     const lifetime = AbortSignal.any([op.signal, userSignal]);

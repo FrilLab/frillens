@@ -78,7 +78,6 @@ import {
 } from "../../lib/assets/native-download";
 import {
   createPopupSession,
-  MAX_WEBSITE_GLB_PREVIEW_BYTES,
   type PopupInspectionState,
   type PopupSession,
 } from "../../lib/assets/popup";
@@ -2089,8 +2088,7 @@ export function QuickAssetExplorer({
                         advancedPreview.kind === "model" &&
                         !advancedPreview.blob &&
                         advancedPreview.sourceBytes !== undefined &&
-                        advancedPreview.sourceBytes <=
-                          MAX_WEBSITE_GLB_PREVIEW_BYTES
+                        advancedPreview.details.geometryPayload !== "invalid"
                           ? () => void loadObservedModel(selected)
                           : undefined
                       }

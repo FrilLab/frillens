@@ -79,7 +79,7 @@
     "message": "이미지"
   },
   "filterAnimated": {
-    "message": "애니메이션"
+    "message": "GIF"
   },
   "filterAnimatedTooltip": {
     "message": "GIF, 애니메이션 WebP, APNG 및 AVIF"
@@ -1229,6 +1229,21 @@
   },
   "svgEditExportShort": {
     "message": "내보내기"
+  },
+  "modelReducedDetailNotice": {
+    "message": "경량 메시 미리보기입니다. 원본 재질과 메시 연결 구조가 생략될 수 있습니다."
+  },
+  "modelGeometryPayload": {
+    "message": "지오메트리 데이터"
+  },
+  "modelGeometryPayload_checked": {
+    "message": "내장 정점 위치 및 인덱스 검사 완료"
+  },
+  "modelGeometryPayload_partial": {
+    "message": "부분 검사 / 미지원 지오메트리"
+  },
+  "modelGeometryPayload_invalid": {
+    "message": "잘못된 정점 위치 또는 인덱스"
   },
   "modelPreviewReduced": {
     "message": "경량 미리보기"

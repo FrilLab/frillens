@@ -1,6 +1,7 @@
 import type { ModelDetails } from "../../types/model";
 import { readGlbMetadata } from "../wasm/glb";
 import { BINARY_CHUNK_BYTES } from "./binary-source";
+import { inspectGlbGeometryPayload } from "./glb-payload";
 import { inspectModel } from "./model";
 import {
   collection,
@@ -29,6 +30,13 @@ export async function inspectGlbFile(
   const details = inspectModel(jsonBytes, "glb", undefined, binLength);
   const model = object(
     JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(jsonBytes)),
+  );
+  const geometryPayload = await inspectGlbGeometryPayload(
+    file,
+    model,
+    binOffset,
+    binLength,
+    signal,
   );
   const buffers = collection(model.buffers);
   const images = collection(model.images);
@@ -130,6 +138,7 @@ export async function inspectGlbFile(
   );
   return {
     ...details,
+    geometryPayload,
     validationCoverage: unsupported
       ? "unsupported_extension"
       : complete
@@ -140,6 +149,9 @@ export async function inspectGlbFile(
     checksPerformed: [
       ...details.checksPerformed,
       "Complete GLB response byte count and chunk layout",
+      ...(geometryPayload === "checked"
+        ? ["Embedded primitive positions and index values (bounded WASM scan)"]
+        : []),
       ...(details.embeddedTextures.length > 0
         ? ["Embedded image signatures and dimensions (bounded per image)"]
         : []),

@@ -79,7 +79,7 @@
     "message": "画像"
   },
   "filterAnimated": {
-    "message": "アニメーション"
+    "message": "GIF"
   },
   "filterAnimatedTooltip": {
     "message": "GIF、アニメーション WebP、APNG、AVIF"
@@ -1231,6 +1231,21 @@
   },
   "svgEditExportShort": {
     "message": "エクスポート"
+  },
+  "modelReducedDetailNotice": {
+    "message": "軽量ジオメトリのプレビューです。元の材質やトポロジーが省略される場合があります。"
+  },
+  "modelGeometryPayload": {
+    "message": "ジオメトリデータ"
+  },
+  "modelGeometryPayload_checked": {
+    "message": "内蔵頂点位置とインデックスを検査済み"
+  },
+  "modelGeometryPayload_partial": {
+    "message": "部分検査 / 未対応ジオメトリ"
+  },
+  "modelGeometryPayload_invalid": {
+    "message": "無効な頂点位置またはインデックス"
   },
   "modelPreviewReduced": {
     "message": "軽量プレビュー"

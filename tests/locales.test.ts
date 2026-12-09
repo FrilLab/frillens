@@ -28,6 +28,21 @@ describe("extension localization", () => {
     }
   });
 
+  it("preserves GIFs and Frames filter names in all locales", () => {
+    for (const [locale, gif, frames] of [
+      ["en", "GIFs", "Frames"],
+      ["ko", "GIF", "프레임"],
+      ["ja", "GIF", "フレーム"],
+    ] as const) {
+      const messages = readLocale(locale);
+      expect(messages.filterAnimated?.message).toBe(gif);
+      expect(messages.filterSequences?.message).toBe(frames);
+      expect(messages.filterAnimatedTooltip?.message).toMatch(
+        /WebP.*APNG.*AVIF/,
+      );
+    }
+  });
+
   it.each(["en", "ko", "ja"])("has all nonempty messages for %s", (locale) => {
     const messages = readLocale(locale);
     expect(Object.keys(messages).sort()).toEqual(keys);

@@ -13,8 +13,10 @@ export function ModelDetails({
   onDownloadPackage,
   onDownloadEmbeddedTexture,
   onPreviewEmbeddedTexture,
+  hasPreview = false,
 }: {
   details: Details;
+  hasPreview?: boolean;
   onDownloadPackage?: () => void;
   onDownloadEmbeddedTexture?: (imageIndex: number) => void;
   onPreviewEmbeddedTexture?: (imageIndex: number) => void;
@@ -71,6 +73,14 @@ export function ModelDetails({
         details.dependencies.length > 0 && (
           <p className="text-xs text-muted">{msg("modelPackageIncomplete")}</p>
         )}
+      {details.geometryPayload && (
+        <p className="text-xs text-muted">
+          {msg("modelGeometryPayload")}:{" "}
+          <strong className="font-medium text-foreground">
+            {msg(`modelGeometryPayload_${details.geometryPayload}`)}
+          </strong>
+        </p>
+      )}
       {details.generator && (
         <p className="break-all text-xs text-muted">
           {msg("modelGenerator")}: {details.generator}
@@ -216,7 +226,9 @@ export function ModelDetails({
           ))}
         </ul>
       )}
-      <p className="text-xs text-muted">{msg("modelNotice")}</p>
+      {!hasPreview && (
+        <p className="text-xs text-muted">{msg("modelNotice")}</p>
+      )}
     </div>
   );
 }
