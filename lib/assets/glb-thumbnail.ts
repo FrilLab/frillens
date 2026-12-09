@@ -80,11 +80,14 @@ export async function inspectObservedGlbRanges(
   signal: AbortSignal,
 ) {
   const reader = observedGlbReader(tabId, documentId, origin, url, signal);
-  const sample = await reader.sample();
-  const result = await assetWorker.run(
-    { operation: "model.metadata.ranges", sample },
-    signal,
-  );
+  const sample = await reader.sample().catch(() => null);
+  signal.throwIfAborted();
+  const result = sample
+    ? await assetWorker
+        .run({ operation: "model.metadata.ranges", sample }, signal)
+        .catch(() => null)
+    : null;
+  signal.throwIfAborted();
   const complete = await inspectObservedGlbStream(
     { tabId, documentId, origin },
     url,
@@ -92,9 +95,9 @@ export async function inspectObservedGlbRanges(
     false,
   ).catch(() => null);
   signal.throwIfAborted();
-  return complete
-    ? { ...complete, streamed: true as const }
-    : { ...result, sourceBytes: sample.size, streamed: false as const };
+  if (complete) return { ...complete, streamed: true as const };
+  if (!sample || !result) throw new Error("GLB inspection unavailable");
+  return { ...result, sourceBytes: sample.size, streamed: false as const };
 }
 
 export function applyGlbMetadata(
@@ -163,16 +166,17 @@ export async function acquireObservedGlbThumbnail(
     url,
     signal,
   );
-  const sample = await reader.sample();
+  const sample = await reader.sample().catch(() => null);
   await assertDocument();
   signal.throwIfAborted();
-  const meta = await assetWorker.run(
-    { operation: "model.metadata.ranges", sample },
-    signal,
-  );
+  const meta = sample
+    ? await assetWorker
+        .run({ operation: "model.metadata.ranges", sample }, signal)
+        .catch(() => null)
+    : null;
   await assertDocument();
   signal.throwIfAborted();
-  onMetadata?.(sample.size, meta.details);
+  if (sample && meta) onMetadata?.(sample.size, meta.details);
   const complete = await inspectObservedGlbStream(
     document,
     url,
@@ -195,6 +199,7 @@ export async function acquireObservedGlbThumbnail(
       },
     };
   }
+  if (!sample || !meta) throw new Error("GLB inspection unavailable");
   const selective = await acquireGlbGeometryThumbnail(
     reader.fetchRange,
     signal,

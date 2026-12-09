@@ -328,6 +328,9 @@ describe("Quick Mode popup session", () => {
           },
         ])
         .mockResolvedValueOnce([identity])
+        .mockResolvedValueOnce([identity])
+        .mockResolvedValueOnce([{ result: { reason: "unavailable" } }])
+        .mockResolvedValueOnce([{ result: {} }])
         .mockResolvedValueOnce([identity]);
       const render = vi.fn(async () => new Blob());
       await expect(

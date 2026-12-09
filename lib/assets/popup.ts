@@ -151,7 +151,11 @@ export function createPopupSession(
   const glbSources = new Map<number, string>();
   const glbInspections = new Map<
     number,
-    { sourceBytes: number; details: import("../../types/model").ModelDetails }
+    {
+      sourceBytes: number;
+      details: import("../../types/model").ModelDetails;
+      revision: Asset["revision"];
+    }
   >();
   const observedHttp = new Map<number, { url: string; dom: boolean }>();
   const previewVerificationAttempts = new Set<number>();
@@ -470,6 +474,8 @@ export function createPopupSession(
     svgPipelines.delete(id);
     permissionOrigins.delete(id);
     observedHttp.delete(id);
+    glbSources.delete(id);
+    glbInspections.delete(id);
     previewVerificationAttempts.delete(id);
     budget.evict(`popup:${id}`);
     return true;
@@ -1774,7 +1780,11 @@ export function createPopupSession(
             },
             onStreamInspected: (sourceBytes, details) => {
               if (op.isCurrent() && !signal.aborted)
-                glbInspections.set(asset.id, { sourceBytes, details });
+                glbInspections.set(asset.id, {
+                  sourceBytes,
+                  details,
+                  revision: asset.revision,
+                });
             },
           });
         if (
@@ -2197,6 +2207,7 @@ export function createPopupSession(
       const cached = glbInspections.get(asset.id);
       if (
         cached &&
+        cached.revision === current.revision &&
         current.advancedMetadata?.kind === "model" &&
         current.originalDownloadState === "unverified_allowed"
       )
@@ -2235,6 +2246,7 @@ export function createPopupSession(
         glbInspections.set(asset.id, {
           sourceBytes: result.sourceBytes,
           details: result.details,
+          revision: latest.revision,
         });
       emit({ assets: [...assets.values()] });
       return result;

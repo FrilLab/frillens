@@ -69,8 +69,8 @@ export function ModelDetails({
       {!details.packageReady &&
         details.validationCoverage !== "structural" &&
         details.dependencies.length > 0 && (
-        <p className="text-xs text-muted">{msg("modelPackageIncomplete")}</p>
-      )}
+          <p className="text-xs text-muted">{msg("modelPackageIncomplete")}</p>
+        )}
       {details.generator && (
         <p className="break-all text-xs text-muted">
           {msg("modelGenerator")}: {details.generator}

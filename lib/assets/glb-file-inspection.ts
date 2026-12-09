@@ -9,8 +9,8 @@ import {
   nonNegSafeInt,
   object,
   parseDataUriBytes,
-  safeReferenceName,
   SUPPORTED_CORE_EXTENSIONS,
+  safeReferenceName,
 } from "./model-container";
 import { MAX_TEXTURE_BUFFER_BYTES } from "./resource";
 
@@ -22,7 +22,10 @@ export async function inspectGlbFile(
   file: Blob,
   signal: AbortSignal,
 ): Promise<ModelDetails> {
-  const { jsonBytes, binLength, binOffset } = await readGlbMetadata(file, signal);
+  const { jsonBytes, binLength, binOffset } = await readGlbMetadata(
+    file,
+    signal,
+  );
   const details = inspectModel(jsonBytes, "glb", undefined, binLength);
   const model = object(
     JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(jsonBytes)),
@@ -33,10 +36,18 @@ export async function inspectGlbFile(
   // The details representation caps dependency lists. Never promote a
   // truncated list to complete structural coverage.
   let complete = buffers.length <= 100 && images.length <= 100;
+  const embeddedBin =
+    buffers.length > 0 &&
+    object(buffers[0]).uri === undefined &&
+    binOffset !== null;
   for (const dependency of details.dependencies) {
     signal.throwIfAborted();
     if (dependency.role === "buffer") {
-      if (dependency.sourceKind === "glb_bin" && binOffset !== null) {
+      if (
+        dependency.sourceKind === "glb_bin" &&
+        dependency.index === 0 &&
+        embeddedBin
+      ) {
         dependency.status = "validated";
       }
       if (dependency.status !== "validated") complete = false;
@@ -50,6 +61,7 @@ export async function inspectGlbFile(
       const length = nonNegSafeInt(view.byteLength);
       if (
         view.buffer === 0 &&
+        embeddedBin &&
         binOffset !== null &&
         binLength !== null &&
         offset <= binLength &&
@@ -128,7 +140,9 @@ export async function inspectGlbFile(
     checksPerformed: [
       ...details.checksPerformed,
       "Complete GLB response byte count and chunk layout",
-      "Embedded image signatures and dimensions (bounded per image)",
+      ...(details.embeddedTextures.length > 0
+        ? ["Embedded image signatures and dimensions (bounded per image)"]
+        : []),
     ],
   };
 }
