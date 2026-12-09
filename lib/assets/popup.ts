@@ -13,7 +13,7 @@ import {
 import { assetWorker, ProcessingError } from "../workers/client";
 import { isAdvancedAsset } from "./advanced-format";
 import type { AdvancedPreview } from "./advanced-inspection";
-import { assetTrust } from "./asset-trust";
+import { assetTrust, needsPreviewVerification } from "./asset-trust";
 import { base64Bytes } from "./base64";
 import { BINARY_CHUNK_BYTES } from "./binary-source";
 import { classifyAssetMimeType } from "./classify";
@@ -97,6 +97,7 @@ import {
 } from "./texture-classification";
 import { canAutoThumbnail } from "./thumbnail-policy";
 import { createVerificationProgressStore } from "./verification-progress";
+import { createVerificationScheduler } from "./verification-scheduler";
 
 export { isInspectableTabUrl } from "./inspectable-tab";
 export type { PopupInspectionState, PopupSession } from "./popup-state";
@@ -162,6 +163,7 @@ export function createPopupSession(
   >();
   const observedHttp = new Map<number, { url: string; dom: boolean }>();
   const previewVerificationAttempts = new Set<number>();
+  const previewVerifications = new Map<number, Promise<Asset | undefined>>();
   let discoveryLimitReached = false;
   let linkObservedModelTextures: (() => boolean) | undefined;
 
@@ -455,6 +457,7 @@ export function createPopupSession(
     glbSources.clear();
     glbInspections.clear();
     previewVerificationAttempts.clear();
+    previewVerifications.clear();
     discoveryLimitReached = false;
     emit({
       assets: [],
@@ -481,6 +484,7 @@ export function createPopupSession(
     glbSources.delete(id);
     glbInspections.delete(id);
     previewVerificationAttempts.delete(id);
+    previewVerifications.delete(id);
     budget.evict(`popup:${id}`);
     return true;
   }
@@ -731,7 +735,8 @@ export function createPopupSession(
                 id,
                 describeRead(readStrategy, "rejected", body, readPermission),
               ),
-            onAcceptedBytes: (byteLength) =>
+            onAcceptedBytes: (byteLength) => {
+              verificationProgress.acquired(id);
               recordAttempt(
                 id,
                 describeRead(
@@ -740,7 +745,8 @@ export function createPopupSession(
                   { mime: body.mime, status: body.status, size: byteLength },
                   readPermission,
                 ),
-              ),
+              );
+            },
           });
         };
         readers.set(id, () =>
@@ -1111,6 +1117,7 @@ export function createPopupSession(
           retainTextureCandidates(result.textureCandidates);
           if (linkObservedModelTextures?.()) changed = true;
           if (changed) emit({ assets: [...assets.values()] });
+          if (documentScope) verificationScheduler.wake();
         } catch {
           // The observer may expire or the inspected document may navigate.
         }
@@ -1119,41 +1126,44 @@ export function createPopupSession(
       }
       if (external) op.setTimeout(() => void pollObservedAssets(), 2000);
 
-      // Validation does not require a mounted card or native FontFace
-      // rasterization. Admit only observed font candidates in this document,
-      // one at a time, through the same bounded acquisition/cache path.
-      const fontAttempts = new Set<number>();
-      async function verifyNextObservedFont() {
-        const document = documentScope;
-        if (!op.isCurrent() || !document || !external) return;
-        const candidate = [...assets.values()].find(
-          (item) =>
-            item.category === "font" &&
-            assetTrust(item) === "unverified" &&
-            item.status === undefined &&
-            canAutoThumbnail(item) &&
-            automaticReaders.has(item.id) &&
-            !readCache.has(item.id) &&
-            !fontAttempts.has(item.id),
-        );
-        if (candidate) {
-          const automatic = automaticReaders.get(candidate.id);
-          fontAttempts.add(candidate.id);
-          if (automatic) {
-            try {
-              await assertCurrentDocument(document, op.signal);
-              await readEntry(candidate, automatic);
-            } catch {
-              // Individual failures do not stop discovery or the next font.
-            }
+      // Automatic verification uses only observed, opted-in document
+      // sources. The expensive advanced preview/range path remains separate.
+      const verificationScheduler = createVerificationScheduler(
+        op,
+        (lane, attempted) =>
+          [...assets.values()].find((item) => {
+            if (
+              attempted.has(item.id) ||
+              assetTrust(item) !== "unverified" ||
+              item.status !== undefined ||
+              !observedHttp.get(item.id)?.dom ||
+              !readers.has(item.id) ||
+              readCache.has(item.id)
+            )
+              return false;
+            return lane === "font"
+              ? item.category === "font" &&
+                  canAutoThumbnail(item) &&
+                  automaticReaders.has(item.id)
+              : !isAdvancedAsset(item) &&
+                  !previewVerificationAttempts.has(item.id) &&
+                  canReadAsset(item) &&
+                  canPreviewNative(item) &&
+                  needsPreviewVerification(item);
+          }),
+        async (lane, candidate) => {
+          if (!op.isCurrent() || !documentScope || !external) return;
+          if (lane === "raster") {
+            await verifyPreview(candidate);
+            return;
           }
-        }
-        if (op.isCurrent())
-          op.setTimeout(
-            () => void verifyNextObservedFont(),
-            candidate ? 250 : 2000,
-          );
-      }
+          const automatic = automaticReaders.get(candidate.id);
+          if (automatic) {
+            await assertCurrentDocument(documentScope, op.signal);
+            await readEntry(candidate, automatic);
+          }
+        },
+      );
 
       for (const item of snapshot.locals) {
         if (item.modelReference ? !selected.models : !selected.images) continue;
@@ -1410,8 +1420,7 @@ export function createPopupSession(
         skippedCrossOriginFrames:
           snapshot.coverage?.skippedCrossOriginFrames ?? 0,
       });
-      if (external && documentScope)
-        op.setTimeout(() => void verifyNextObservedFont(), 500);
+      if (external && documentScope) verificationScheduler.wake(500);
     } catch {
       if (op.isCurrent()) {
         emit({
@@ -2170,10 +2179,12 @@ export function createPopupSession(
     return () => budget.evict(key);
   }
 
-  async function verifyPreview(asset: Asset): Promise<Asset | undefined> {
+  function verifyPreview(asset: Asset): Promise<Asset | undefined> {
+    const existing = previewVerifications.get(asset.id);
+    if (existing) return existing;
     const op = scope.begin();
     const currentScope = documentScope;
-    return verifyObservedAssetPreview({
+    const pending = verifyObservedAssetPreview({
       asset: assets.get(asset.id),
       scanned: state.scanned,
       activeOrigin,
@@ -2192,7 +2203,13 @@ export function createPopupSession(
         assets.set(asset.id, updated);
         emit({ assets: [...assets.values()] });
       },
+    }).finally(() => {
+      if (previewVerifications.get(asset.id) === pending)
+        previewVerifications.delete(asset.id);
+      op.cancel();
     });
+    previewVerifications.set(asset.id, pending);
+    return pending;
   }
 
   async function inspectSvg(asset: Asset): Promise<SvgPipelineResult | null> {

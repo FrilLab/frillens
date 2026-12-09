@@ -1207,6 +1207,115 @@ describe("Quick Mode popup session", () => {
     }
   });
 
+  it("automatically verifies 68 mixed assets without waiting for a stalled font", async () => {
+    vi.useFakeTimers();
+    const origin = "https://example.test";
+    const generation = "e".repeat(32);
+    const identity = {
+      frameId: 0,
+      documentId: "mixed-verification",
+      result: { generation, href: activeUrl },
+    };
+    Object.assign(chrome, {
+      storage: {
+        session: {
+          get: vi.fn(async () => ({ [detectionKey(42)]: origin })),
+        },
+      },
+    });
+    Object.assign(chrome.tabs, {
+      query: vi.fn(async () => [{ id: 42, url: activeUrl, windowId: 7 }]),
+    });
+    const fonts = Array.from({ length: 20 }, (_, i) => ({
+      url: `https://cdn.test/font?kit=${i}`,
+      source: "dom",
+      fontEvidence: true,
+      observedSize: 1200,
+    }));
+    const images = Array.from({ length: 48 }, (_, i) => ({
+      url: `${origin}/image-${i}.png`,
+      source: "dom",
+      observedSize: 128,
+    }));
+    executeMock.mockResolvedValueOnce([
+      {
+        ...identity,
+        result: {
+          ...identity.result,
+          origin,
+          urls: [...fonts, ...images],
+        },
+      },
+    ]);
+    let current: PopupInspectionState | undefined;
+    const session = createPopupSession((state) => {
+      current = state;
+    });
+    const worker = vi.spyOn(assetWorker, "run").mockResolvedValue({
+      format: "woff2",
+      family: "Example",
+      fullName: "Example Regular",
+      postscript: "Example-Regular",
+      ascent: 800,
+      descent: -200,
+      width: 500,
+      style: "Regular",
+      license: "",
+      glyphs: 2,
+      weight: 400,
+      unitsPerEm: 1000,
+      sampleCoverage: "Aa",
+      axes: [],
+    });
+    const reads = new Map<string, number>();
+    let peakReads = 0;
+    let peakBytes = 0;
+    try {
+      await session.inspect(true);
+      expect(current?.assets).toHaveLength(68);
+      executeMock.mockImplementation(async ({ args }: { args: unknown[] }) => {
+        if (args[0] === origin && args.length === 1) return [identity];
+        if (args[0] === origin && args.length === 2)
+          return [{ ...identity, result: { ...identity.result, origin } }];
+        const url = String(args[0]);
+        reads.set(url, (reads.get(url) ?? 0) + 1);
+        const budget = session.budgetSnapshot?.();
+        peakReads = Math.max(peakReads, budget?.inFlightReads ?? 0);
+        peakBytes = Math.max(peakBytes, budget?.pendingBytes ?? 0);
+        if (url === fonts[0]?.url) return new Promise(() => {});
+        if (fonts.some((item) => item.url === url))
+          return [{ result: { mime: "font/woff2", body: "d09GMgAAAAA=" } }];
+        if (images.some((item) => item.url === url))
+          return [{ result: { mime: "image/png", body: PNG_16X16 } }];
+        throw new Error("Unexpected browser request");
+      });
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(
+        current?.assets.filter(
+          (asset) =>
+            asset.category === "image" && assetTrust(asset) === "verified",
+        ),
+      ).toHaveLength(48);
+      expect(current?.assets[0]?.status).toBe("loading");
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(current?.assets).toHaveLength(68);
+      expect(
+        current?.assets.filter((asset) => assetTrust(asset) === "verified"),
+      ).toHaveLength(67);
+      expect(current?.assets[0]?.status).toBe("source_unavailable");
+      expect(reads.size).toBe(68);
+      expect([...reads.values()].every((count) => count === 1)).toBe(true);
+      expect(peakReads).toBeLessThanOrEqual(4);
+      expect(peakBytes).toBeLessThanOrEqual(16 * 1024 * 1024);
+      expect(session.budgetSnapshot?.().pendingBytes).toBe(0);
+      expect(worker).toHaveBeenCalledTimes(19);
+    } finally {
+      worker.mockRestore();
+      session.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it("uses the observed page reader immediately without sending bridge messages", async () => {
     const url = "https://example.test/observed.png";
     const sendMessage = vi.fn(() => new Promise(() => {}));

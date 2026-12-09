@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AssetWorker } from "../lib/workers/client";
+import { AssetWorker, createAssetWorkerPool } from "../lib/workers/client";
 import type { Request } from "../lib/workers/protocol";
 
 function setup() {
@@ -22,6 +22,31 @@ const job = {
 
 describe("asset worker lifecycle", () => {
   afterEach(() => vi.useRealTimers());
+
+  it("does not queue font inspection behind an interactive model job", async () => {
+    const lanes = [setup(), setup(), setup()];
+    let next = 0;
+    const pool = createAssetWorkerPool(() => {
+      const lane = lanes[next++];
+      if (!lane) throw new Error("Missing lane");
+      return lane.worker;
+    });
+    const model = expect(pool.run(job)).rejects.toMatchObject({
+      code: "cancelled",
+    });
+    const font = expect(
+      pool.run({
+        operation: "font.inspect",
+        blob: new Blob(["font"]),
+        format: "woff2",
+      }),
+    ).rejects.toMatchObject({ code: "cancelled" });
+    expect(lanes[0]?.fake.postMessage).toHaveBeenCalledOnce();
+    expect(lanes[1]?.create).not.toHaveBeenCalled();
+    expect(lanes[2]?.fake.postMessage).toHaveBeenCalledOnce();
+    pool.close();
+    await Promise.all([model, font]);
+  });
 
   it("starts lazily, ignores another session and keeps the input Blob readable", async () => {
     const { fake, create, worker } = setup();

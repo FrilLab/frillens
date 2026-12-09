@@ -47,12 +47,13 @@ export async function validateLargeRasterUrl(
   format: StreamRasterFormat,
   signal: AbortSignal,
 ): Promise<StreamRasterResult | null> {
+  const lifetime = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
   const response = await fetch(url, {
     method: "GET",
     credentials: "omit",
     redirect: "error",
     referrerPolicy: "no-referrer",
-    signal,
+    signal: lifetime,
   });
   if (!response.ok || !response.body) {
     await response.body?.cancel().catch(() => {});
@@ -62,7 +63,7 @@ export async function validateLargeRasterUrl(
   const size = Number.isFinite(headerLen) && headerLen > 0 ? headerLen : null;
   return await assetWorker.run(
     { operation: "raster.stream", stream: response.body, format, size },
-    signal,
+    lifetime,
   );
 }
 
