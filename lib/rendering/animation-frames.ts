@@ -1,6 +1,8 @@
 import { parseRasterDimensions } from "../assets/dimensions";
 import { MAX_MEDIA_BYTES } from "../assets/resource";
 import { matchesRasterSignature } from "../assets/signatures";
+import { decodeAnimationFrame } from "../runtime/native-preview";
+import { withOperationTimeout } from "../runtime/session";
 
 // The native decoder composites partial frames and applies disposal.
 // Keep the total possible native frame cache bounded, even on small inputs.
@@ -126,7 +128,11 @@ export async function openAnimationFrames(
       };
     }
   ).ImageDecoder;
-  if (!Decoder || !(await Decoder.isTypeSupported(type))) return unavailable;
+  if (
+    !Decoder ||
+    !(await withOperationTimeout(Decoder.isTypeSupported(type), 5000, signal))
+  )
+    return unavailable;
   signal.throwIfAborted();
   const { width, height } = dimensions;
   const decoder = new Decoder({
@@ -140,7 +146,11 @@ export async function openAnimationFrames(
   }
   signal.addEventListener("abort", close, { once: true });
   try {
-    await Promise.all([decoder.tracks.ready, decoder.completed]);
+    await withOperationTimeout(
+      Promise.all([decoder.tracks.ready, decoder.completed]),
+      10_000,
+      signal,
+    );
     signal.throwIfAborted();
     const track = decoder.tracks.selectedTrack;
     if (!track?.animated || track.frameCount !== dimensions.frames) {
@@ -161,9 +171,19 @@ export async function openAnimationFrames(
         }
         frameSignal.addEventListener("abort", cancel, { once: true });
         try {
-          const { image, complete } = await decoder.decode({
-            frameIndex: index,
-            completeFramesOnly: true,
+          const lifetime = AbortSignal.any([signal, frameSignal]);
+          const { image, complete } = await decodeAnimationFrame(
+            () =>
+              decoder.decode({
+                frameIndex: index,
+                completeFramesOnly: true,
+              }),
+            lifetime,
+            8000,
+            (late) => late.image.close(),
+          ).catch((error) => {
+            cancel();
+            throw error;
           });
           try {
             frameSignal.throwIfAborted();

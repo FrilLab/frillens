@@ -1,0 +1,9 @@
+# Priority processing and browser QA
+
+Baseline: main after #187. Shared read admission (manual > visible > automatic with 2 s aging), same byte/concurrency budget, bounded waiting 10 s, no active-job preemption. All four popup budget read-reservation sites use this admission. Worker queues use the same ordering and separate lazy interactive, font, streaming, and archive lanes. Automatic verification passes priority through its read and stream paths. Already running or shared reads are joined, not restarted or preempted. Native thumbnail and detail renderers retain their separate operation-specific safety gates. Browser-origin download operations and UI-only jobs do not consume a Worker lane; this is not an all-purpose global job executor.
+
+Detail GLTF load 45 s, bitmap decode 15 s, animation readiness 10 s, frame decode 8 s, model snapshot 5 s and texture snapshot 10 s. Late resources disposed; outstanding native capacity remains held until settlement. Model timeout aborts decoder lifetime. No trust or original-download changes.
+
+OffscreenCanvas already handles texture pixel sampling and animated frame extraction. A real Chromium capability/PNG encode probe is included in the existing packaged benchmark. Do not move all rendering to workers before measuring transfer overhead, color/alpha behavior, SVG sanitization and GLTF/GPU lifecycle. The probe is on the extension page, not evidence of dedicated worker offloading. Preserve current fallback.
+
+CI runs the existing packaged processing benchmark with pinned Playwright Chromium and uploads JSON: actual worker timings, main-page JS heap, WASM initial memory, long tasks, stream/ZIP timings and OffscreenCanvas probe. This measures a Linux CI fixture, not macOS or the reported live website, total process memory or GPU VRAM. The nightly browser QA still covers both surfaces and large-file processing. No new dependencies, permissions or byte-limit increases.

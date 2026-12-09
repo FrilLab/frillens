@@ -47,3 +47,7 @@ export function createNativePreviewGate(capacity: number, operation: string) {
 export const decodeRasterPreview = createNativePreviewGate(2, "image.decode");
 export const encodeCanvasPreview = createNativePreviewGate(2, "canvas.encode");
 export const loadModelPreview = createNativePreviewGate(1, "model.load");
+
+export const loadDetailModel = createNativePreviewGate(1, "detail.model.load");
+export const decodeDetailBitmap = createNativePreviewGate(2, "detail.bitmap");
+export const decodeAnimationFrame = createNativePreviewGate(2, "detail.frame");

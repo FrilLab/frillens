@@ -1,5 +1,10 @@
 import { processingMetrics } from "../runtime/processing-metrics";
 import {
+  nextTaskIndex,
+  type TaskPriority,
+  taskPriority,
+} from "../runtime/task-priority";
+import {
   hasJobId,
   type Job,
   type JobResult,
@@ -28,6 +33,8 @@ interface Pending {
   cleanup: () => void;
   start: () => void;
   cancelling: boolean;
+  priority: TaskPriority;
+  queuedAt: number;
   progress?: (completed: number, total: number) => void;
 }
 
@@ -108,6 +115,8 @@ export class AssetWorker {
           reject(error);
         },
         cancelling: false,
+        priority: taskPriority(signal),
+        queuedAt: Date.now(),
         start: () => {
           clearTimeout(queueTimer);
           finishQueue();
@@ -173,7 +182,8 @@ export class AssetWorker {
 
   private pump() {
     if (this.current || !this.queue.length) return;
-    this.current = this.queue.shift();
+    const index = nextTaskIndex(this.queue);
+    [this.current] = this.queue.splice(index, 1);
     this.current?.start();
     try {
       if (!this.worker) {
@@ -256,8 +266,9 @@ export class AssetWorker {
 
 export function createAssetWorkerPool(createLane = () => new AssetWorker()) {
   const interactive = createLane();
-  const bulk = createLane();
+  const streaming = createLane();
   const fonts = createLane();
+  const exporting = createLane();
 
   return {
     run<T extends Job>(
@@ -268,18 +279,20 @@ export function createAssetWorkerPool(createLane = () => new AssetWorker()) {
       const lane =
         job.operation === "font.inspect"
           ? fonts
-          : job.operation === "raster.stream" ||
-              job.operation === "model.stream" ||
-              job.operation === "archive.write" ||
+          : job.operation === "archive.write" ||
               job.operation === "archive.stream"
-            ? bulk
-            : interactive;
+            ? exporting
+            : job.operation === "raster.stream" ||
+                job.operation === "model.stream"
+              ? streaming
+              : interactive;
       return lane.run(job, signal, progress);
     },
     close() {
       interactive.close();
-      bulk.close();
+      streaming.close();
       fonts.close();
+      exporting.close();
     },
   };
 }

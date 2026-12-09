@@ -19,6 +19,7 @@ import {
   texturePixels,
   textureSnapshotFilename,
 } from "../../lib/rendering/texture-view";
+import { encodeCanvasPreview } from "../../lib/runtime/native-preview";
 import type { Asset } from "../../types/asset";
 import type { SemanticClassification } from "../../types/semantic";
 import { Button } from "../ui/button";
@@ -108,12 +109,17 @@ export default function TextureViewer({
     setSaveError(false);
     try {
       // Encode the actual rendered projection, not the original file or CSS zoom.
-      const png = await new Promise<Blob>((resolve, reject) => {
-        element.toBlob((result) => {
-          if (result) resolve(result);
-          else reject(new Error("PNG encoding failed"));
-        }, "image/png");
-      });
+      const png = await encodeCanvasPreview(
+        () =>
+          new Promise<Blob>((resolve, reject) => {
+            element.toBlob((result) => {
+              if (result) resolve(result);
+              else reject(new Error("PNG encoding failed"));
+            }, "image/png");
+          }),
+        controller.signal,
+        10_000,
+      );
       controller.signal.throwIfAborted();
       // Two million RGBA pixels plus PNG overhead stay within this output cap.
       if (png.type !== "image/png" || png.size > 9 * 1024 * 1024)

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { markTaskPriority } from "../lib/runtime/task-priority";
 import { AssetWorker, createAssetWorkerPool } from "../lib/workers/client";
 import type { Request } from "../lib/workers/protocol";
 
@@ -24,7 +25,7 @@ describe("asset worker lifecycle", () => {
   afterEach(() => vi.useRealTimers());
 
   it("does not queue font inspection behind an interactive model job", async () => {
-    const lanes = [setup(), setup(), setup()];
+    const lanes = [setup(), setup(), setup(), setup()];
     let next = 0;
     const pool = createAssetWorkerPool(() => {
       const lane = lanes[next++];
@@ -46,6 +47,59 @@ describe("asset worker lifecycle", () => {
     expect(lanes[2]?.fake.postMessage).toHaveBeenCalledOnce();
     pool.close();
     await Promise.all([model, font]);
+  });
+
+  it("starts manual work before queued automatic work without preemption", async () => {
+    const { fake, worker } = setup();
+    const auto = markTaskPriority(new AbortController().signal, "automatic");
+    const manual = new AbortController().signal;
+    const active = worker.run(job, auto);
+    const background = worker.run(job, auto);
+    const foreground = worker.run(job, manual);
+    expect(fake.postMessage).toHaveBeenCalledOnce();
+    function finish(index: number) {
+      const request = fake.postMessage.mock.calls[index]?.[0];
+      fake.onmessage(
+        new MessageEvent("message", {
+          data: { ...request, kind: "result", result: { allowed: true } },
+        }),
+      );
+      return request?.id;
+    }
+    expect(finish(0)).toBe(1);
+    expect(finish(1)).toBe(3);
+    expect(finish(2)).toBe(2);
+    await Promise.all([active, background, foreground]);
+    worker.close();
+  });
+
+  it("starts an archive job independently of a running stream", async () => {
+    const lanes = [setup(), setup(), setup(), setup()];
+    let next = 0;
+    const pool = createAssetWorkerPool(() => {
+      const lane = lanes[next++];
+      if (!lane) throw new Error("Missing lane");
+      return lane.worker;
+    });
+    const stream = expect(
+      pool.run({
+        operation: "raster.stream",
+        stream: new ReadableStream<Uint8Array>(),
+        size: null,
+        format: "png",
+      }),
+    ).rejects.toMatchObject({ code: "cancelled" });
+    const archive = expect(
+      pool.run({
+        operation: "archive.write",
+        entries: [],
+        output: new WritableStream<Uint8Array>(),
+      }),
+    ).rejects.toMatchObject({ code: "cancelled" });
+    expect(lanes[1]?.fake.postMessage).toHaveBeenCalledOnce();
+    expect(lanes[3]?.fake.postMessage).toHaveBeenCalledOnce();
+    pool.close();
+    await Promise.all([stream, archive]);
   });
 
   it("starts lazily, ignores another session and keeps the input Blob readable", async () => {
