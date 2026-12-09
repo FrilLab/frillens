@@ -130,6 +130,8 @@ export function createPopupSession(
   let documentScope: QuickDocumentScope | null = null;
   const sourceIdentities = new Map<number, string>();
   const suppressedImages = new Set<string>();
+  // Negative response evidence is independent of image pixel heuristics.
+  const rejectedResourceUrls = new Set<string>();
 
   const scope = createOperationScope();
   const budget = createAssetSessionBudget();
@@ -437,8 +439,9 @@ export function createPopupSession(
       attempt.httpStatus === 200 &&
       isNonAssetMime(attempt.mime ?? "")
     ) {
-      if (suppressImage(identity.slice("resource:".length), id))
-        emit({ assets: [...assets.values()] });
+      const url = identity.slice("resource:".length);
+      if (rejectedResourceUrls.size < MAX_ASSETS) rejectedResourceUrls.add(url);
+      if (suppressImage(url, id, false)) emit({ assets: [...assets.values()] });
       return;
     }
     if (asset)
@@ -462,6 +465,7 @@ export function createPopupSession(
     documentScope = null;
     sourceIdentities.clear();
     suppressedImages.clear();
+    rejectedResourceUrls.clear();
     budget.clear();
     assets.clear();
     modelTextures.clear();
@@ -784,6 +788,7 @@ export function createPopupSession(
       function registerImage(item: DomImage, modelLinked = false): boolean {
         if (item.url === documentUrl)
           return suppressImage(item.url, urls.get(item.url));
+        if (rejectedResourceUrls.has(item.url)) return false;
         const classification = item.classification;
         const advanced = classification && isAdvancedAsset(classification);
         const font = classification?.category === "font";
@@ -881,7 +886,10 @@ export function createPopupSession(
           )
         )
           return false;
-        if (assets.size >= MAX_ASSETS) {
+        if (
+          assets.size >= MAX_ASSETS ||
+          rejectedResourceUrls.size >= MAX_ASSETS
+        ) {
           discoveryLimitReached = true;
           return false;
         }
@@ -1112,7 +1120,8 @@ export function createPopupSession(
               !asset &&
               item.observedSize &&
               observed.has(item.url) &&
-              !suppressedImages.has(item.url)
+              !suppressedImages.has(item.url) &&
+              !rejectedResourceUrls.has(item.url)
             ) {
               const original =
                 live.urls.find((entry) => entry.url === item.url) ??
@@ -1205,6 +1214,14 @@ export function createPopupSession(
               error.reason === "timeout"
             )
               return "retry";
+            const latest = assets.get(candidate.id);
+            if (op.isCurrent() && latest && latest.status === undefined) {
+              assets.set(latest.id, {
+                ...latest,
+                status: "source_unavailable",
+              });
+              emit({ assets: [...assets.values()] });
+            }
             throw error;
           }
           const latest = assets.get(candidate.id);
