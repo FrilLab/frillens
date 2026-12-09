@@ -6,6 +6,7 @@ import type { QuickDocumentScope } from "../runtime/quick-operation";
 import type { AdvancedPreview } from "./advanced-inspection";
 import type { AssetSourceDetails } from "./metadata";
 import type { SvgPipelineResult } from "./svg/types";
+import type { VerificationProgressStore } from "./verification-progress";
 
 export interface PopupInspectionState {
   assets: Asset[];
@@ -18,6 +19,7 @@ export interface PopupInspectionState {
 }
 
 export interface PopupSession {
+  verificationProgress?: VerificationProgressStore;
   documentScope: () => QuickDocumentScope | null;
   assertCurrentDocument: (
     document: QuickDocumentScope,

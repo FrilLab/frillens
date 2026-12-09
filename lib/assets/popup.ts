@@ -95,6 +95,7 @@ import {
   roleFromModelUsage,
 } from "./texture-classification";
 import { canAutoThumbnail } from "./thumbnail-policy";
+import { createVerificationProgressStore } from "./verification-progress";
 
 export { isInspectableTabUrl } from "./inspectable-tab";
 export type { PopupInspectionState, PopupSession } from "./popup-state";
@@ -124,6 +125,7 @@ export function createPopupSession(
 
   const scope = createOperationScope();
   const budget = createAssetSessionBudget();
+  const verificationProgress = createVerificationProgressStore();
 
   const assets = new Map<number, Asset>();
   const readers = new Map<number, () => Promise<AssetReadResult>>();
@@ -431,6 +433,7 @@ export function createPopupSession(
 
   function clear() {
     scope.invalidate();
+    verificationProgress.clear();
     activeDocumentId = null;
     documentScope = null;
     sourceIdentities.clear();
@@ -1382,6 +1385,7 @@ export function createPopupSession(
     asset: Asset,
     op: ReturnType<typeof scope.begin>,
     readBoundedFont?: () => Promise<AssetReadResult>,
+    onAcquired?: () => void,
   ): Promise<AssetReadResult> {
     const reader = readers.get(asset.id);
     if (!reader || !activeOrigin) throw new Error("unavailable");
@@ -1483,6 +1487,7 @@ export function createPopupSession(
       assets.get(asset.id)?.mediaStatus === "protected"
     )
       throw new Error("unavailable");
+    onAcquired?.();
     const { blob, svg } = result;
     if (svg) svgPipelines.set(asset.id, svg);
     const current = assets.get(asset.id);
@@ -1605,9 +1610,20 @@ export function createPopupSession(
   ): Promise<AssetReadResult> {
     const op = scope.begin();
     const revision = op.revision;
+    const latestAsset = assets.get(asset.id);
+    const progress =
+      latestAsset && assetTrust(latestAsset) !== "verified"
+        ? verificationProgress.begin(asset.id)
+        : undefined;
     try {
-      return await acquireEntry(asset, op, readBoundedFont);
+      return await acquireEntry(
+        asset,
+        op,
+        readBoundedFont,
+        progress?.acquired,
+      );
     } finally {
+      progress?.finish();
       op.cancel();
       const latest = assets.get(asset.id);
       if (scope.isCurrent(revision) && latest?.status === "loading") {
@@ -1739,6 +1755,7 @@ export function createPopupSession(
       emit({ assets: [...assets.values()] });
     }
     const advanced = asset.category !== "font";
+    let progress: ReturnType<typeof verificationProgress.begin> | undefined;
     let started = false;
     let inspected = false;
     try {
@@ -1766,6 +1783,8 @@ export function createPopupSession(
       try {
         const cached = readCache.get(asset.id);
         if (advanced) {
+          if (assetTrust(item) !== "verified")
+            progress = verificationProgress.begin(asset.id);
           started = true;
           publish((item) => ({ ...item, advancedThumbnailStatus: "checking" }));
         }
@@ -1823,6 +1842,7 @@ export function createPopupSession(
         }
         const blob = result?.blob;
         if (!result || !blob?.size) throw new Error("limit");
+        progress?.acquired();
         await assertCurrentDocument(document, signal);
         current();
         signal.throwIfAborted();
@@ -1901,6 +1921,7 @@ export function createPopupSession(
       }
       throw error;
     } finally {
+      progress?.finish();
       if (advanced && started) {
         const latest = assets.get(asset.id);
         if (latest?.advancedThumbnailStatus === "checking")
@@ -2061,6 +2082,7 @@ export function createPopupSession(
       activeOrigin,
       observed: observedHttp.get(asset.id),
       attempts: previewVerificationAttempts,
+      beginVerification: () => verificationProgress.begin(asset.id).finish,
       signal: op.signal,
       isCurrent: op.isCurrent,
       verifyDocumentScope: currentScope
@@ -2382,6 +2404,7 @@ export function createPopupSession(
   }
 
   return {
+    verificationProgress,
     documentScope: () => documentScope,
     assertCurrentDocument,
     sourceIdentity: (id) => sourceIdentities.get(id),

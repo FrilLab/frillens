@@ -1,4 +1,5 @@
 import { X } from "lucide-react";
+import type { VerificationProgressStore } from "../../lib/assets/verification-progress";
 import type { Asset } from "../../types/asset";
 import { Button } from "../ui/button";
 import { AssetTrustLabel } from "./asset-trust";
@@ -8,11 +9,13 @@ export function AssetDetailHeader({
   metadata,
   onClose,
   actions,
+  progressStore,
 }: {
   asset: Asset;
   metadata: string;
   onClose: () => void;
   actions?: React.ReactNode;
+  progressStore?: VerificationProgressStore | undefined;
 }) {
   return (
     <DetailHeader
@@ -21,7 +24,11 @@ export function AssetDetailHeader({
       onClose={onClose}
       actions={actions}
     >
-      <AssetTrustLabel asset={asset} showVerified />
+      <AssetTrustLabel
+        asset={asset}
+        showVerified
+        progressStore={progressStore}
+      />
     </DetailHeader>
   );
 }

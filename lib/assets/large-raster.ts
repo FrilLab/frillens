@@ -149,6 +149,7 @@ export async function verifyObservedAssetPreview(params: {
   activeOrigin: string | null;
   observed: { url: string; dom?: boolean } | undefined;
   attempts: Set<number>;
+  beginVerification?: () => () => void;
   signal: AbortSignal;
   isCurrent: () => boolean;
   verifyDocumentScope?: (() => Promise<void>) | undefined;
@@ -183,6 +184,7 @@ export async function verifyObservedAssetPreview(params: {
     selectAcquisitionStrategy(asset) === "stream" &&
     streamRasterFormat(asset.format) !== null;
 
+  const finishVerification = params.beginVerification?.();
   try {
     if (isKnownLargeStream) {
       await params.verifyDocumentScope?.();
@@ -227,6 +229,8 @@ export async function verifyObservedAssetPreview(params: {
         // Keep the existing size_limit_exceeded diagnostic and eligible original download.
       }
     }
+  } finally {
+    finishVerification?.();
   }
   return params.isCurrent() && !signal.aborted
     ? params.getLatestAsset?.(asset.id)

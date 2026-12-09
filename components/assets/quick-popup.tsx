@@ -1963,6 +1963,7 @@ export function QuickAssetExplorer({
             <section className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
               <AssetDetailHeader
                 asset={selected}
+                progressStore={session.current?.verificationProgress}
                 metadata={
                   sprite
                     ? `SVG · ${sprite.count} ${msg("spriteSymbols")} · ${displayAssetSize(selected) === null ? "—" : formatAssetBytes(displayAssetSize(selected) ?? 0)}`
