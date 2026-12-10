@@ -16,6 +16,8 @@ export interface PopupInspectionState {
   scanned: boolean;
   error: string | null;
   discoveryLimitReached?: boolean;
+  discoveryScanning?: boolean;
+  scanTruncated?: boolean;
   skippedCrossOriginFrames?: number;
 }
 

@@ -326,17 +326,78 @@ describe("isolated document URL observer", () => {
     ]);
   });
 
-  it("caps declared candidates and retains current image priority", () => {
+  it("retains more than 80 declared candidates with current image priority", () => {
     for (let index = 0; index < 100; index++) {
       const image = document.createElement("img");
       image.setAttribute("data-src", `/variant-${index}.png`);
       document.body.append(image);
     }
     expect(quickObserver("start", origin)).toBe(true);
-    const urls = quickMediaSnapshot(origin)?.urls ?? [];
-    expect(urls).toHaveLength(82);
-    expect(urls[0]?.url).toBe(`${origin}/initial.png`);
-    expect(urls[1]?.url).toBe(`${origin}/poster.webp`);
+    const snapshot = quickMediaSnapshot(origin);
+    expect(snapshot?.urls).toHaveLength(102);
+    expect(snapshot?.urls[0]?.url).toBe(`${origin}/initial.png`);
+    expect(snapshot?.urls[1]?.url).toBe(`${origin}/poster.webp`);
+    expect(snapshot?.limitReached).toBe(false);
+  });
+
+  it("bounds long declared URLs and preserves current image priority", () => {
+    for (let index = 0; index < 100; index++) {
+      const image = document.createElement("img");
+      image.setAttribute(
+        "data-src",
+        `/variant-${index}.png?${"x".repeat(6000)}`,
+      );
+      document.body.append(image);
+    }
+    expect(quickObserver("start", origin)).toBe(true);
+    const snapshot = quickMediaSnapshot(origin);
+    expect(snapshot?.limitReached).toBe(true);
+    expect(snapshot?.urls.length).toBeLessThan(102);
+    expect(snapshot?.urls[0]?.url).toBe(`${origin}/initial.png`);
+    expect(snapshot?.urls[1]?.url).toBe(`${origin}/poster.webp`);
+  });
+
+  it("collects more than 100 fonts and 30 advanced assets", () => {
+    const entries = [
+      ...Array.from({ length: 120 }, (_, index) => ({
+        name: `https://cdn.test/font-${index}.woff2`,
+        initiatorType: "css",
+        responseStatus: 200,
+      })),
+      ...Array.from({ length: 40 }, (_, index) => ({
+        name: `https://cdn.test/model-${index}.glb`,
+        initiatorType: "fetch",
+        responseStatus: 200,
+      })),
+    ].map(
+      (entry) =>
+        ({ entryType: "resource", ...entry }) as PerformanceResourceTiming,
+    );
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue(entries);
+    try {
+      expect(quickObserver("start", origin)).toBe(true);
+      const snapshot = quickMediaSnapshot(origin);
+      expect(
+        snapshot?.urls.filter((item) =>
+          item.url.startsWith("https://cdn.test/"),
+        ),
+      ).toHaveLength(160);
+      expect(snapshot?.limitReached).toBe(false);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("continues scanning images beyond the first 3000 elements", async () => {
+    document.body.innerHTML = `${"<div></div>".repeat(3100)}<img src="/late.png">`;
+    expect(quickObserver("start", origin)).toBe(true);
+    expect(quickMediaSnapshot(origin)?.scanning).toBe(true);
+    await vi.advanceTimersByTimeAsync(100);
+    const snapshot = quickMediaSnapshot(origin);
+    expect(snapshot?.scanning).toBe(false);
+    expect(
+      snapshot?.urls.some((item) => item.url === `${origin}/late.png`),
+    ).toBe(true);
   });
 
   it("does not observe a different origin and expires cleanly", () => {

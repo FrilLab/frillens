@@ -23,6 +23,10 @@ import { classifyAssetMimeType } from "./classify";
 import { createSvgPipelineFromBytes } from "./content";
 import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
 import {
+  DiscoveryIdentityBudget,
+  MAX_DISCOVERY_ASSETS,
+} from "./discovery-budget";
+import {
   ALL_DISCOVERY_GROUPS,
   allowsDiscoveryClassification,
   discoveryFlags,
@@ -86,7 +90,6 @@ import {
   canReadAsset,
   isNonAssetMime,
   MAX_ASSET_BYTES,
-  MAX_ASSETS,
   MAX_TEXTURE_BUFFER_BYTES,
   maxBytesForFormat,
 } from "./resource";
@@ -147,6 +150,7 @@ export function createPopupSession(
   const suppressedImages = new Set<string>();
   // Negative response evidence is independent of image pixel heuristics.
   const rejectedResourceUrls = new Set<string>();
+  const discoveryIdentities = new DiscoveryIdentityBudget();
 
   const scope = createOperationScope();
   const budget = createAssetSessionBudget();
@@ -408,7 +412,7 @@ export function createPopupSession(
         texture.byteLength > maxEmbeddedBytes
       )
         continue;
-      if (assets.size >= MAX_ASSETS) {
+      if (assets.size >= MAX_DISCOVERY_ASSETS) {
         discoveryLimitReached = true;
         break;
       }
@@ -455,7 +459,7 @@ export function createPopupSession(
       isNonAssetMime(attempt.mime ?? "")
     ) {
       const url = identity.slice("resource:".length);
-      if (rejectedResourceUrls.size < MAX_ASSETS) rejectedResourceUrls.add(url);
+      rejectedResourceUrls.add(url);
       if (suppressImage(url, id, false)) emit({ assets: [...assets.values()] });
       return;
     }
@@ -481,6 +485,7 @@ export function createPopupSession(
     sourceIdentities.clear();
     suppressedImages.clear();
     rejectedResourceUrls.clear();
+    discoveryIdentities.clear();
     budget.clear();
     assets.clear();
     modelTextures.clear();
@@ -504,11 +509,13 @@ export function createPopupSession(
       scanned: false,
       error: null,
       skippedCrossOriginFrames: 0,
+      scanTruncated: false,
+      discoveryScanning: false,
     });
   }
 
   function suppressImage(url: string, id?: number, remember = true): boolean {
-    if (remember && suppressedImages.size < 200) suppressedImages.add(url);
+    if (remember && suppressedImages.size < 1000) suppressedImages.add(url);
     if (id === undefined || !assets.has(id)) return false;
     assets.delete(id);
     sourceIdentities.delete(id);
@@ -609,6 +616,7 @@ export function createPopupSession(
             external,
             external,
             selected,
+            true,
           ],
         }),
         10000,
@@ -643,6 +651,7 @@ export function createPopupSession(
         ? { tabId, documentIds: [documentId] }
         : { tabId };
       const snapshot = parseDomSnapshot(rawResult);
+      if (snapshot.discoveryTruncated) discoveryLimitReached = true;
       const documentUrl = htmlDocumentUrl(
         rawResult?.href,
         rawResult?.documentMime,
@@ -654,7 +663,10 @@ export function createPopupSession(
         suppressImage(url);
       }
       if (!op.isCurrent()) return;
-      const observed = new Set(snapshot.urls.map((item) => item.url));
+      const observed = new Set<string>();
+      for (const item of snapshot.urls) {
+        if (discoveryIdentities.admit(item.url)) observed.add(item.url);
+      }
       const urls = new Map<string, number>();
       let inlineBytes = 0;
       let localBytes = 0;
@@ -902,8 +914,8 @@ export function createPopupSession(
         )
           return false;
         if (
-          assets.size >= MAX_ASSETS ||
-          rejectedResourceUrls.size >= MAX_ASSETS
+          assets.size >= MAX_DISCOVERY_ASSETS ||
+          !discoveryIdentities.admit(item.url)
         ) {
           discoveryLimitReached = true;
           return false;
@@ -1077,6 +1089,11 @@ export function createPopupSession(
           for (const url of evidence.external.values()) {
             const item = textureCandidates.get(url);
             if (!item || suppressedImages.has(url)) continue;
+            if (!discoveryIdentities.admit(url)) {
+              if (!discoveryLimitReached) changed = true;
+              discoveryLimitReached = true;
+              continue;
+            }
             observed.add(url);
             if (registerImage(item, true)) changed = true;
           }
@@ -1095,7 +1112,10 @@ export function createPopupSession(
               func: quickMediaSnapshot,
               args: [
                 origin,
-                [...new Set([...urls.keys(), ...observed])].slice(0, 200),
+                [...new Set([...urls.keys(), ...observed])].slice(
+                  0,
+                  MAX_DISCOVERY_ASSETS,
+                ),
               ],
             }),
             5000,
@@ -1114,9 +1134,14 @@ export function createPopupSession(
           }
           if (!result) return;
           if (result.origin !== origin) return;
-          let changed = result.limitReached === true && !discoveryLimitReached;
-          if (result.limitReached === true) discoveryLimitReached = true;
           const live = parseDomSnapshot(result);
+          const limited =
+            result.limitReached === true || live.discoveryTruncated === true;
+          const discoveryScanning = result.scanning === true;
+          let changed =
+            (limited && !discoveryLimitReached) ||
+            discoveryScanning !== (state.discoveryScanning ?? false);
+          if (limited) discoveryLimitReached = true;
           for (const url of parseSuppressedImageUrls(
             result.suppressedImageUrls,
             origin,
@@ -1125,6 +1150,11 @@ export function createPopupSession(
             if (suppressImage(url, urls.get(url))) changed = true;
           }
           for (const item of live.urls) {
+            if (!discoveryIdentities.admit(item.url)) {
+              if (!discoveryLimitReached) changed = true;
+              discoveryLimitReached = true;
+              continue;
+            }
             observed.add(item.url);
             if (registerImage(item)) changed = true;
           }
@@ -1161,7 +1191,8 @@ export function createPopupSession(
           }
           retainTextureCandidates(result.textureCandidates);
           if (linkObservedModelTextures?.()) changed = true;
-          if (changed) emit({ assets: [...assets.values()] });
+          if (changed)
+            emit({ assets: [...assets.values()], discoveryScanning });
           if (documentScope) verificationScheduler.wake();
         } catch {
           // The observer may expire or the inspected document may navigate.
@@ -1279,7 +1310,7 @@ export function createPopupSession(
           });
           continue;
         }
-        if (assets.size >= MAX_ASSETS) {
+        if (assets.size >= MAX_DISCOVERY_ASSETS) {
           discoveryLimitReached = true;
           continue;
         }
@@ -1404,7 +1435,7 @@ export function createPopupSession(
           diagnostic: resolveDiagnostic,
         } = resolved;
         if (inlineSeen.has(code)) continue;
-        if (assets.size >= MAX_ASSETS) {
+        if (assets.size >= MAX_DISCOVERY_ASSETS) {
           discoveryLimitReached = true;
           continue;
         }
@@ -1515,6 +1546,7 @@ export function createPopupSession(
         error: null,
         skippedCrossOriginFrames:
           snapshot.coverage?.skippedCrossOriginFrames ?? 0,
+        scanTruncated: snapshot.coverage?.truncated === true,
       });
       if (external && documentScope) verificationScheduler.wake(500);
     } catch {

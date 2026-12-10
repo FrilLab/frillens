@@ -17,6 +17,7 @@ export function quickObserver(
     declaredImages: Map<string, { width?: number; density?: number }>;
     fontUrls: Set<string>;
     limitReached: boolean;
+    scanning: boolean;
     stop: () => void;
   };
   const scope = globalThis as typeof globalThis & {
@@ -44,7 +45,15 @@ export function quickObserver(
   >();
   let declaredChars = 0;
   let retained = 0;
-  const advanced = new Set<string>();
+  // Serialized observer: mirror the bounded discovery metadata policy.
+  const maxCandidates = 4096;
+  function metadataFits(count: number, chars: number) {
+    return (
+      count <= maxCandidates &&
+      chars <= 524288 &&
+      count * 512 + chars * 2 <= 2097152
+    );
+  }
   const fontUrls = new Set<string>();
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -73,7 +82,7 @@ export function quickObserver(
         if (page.href === url.href) return;
       }
       if (pixelUrls.has(url.href) || urls.has(url.href)) return;
-      if (urls.size >= 200 || retained + url.href.length > 524288) {
+      if (!metadataFits(urls.size + 1, retained + url.href.length)) {
         observation.limitReached = true;
         return;
       }
@@ -189,9 +198,12 @@ export function quickObserver(
     const previous = declaredImages.get(url);
     if (
       !previous &&
-      (declaredImages.size >= 80 || declaredChars + url.length > 262144)
-    )
+      (!metadataFits(declaredImages.size + 1, declaredChars + url.length) ||
+        declaredChars + url.length > 262144)
+    ) {
+      observation.limitReached = true;
       return;
+    }
     if (!previous) declaredChars += url.length;
     const width = Math.max(previous?.width ?? 0, hint.width ?? 0);
     const density = Math.max(previous?.density ?? 0, hint.density ?? 0);
@@ -212,7 +224,7 @@ export function quickObserver(
         width === 1 &&
         height === 1
       ) {
-        if (pixelUrls.size < 200) pixelUrls.add(current);
+        if (pixelUrls.size < 1000) pixelUrls.add(current);
         if (urls.delete(current)) retained -= current.length;
         sizes.delete(current);
         imageDimensions.delete(current);
@@ -236,41 +248,62 @@ export function quickObserver(
     }
   }
 
+  type WalkFrame = { walker: TreeWalker; node: Node | null; depth: number };
+  const walk: WalkFrame[] = [];
+  let rescanRequested = false;
+
+  function pushRoot(root: Element | ShadowRoot, depth: number) {
+    if (depth > 8) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walk.push({
+      walker,
+      node: root.nodeType === 1 ? walker.currentNode : walker.nextNode(),
+      depth,
+    });
+  }
+
   function scan() {
     timer = undefined;
     if (stopped || !document.documentElement || !selected.images) return;
+    if (!walk.length) {
+      rescanRequested = false;
+      pushRoot(document.documentElement, 0);
+    }
     let scanned = 0;
-    const walkRoot = (root: Element | ShadowRoot, depth: number) => {
-      if (depth > 8 || scanned >= 3000) return;
-      const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
-      let node: Node | null =
-        root.nodeType === 1 ? walker.currentNode : walker.nextNode();
-      for (; node && scanned < 3000; node = walker.nextNode()) {
-        scanned++;
-        if (selected.images && node instanceof HTMLImageElement) addImage(node);
-        if (
-          node instanceof Element &&
-          node.localName === "source" &&
-          node.parentElement?.localName === "picture"
-        ) {
-          for (const { url, ...hint } of declaredImageSources(node)) {
-            declareImage(url, hint);
-          }
-        }
-        if (selected.images && node instanceof HTMLVideoElement)
-          add(node.poster);
-        if (node instanceof Element && node.shadowRoot) {
-          walkRoot(node.shadowRoot, depth + 1);
+    while (walk.length && scanned < 3000) {
+      const frame = walk[walk.length - 1];
+      if (!frame) break;
+      const node = frame.node;
+      if (!node) {
+        walk.pop();
+        continue;
+      }
+      frame.node = frame.walker.nextNode();
+      scanned++;
+      if (node instanceof HTMLImageElement) addImage(node);
+      if (
+        node instanceof Element &&
+        node.localName === "source" &&
+        node.parentElement?.localName === "picture"
+      ) {
+        for (const { url, ...hint } of declaredImageSources(node)) {
+          declareImage(url, hint);
         }
       }
-    };
-    walkRoot(document.documentElement, 0);
+      if (node instanceof HTMLVideoElement) add(node.poster);
+      if (node instanceof Element && node.shadowRoot) {
+        pushRoot(node.shadowRoot, frame.depth + 1);
+      }
+    }
+    observation.scanning = walk.length > 0;
+    if (observation.scanning) timer = setTimeout(scan, 25);
+    else if (rescanRequested) timer = setTimeout(scan, 1000);
   }
 
   function schedule() {
-    if (!stopped && timer === undefined) {
-      timer = setTimeout(scan, 1000);
-    }
+    if (stopped) return;
+    if (walk.length) rescanRequested = true;
+    if (timer === undefined) timer = setTimeout(scan, 1000);
   }
 
   function loaded(event: Event) {
@@ -365,7 +398,7 @@ export function quickObserver(
     const fontRefs = selected.fonts
       ? fontReferences(document)
       : new Set<string>();
-    for (const entry of entries.slice(-1000)) {
+    for (const entry of entries.slice(-maxCandidates)) {
       if (entry.entryType !== "resource") continue;
       const resource = entry as PerformanceResourceTiming;
       const href = http(resource.name);
@@ -415,19 +448,10 @@ export function quickObserver(
             (selected.fonts &&
               /\.(ttf|otf|woff2?)$/i.test(new URL(href).pathname))));
       if (observedFont) {
-        if (fontUrls.size >= 100 && !fontUrls.has(href)) {
-          observation.limitReached = true;
-          continue;
-        }
         add(href);
         if (urls.has(href)) fontUrls.add(href);
-      } else if (isAdvanced) {
-        if (advanced.size >= 30 && !advanced.has(href)) {
-          observation.limitReached = true;
-          continue;
-        }
-        advanced.add(href);
       } else if (
+        !isAdvanced &&
         (!selected.images || resource.initiatorType !== "img") &&
         (!href || !urls.has(href))
       )
@@ -465,7 +489,7 @@ export function quickObserver(
     imageDimensions.clear();
     declaredImages.clear();
     fontUrls.clear();
-    advanced.clear();
+    walk.length = 0;
     if (scope.__frillensQuickObservationV1 === observation) {
       delete scope.__frillensQuickObservationV1;
     }
@@ -486,6 +510,7 @@ export function quickObserver(
     declaredImages,
     fontUrls,
     limitReached: false,
+    scanning: false,
     stop,
   };
   scope.__frillensQuickObservationV1 = observation;
@@ -556,13 +581,17 @@ export function quickMediaSnapshot(
       declaredImages?: Map<string, { width?: number; density?: number }>;
       fontUrls?: Set<string>;
       limitReached?: boolean;
+      scanning?: boolean;
     };
   };
   const observation = scope.__frillensQuickObservationV1;
   if (!observation || !(observation.urls instanceof Set)) return null;
-  const known = new Set(knownUrls.slice(0, 200));
+  const maxCandidates = 4096;
+  const known = new Set(knownUrls.slice(0, maxCandidates));
   const sizeUpdates = new Map<string, number>();
-  for (const entry of performance.getEntriesByType("resource").slice(-1000)) {
+  for (const entry of performance
+    .getEntriesByType("resource")
+    .slice(-maxCandidates)) {
     const resource = entry as PerformanceResourceTiming;
     if (
       resource.responseStatus &&
@@ -578,11 +607,35 @@ export function quickMediaSnapshot(
       if (known.has(url.href)) sizeUpdates.set(url.href, size);
     } catch {}
   }
+  const actual = [...observation.urls].slice(0, maxCandidates);
+  let chars = actual.reduce((sum, url) => sum + url.length, 0);
+  const declared: {
+    url: string;
+    source: "dom";
+    declaredImage: { width?: number; density?: number };
+  }[] = [];
+  let limitReached = observation.limitReached === true;
+  for (const [url, declaredImage] of observation.declaredImages ?? []) {
+    if (observation.urls.has(url)) continue;
+    const count = actual.length + declared.length + 1;
+    const nextChars = chars + url.length;
+    if (
+      count > maxCandidates ||
+      nextChars > 524288 ||
+      count * 512 + nextChars * 2 > 2097152
+    ) {
+      limitReached = true;
+      continue;
+    }
+    chars = nextChars;
+    declared.push({ url, source: "dom", declaredImage });
+  }
   return {
     origin: location.origin,
     href: location.href,
     generation: observation.generation,
-    limitReached: observation.limitReached === true,
+    limitReached,
+    scanning: observation.scanning === true,
     textureCandidates: [...(observation.textureCandidates ?? [])].map(
       ([url, observedSize]) => ({ url, source: "dom", observedSize }),
     ),
@@ -591,7 +644,7 @@ export function quickMediaSnapshot(
       observedSize,
     })),
     urls: [
-      ...[...observation.urls].slice(0, 200).map((url) => ({
+      ...actual.map((url) => ({
         url,
         source: "dom",
         observedSize: observation.sizes?.get(url),
@@ -600,13 +653,12 @@ export function quickMediaSnapshot(
           ? { dimensions: observation.imageDimensions.get(url) }
           : {}),
       })),
-      ...[...(observation.declaredImages ?? [])]
-        .filter(([url]) => !observation.urls?.has(url))
-        .slice(0, Math.max(0, 200 - observation.urls.size))
-        .map(([url, declaredImage]) => ({ url, source: "dom", declaredImage })),
+      ...declared,
     ],
     ...(observation.pixelUrls?.size
-      ? { suppressedImageUrls: [...observation.pixelUrls].slice(0, 200) }
+      ? {
+          suppressedImageUrls: [...observation.pixelUrls].slice(0, 1000),
+        }
       : {}),
     media: [],
   };

@@ -1842,6 +1842,16 @@ export function QuickAssetExplorer({
               </p>
             )}
 
+            {state.discoveryScanning && !showingDetail && (
+              <p role="status" className="text-[11px] text-muted">
+                {msg("discoveryScanning", String(state.assets.length))}
+              </p>
+            )}
+            {state.scanTruncated && !showingDetail && (
+              <p role="status" className="text-[11px] text-muted">
+                {msg("discoveryPartialScan")}
+              </p>
+            )}
             {state.discoveryLimitReached && !showingDetail && (
               <p
                 role="status"

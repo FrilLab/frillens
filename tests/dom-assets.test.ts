@@ -281,6 +281,59 @@ describe("DOM asset metadata", () => {
     });
   });
 
+  it("retains more than 1000 candidate URLs within the metadata budget", () => {
+    const urls = Array.from({ length: 1500 }, (_, index) => ({
+      url: `https://example.test/image-${index}.png`,
+      source: "dom",
+    }));
+    expect(parseDomSnapshot({ urls }).urls).toHaveLength(1500);
+  });
+
+  it("yields during a large scan and discovers late CSS and SVG references", async () => {
+    const dom = new JSDOM(
+      `${"<div></div>".repeat(3100)}<div id="late"></div><svg><image href="/late.svg"/></svg>`,
+      { url: "https://example.test/" },
+    );
+    vi.stubGlobal("document", dom.window.document);
+    vi.stubGlobal("location", dom.window.location);
+    vi.stubGlobal("NodeFilter", dom.window.NodeFilter);
+    vi.stubGlobal("XMLSerializer", dom.window.XMLSerializer);
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    vi.stubGlobal("performance", {
+      getEntriesByType: () => [],
+      now: () => 0,
+      timeOrigin: 1,
+    });
+    vi.stubGlobal("getComputedStyle", (node: Element) => ({
+      backgroundImage: node.id === "late" ? 'url("/late.png")' : "none",
+      getPropertyValue: () => "",
+    }));
+    try {
+      const pending = collectDocumentAssets(
+        [],
+        DOM_SCAN_LIMITS,
+        false,
+        false,
+        undefined,
+        true,
+      );
+      expect(pending).toBeInstanceOf(Promise);
+      const snapshot = parseDomSnapshot(await pending);
+      expect(snapshot.urls.map((item) => item.url)).toEqual(
+        expect.arrayContaining([
+          "https://example.test/late.png",
+          "https://example.test/late.svg",
+        ]),
+      );
+      expect(snapshot.coverage?.truncated).toBe(false);
+      expect(snapshot.coverage?.scannedElements).toBeGreaterThan(3000);
+      expect(snapshot.svgs).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+      dom.window.close();
+    }
+  });
+
   it("bounds untrusted snapshot strings", () => {
     expect(
       parseDomSnapshot({

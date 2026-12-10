@@ -1195,9 +1195,14 @@
   "sequenceCurrentFailed": {
     "message": "現在のフレームをダウンロードできませんでした。"
   },
-  "discoveryLimitReached": { "message": "$1件のアセット · 上限に到達" },
+  "discoveryLimitReached": { "message": "$1件のアセット · 検出容量の上限" },
+  "assetGridScroll": { "message": "スクロール可能なアセット一覧" },
+  "discoveryScanning": { "message": "$1件のアセット · 検出中…" },
+  "discoveryPartialScan": {
+    "message": "初回DOMスキャンは制限されました。観測された画像は追加で検出される場合があります。"
+  },
   "discoveryLimitHelp": {
-    "message": "セッションあたりの検出上限に達したため、新しいアセットの追加を停止しました。"
+    "message": "メタデータ収集の上限に達しました。一部の候補が省略される場合があります。ファイルの検証上限とは別です。"
   },
   "previewUnavailableOriginalAvailable": {
     "message": "プレビューは利用できませんが、元のファイルはダウンロードできます。"
