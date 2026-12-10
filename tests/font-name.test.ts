@@ -62,10 +62,12 @@ describe("validated font names", () => {
   });
 
   it("sanitizes metadata without treating it as a path", () => {
+    expect(fontFilename({ ...details, family: "../CON" }, "woff2")).toBe(
+      "_CON.woff2",
+    );
     expect(
-      fontFilename({ ...details, family: "../CON" }, "woff2"),
-    ).toBe("_CON.woff2");
-    expect(fontFilename({ ...details, family: "///" }, "woff2")).toBeUndefined();
+      fontFilename({ ...details, family: "///" }, "woff2"),
+    ).toBeUndefined();
     expect(
       fontFilename({ ...details, family: "A".repeat(256) }, "woff2")?.length,
     ).toBeLessThanOrEqual(100);

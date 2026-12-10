@@ -30,9 +30,10 @@ export function fontFilename(
         : style;
   const duplicate =
     suffix && family.toLowerCase().endsWith(suffix.toLowerCase());
-  const stem = (
-    suffix && !duplicate ? `${family}-${suffix}` : family
-  ).slice(0, 85);
+  const stem = (suffix && !duplicate ? `${family}-${suffix}` : family).slice(
+    0,
+    85,
+  );
   return sanitizeLeafFilename(`${stem}.${format}`, `font.${format}`);
 }
 
