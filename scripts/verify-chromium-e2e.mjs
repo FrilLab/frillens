@@ -939,6 +939,25 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
     if (!full) {
       // Navigate with detection still enabled, then verify the new document with
       // the production bundles in both detached surface layouts.
+      // Start the measurement before navigation or any thumbnail can render.
+      // Hide existing cards first so the previous fixture cannot pollute the
+      // new document's WebGL peak or creation count.
+      const measurements = new Map();
+      for (const view of [popup, sidePanel]) {
+        await view.getByRole("searchbox").fill("frillens-no-matching-fixture");
+        await view.waitForFunction(() => window.__frillensRenderCounters.active === 0);
+        const performanceSession = await context.newCDPSession(view);
+        await performanceSession.send("Performance.enable");
+        const heap = async () => (await performanceSession.send("Performance.getMetrics")).metrics
+          .find(({ name }) => name === "JSHeapUsedSize")?.value;
+        const beforeThumbnailHeapBytes = await heap();
+        const reset = await view.evaluate(() => {
+          const c = window.__frillensRenderCounters;
+          c.peak = c.active;
+          return { ...c };
+        });
+        measurements.set(view, { performanceSession, heap, beforeThumbnailHeapBytes, reset });
+      }
       const requestBaseline = await website.evaluate(() => fetch("/advanced-requests.json").then((r) => r.json()));
       await website.bringToFront();
       await website.goto(`${primaryOrigin}/advanced.html?defer-large=1`);
@@ -953,10 +972,10 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       const largeName = "large-quick.glb";
       for (const view of [popup, sidePanel]) {
         await view.bringToFront();
+        await view.getByRole("searchbox").fill("frillens-no-matching-fixture");
         const modelFilter = view.getByRole("button", { name: "3D", exact: true });
         await modelFilter.and(view.locator("button:enabled")).waitFor();
         await modelFilter.click();
-        await view.getByRole("searchbox").fill("frillens-no-matching-fixture");
         assert.equal(await tile(view, largeName).count(), 0, "large source not observed yet");
       }
       await website.evaluate(async () => {
@@ -986,20 +1005,11 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       assert.ok(completedLargeRequests - (requestBaseline[`/${largeName}`] ?? 0) >= 7 &&
         completedLargeRequests - (requestBaseline[`/${largeName}`] ?? 0) <= 9,
         `isolated non-Range GLB acquisition budget: got ${completedLargeRequests - (requestBaseline[`/${largeName}`] ?? 0)}`);
-      for (const view of [popup, sidePanel]) await view.getByRole("searchbox").fill("");
       for (const [surface, view] of [["popup", popup], ["sidepanel", sidePanel]]) {
         await view.bringToFront();
         const filter = (name) => view.getByRole("button", { name, exact: true });
-        const performanceSession = await context.newCDPSession(view);
-        await performanceSession.send("Performance.enable");
-        const heap = async () => (await performanceSession.send("Performance.getMetrics")).metrics
-          .find(({ name }) => name === "JSHeapUsedSize")?.value;
-        const beforeThumbnailHeapBytes = await heap();
-        const reset = await view.evaluate(() => {
-          const c = window.__frillensRenderCounters;
-          c.peak = c.active;
-          return { ...c };
-        });
+        const { performanceSession, heap, beforeThumbnailHeapBytes, reset } = measurements.get(view);
+        await view.getByRole("searchbox").fill("");
         let encodedThumbnailBytes = 0;
         for (const [category, fixtures] of [
           ["3D", [["fixture.glb", "glb"], ["embedded-fixture.gltf", "gltf"], ["six-mib.glb", "glb"], ["twenty-mib-range.glb", "glb"], ["large-quick.glb", "glb"]]],
@@ -1053,7 +1063,9 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         await view.waitForFunction(() => window.__frillensRenderCounters.active === 0);
         const counters = await view.evaluate(() => ({ ...window.__frillensRenderCounters }));
         assert.equal(counters.peak, 1, "thumbnail contexts must serialize");
-        assert.ok(counters.contexts - reset.contexts <= 5, "at most one new context per supported model fixture");
+        const created = counters.contexts - reset.contexts;
+        assert.ok(created > 0 && created <= 5,
+          `${surface}: expected 1–5 new contexts across the complete thumbnail phase, got ${created}`);
         assert.equal(counters.contexts, counters.lost);
         const requestStats = await (await fetch(`${primaryOrigin}/advanced-requests.json`)).json();
         const twentyMibRangeBytes = requestStats.rangeTransferBytes?.["/twenty-mib-range.glb"] ?? 0;
