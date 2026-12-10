@@ -143,7 +143,9 @@ export function applyGlbMetadata(
           ? "container_validated"
           : "header_inspected",
     originalDownloadState:
-      details.geometryPayload === "invalid" ? "restricted" : "unverified_allowed",
+      details.geometryPayload === "invalid"
+        ? "restricted"
+        : "unverified_allowed",
     formatConfidence: "confirmed",
     status:
       details.geometryPayload === "invalid" ? "source_unavailable" : "ready",
