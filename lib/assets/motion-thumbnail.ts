@@ -254,11 +254,7 @@ async function svgHasVisiblePixels(blob: Blob, signal: AbortSignal) {
     );
     signal.throwIfAborted();
     const { naturalWidth: width, naturalHeight: height } = image;
-    if (
-      !width ||
-      !height ||
-      width * height > SVG_BUDGETS.maxDecodedPixels
-    )
+    if (!width || !height || width * height > SVG_BUDGETS.maxDecodedPixels)
       return null;
     const ratio = Math.min(1, 180 / width, 120 / height);
     const canvas = document.createElement("canvas");
@@ -268,7 +264,12 @@ async function svgHasVisiblePixels(blob: Blob, signal: AbortSignal) {
       const context = canvas.getContext("2d");
       if (!context) return null;
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      const pixels = context.getImageData(
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+      ).data;
       for (let index = 3; index < pixels.length; index += 4) {
         if (pixels[index]) return true;
       }
@@ -291,7 +292,8 @@ async function svgHasVisiblePixels(blob: Blob, signal: AbortSignal) {
 export async function resolveSvgDisplay(
   blob: Blob,
   signal: AbortSignal,
-  sample = svgHasVisiblePixels,
+  sample: (blob: Blob, signal: AbortSignal) => Promise<boolean | null> =
+    svgHasVisiblePixels,
 ) {
   signal.throwIfAborted();
   const motion = inspectSvgMotion(await blob.text());

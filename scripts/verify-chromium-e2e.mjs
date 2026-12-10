@@ -1473,6 +1473,36 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
     assert.deepEqual(errors.flat(), [], "Packaged Quick surfaces must not throw");
     // Report only executed asset scenarios. Sequence handoff evidence lives in
     // advancedMilestone.sequenceHandoff; the former video-only fields were retired.
+    if (!full) {
+      await website.bringToFront();
+      await website.goto(`${primaryOrigin}/svg-motion-preview.html`);
+      await waitForDetection("/svg-motion-preview.html");
+      const alphaPixels = (locator) => locator.evaluate(async (image) => {
+        await image.decode();
+        const canvas = new OffscreenCanvas(30, 30);
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(image, 0, 0, 30, 30);
+        return ctx.getImageData(0, 0, 30, 30).data
+          .filter((value, i) => i % 4 === 3 && value > 0).length;
+      });
+      for (const view of [popup, sidePanel]) {
+        await view.bringToFront();
+        const card = view.locator('li > button[data-source-name^="inline-"][data-source-name$=".svg"]').first();
+        await card.waitFor();
+        await card.scrollIntoViewIfNeeded();
+        const thumb = card.locator('img[src^="blob:"]');
+        await thumb.waitFor();
+        const thumbnailAlpha = await alphaPixels(thumb);
+        assert.ok(thumbnailAlpha > 0, "recovered SVG thumbnail must be visible");
+        await card.click();
+        const preview = view.getByRole("img", { name: "Preview", exact: true });
+        await preview.waitFor();
+        assert.equal(await alphaPixels(preview), thumbnailAlpha, "detail matches recovered thumbnail");
+        const editor = view.getByRole("textbox", { name: "SVG source", exact: true });
+        assert.match(await editor.inputValue(), /stroke-dashoffset="29.7833px"/);
+        await view.getByRole("button", { name: "Close details", exact: true }).click();
+      }
+    }
     return { startupMs, discoveryMs, viewers, details, sampleExports, localAssets, rasterExports, compressedAssets, advancedMilestone,
       bridgeMessages: bridgeMessages?.map(({ platformLookups, messages }) => ({ platformLookups, messages: [...new Set(messages)] })),
       loopbackGrant: true };

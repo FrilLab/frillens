@@ -72,7 +72,10 @@ import {
   formatAssetBytes,
   selectedAssetBytes,
 } from "../../lib/assets/metadata";
-import { resolveSvgDisplay } from "../../lib/assets/motion-thumbnail";
+import {
+  canPlayMotionThumbnail,
+  resolveSvgDisplay,
+} from "../../lib/assets/motion-thumbnail";
 import {
   waitForDownloadCompletion,
   watchImageDownload,
@@ -103,6 +106,7 @@ import {
 import { canReadAsset, MAX_MODEL_BYTES } from "../../lib/assets/resource";
 import { isRasterFormat } from "../../lib/assets/signatures";
 import { editedSvgFilename } from "../../lib/assets/svg/edit";
+import { decodeImageDimensions } from "../../lib/assets/svg/preview";
 import { inspectSvgSprite } from "../../lib/assets/svg/resolver";
 import { SVG_BUDGETS } from "../../lib/assets/svg/types";
 import {
@@ -119,6 +123,7 @@ import {
   type RasterExportPhase,
   type RasterSize,
 } from "../../lib/rendering/raster-export";
+import { decodeRasterPreview } from "../../lib/runtime/native-preview";
 import { ObjectUrlRegistry } from "../../lib/runtime/object-url";
 import { OperationClient } from "../../lib/runtime/operation-client";
 import { assetOperationKind } from "../../lib/runtime/operation-progress";
@@ -166,6 +171,7 @@ import { fontCount, QuickAssetGrid } from "./quick-asset-grid";
 import { RasterExport } from "./raster-export";
 import { SequencePanel } from "./sequence-panel";
 import { SvgSpritePreview } from "./svg-sprite-preview";
+import { useSvgDetailMotion } from "./use-svg-detail-motion";
 import { useSvgDraft } from "./use-svg-draft";
 
 const TextureViewer = lazy(() => import("./texture-viewer"));
@@ -327,6 +333,11 @@ export function QuickAssetExplorer({
   const [advancedPreview, setAdvancedPreview] =
     useState<AdvancedPreview | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const [svgMotion, setSvgMotion] = useState<{
+    posterUrl: string;
+    blob: Blob;
+    framePixels: number;
+  } | null>(null);
   const [textureBlob, setTextureBlob] = useState<Blob | null>(null);
   const [textureInspectorOpen, setTextureInspectorOpen] = useState(false);
   const [binaryDetails, setBinaryDetails] = useState<BinaryDetails | null>(
@@ -416,6 +427,7 @@ export function QuickAssetExplorer({
     setSelectedId(null);
     setFamilyBatchIds([]);
     setPreview(null);
+    setSvgMotion(null);
     setBinaryDetails(null);
     setAdvancedPreview(null);
     setTextureBlob(null);
@@ -492,6 +504,7 @@ export function QuickAssetExplorer({
         setFamilyBatchIds([]);
         setHandedOff(new Set());
         setPreview(null);
+        setSvgMotion(null);
         setBinaryDetails(null);
         setAdvancedPreview(null);
         setTextureBlob(null);
@@ -1089,6 +1102,7 @@ export function QuickAssetExplorer({
     previewUrl.current = null;
     setSelectedId(asset.id);
     setPreview(null);
+    setSvgMotion(null);
     setBinaryDetails(null);
     setAdvancedPreview(null);
     setTextureBlob(null);
@@ -1226,11 +1240,27 @@ export function QuickAssetExplorer({
           ? await resolveSvgDisplay(blob, signal)
           : null;
       if (current !== revision.current || signal.aborted) return;
-      const displayBlob =
-        display && !display.playable ? display.poster : blob;
-      const url = urlsRef.current.create(displayBlob);
+      const url = urlsRef.current.create(display?.poster ?? blob);
       previewUrl.current = url;
       setPreview(url);
+      if (display?.playable) {
+        try {
+          const { width, height } = await decodeRasterPreview(
+            () => decodeImageDimensions(display.poster, signal),
+            signal,
+            8000,
+          );
+          if (
+            current === revision.current &&
+            !signal.aborted &&
+            width * height <= 1_000_000
+          ) {
+            setSvgMotion({ posterUrl: url, blob, framePixels: width * height });
+          }
+        } catch {
+          // The already prepared poster remains available.
+        }
+      }
     } catch (error) {
       if (current === revision.current) {
         setPreviewError(previewErrorKey(error));
@@ -1568,7 +1598,15 @@ export function QuickAssetExplorer({
     batchIds.includes(asset.id),
   );
 
-  const displayPreview = svgDraft.last?.url || preview;
+  const svgMotionUrl = useSvgDetailMotion(
+    svgMotion?.posterUrl === preview &&
+      selected &&
+      canPlayMotionThumbnail(selected) &&
+      !svgDraft.dirty
+      ? svgMotion
+      : null,
+  );
+  const displayPreview = svgDraft.last?.url || svgMotionUrl || preview;
   const downloadLabel =
     msg(
       selected?.diagnostic?.stage === "sanitization"

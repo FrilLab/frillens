@@ -114,7 +114,10 @@ describe("motion thumbnail policy", () => {
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -3 30 30"><path fill="none" stroke="#7fcfff" d="M1.73,12.91 8.1,19.28 22.79,4.59" stroke-width="2" stroke-dasharray="29.7833px" stroke-dashoffset="29.7833px"/></svg>';
     const original = new Blob([source], { type: "image/svg+xml" });
     const signal = new AbortController().signal;
-    const sample = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const sample = vi
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
     const result = await resolveSvgDisplay(original, signal, sample);
     expect(await result.poster.text()).toContain('stroke-dashoffset="0"');
     expect(await original.text()).toBe(source);
