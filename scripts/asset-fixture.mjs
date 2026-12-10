@@ -535,7 +535,8 @@ document.querySelector("#add-frame").onclick = () => {
   document.querySelector("#frames").append(image);
 };
 Promise.all(["fixture.glb", "embedded-fixture.gltf", "fixture.gltf", "fixture.ktx2",
-  "compressed.ktx2", "fixture.hdr", "fixture.woff2", "large-quick.glb",
+  "compressed.ktx2", "fixture.hdr", "fixture.woff2",
+  ...${JSON.stringify(reqUrl.searchParams.has("defer-large") ? [] : ["large-quick.glb"])},
   "six-mib.glb", "twenty-mib-range.glb"].map(async (name) => {
     const response = await fetch("/" + name + "?advanced");
     await response.arrayBuffer();
