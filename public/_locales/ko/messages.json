@@ -1194,6 +1194,7 @@
     "message": "현재 프레임을 다운로드할 수 없습니다."
   },
   "discoveryLimitReached": { "message": "에셋 $1개 · 탐지 용량 한도" },
+  "assetGridScroll": { "message": "스크롤 가능한 에셋 목록" },
   "discoveryScanning": { "message": "에셋 $1개 · 탐색 중…" },
   "discoveryPartialScan": {
     "message": "초기 DOM 탐색이 제한되었습니다. 관찰된 이미지가 추가로 탐지될 수 있습니다."

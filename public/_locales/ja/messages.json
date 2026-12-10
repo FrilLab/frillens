@@ -1196,6 +1196,7 @@
     "message": "現在のフレームをダウンロードできませんでした。"
   },
   "discoveryLimitReached": { "message": "$1件のアセット · 検出容量の上限" },
+  "assetGridScroll": { "message": "スクロール可能なアセット一覧" },
   "discoveryScanning": { "message": "$1件のアセット · 検出中…" },
   "discoveryPartialScan": {
     "message": "初回DOMスキャンは制限されました。観測された画像は追加で検出される場合があります。"

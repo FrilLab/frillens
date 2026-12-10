@@ -31,6 +31,7 @@ import { QuickAssetThumbnail } from "./asset-thumbnail";
 import { AssetTrustLabel } from "./asset-trust";
 import { MaterialGroupCard } from "./material-group-panel";
 import { SequenceCard } from "./sequence-panel";
+import { VirtualAssetGrid } from "./virtual-asset-grid";
 
 const msg = (key: string, sub?: string) => chrome.i18n.getMessage(key, sub);
 
@@ -134,44 +135,53 @@ export function QuickAssetGrid({
     [sessionRef],
   );
   const instance = sessionRef.current;
-  const gridClass = `grid auto-rows-max grid-cols-2 items-start gap-2 ${expanded ? "sm:grid-cols-3" : "max-h-72 overflow-y-auto pr-0.5"}`;
   return activeFilter === "materials" &&
     instance &&
     visibleMaterials.length > 0 ? (
-    <ul className={gridClass}>
-      {!materialGroupOpen &&
-        visibleMaterials.map((item) => (
-          <MaterialGroupCard
-            key={item.id}
-            group={item}
-            session={instance}
-            store={thumbnails}
-            open={() => openMaterial(item.id)}
-          />
-        ))}
-    </ul>
+    <VirtualAssetGrid
+      items={materialGroupOpen ? [] : visibleMaterials}
+      itemKey={(item) => item.id}
+      expanded={expanded}
+      renderItem={(item) => (
+        <MaterialGroupCard
+          group={item}
+          session={instance}
+          store={thumbnails}
+          open={() => openMaterial(item.id)}
+        />
+      )}
+    />
   ) : activeFilter === "sequences" &&
     scope &&
     instance &&
     visibleSequences.length > 0 ? (
-    <ul className={gridClass}>
-      {!sequenceOpen &&
-        visibleSequences.map((item) => (
-          <SequenceCard
-            key={`${item.id}:${item.frames[0]?.assetId}`}
-            sequence={item}
-            document={scope}
-            session={instance}
-            queue={sequenceQueue}
-            open={() => openSequence(item.id)}
-          />
-        ))}
-    </ul>
+    <VirtualAssetGrid
+      items={sequenceOpen ? [] : visibleSequences}
+      itemKey={(item) => `${item.id}:${item.frames[0]?.assetId}`}
+      expanded={expanded}
+      renderItem={(item) => (
+        <SequenceCard
+          sequence={item}
+          document={scope}
+          session={instance}
+          queue={sequenceQueue}
+          open={() => openSequence(item.id)}
+        />
+      )}
+    />
   ) : visibleCards.length === 0 ? (
     <p className="py-4 text-center text-xs text-muted">{msg("noAssets")}</p>
   ) : (
-    <ul className={gridClass}>
-      {visibleCards.map(({ asset, key, members, family }) => {
+    <VirtualAssetGrid
+      items={visibleCards}
+      itemKey={(item) => item.key}
+      expanded={expanded}
+      pinnedKey={
+        visibleCards.find((item) =>
+          item.members.some((member) => member.id === selectedId),
+        )?.key
+      }
+      renderItem={({ asset, key, members, family }, onBusyChange) => {
         const grouped = members.length > 1;
         const name = grouped && family ? family : assetDisplayName(asset);
         const nameTitle = name === asset.name ? name : `${name}\n${asset.name}`;
@@ -314,6 +324,7 @@ export function QuickAssetGrid({
                   Promise.reject(new Error("unavailable"))
                 }
                 onDownloaded={onDownloaded}
+                onBusyChange={onBusyChange}
                 lock={quickActionLock}
                 operationClient={operationClient}
                 surface={surface}
@@ -326,7 +337,7 @@ export function QuickAssetGrid({
             />
           </li>
         );
-      })}
-    </ul>
+      }}
+    />
   );
 }

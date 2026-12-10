@@ -13,3 +13,9 @@
 - The image observer continues in bounded 3,000-element slices; no response bodies are read during observation.
 - Existing inline SVG byte/style/result limits and frame/origin constraints remain. Live mutation observation still covers images and picture sources, not arbitrary CSS or inline SVG changes.
 - The UI distinguishes partial initial coverage, continuing image discovery and metadata capacity. No permissions, binary validation, download trust, worker or OPFS policies were changed.
+
+## Grid windowing
+
+- A measured, row-based window mounts visible rows plus 600 px of overscan. Card keys are stable across filtering and sorting; measured heights are invalidated when the column width changes.
+- Focused, selected and active quick-action cards stay mounted while scrolling. Selection and archive membership remain based on the entire filtered catalog, not the rendered window.
+- Small lists keep all cards mounted. The grid is keyboard-scrollable; actual Chromium layout and operation regression checks remain required.

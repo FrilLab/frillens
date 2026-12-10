@@ -589,7 +589,9 @@ export function quickMediaSnapshot(
   const maxCandidates = 4096;
   const known = new Set(knownUrls.slice(0, maxCandidates));
   const sizeUpdates = new Map<string, number>();
-  for (const entry of performance.getEntriesByType("resource").slice(-maxCandidates)) {
+  for (const entry of performance
+    .getEntriesByType("resource")
+    .slice(-maxCandidates)) {
     const resource = entry as PerformanceResourceTiming;
     if (
       resource.responseStatus &&

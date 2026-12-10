@@ -374,7 +374,10 @@ export function collectDocumentAssets(
       const previous = declaredImages.get(url.href);
       if (
         !previous &&
-        (!metadataFits(declaredImages.size + 1, declaredChars + url.href.length) ||
+        (!metadataFits(
+          declaredImages.size + 1,
+          declaredChars + url.href.length,
+        ) ||
           declaredChars + url.href.length > 262144)
       ) {
         truncated = true;
@@ -947,7 +950,9 @@ export function collectDocumentAssets(
           includeAdvancedHistory &&
           url.origin !== location.origin &&
           model &&
-          ["fetch", "xmlhttprequest", "link"].includes(resource.initiatorType) &&
+          ["fetch", "xmlhttprequest", "link"].includes(
+            resource.initiatorType,
+          ) &&
           (!resource.responseStatus ||
             resource.responseStatus === 200 ||
             resource.responseStatus === 304);

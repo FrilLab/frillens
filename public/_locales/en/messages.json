@@ -1198,6 +1198,7 @@
   "discoveryLimitReached": {
     "message": "$1 assets · Discovery capacity reached"
   },
+  "assetGridScroll": { "message": "Scrollable asset grid" },
   "discoveryScanning": { "message": "$1 assets · Scanning…" },
   "discoveryPartialScan": {
     "message": "Initial DOM scan was bounded. Additional observed images may still be discovered."

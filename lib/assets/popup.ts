@@ -515,8 +515,7 @@ export function createPopupSession(
   }
 
   function suppressImage(url: string, id?: number, remember = true): boolean {
-    if (remember && suppressedImages.size < 1000)
-      suppressedImages.add(url);
+    if (remember && suppressedImages.size < 1000) suppressedImages.add(url);
     if (id === undefined || !assets.has(id)) return false;
     assets.delete(id);
     sourceIdentities.delete(id);

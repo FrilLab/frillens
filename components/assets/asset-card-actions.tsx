@@ -36,6 +36,7 @@ export function AssetCardActions({
   canDownloadOriginal,
   downloadOriginal,
   onDownloaded,
+  onBusyChange,
   lock,
   operationClient,
   surface,
@@ -48,6 +49,7 @@ export function AssetCardActions({
   canDownloadOriginal: (asset: Asset) => boolean;
   downloadOriginal: (asset: Asset) => Promise<number>;
   onDownloaded: (id: number) => void;
+  onBusyChange?: (busy: boolean) => void;
   lock: RefObject<AbortController | null>;
   operationClient?: OperationClient | undefined;
   surface?: QuickSurface | undefined;
@@ -78,6 +80,7 @@ export function AssetCardActions({
     const controller = new AbortController();
     own.current = controller;
     lock.current = controller;
+    onBusyChange?.(true);
     setBusy(true);
     setStatus("");
     try {
@@ -88,6 +91,7 @@ export function AssetCardActions({
     } finally {
       if (lock.current === controller) lock.current = null;
       own.current = null;
+      onBusyChange?.(false);
       if (!controller.signal.aborted) setBusy(false);
     }
   }

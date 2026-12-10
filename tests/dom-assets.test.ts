@@ -298,7 +298,7 @@ describe("DOM asset metadata", () => {
     vi.stubGlobal("location", dom.window.location);
     vi.stubGlobal("NodeFilter", dom.window.NodeFilter);
     vi.stubGlobal("XMLSerializer", dom.window.XMLSerializer);
-    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
     vi.stubGlobal("performance", {
       getEntriesByType: () => [],
       now: () => 0,
@@ -311,7 +311,7 @@ describe("DOM asset metadata", () => {
     try {
       const pending = collectDocumentAssets(
         [],
-        { ...DOM_SCAN_LIMITS, maxInlineResults: 0 },
+        DOM_SCAN_LIMITS,
         false,
         false,
         undefined,
@@ -327,6 +327,7 @@ describe("DOM asset metadata", () => {
       );
       expect(snapshot.coverage?.truncated).toBe(false);
       expect(snapshot.coverage?.scannedElements).toBeGreaterThan(3000);
+      expect(snapshot.svgs).toHaveLength(1);
     } finally {
       vi.unstubAllGlobals();
       dom.window.close();

@@ -6,7 +6,10 @@ export const MAX_DISCOVERY_METADATA_BYTES = 2 * 1024 * 1024;
 const RECORD_BYTES = 512;
 const MAX_SESSION_IDENTITY_BYTES = 4 * 1024 * 1024;
 
-export function discoveryMetadataFits(count: number, urlChars: number): boolean {
+export function discoveryMetadataFits(
+  count: number,
+  urlChars: number,
+): boolean {
   return (
     count <= MAX_DISCOVERY_ASSETS &&
     urlChars <= MAX_DISCOVERY_URL_CHARS &&

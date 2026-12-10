@@ -263,7 +263,10 @@ function parseCoverage(value: unknown): DomCoverage | undefined {
       ? Math.max(0, Math.min(10000, Math.trunc(value)))
       : 0;
   return {
-    scannedElements: Math.min(24000, Math.max(0, Math.trunc(c.scannedElements))),
+    scannedElements: Math.min(
+      24000,
+      Math.max(0, Math.trunc(c.scannedElements)),
+    ),
     truncated: c.truncated === true,
     skippedCrossOriginFrames: count(c.skippedCrossOriginFrames),
     ...(count(c.sameOriginFrames) > 0
