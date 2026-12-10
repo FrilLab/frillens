@@ -18,4 +18,4 @@
 
 - A measured, row-based window mounts visible rows plus 600 px of overscan. Card keys are stable across filtering and sorting; measured heights are invalidated when the column width changes.
 - Focused, selected and active quick-action cards stay mounted while scrolling. Selection and archive membership remain based on the entire filtered catalog, not the rendered window.
-- Small lists keep all cards mounted. The grid is keyboard-scrollable; actual Chromium layout and operation regression checks remain required.
+- Small lists retain the CSS grid layout and keep all cards mounted. The semantic region contains the existing focusable card controls; actual Chromium layout and operation regression checks remain required.

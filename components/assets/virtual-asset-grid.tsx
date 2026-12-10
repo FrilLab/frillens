@@ -7,6 +7,7 @@ import {
 } from "react";
 import {
   type CardMeasurement,
+  GRID_EAGER_ITEMS,
   GRID_GAP,
   layoutAssetGrid,
   visibleGridIndices,
@@ -17,6 +18,7 @@ function MeasuredCard({
   width,
   top,
   left,
+  eager,
   measure,
   focus,
   children,
@@ -25,6 +27,7 @@ function MeasuredCard({
   width: number;
   top: number;
   left: number;
+  eager: boolean;
   measure: (key: string, value: CardMeasurement) => void;
   focus: (key: string, active: boolean) => void;
   children: ReactNode;
@@ -44,13 +47,13 @@ function MeasuredCard({
     const observer = new ResizeObserver(update);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [itemKey, width, measure]);
+  }, [itemKey, measure]);
 
   return (
     <ul
       ref={ref}
-      className="absolute min-w-0"
-      style={{ top, left, width }}
+      className={eager ? "min-w-0" : "absolute min-w-0"}
+      style={eager ? undefined : { top, left, width }}
       onFocusCapture={() => focus(itemKey, true)}
       onBlurCapture={(event) => {
         if (
@@ -87,7 +90,7 @@ export function VirtualAssetGrid<T>({
   pinnedKey?: string | undefined;
   renderItem: (item: T, onBusyChange: (busy: boolean) => void) => ReactNode;
 }) {
-  const outer = useRef<HTMLDivElement>(null);
+  const outer = useRef<HTMLElement>(null);
   const canvas = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState<Viewport>({
     width: 360,
@@ -180,7 +183,9 @@ export function VirtualAssetGrid<T>({
   }, []);
 
   const focus = useCallback((key: string, active: boolean) => {
-    setFocused((previous) => (active ? key : previous === key ? null : previous));
+    setFocused((previous) =>
+      active ? key : previous === key ? null : previous,
+    );
   }, []);
 
   const pin = (key: string, active: boolean) => {
@@ -195,6 +200,7 @@ export function VirtualAssetGrid<T>({
   if (focused !== null) pinned.add(focused);
   if (pinnedKey !== undefined) pinned.add(pinnedKey);
   const keys = items.map(itemKey);
+  const eager = items.length <= GRID_EAGER_ITEMS;
   const layout = layoutAssetGrid(
     keys,
     viewport.width,
@@ -210,14 +216,20 @@ export function VirtualAssetGrid<T>({
   );
 
   return (
-    <div
+    <section
       ref={outer}
-      role="region"
       aria-label={chrome.i18n.getMessage("assetGridScroll")}
-      tabIndex={0}
       className={expanded ? "min-w-0" : "max-h-72 overflow-y-auto pr-0.5"}
     >
-      <div ref={canvas} className="relative" style={{ height: layout.height }}>
+      <div
+        ref={canvas}
+        className={
+          eager
+            ? `grid auto-rows-max grid-cols-2 items-start gap-2 ${expanded ? "sm:grid-cols-3" : ""}`
+            : "relative"
+        }
+        style={eager ? undefined : { height: layout.height }}
+      >
         {visible.map(({ index, top, column }) => {
           const item = items[index];
           const key = keys[index];
@@ -229,6 +241,7 @@ export function VirtualAssetGrid<T>({
               width={layout.cardWidth}
               top={top}
               left={column * (layout.cardWidth + GRID_GAP)}
+              eager={eager}
               measure={measure}
               focus={focus}
             >
@@ -237,6 +250,6 @@ export function VirtualAssetGrid<T>({
           );
         })}
       </div>
-    </div>
+    </section>
   );
 }

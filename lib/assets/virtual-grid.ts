@@ -21,10 +21,7 @@ export function layoutAssetGrid(
   columns: number,
   measured: ReadonlyMap<string, CardMeasurement>,
 ) {
-  const cardWidth = Math.max(
-    1,
-    (width - GRID_GAP * (columns - 1)) / columns,
-  );
+  const cardWidth = Math.max(1, (width - GRID_GAP * (columns - 1)) / columns);
   const estimate = Math.ceil((cardWidth * 2) / 3 + 72);
   const rows: GridRow[] = [];
   let top = 0;
@@ -36,9 +33,7 @@ export function layoutAssetGrid(
       const card = key === undefined ? undefined : measured.get(key);
       height = Math.max(
         height,
-        card && Math.abs(card.width - cardWidth) < 1.5
-          ? card.height
-          : estimate,
+        card && Math.abs(card.width - cardWidth) < 1.5 ? card.height : estimate,
       );
     }
     rows.push({ start, end, top, height });
