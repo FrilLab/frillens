@@ -186,8 +186,7 @@ export async function requestImageDownload(
   const url = httpUrl(value);
   if (!url || !asset) throw new Error("unavailable");
   const filename = sanitizeLeafFilename(url.pathname.split("/").pop() ?? "");
-  if (isMediaAsset(asset) || isMediaUrl(url))
-    throw new Error("unavailable");
+  if (isMediaAsset(asset) || isMediaUrl(url)) throw new Error("unavailable");
   const extended = extendedFormat(asset.format);
   const advancedOrLarge =
     asset.category === "model" ||
