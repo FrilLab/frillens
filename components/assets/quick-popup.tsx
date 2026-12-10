@@ -72,6 +72,7 @@ import {
   formatAssetBytes,
   selectedAssetBytes,
 } from "../../lib/assets/metadata";
+import { resolveSvgDisplay } from "../../lib/assets/motion-thumbnail";
 import {
   waitForDownloadCompletion,
   watchImageDownload,
@@ -1220,7 +1221,14 @@ export function QuickAssetExplorer({
         setExportRestricted(true);
         return;
       }
-      const url = urlsRef.current.create(blob);
+      const display =
+        isSvg && !inspectSvgSprite(code)
+          ? await resolveSvgDisplay(blob, signal)
+          : null;
+      if (current !== revision.current || signal.aborted) return;
+      const displayBlob =
+        display && !display.playable ? display.poster : blob;
+      const url = urlsRef.current.create(displayBlob);
       previewUrl.current = url;
       setPreview(url);
     } catch (error) {

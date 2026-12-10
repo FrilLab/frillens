@@ -6,6 +6,7 @@ import {
   gifMotionCost,
   inspectSvgMotion,
   MOTION_THUMBNAIL_LIMITS,
+  resolveSvgDisplay,
 } from "../lib/assets/motion-thumbnail";
 import type { Asset } from "../types/asset";
 
@@ -106,6 +107,29 @@ describe("motion thumbnail policy", () => {
       inspectSvgMotion(source.replace("<circle", '<circle onload="alert(1)"'))
         .playable,
     ).toBe(false);
+  });
+
+  it("shares hidden-stroke recovery without changing source bytes", async () => {
+    const source =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -3 30 30"><path fill="none" stroke="#7fcfff" d="M1.73,12.91 8.1,19.28 22.79,4.59" stroke-width="2" stroke-dasharray="29.7833px" stroke-dashoffset="29.7833px"/></svg>';
+    const original = new Blob([source], { type: "image/svg+xml" });
+    const signal = new AbortController().signal;
+    const sample = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const result = await resolveSvgDisplay(original, signal, sample);
+    expect(await result.poster.text()).toContain('stroke-dashoffset="0"');
+    expect(await original.text()).toBe(source);
+    expect(result.playable).toBe(false);
+    expect(sample).toHaveBeenCalledTimes(2);
+
+    const visible = vi.fn().mockResolvedValue(true);
+    expect((await resolveSvgDisplay(original, signal, visible)).poster).toBe(
+      original,
+    );
+    expect(visible).toHaveBeenCalledOnce();
+    const unknown = vi.fn().mockResolvedValue(null);
+    expect((await resolveSvgDisplay(original, signal, unknown)).poster).toBe(
+      original,
+    );
   });
 
   it("caps simultaneous playback and grants a waiting card on release", () => {

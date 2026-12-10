@@ -14,11 +14,11 @@ import { isKnownLargeRaster } from "../../lib/assets/large-raster";
 import { imageFormat } from "../../lib/assets/local";
 import {
   canPlayMotionThumbnail,
-  inspectSvgMotion,
   MOTION_THUMBNAIL_LIMITS,
   type MotionThumbnail,
   motionThumbnailBudget,
   prepareGifMotion,
+  resolveSvgDisplay,
 } from "../../lib/assets/motion-thumbnail";
 import { selectAcquisitionStrategy } from "../../lib/assets/processing-policy";
 import type { IsolatedRasterPreview } from "../../lib/assets/raster-preview-policy";
@@ -93,7 +93,6 @@ async function thumbnail(
   signal: AbortSignal,
   onDimensions?: (width: number, height: number) => void,
   rasterizeSvg = false,
-  onBlank?: (blank: boolean) => void,
 ): Promise<Blob> {
   signal.throwIfAborted();
   const fmt = imageFormat(blob.type);
@@ -147,17 +146,6 @@ async function thumbnail(
       );
     }
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    if (onBlank) {
-      const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
-      let blank = true;
-      for (let index = 3; index < data.length; index += 4) {
-        if (data[index]) {
-          blank = false;
-          break;
-        }
-      }
-      onBlank(blank);
-    }
     return await encodeCanvasPreview(
       () =>
         new Promise<Blob>((resolve, reject) => {
@@ -360,38 +348,21 @@ export function AssetThumbnail({
             svgSource === null ? null : inspectSvgSprite(svgSource);
           const grid = sprite?.preview(12, 6);
           const svgMotion =
-            svgSource !== null && !sprite ? inspectSvgMotion(svgSource) : null;
+            svgSource !== null && !sprite
+              ? await resolveSvgDisplay(blob, controller.signal)
+              : null;
           let decoded: { width: number; height: number } | undefined;
-          let blank = false;
           const report = (width: number, height: number) => {
             if (!sprite) decoded = { width, height };
           };
-          let small = grid
+          const small = grid
             ? new Blob([grid.source], { type: "image/svg+xml" })
             : await thumbnail(
                 svgMotion?.poster ?? blob,
                 controller.signal,
                 report,
-                Boolean(svgMotion?.animated || svgMotion?.hiddenStroke),
-                svgMotion?.hiddenStroke
-                  ? (value) => {
-                      blank = value;
-                    }
-                  : undefined,
+                Boolean(svgMotion?.animated),
               );
-          if (blank && svgMotion?.hiddenStroke) {
-            let recoveredBlank = true;
-            const recovered = await thumbnail(
-              svgMotion.hiddenStroke,
-              controller.signal,
-              undefined,
-              true,
-              (value) => {
-                recoveredBlank = value;
-              },
-            );
-            if (!recoveredBlank) small = recovered;
-          }
           if (cancelled) return;
           if (decoded) {
             const { width, height } = decoded;
