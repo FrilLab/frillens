@@ -3,6 +3,8 @@ import type { ArchiveEntry } from "../workers/protocol";
 import { buildZipPart } from "./archive-export";
 import { type AssetTrust, assetTrust, diagnosticTrust } from "./asset-trust";
 import { assertExportable, exportName, prepareAssetExport } from "./export";
+import { modelFormat } from "./model-container";
+import { isDownloadBlockedByPolicy } from "./native-download";
 import { sanitizeLeafFilename } from "./resource";
 import {
   type SvgPipelineResult,
@@ -173,10 +175,13 @@ async function reviewAsset(
     if (!active()) return null;
     let blob = prepared.blob;
     let name = prepared.filename;
+    // Model inspection validates structure, not every geometry/texture payload.
     const trust =
       prepared.mode === "sanitized" || assetTrust(asset) === "unsafe"
         ? "unsafe"
-        : "verified";
+        : modelFormat(blob.type)
+          ? "unverified"
+          : "verified";
     if (trust === "unsafe" && inspectSvg && asset.format === "svg") {
       const pipeline = await inspectSvg(asset);
       if (!active()) return null;
@@ -208,7 +213,10 @@ async function reviewAsset(
     return {
       asset,
       trust,
-      ...(trust === "unverified" && canDownloadOriginal?.(asset)
+      ...(trust === "unverified" &&
+      !isDownloadBlockedByPolicy(asset) &&
+      (!diagnostic || !isDownloadBlockedByPolicy({ ...asset, diagnostic })) &&
+      canDownloadOriginal?.(asset)
         ? { native: true }
         : {
             failure: {

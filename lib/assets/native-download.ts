@@ -40,7 +40,7 @@ function hasMatchingOriginalExtension(url: URL, format: AssetFormat): boolean {
   return ext === format || (format === "ogg" && ext === "opus");
 }
 
-function isDownloadBlockedByPolicy(asset: Asset): boolean {
+export function isDownloadBlockedByPolicy(asset: Asset): boolean {
   if (
     asset.mediaStatus ||
     asset.originalDownloadState === "restricted" ||
@@ -181,27 +181,25 @@ export function canDownloadUnverifiedOriginal(
 
 export async function requestImageDownload(
   value: string,
-  asset?: Asset,
+  asset: Asset,
 ): Promise<number> {
   const url = httpUrl(value);
-  if (!url) throw new Error("unavailable");
+  if (!url || !asset) throw new Error("unavailable");
   const filename = sanitizeLeafFilename(url.pathname.split("/").pop() ?? "");
-  if ((asset && isMediaAsset(asset)) || isMediaUrl(url))
-    throw new Error("unavailable");
-  const extended = asset && extendedFormat(asset.format);
+  if (isMediaAsset(asset) || isMediaUrl(url)) throw new Error("unavailable");
+  const extended = extendedFormat(asset.format);
   const advancedOrLarge =
-    asset &&
-    (asset.category === "model" ||
-      asset.category === "font" ||
-      asset.format === "hdr" ||
-      asset.format === "ktx2");
-  if (asset && !canDownloadUnverifiedOriginal(asset, url.href))
+    asset.category === "model" ||
+    asset.category === "font" ||
+    asset.format === "hdr" ||
+    asset.format === "ktx2";
+  if (!canDownloadUnverifiedOriginal(asset, url.href))
     throw new Error("unavailable");
   try {
     return await chrome.downloads.download({
       url: url.href,
       filename:
-        (extended || advancedOrLarge) && asset
+        extended || advancedOrLarge
           ? assetFilename(url, asset.format)
           : /\.(?:png|apng|jpe?g|webp|avif|gif|svg|bmp|ico)$/i.test(filename)
             ? filename

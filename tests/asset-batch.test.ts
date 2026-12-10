@@ -8,6 +8,7 @@ import {
   pruneAssetSelection,
   reviewBatch,
 } from "../lib/assets/batch";
+import { SvgStageError } from "../lib/assets/svg/types";
 import { MAX_BATCH_BYTES } from "../lib/assets/zip";
 import type { Asset } from "../types/asset";
 
@@ -129,6 +130,79 @@ describe("one-step ZIP construction", () => {
 });
 
 describe("download review", () => {
+  it("does not promote a structurally inspected model to verified", async () => {
+    const model: Asset = {
+      ...asset(1),
+      category: "model",
+      format: "glb",
+      name: "model.glb",
+    };
+    const prepare = async () => ({
+      blob: new Blob(["glTF"], { type: "model/gltf-binary" }),
+      filename: model.name,
+    });
+    const reviewed = await reviewBatch(
+      [model],
+      async () => new Blob(),
+      () => true,
+      undefined,
+      undefined,
+      prepare,
+    );
+    expect(reviewed?.[0]?.trust).toBe("unverified");
+    expect(reviewed?.[0]?.native).toBeUndefined();
+    const savePart = vi.fn(async () => {});
+    const options = {
+      reviewed: reviewed ?? [],
+      read: async () => new Blob(),
+      active: () => true,
+      savePart,
+      onAccepted: () => {},
+      prepare,
+    };
+    const verified = await exportReviewedBatch({
+      ...options,
+      verifiedOnly: true,
+    });
+    expect(verified?.accepted).toEqual([]);
+    expect(savePart).not.toHaveBeenCalled();
+    const all = await exportReviewedBatch({
+      ...options,
+      verifiedOnly: false,
+    });
+    expect(all?.accepted).toEqual([model.id]);
+    expect(savePart).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    "permission_revoked",
+    "origin_not_allowed",
+    "document_changed",
+    "redirect_requires_observed_destination",
+    "http_status_403",
+  ])(
+    "never offers a native download after acquisition denial: %s",
+    async (reason) => {
+      const items = await reviewBatch(
+        [asset(1)],
+        async () => new Blob(),
+        () => true,
+        undefined,
+        () => true,
+        async () => {
+          throw new SvgStageError(
+            "unavailable",
+            "network_acquisition",
+            "source_unavailable",
+            reason,
+          );
+        },
+      );
+      expect(items?.[0]?.native).toBeUndefined();
+      expect(items?.[0]?.failure?.reason).toBe(reason);
+    },
+  );
+
   it("reviews the actual export and excludes unverified files from verified-only ZIPs", async () => {
     const prepare = vi.fn(async (item: Asset) => {
       if (item.id === 2) throw new Error("unavailable");

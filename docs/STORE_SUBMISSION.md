@@ -1,6 +1,6 @@
 # Chrome Web Store — FrilLens v1.0.0 submission worksheet
 
-Status: asset-only target candidate preparation, not submitted or approved. Do not submit until the dedicated code separation PR removes Video/Audio and DevTools-exclusive functionality from the public package. The separation PR retires dedicated media acquisition, Worker commands, Rust validators and recorded-resource bridge. Legacy classification remains for rejection. Review the actual manifest, locales, package inventory and updated privacy policy before certifying dashboard fields.
+Status: asset-only target candidate preparation, not submitted or approved. Video/Audio and DevTools-exclusive functionality have been removed from the public build; verify the exact release package before submission. Legacy classification remains for rejection. Review the actual manifest, locales, package inventory and updated privacy policy before certifying dashboard fields.
 
 ## Store listing
 
@@ -38,10 +38,10 @@ Single purpose: Discover, inspect, preview and export user-authorized assets fro
 - downloads: Initiate and monitor only user-requested file exports and downloads.
 - sidePanel: Display the same asset explorer in a persistent side panel and continue user-selected tasks.
 - storage: Keep scoped detection intent, preferences, bounded operation metadata and handoff information in Chrome session storage.
-- optional http://*/* and https://*/* host access: Request user approval for observed external resource reads when needed, or for direct Side Panel activation when Chrome hides the current hostname. Reuse existing permissions and inspect only the active tab with explicit ON intent.
+- optional http://*/* and https://*/* host patterns: Request only the observed external resource's individual scheme/host when the user explicitly approves a blocked source read. No all-sites permission request. If Chrome hides the current tab URL, invoke the toolbar action to obtain activeTab access before enabling detection. Existing grants are reused.
 - Remote code: No. Scripts, WASM modules and decoder logic are bundled locally. Remote asset bytes are input data, not executable extension logic.
 
-Data disclosures: review the actual dashboard categories. Website content and active-page/resource URLs (web history category if applicable) are handled locally for the stated purpose; no backend collection of browsing history, analytics or credentials. Do not equate local processing with no data access. Browser-managed requests can include cookies/redirects in the separately disclosed native paths; explicit Google Lens search can share a confirmed URL. Use [PRIVACY.md](../PRIVACY.md) as the full disclosure; confirm all certification statements manually.
+Data disclosures: review the actual dashboard categories. Website content and active-page/resource URLs (web history category if applicable) are handled locally for the stated purpose; no backend collection of browsing history, analytics or credentials. Do not equate local processing with no data access. Browser-managed requests can include cookies/redirects in the separately disclosed native paths; explicit Google Lens search can share a confirmed query-free HTTPS URL shown in the confirmation. Other URLs use manual search without transfer. Use [PRIVACY.md](../PRIVACY.md) as the full disclosure; confirm all certification statements manually.
 
 ## Required visual assets
 

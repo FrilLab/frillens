@@ -35,6 +35,18 @@ describe("Quick Mode popup session", () => {
     executeMock = vi.fn();
     const dom = new JSDOM("<!doctype html><html><body></body></html>");
     vi.stubGlobal("window", dom.window);
+    vi.stubGlobal("navigator", {
+      locks: {
+        request: async (
+          _name: string,
+          { signal }: { signal: AbortSignal },
+          work: () => Promise<void>,
+        ) => {
+          signal.throwIfAborted();
+          await work();
+        },
+      },
+    });
     vi.stubGlobal("document", dom.window.document);
     vi.stubGlobal("DOMParser", dom.window.DOMParser);
     vi.stubGlobal("XMLSerializer", dom.window.XMLSerializer);

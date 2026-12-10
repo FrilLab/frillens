@@ -1,11 +1,12 @@
 import type { Asset } from "../../types/asset";
 import { httpUrl } from "../runtime/http-url";
-import { assetTrust, diagnosticTrust, trustReason } from "./asset-trust";
+import { assetTrust, trustReason } from "./asset-trust";
 import { prepareAssetExport } from "./export";
 import { extendedFormat } from "./extended-formats";
 import { imageFormat } from "./local";
 import { isMediaAsset, isMediaUrl } from "./media";
 import { googleLensSearchUrl } from "./metadata";
+import { isDownloadBlockedByPolicy } from "./native-download";
 import { SvgStageError } from "./svg/types";
 
 type Read = Parameters<typeof prepareAssetExport>[1];
@@ -25,8 +26,9 @@ export function originalTabBlockReason(
   asset: Asset,
   source: unknown,
 ): string | null {
+  if (asset.mediaStatus) return `media_${asset.mediaStatus}`;
   if (
-    assetTrust(asset) === "unsafe" ||
+    isDownloadBlockedByPolicy(asset) ||
     asset.status === "invalid_svg" ||
     asset.status === "export_restricted" ||
     asset.diagnostic?.status === "invalid_svg" ||
@@ -34,7 +36,6 @@ export function originalTabBlockReason(
     asset.diagnostic?.stage === "security_validation"
   )
     return trustReason(asset);
-  if (asset.mediaStatus) return `media_${asset.mediaStatus}`;
   const url = httpUrl(source);
   if (isMediaAsset(asset) || (url && isMediaUrl(url)))
     return "trustUnavailableReason";
@@ -62,7 +63,10 @@ export function openOriginalTab(asset: Asset, source: unknown) {
 export function openLensTab(source: string | null) {
   const url = googleLensSearchUrl(source);
   const key = url ? "detailLensConfirm" : "detailLensManual";
-  if (!window.confirm(chrome.i18n.getMessage(key))) return Promise.resolve();
+  const submitted = url ? new URL(url).searchParams.get("url") : null;
+  const message = chrome.i18n.getMessage(key);
+  if (!window.confirm(submitted ? `${message}\n\n${submitted}` : message))
+    return Promise.resolve();
   return chrome.tabs
     .create({ url: url ?? "https://images.google.com/" })
     .then(() => {});
@@ -75,13 +79,13 @@ export function allowQuickNativeFallback(
   return (
     !isMediaAsset(asset) &&
     !asset.mediaStatus &&
-    assetTrust(asset) !== "unsafe" &&
+    !isDownloadBlockedByPolicy(asset) &&
     !(
       error instanceof SvgStageError &&
-      (diagnosticTrust(error.diagnostic) === "unsafe" ||
-        ["invalid_svg", "export_restricted"].includes(
-          error.diagnostic.status,
-        ) ||
+      (isDownloadBlockedByPolicy({
+        ...asset,
+        diagnostic: error.diagnostic,
+      }) ||
         error.diagnostic.status === "size_limit_exceeded")
     )
   );

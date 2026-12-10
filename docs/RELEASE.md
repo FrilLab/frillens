@@ -1,6 +1,6 @@
 # FrilLens release preparation
 
-Target: v1.0.0, asset-focused public Chrome extension. Not submitted, published or approved. Video/audio and DevTools development is deferred to the separate FrilLens Plus track. The separation PR retires dedicated media/DevTools processing; legacy recognition remains for exclusion and migration. The listing drafts describe the visual asset-only candidate and must not be submitted until exact-commit verification and owner review.
+Target: v1.0.0, asset-focused public Chrome extension. Not submitted, published or approved. Video/audio and DevTools development is deferred to the separate FrilLens Plus track. Dedicated media/DevTools processing has been removed from the public build; legacy recognition remains for exclusion and migration. The listing drafts describe the visual asset-only candidate and must not be submitted until exact-commit verification and owner review.
 
 ## Store listing drafts
 
@@ -41,7 +41,7 @@ FrilLens は開発者、デザイナー、クリエイター向けのウェブ�
 | `sidePanel` | Open the expanded asset explorer. | 확장된 에셋 탐색기를 엽니다. | 拡張アセットエクスプローラーを開きます。 |
 | `storage` | Keep bounded inspection coordination and user preferences in browser-session storage. | 제한된 검사 상태와 사용자 설정을 브라우저 세션에 저장합니다. | 調査の連携情報と設定を、上限付きでブラウザーのセッションに保存します。 |
 | `downloads` | Save requested permitted originals and exports. | 요청한 원본 또는 내보낸 파일을 저장합니다. | ユーザーが選んだ元ファイルや出力を保存します。 |
-| Optional HTTP(S) host access | Enable explicitly approved Quick Mode access, including the disclosed all-sites scope when Chrome hides the tab URL. | Chrome이 탭 URL을 숨길 때 고지한 전체 사이트 범위를 포함해 사용자가 승인한 접근을 허용합니다. | Chrome がタブ URL を隠す場合に開示する全サイト範囲を含め、明示的に許可したアクセスを有効にします。 |
+| Optional HTTP(S) host access | Request a specific observed external resource host only after explicit approval. Hidden tab URLs require toolbar activation, not all-sites access. | 관찰한 외부 리소스의 호스트만 명시적으로 승인받습니다. 탭 URL이 숨겨져 있으면 툴바에서 활성화합니다. | 観測した外部リソースのホストだけを明示的な承認で許可します。タブ URL が非表示の場合はツールバーから起動します。 |
 
 FrilLens handles selected webpage resource URLs and locally acquired bytes for inspection. Some actions make authorized requests to the site that serves the resource. The app retains bounded session data, uses browser-managed pending files for selected saves, and sends no telemetry or resource data to a FrilLens server. Optional reverse image search opens the requested external service. See the [privacy disclosure](../PRIVACY.md).
 
@@ -53,7 +53,7 @@ Public support uses the [FrilLab issue tracker](https://github.com/FrilLab/frill
 
 ## Release checklist
 
-- Complete the separate removal PR and verify the retained shared capabilities. No Video/Audio or DevTools-exclusive UI, entrypoints or executable modules in the intended public package.
+- Verify the completed separation and the retained shared capabilities. No Video/Audio or DevTools-exclusive UI, entrypoints or executable modules in the intended public package.
 - Synchronize README, en/ko/ja manifest metadata, privacy/security disclosures, package inventory, CI and browser fixtures with the actual asset-only implementation.
 - Build and verify the versioned Quick ZIP using frozen lockfiles, pinned Rust/WASM and existing security checks. Do not submit an earlier combined candidate.
 - Run exact-commit Browser QA covering retained visual asset workflows, real native Popup and Side Panel, large-file processing, permissions, cancellation and cleanup. Record actual results; do not skip failing checks.

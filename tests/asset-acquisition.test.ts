@@ -278,7 +278,7 @@ describe("asset acquisition and independent export", () => {
         search: vi.fn().mockResolvedValue([]),
       },
     });
-    const id = await requestImageDownload(target);
+    const id = await requestImageDownload(target, image);
     const result = vi.fn();
     const stop = watchImageDownload(id, result);
     notify?.({ id: 12, state: { current: "complete" } });
@@ -287,7 +287,7 @@ describe("asset acquisition and independent export", () => {
     expect(result).toHaveBeenCalledExactlyOnceWith("interrupted");
     stop();
     expect(removeListener).toHaveBeenCalledTimes(1);
-    await expect(requestImageDownload(target)).rejects.toThrow(
+    await expect(requestImageDownload(target, image)).rejects.toThrow(
       expect.objectContaining({
         diagnostic: expect.objectContaining({ stage: "download_initiation" }),
       }),
@@ -433,7 +433,7 @@ describe("asset acquisition and independent export", () => {
       assertExportable(new Blob(["sample"], { type: "video/mp4" })),
     ).rejects.toThrow("Media assets are outside the public product scope");
     await expect(
-      requestImageDownload("https://example.test/clip.mp4"),
+      requestImageDownload("https://example.test/clip.mp4", image),
     ).rejects.toThrow("unavailable");
   });
 

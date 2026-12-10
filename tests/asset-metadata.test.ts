@@ -161,7 +161,7 @@ describe("asset detail metadata", () => {
   });
 
   it("uses the image URL instead of its filename for Google Lens", () => {
-    const image = "https://cdn.example.com/a3e10.webp?w=640&v=2";
+    const image = "https://cdn.example.com/a3e10.webp";
     const target = googleLensSearchUrl(image);
     if (!target) throw new Error("missing Lens URL");
     const url = new URL(target);
@@ -180,6 +180,9 @@ describe("asset detail metadata", () => {
     "http://192.168.1.1/image.png",
     "http://[::1]/image.png",
     "https://dev.internal/image.png",
+    "http://cdn.example.com/image.png",
+    "https://cdn.example.com:8443/image.png",
+    "https://cdn.example.com/image.png?w=640&v=2",
     "https://cdn.example.com/image.png?token=private",
     "https://cdn.example.com/image.png?X-Amz-Signature=private",
   ])("keeps local or credential-bearing URLs out of Lens: %s", (source) => {

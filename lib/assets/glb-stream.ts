@@ -1,3 +1,4 @@
+import { acquireObservedStreamLock } from "../runtime/observed-stream-lock";
 import type { QuickDocumentScope } from "../runtime/quick-operation";
 import { withOperationTimeout } from "../runtime/session";
 import { MAX_GLB_CONTAINER_BYTES } from "../wasm/glb";
@@ -36,7 +37,9 @@ export async function inspectObservedGlbStream(
       ],
     });
   let opened = false;
+  let unlock: (() => void) | undefined;
   try {
+    unlock = await acquireObservedStreamLock(documentId, signal);
     signal.throwIfAborted();
     opened = true;
     const [reply] = await withOperationTimeout(execute("open"), 8000, signal);
@@ -85,11 +88,15 @@ export async function inspectObservedGlbStream(
       ? assetWorker.run(job, signal, (completed) => progress(completed))
       : assetWorker.run(job, signal));
   } finally {
-    if (opened)
-      await withOperationTimeout(
-        execute("close"),
-        1000,
-        new AbortController().signal,
-      ).catch(() => {});
+    try {
+      if (opened)
+        await withOperationTimeout(
+          execute("close"),
+          1000,
+          new AbortController().signal,
+        ).catch(() => {});
+    } finally {
+      unlock?.();
+    }
   }
 }

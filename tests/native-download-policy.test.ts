@@ -144,6 +144,18 @@ describe("Independent original download policy", () => {
     expect(download).not.toHaveBeenCalled();
   });
 
+  it("fails closed when runtime callers omit asset evidence", async () => {
+    const download = vi.fn();
+    vi.stubGlobal("chrome", { downloads: { download } });
+    await expect(
+      requestImageDownload(
+        "https://example.test/file.png",
+        undefined as unknown as Asset,
+      ),
+    ).rejects.toThrow("unavailable");
+    expect(download).not.toHaveBeenCalled();
+  });
+
   it("rejects retired media URL aliases even with image metadata", async () => {
     const download = vi.fn().mockResolvedValue(99);
     vi.stubGlobal("chrome", { downloads: { download } });

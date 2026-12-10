@@ -246,7 +246,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       await img.decode();
       await fetch("/fixture.glb?phase4-late").then((response) => response.arrayBuffer());
     });
-    const tile = (page, name) => page.locator("li > button").filter({ has: page.getByText(name, { exact: true }) }).first();
+    const tile = (page, name) => page.locator(`li > button[data-source-name=${JSON.stringify(name)}]`).first();
     await Promise.all([popup, sidePanel].map((page) => tile(page, "fixture.glb").waitFor()));
     const discoveryMs = performance.now() - beginDiscovery;
     assert.equal(await popup.getByRole("checkbox", { name: /rgb.png/i }).count(),
@@ -939,14 +939,13 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
     if (!full) {
       // Navigate with detection still enabled, then verify the new document with
       // the production bundles in both detached surface layouts.
-      const requestBaseline = await website.evaluate(() => fetch("/advanced-requests.json").then((r) => r.json()));
-      await website.goto(`${primaryOrigin}/advanced.html`);
-      await waitForDetection("/advanced.html");
-      await website.locator('body[data-advanced-ready="true"]').waitFor();
-      advancedMilestone = {};
-      for (const [surface, view] of [["popup", popup], ["sidepanel", sidePanel]]) {
-        await view.bringToFront();
-        const filter = (name) => view.getByRole("button", { name, exact: true });
+      // Start the measurement before navigation or any thumbnail can render.
+      // Hide existing cards first so the previous fixture cannot pollute the
+      // new document's WebGL peak or creation count.
+      const measurements = new Map();
+      for (const view of [popup, sidePanel]) {
+        await view.getByRole("searchbox").fill("frillens-no-matching-fixture");
+        await view.waitForFunction(() => window.__frillensRenderCounters.active === 0);
         const performanceSession = await context.newCDPSession(view);
         await performanceSession.send("Performance.enable");
         const heap = async () => (await performanceSession.send("Performance.getMetrics")).metrics
@@ -957,9 +956,63 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
           c.peak = c.active;
           return { ...c };
         });
+        measurements.set(view, { performanceSession, heap, beforeThumbnailHeapBytes, reset });
+      }
+      const requestBaseline = await website.evaluate(() => fetch("/advanced-requests.json").then((r) => r.json()));
+      await website.bringToFront();
+      await website.goto(`${primaryOrigin}/advanced.html?defer-large=1`);
+      await waitForDetection("/advanced.html");
+      await website.locator('body[data-advanced-ready="true"]').waitFor();
+      advancedMilestone = {};
+
+      // Isolate the large non-Range fixture before measuring acquisition.
+      // Otherwise the initial All grid or a preceding category can begin an
+      // automatic request which is legitimately cancelled on the next filter.
+      // Keep detection ON throughout navigation and use the real public UI.
+      const largeName = "large-quick.glb";
+      for (const view of [popup, sidePanel]) {
+        await view.bringToFront();
+        await view.getByRole("searchbox").fill("frillens-no-matching-fixture");
+        const modelFilter = view.getByRole("button", { name: "3D", exact: true });
+        await modelFilter.and(view.locator("button:enabled")).waitFor();
+        await modelFilter.click();
+        assert.equal(await tile(view, largeName).count(), 0, "large source not observed yet");
+      }
+      await website.evaluate(async () => {
+        await (await fetch("/large-quick.glb?advanced")).arrayBuffer();
+      });
+      const largeThumbnailUrls = [];
+      for (const view of [popup, sidePanel]) {
+        await view.bringToFront();
+        await view.getByRole("searchbox").fill(largeName);
+        const card = tile(view, largeName);
+        await card.scrollIntoViewIfNeeded();
+        const thumb = card.locator('img[data-advanced-thumbnail="glb"]');
+        try {
+          await thumb.waitFor();
+          await thumb.evaluate((img) => img.decode());
+        } catch (error) {
+          console.error("Large GLB thumbnail diagnostics:", JSON.stringify({
+            surface: view === popup ? "popup" : "sidepanel",
+            card: await card.locator("..").innerText({ timeout: 1000 }).catch(String),
+            requests: await (await fetch(`${primaryOrigin}/advanced-requests.json`)).json(),
+          }));
+          throw error;
+        }
+        largeThumbnailUrls.push(await thumb.getAttribute("src"));
+      }
+      const completedLargeRequests = (await website.evaluate(() => fetch("/advanced-requests.json").then((r) => r.json())))[`/${largeName}`];
+      assert.ok(completedLargeRequests - (requestBaseline[`/${largeName}`] ?? 0) >= 7 &&
+        completedLargeRequests - (requestBaseline[`/${largeName}`] ?? 0) <= 9,
+        `isolated non-Range GLB acquisition budget: got ${completedLargeRequests - (requestBaseline[`/${largeName}`] ?? 0)}`);
+      for (const [surface, view] of [["popup", popup], ["sidepanel", sidePanel]]) {
+        await view.bringToFront();
+        const filter = (name) => view.getByRole("button", { name, exact: true });
+        const { performanceSession, heap, beforeThumbnailHeapBytes, reset } = measurements.get(view);
+        await view.getByRole("searchbox").fill("");
         let encodedThumbnailBytes = 0;
         for (const [category, fixtures] of [
-          ["3D", [["fixture.glb", "glb"], ["embedded-fixture.gltf", "gltf"], ["six-mib.glb", "glb"], ["twenty-mib-range.glb", "glb"]]],
+          ["3D", [["fixture.glb", "glb"], ["embedded-fixture.gltf", "gltf"], ["six-mib.glb", "glb"], ["twenty-mib-range.glb", "glb"], ["large-quick.glb", "glb"]]],
           ["Textures", [["fixture.hdr", "hdr"], ["fixture.ktx2", "ktx2"]]],
           ["Fonts", [["fixture.woff2", "woff2"]]],
         ]) {
@@ -987,11 +1040,14 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
             if (category === "3D") assert.ok(image.alpha < 192 * 112, "model has transparent padding");
             await card.scrollIntoViewIfNeeded();
             assert.equal(await thumbnail.getAttribute("src"), image.url, "scrolling reuses the cached URL");
+            if (filename === largeName) {
+              assert.equal(image.url, largeThumbnailUrls[surface === "popup" ? 0 : 1],
+                "clearing the search and scrolling must reuse the completed large thumbnail");
+            }
           }
           if (category === "3D") {
-            const largeQuick = tile(view, "large-quick.glb");
-            await largeQuick.scrollIntoViewIfNeeded();
-            assert.equal(await largeQuick.locator("[data-advanced-thumbnail]").count(), 0);
+            // Non-Range GLB is now supported via bounded OPFS streaming.
+            // External-dependency glTF still must not produce a standalone tile.
             assert.equal(await tile(view, "fixture.gltf").locator("[data-advanced-thumbnail]").count(), 0);
           }
           if (category === "Textures") {
@@ -1007,7 +1063,9 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         await view.waitForFunction(() => window.__frillensRenderCounters.active === 0);
         const counters = await view.evaluate(() => ({ ...window.__frillensRenderCounters }));
         assert.equal(counters.peak, 1, "thumbnail contexts must serialize");
-        assert.ok(counters.contexts - reset.contexts <= 4);
+        const created = counters.contexts - reset.contexts;
+        assert.ok(created > 0 && created <= 5,
+          `${surface}: expected 1–5 new contexts across the complete thumbnail phase, got ${created}`);
         assert.equal(counters.contexts, counters.lost);
         const requestStats = await (await fetch(`${primaryOrigin}/advanced-requests.json`)).json();
         const twentyMibRangeBytes = requestStats.rangeTransferBytes?.["/twenty-mib-range.glb"] ?? 0;
@@ -1147,7 +1205,13 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       const requestTotals = await website.evaluate(() => fetch("/advanced-requests.json").then((r) => r.json()));
       const requests = Object.fromEntries(Object.entries(requestTotals)
         .map(([name, count]) => [name, count - (requestBaseline[name] ?? 0)]));
-      assert.equal(requests["/large-quick.glb"], 3, "large non-Range GLB attempts one bounded Range probe per view");
+      // One website observation, then one Range probe, bounded prefix read and
+      // sequential stream per surface. A source with unknown size can first
+      // attempt a bounded complete read; no unbounded retry loop is permitted.
+      assert.ok(requests["/large-quick.glb"] >= 7 && requests["/large-quick.glb"] <= 9,
+        `large non-Range GLB request budget: expected 7–9, got ${requests["/large-quick.glb"]}`);
+      assert.equal(requestTotals["/large-quick.glb"], completedLargeRequests,
+        "completed large thumbnail must not reacquire the source on filter or scroll changes");
       assert.equal(requests["/compressed.ktx2"], 3, "unsupported KTX2 is attempted once per view");
       advancedMilestone.fixtureRequests = requests;
       await popup.getByRole("button", { name: /render_720_720_0.*18 frames/i }).evaluate((node) => node.click());
