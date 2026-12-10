@@ -22,7 +22,11 @@ describe("minimal detection UI", () => {
     try {
       await act(async () => {
         root.render(
-          <DetectionScopePicker value={13} onChange={change} disabled={false} />,
+          <DetectionScopePicker
+            value={13}
+            onChange={change}
+            disabled={false}
+          />,
         );
       });
       const fieldset = container.querySelector("fieldset");
