@@ -630,7 +630,12 @@ export function quickMediaSnapshot(
         .map(([url, declaredImage]) => ({ url, source: "dom", declaredImage })),
     ],
     ...(observation.pixelUrls?.size
-      ? { suppressedImageUrls: [...observation.pixelUrls].slice(0, maxCandidates) }
+      ? {
+          suppressedImageUrls: [...observation.pixelUrls].slice(
+            0,
+            maxCandidates,
+          ),
+        }
       : {}),
     media: [],
   };

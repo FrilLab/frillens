@@ -1127,10 +1127,7 @@ export function collectDocumentAssets(
       }
       continue;
     }
-    if (
-      urls.length >= maxCandidates ||
-      httpChars + url.length > maxHttpChars
-    ) {
+    if (urls.length >= maxCandidates || httpChars + url.length > maxHttpChars) {
       truncated = true;
       break;
     }

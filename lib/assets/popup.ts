@@ -1104,7 +1104,10 @@ export function createPopupSession(
               func: quickMediaSnapshot,
               args: [
                 origin,
-                [...new Set([...urls.keys(), ...observed])].slice(0, MAX_DISCOVERY_ASSETS),
+                [...new Set([...urls.keys(), ...observed])].slice(
+                  0,
+                  MAX_DISCOVERY_ASSETS,
+                ),
               ],
             }),
             5000,

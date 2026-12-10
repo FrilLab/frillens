@@ -360,7 +360,9 @@ describe("isolated document URL observer", () => {
       expect(quickObserver("start", origin)).toBe(true);
       const snapshot = quickMediaSnapshot(origin);
       expect(
-        snapshot?.urls.filter((item) => item.url.startsWith("https://cdn.test/")),
+        snapshot?.urls.filter((item) =>
+          item.url.startsWith("https://cdn.test/"),
+        ),
       ).toHaveLength(160);
       expect(snapshot?.limitReached).toBe(false);
     } finally {

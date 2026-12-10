@@ -1195,7 +1195,9 @@
   "sequenceCurrentFailed": {
     "message": "Could not download the current frame."
   },
-  "discoveryLimitReached": { "message": "$1 assets · Discovery capacity reached" },
+  "discoveryLimitReached": {
+    "message": "$1 assets · Discovery capacity reached"
+  },
   "discoveryScanning": { "message": "$1 assets · Scanning…" },
   "discoveryPartialScan": {
     "message": "Initial DOM scan was bounded. Additional observed images may still be discovered."
