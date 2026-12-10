@@ -15,6 +15,11 @@ export function isFontFormat(format: AssetFormat): format is FontFormat {
 
 const details = new WeakMap<Blob, FontDetails>();
 
+/** Only return metadata tied to the exact successfully inspected Blob. */
+export function cachedFontDetails(blob: Blob): FontDetails | undefined {
+  return details.get(blob);
+}
+
 export async function inspectFontBlob(
   blob: Blob,
   format: FontFormat,

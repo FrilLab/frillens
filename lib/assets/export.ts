@@ -3,7 +3,8 @@ import { assetWorker } from "../workers/client";
 import { classifyAssetMimeType } from "./classify";
 import { isWithinRasterBounds, parseRasterDimensions } from "./dimensions";
 import { extendedFormat } from "./extended-formats";
-import { inspectFontBlob, isFontFormat } from "./font";
+import { cachedFontDetails, inspectFontBlob, isFontFormat } from "./font";
+import { fontFilename } from "./font-name";
 import { imageFormat } from "./local";
 import { isMediaAsset } from "./media";
 import { modelFormat } from "./model-container";
@@ -28,12 +29,23 @@ export interface PreparedExport {
   reason?: string;
 }
 
-export function exportName(asset: Asset, blob: Blob): string {
+export function exportName(
+  asset: Asset,
+  blob: Blob,
+  preferFontMetadata = true,
+): string {
   const format =
     imageFormat(blob.type) ??
     textureFormat(blob.type) ??
     modelFormat(blob.type) ??
     classifyAssetMimeType(blob.type)?.format;
+  if (preferFontMetadata && format && isFontFormat(format)) {
+    const details = cachedFontDetails(blob);
+    if (details?.format === format) {
+      const name = fontFilename(details, format);
+      if (name) return name;
+    }
+  }
   return format ? assetFilenameFromName(asset.name, format) : asset.name;
 }
 

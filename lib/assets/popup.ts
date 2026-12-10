@@ -1728,7 +1728,8 @@ export function createPopupSession(
           ? { dimensions }
           : {}),
         formatConfidence: "confirmed",
-        name: exportName(current, blob),
+        // Preserve the source filename for family grouping and source identity.
+        name: exportName(current, blob, false),
         size: blob.size,
         ...(svg ? { status: svg.status } : { status: "ready" }),
         ...(svg?.diagnostic ? { diagnostic: svg.diagnostic } : {}),

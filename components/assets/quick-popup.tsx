@@ -59,6 +59,7 @@ import { exportName, prepareAssetExport } from "../../lib/assets/export";
 import { extendedFormat } from "../../lib/assets/extended-formats";
 import { supportsFileDestination } from "../../lib/assets/file-destination";
 import { fontFamilyCards } from "../../lib/assets/font-family";
+import { assetDisplayName } from "../../lib/assets/font-name";
 import {
   isKnownLargeRaster,
   isRasterBufferLimitError,
@@ -1474,7 +1475,7 @@ export function QuickAssetExplorer({
   const visible = orderBatchAssets(
     refineAssets(
       categoryAssets.filter((asset) =>
-        `${asset.name} ${asset.format} ${asset.fontFace?.family ?? ""}`
+        `${asset.name} ${assetDisplayName(asset)} ${asset.format} ${asset.fontFace?.family ?? ""}`
           .toLowerCase()
           .includes(query.trim().toLowerCase()),
       ),
@@ -2062,7 +2063,7 @@ export function QuickAssetExplorer({
                             }}
                           >
                             {member.fontFace?.style} {member.fontFace?.weight} ·{" "}
-                            {member.name}
+                            {assetDisplayName(member)}
                           </Button>
                         </div>
                       ))}

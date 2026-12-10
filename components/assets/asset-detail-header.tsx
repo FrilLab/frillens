@@ -1,4 +1,5 @@
 import { X } from "lucide-react";
+import { assetDisplayName } from "../../lib/assets/font-name";
 import type { VerificationProgressStore } from "../../lib/assets/verification-progress";
 import type { Asset } from "../../types/asset";
 import { Button } from "../ui/button";
@@ -19,7 +20,8 @@ export function AssetDetailHeader({
 }) {
   return (
     <DetailHeader
-      name={asset.name}
+      name={assetDisplayName(asset)}
+      originalName={asset.name}
       metadata={metadata}
       onClose={onClose}
       actions={actions}
@@ -35,12 +37,14 @@ export function AssetDetailHeader({
 
 export function DetailHeader({
   name,
+  originalName,
   metadata,
   onClose,
   children,
   actions,
 }: {
   name: string;
+  originalName?: string;
   metadata: string;
   onClose: () => void;
   children?: React.ReactNode;
@@ -50,7 +54,14 @@ export function DetailHeader({
   return (
     <div className="flex min-w-0 shrink-0 items-center gap-1.5 text-xs">
       <div className="flex min-w-0 flex-1 items-center gap-1.5">
-        <span className="min-w-0 truncate font-medium" title={name}>
+        <span
+          className="min-w-0 truncate font-medium"
+          title={
+            originalName && originalName !== name
+              ? `${name}\n${originalName}`
+              : name
+          }
+        >
           {name}
         </span>
         {children}
