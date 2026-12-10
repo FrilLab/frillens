@@ -180,25 +180,28 @@ describe("download review", () => {
     "document_changed",
     "redirect_requires_observed_destination",
     "http_status_403",
-  ])("never offers a native download after acquisition denial: %s", async (reason) => {
-    const items = await reviewBatch(
-      [asset(1)],
-      async () => new Blob(),
-      () => true,
-      undefined,
-      () => true,
-      async () => {
-        throw new SvgStageError(
-          "unavailable",
-          "network_acquisition",
-          "source_unavailable",
-          reason,
-        );
-      },
-    );
-    expect(items?.[0]?.native).toBeUndefined();
-    expect(items?.[0]?.failure?.reason).toBe(reason);
-  });
+  ])(
+    "never offers a native download after acquisition denial: %s",
+    async (reason) => {
+      const items = await reviewBatch(
+        [asset(1)],
+        async () => new Blob(),
+        () => true,
+        undefined,
+        () => true,
+        async () => {
+          throw new SvgStageError(
+            "unavailable",
+            "network_acquisition",
+            "source_unavailable",
+            reason,
+          );
+        },
+      );
+      expect(items?.[0]?.native).toBeUndefined();
+      expect(items?.[0]?.failure?.reason).toBe(reason);
+    },
+  );
 
   it("reviews the actual export and excludes unverified files from verified-only ZIPs", async () => {
     const prepare = vi.fn(async (item: Asset) => {
