@@ -109,7 +109,7 @@ export function parseSvgMotion(value: unknown): SvgMotion | null {
     !RECONSTRUCTED_ANIMATED_PROPERTIES.has(property) ||
     typeof duration !== "number" ||
     !Number.isFinite(duration) ||
-    duration < 500 ||
+    duration < 100 ||
     duration > 60000 ||
     typeof repeat !== "number" ||
     !Number.isInteger(repeat) ||

@@ -739,7 +739,7 @@ export function collectDocumentAssets(
                   timing.iterationStart !== 0 ||
                   animation.playbackRate !== 1 ||
                   typeof timing.duration !== "number" ||
-                  timing.duration < 500 ||
+                  timing.duration < 100 ||
                   timing.duration > 60000
                 ) {
                   continue;

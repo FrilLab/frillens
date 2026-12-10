@@ -184,10 +184,29 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
     const images = filter("Images");
     await sidePanel(`(${images}).click()`);
     for (const angle of [0, 90, 180, 270]) {
-      const frame = `document.querySelector('li > button span[title="turn_angle_${angle}.png"]')?.closest("button")`;
-      await until(() => sidePanel(`Boolean(${frame})`), "native sequence frame");
-      await sidePanel(`(${frame}).scrollIntoView({block:"nearest"})`);
-      await until(() => sidePanel(`(${frame})?.querySelector('img[src^="blob:"]')?.complete === true`), "native validated frame");
+      const frame = `document.querySelector('li > button[data-source-name="turn_angle_${angle}.png"]')`;
+      await until(() => sidePanel(`Boolean(${frame})`), `native sequence frame ${angle}`);
+      try {
+        await until(() => sidePanel(`(() => {
+          const card = ${frame};
+          if (!card) return false;
+          card.scrollIntoView({block:"nearest"});
+          const image = card.querySelector('img[src^="blob:"]');
+          return image?.complete === true && image.naturalWidth > 0 && image.naturalHeight > 0;
+        })()`), `native validated frame ${angle}`);
+      } catch (error) {
+        console.error("Native frame diagnostics:", await sidePanel(`(() => {
+          const card = ${frame};
+          const image = card?.querySelector("img");
+          return JSON.stringify({
+            visibility: document.visibilityState,
+            card: card?.parentElement?.innerText,
+            bounds: card?.getBoundingClientRect().toJSON(),
+            image: image ? { complete: image.complete, width: image.naturalWidth } : null,
+          });
+        })()`).catch(String));
+        throw error;
+      }
     }
     const sequences = filter("Frames");
     await until(() => sidePanel(`(${sequences})?.disabled === false`), "native Frames filter");

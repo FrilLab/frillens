@@ -541,6 +541,19 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       await animatedFilter.evaluate((node) => node.click());
       for (const file of ["fixture.gif", "animated.webp", "animated.apng", "animated.avif"])
         await tile(popup, file).waitFor();
+      await popup.bringToFront();
+      const gifCard = tile(popup, "fixture.gif");
+      await gifCard.scrollIntoViewIfNeeded();
+      const gifMotion = gifCard.locator('img[data-motion-thumbnail="gif"]');
+      await gifMotion.waitFor();
+      assert.equal(await gifMotion.evaluate(async (img) => (await (await fetch(img.src)).blob()).type), "image/gif");
+      await popup.emulateMedia({ reducedMotion: "reduce" });
+      await gifMotion.waitFor({ state: "detached" });
+      assert.equal(await gifCard.locator("img").evaluate(async (img) => (await (await fetch(img.src)).blob()).type), "image/png");
+      await popup.emulateMedia({ reducedMotion: "no-preference" });
+      await gifMotion.waitFor();
+      for (const file of ["animated.webp", "animated.apng", "animated.avif"])
+        assert.equal(await tile(popup, file).locator("[data-motion-thumbnail]").count(), 0, file);
       for (const file of ["fixture.png", "fixture.webp", "fixture.avif"])
         assert.equal(await tile(popup, file).count(), 0, file);
       await allFilter.evaluate((node) => node.click());

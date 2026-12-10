@@ -248,6 +248,7 @@ export function QuickAssetGrid({
                 <QuickAssetThumbnail
                   asset={asset}
                   read={readThumbnail}
+                  paused={selectedId !== undefined || batchActive}
                   readIsolatedPreview={readIsolatedPreview}
                   verifyPreview={verifyPreview}
                   onDimensions={reportDimensions}
