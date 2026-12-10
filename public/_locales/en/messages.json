@@ -1247,6 +1247,9 @@
   "modelGeometryPayload_invalid": {
     "message": "Invalid position or index data"
   },
+  "rasterReducedPreviewNotice": {
+    "message": "Reduced raster preview (first frame for animations). Original download is separate."
+  },
   "modelPreviewReduced": {
     "message": "Reduced preview"
   },

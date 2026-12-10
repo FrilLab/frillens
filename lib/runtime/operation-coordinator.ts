@@ -97,6 +97,24 @@ export function createOperationCoordinator(options?: {
   let lastPersistAt = 0;
   let disposed = false;
 
+  async function ownedDownload(id: number) {
+    if (!chrome.runtime?.id || !chrome.downloads?.search) return undefined;
+    const [item] = await chrome.downloads.search({ id }).catch(() => []);
+    return item?.id === id && item.byExtensionId === chrome.runtime.id
+      ? item
+      : undefined;
+  }
+
+  function canBindDownload(operationId: string, id: number) {
+    const existing = operations.get(operationId);
+    const owner = browserDownloadToOpId.get(id);
+    return (
+      (!owner || owner === operationId) &&
+      (existing?.browserDownloadId === undefined ||
+        existing.browserDownloadId === id)
+    );
+  }
+
   function sortedSnapshot(): OperationProgress[] {
     return retainedOperationHistory([...operations.values()]);
   }
@@ -292,9 +310,8 @@ export function createOperationCoordinator(options?: {
       return false;
     }
     try {
-      const [item] = await chrome.downloads.search({
-        id: existing.browserDownloadId,
-      });
+      const item = await ownedDownload(existing.browserDownloadId);
+      if (operations.get(opId) !== existing) return false;
       return applyBrowserDownloadItem(opId, item);
     } catch {
       return false;
@@ -355,6 +372,21 @@ export function createOperationCoordinator(options?: {
               if (!isValidOperationProgress(entry)) continue;
               const existing = operations.get(entry.id);
               if (existing) continue;
+              if (
+                entry.browserDownloadId !== undefined &&
+                (!canBindDownload(entry.id, entry.browserDownloadId) ||
+                  !(await ownedDownload(entry.browserDownloadId)))
+              ) {
+                // Do not restore control of another extension or user download.
+                const { browserDownloadId: _drop, ...record } = entry;
+                operations.set(entry.id, {
+                  ...record,
+                  ...(isActiveOperationStage(record.stage)
+                    ? { stage: "interrupted" as const, cancellable: false }
+                    : {}),
+                });
+                continue;
+              }
               if (
                 isActiveOperationStage(entry.stage) &&
                 entry.browserDownloadId === undefined
@@ -434,6 +466,12 @@ export function createOperationCoordinator(options?: {
     async upsert(op: OperationProgress) {
       await ensureHydrated();
       if (!isValidOperationProgress(op)) return null;
+      if (
+        op.browserDownloadId !== undefined &&
+        (!(await ownedDownload(op.browserDownloadId)) ||
+          !canBindDownload(op.id, op.browserDownloadId))
+      )
+        return null;
       const existing = operations.get(op.id);
       const merged = mergeOperationUpdate(existing, op);
       operations.set(merged.id, merged);
@@ -457,13 +495,10 @@ export function createOperationCoordinator(options?: {
       if (!Number.isSafeInteger(browserDownloadId) || browserDownloadId < 0) {
         return null;
       }
+      if (!(await ownedDownload(browserDownloadId))) return null;
       const existing = operations.get(operationId);
       if (!existing) return null;
-      // Prevent duplicate ownership of the same browserDownloadId across operations
-      const currentOwner = browserDownloadToOpId.get(browserDownloadId);
-      if (currentOwner && currentOwner !== operationId) {
-        return existing;
-      }
+      if (!canBindDownload(operationId, browserDownloadId)) return existing;
       const updated = mergeOperationUpdate(existing, {
         ...existing,
         browserDownloadId,
@@ -495,7 +530,9 @@ export function createOperationCoordinator(options?: {
       if (
         existing.browserDownloadId !== undefined &&
         typeof chrome !== "undefined" &&
-        chrome.downloads?.cancel
+        chrome.downloads?.cancel &&
+        (await ownedDownload(existing.browserDownloadId)) &&
+        operations.get(operationId) === cancelled
       ) {
         void chrome.downloads
           .cancel(existing.browserDownloadId)
@@ -518,6 +555,11 @@ export function createOperationCoordinator(options?: {
         return false;
       }
       try {
+        if (
+          !(await ownedDownload(op.browserDownloadId)) ||
+          operations.get(operationId) !== op
+        )
+          return false;
         chrome.downloads.open(op.browserDownloadId);
         return true;
       } catch {
@@ -537,6 +579,11 @@ export function createOperationCoordinator(options?: {
         return false;
       }
       try {
+        if (
+          !(await ownedDownload(op.browserDownloadId)) ||
+          operations.get(operationId) !== op
+        )
+          return false;
         chrome.downloads.show(op.browserDownloadId);
         return true;
       } catch {

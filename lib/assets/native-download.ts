@@ -41,7 +41,12 @@ function hasMatchingOriginalExtension(url: URL, format: AssetFormat): boolean {
 }
 
 function isDownloadBlockedByPolicy(asset: Asset): boolean {
-  if (asset.mediaStatus || assetTrust(asset) === "unsafe") return true;
+  if (
+    asset.mediaStatus ||
+    asset.originalDownloadState === "restricted" ||
+    assetTrust(asset) === "unsafe"
+  )
+    return true;
   if (
     ["invalid_svg", "export_restricted"].includes(asset.status ?? "") ||
     ["invalid_svg", "export_restricted"].includes(
@@ -80,6 +85,7 @@ export function canUseNativeDetailPreview(
 export function canPreviewNative(asset: Asset): boolean {
   if (
     isMediaAsset(asset) ||
+    isDownloadBlockedByPolicy(asset) ||
     extendedFormat(asset.format) ||
     asset.category === "model" ||
     asset.category === "font" ||
@@ -103,6 +109,7 @@ export function canPreviewNative(asset: Asset): boolean {
 
 export function canDownloadUnverifiedImage(asset: Asset): boolean {
   return (
+    !isDownloadBlockedByPolicy(asset) &&
     canPreviewNative(asset) &&
     ["image", "animation", "vector"].includes(asset.category) &&
     !["ktx2", "hdr"].includes(asset.format) &&
@@ -124,15 +131,17 @@ export function canDownloadUnverifiedOriginal(
   source: unknown,
 ): boolean {
   const url = httpUrl(source);
-  if (!url || isMediaAsset(asset) || isMediaUrl(url)) return false;
+  if (
+    !url ||
+    isMediaAsset(asset) ||
+    isMediaUrl(url) ||
+    isDownloadBlockedByPolicy(asset)
+  )
+    return false;
   const definition = extendedFormat(asset.format);
   if (definition) {
     const ext = url.pathname.split(".").pop()?.toLowerCase();
-    return Boolean(
-      ext &&
-        definition.extensions.includes(ext) &&
-        !isDownloadBlockedByPolicy(asset),
-    );
+    return Boolean(ext && definition.extensions.includes(ext));
   }
   if (canDownloadUnverifiedImage(asset)) {
     return true;
@@ -141,7 +150,6 @@ export function canDownloadUnverifiedOriginal(
   // larger images, models (glb/gltf), textures (hdr/ktx2), and fonts that
   // exceed complete-body buffering limits (or CORS-unavailable HDR) with
   // matching filename extensions when not blocked by security/policy.
-  if (isDownloadBlockedByPolicy(asset)) return false;
   if (
     asset.status &&
     !["ready", "loading", "source_unavailable", "size_limit_exceeded"].includes(
@@ -187,11 +195,7 @@ export async function requestImageDownload(
       asset.category === "font" ||
       asset.format === "hdr" ||
       asset.format === "ktx2");
-  if (
-    asset &&
-    (extended || advancedOrLarge) &&
-    !canDownloadUnverifiedOriginal(asset, url.href)
-  )
+  if (asset && !canDownloadUnverifiedOriginal(asset, url.href))
     throw new Error("unavailable");
   try {
     return await chrome.downloads.download({

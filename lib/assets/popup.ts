@@ -48,7 +48,16 @@ import {
   sequenceDimensions,
 } from "./image-sequence";
 import { isInspectableTabUrl } from "./inspectable-tab";
-import { isKnownLargeRaster, verifyObservedAssetPreview } from "./large-raster";
+import {
+  MAX_ISOLATED_PREVIEW_BYTES,
+  readDiskRasterPreview,
+  readIsolatedRasterPreview,
+} from "./isolated-raster-preview";
+import {
+  isKnownLargeRaster,
+  streamRasterFormat,
+  verifyObservedAssetPreview,
+} from "./large-raster";
 import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
 import { isMediaCategory, isMediaUrl } from "./media";
 import { assetSourceDetails } from "./metadata";
@@ -66,6 +75,12 @@ import { detectionKey } from "./quick-detection";
 import { quickDownloadKey } from "./quick-download-state";
 import { collectObservedUrls } from "./quick-gltf";
 import { quickDocumentIdentity, quickMediaSnapshot } from "./quick-observer";
+import {
+  DISK_RASTER_DETAIL_EDGE,
+  DISK_RASTER_THUMBNAIL_EDGE,
+  DISK_RASTER_WORKING_BYTES,
+  type IsolatedRasterPreview,
+} from "./raster-preview-policy";
 import {
   assetFilename,
   canReadAsset,
@@ -1836,6 +1851,81 @@ export function createPopupSession(
     return (await readEntry(current, undefined, "visible")).blob;
   }
 
+  async function readIsolatedPreview(
+    asset: Asset,
+    userSignal: AbortSignal,
+    purpose: "thumbnail" | "detail" = "thumbnail",
+  ): Promise<IsolatedRasterPreview> {
+    const document = documentScope;
+    const current = assets.get(asset.id);
+    const url = previewSource(asset);
+    const format = current && streamRasterFormat(current.format);
+    if (!document || !current || !url || !format || current.declaredImage)
+      throw new Error("unavailable");
+    const op = scope.begin();
+    const priority = purpose === "detail" ? "manual" : "visible";
+    const signal = markTaskPriority(
+      AbortSignal.any([op.signal, userSignal]),
+      priority,
+    );
+    const size = current.size ?? current.observedSize ?? null;
+    const disk = size === null || size > MAX_ISOLATED_PREVIEW_BYTES;
+    const limit = size ?? MAX_ISOLATED_PREVIEW_BYTES;
+    const key = `isolated-preview:${asset.id}:${crypto.randomUUID()}`;
+    let retained = false;
+    try {
+      if (limit <= 0) throw new Error("oversize");
+      await assertCurrentDocument(document, signal);
+      const reservation = await readAdmission.reserve(
+        key,
+        disk ? DISK_RASTER_WORKING_BYTES : limit * 2,
+        priority,
+        signal,
+      );
+      if (!reservation) throw new Error("oversize");
+      let result: IsolatedRasterPreview;
+      try {
+        result = disk
+          ? await readDiskRasterPreview(
+              url,
+              format,
+              purpose === "detail"
+                ? DISK_RASTER_DETAIL_EDGE
+                : DISK_RASTER_THUMBNAIL_EDGE,
+              signal,
+            )
+          : await readIsolatedRasterPreview(url, format, limit, signal);
+        await assertCurrentDocument(document, signal);
+        const latest = assets.get(asset.id);
+        if (
+          !latest ||
+          latest.revision !== current.revision ||
+          previewSource(latest) !== url ||
+          assetTrust(latest) === "unsafe"
+        )
+          throw new Error("unavailable");
+        const blob = result instanceof Blob ? result : result.blob;
+        if (!budget.commit(key, blob.size, "derived_preview", { pinned: true }))
+          throw new Error("oversize");
+      } finally {
+        reservation.release();
+      }
+      const release = () => {
+        budget.evict(key);
+        op.cancel();
+      };
+      signal.addEventListener("abort", release, { once: true });
+      if (signal.aborted) {
+        release();
+        throw new Error("unavailable");
+      }
+      retained = true;
+      return result;
+    } finally {
+      if (!retained) op.cancel();
+    }
+  }
+
   async function assertCurrentDocument(
     document: QuickDocumentScope,
     signal: AbortSignal,
@@ -2391,43 +2481,37 @@ export function createPopupSession(
 
   async function downloadOriginal(asset: Asset): Promise<number> {
     const entry = observedHttp.get(asset.id);
-    const current = assets.get(asset.id);
-    const tabId = activeTabId;
-    const origin = activeOrigin;
-    const op = scope.begin();
-    if (!entry || !current || !canDownloadOriginal(asset)) {
-      throw new Error("unavailable");
-    }
-    const url = httpUrl(entry.url);
-    const [tab] = await chrome.tabs.query({
-      active: true,
-      currentWindow: true,
-    });
-    if (
-      !op.isCurrent() ||
-      tabId === null ||
-      tab?.id !== tabId ||
-      !origin ||
-      isInspectableTabUrl(tab.url).origin !== origin ||
-      observedHttp.get(asset.id) !== entry ||
-      !canDownloadOriginal(asset) ||
-      !url
-    ) {
-      throw new Error("unavailable");
-    }
     const document = documentScope;
     const source = sourceIdentities.get(asset.id);
-    const id = await requestImageDownload(url.href, current);
-    if (document && source && document === documentScope) {
-      void quickDownloadKey(document, source)
-        .then(({ key, identity }) => {
-          if (document === documentScope) {
-            return chrome.storage.session.set({ [key]: { identity, id } });
-          }
-        })
-        .catch(() => {});
+    const op = scope.begin();
+    try {
+      if (!entry || !document || !source || !canDownloadOriginal(asset))
+        throw new Error("unavailable");
+      await assertCurrentDocument(document, op.signal);
+      const latest = assets.get(asset.id);
+      if (
+        !op.isCurrent() ||
+        !latest ||
+        latest.revision !== asset.revision ||
+        document !== documentScope ||
+        observedHttp.get(asset.id) !== entry ||
+        sourceIdentities.get(asset.id) !== source ||
+        !canDownloadUnverifiedOriginal(latest, entry.url)
+      )
+        throw new Error("unavailable");
+      const id = await requestImageDownload(entry.url, latest);
+      if (document === documentScope) {
+        void quickDownloadKey(document, source)
+          .then(({ key, identity }) => {
+            if (document === documentScope)
+              return chrome.storage.session.set({ [key]: { identity, id } });
+          })
+          .catch(() => {});
+      }
+      return id;
+    } finally {
+      op.cancel();
     }
-    return id;
   }
 
   async function inspectLargeGlb(asset: Asset, userSignal: AbortSignal) {
@@ -2744,6 +2828,7 @@ export function createPopupSession(
     dispose,
     read,
     readThumbnail,
+    readIsolatedPreview,
     renderThumbnail,
     sequenceSource,
     sequenceAsset: (id) => assets.get(id),

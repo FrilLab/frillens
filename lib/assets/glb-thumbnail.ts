@@ -3,6 +3,7 @@ import type { QuickDocumentScope } from "../runtime/quick-operation";
 import { withOperationTimeout } from "../runtime/session";
 import { MAX_GLB_CONTAINER_BYTES, MAX_GLB_JSON_BYTES } from "../wasm/glb";
 import { assetWorker } from "../workers/client";
+import { assetTrust } from "./asset-trust";
 import {
   acquireGlbGeometryThumbnail,
   fetchObservedGlbPrefix,
@@ -108,6 +109,7 @@ export function applyGlbMetadata(
   streamed = false,
 ): Asset {
   // A bounded metadata sample does not prove the complete BIN payload safe.
+  if (assetTrust(asset) === "unsafe") return asset;
   const { diagnostic, advancedThumbnailStatus, ...rest } = asset;
   return {
     ...rest,
@@ -134,20 +136,16 @@ export function applyGlbMetadata(
           },
         }
       : {}),
-    ...(streamed
-      ? {
-          validationStage:
-            details.geometryPayload === "invalid"
-              ? ("invalid" as const)
-              : details.validationCoverage === "structural"
-                ? ("container_validated" as const)
-                : ("header_inspected" as const),
-          originalDownloadState:
-            details.geometryPayload === "invalid"
-              ? ("restricted" as const)
-              : ("unverified_allowed" as const),
-        }
-      : {}),
+    validationStage:
+      details.geometryPayload === "invalid"
+        ? "invalid"
+        : streamed && details.validationCoverage === "structural"
+          ? "container_validated"
+          : "header_inspected",
+    originalDownloadState:
+      details.geometryPayload === "invalid"
+        ? "restricted"
+        : "unverified_allowed",
     formatConfidence: "confirmed",
     status:
       details.geometryPayload === "invalid" ? "source_unavailable" : "ready",

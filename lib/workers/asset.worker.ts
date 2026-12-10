@@ -8,6 +8,7 @@ import {
   modelRenderAdmission,
 } from "../assets/model";
 import { geometryPreviewFailure } from "../assets/model-preview-failure";
+import { MAX_DISK_RASTER_BYTES } from "../assets/raster-preview-policy";
 import {
   MAX_MEDIA_BYTES,
   MAX_MODEL_BYTES,
@@ -186,6 +187,39 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
         kind: "result",
         result: { details, dependencies: [] },
       });
+      return;
+    }
+    if ("operation" in job && job.operation === "raster.disk-preview") {
+      if (
+        !("stream" in job) ||
+        !(job.stream instanceof ReadableStream) ||
+        !("format" in job) ||
+        !["png", "jpeg", "webp", "gif", "avif"].includes(String(job.format)) ||
+        !("edge" in job) ||
+        (job.edge !== 180 && job.edge !== 1024) ||
+        !("size" in job) ||
+        (job.size !== null &&
+          (typeof job.size !== "number" ||
+            !Number.isSafeInteger(job.size) ||
+            job.size <= 0 ||
+            job.size > MAX_DISK_RASTER_BYTES))
+      ) {
+        send({ id, session, kind: "error", code: "invalid" });
+        return;
+      }
+      const { diskRasterPreview } = await import("./disk-raster-preview");
+      const result = await diskRasterPreview(
+        job.stream,
+        job.format as StreamRasterFormat,
+        job.size,
+        job.edge,
+        controller.signal,
+      );
+      send(
+        controller.signal.aborted
+          ? { id, session, kind: "cancelled" }
+          : { id, session, kind: "result", result },
+      );
       return;
     }
     if (

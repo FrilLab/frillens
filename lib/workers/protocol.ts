@@ -12,6 +12,12 @@ import type {
   DependencyResolutionRequest,
   RenderAdmission,
 } from "../assets/model";
+import {
+  type DiskRasterPreview,
+  MAX_DISK_RASTER_BYTES,
+  MAX_DISK_RASTER_PREVIEW_BYTES,
+  reducedRasterSize,
+} from "../assets/raster-preview-policy";
 import type {
   StreamHdrPreviewResult,
   StreamRasterFormat,
@@ -70,6 +76,13 @@ export type Job =
       entries: ReadableStream<ArchivePart>;
       output: WritableStream<Uint8Array>;
     }
+  | {
+      operation: "raster.disk-preview";
+      stream: ReadableStream<Uint8Array>;
+      format: StreamRasterFormat;
+      size: number | null;
+      edge: 180 | 1024;
+    }
   | { operation: "raster.inspect"; blob: Blob }
   | {
       operation: "raster.stream";
@@ -90,7 +103,13 @@ export type Job =
       height: number;
     };
 
-export type JobResult<T extends Job> = T extends { operation: "model.texture" }
+export type JobResult<T extends Job> = T extends {
+  operation: "raster.disk-preview";
+}
+  ? DiskRasterPreview
+  : LegacyJobResult<T>;
+
+type LegacyJobResult<T extends Job> = T extends { operation: "model.texture" }
   ? Blob
   : T extends { operation: "model.stream" }
     ? ModelStreamInspection
@@ -209,6 +228,42 @@ export function matchesResult(job: Job, value: unknown): boolean {
         "width" in value &&
         typeof value.width === "number"
       );
+    case "raster.disk-preview": {
+      const result = value as Partial<DiskRasterPreview>;
+      if (
+        !(result.blob instanceof Blob) ||
+        result.blob.type !== "image/png" ||
+        result.blob.size <= 0 ||
+        result.blob.size > MAX_DISK_RASTER_PREVIEW_BYTES ||
+        typeof result.sourceBytes !== "number" ||
+        !Number.isSafeInteger(result.sourceBytes) ||
+        result.sourceBytes <= 0 ||
+        result.sourceBytes > MAX_DISK_RASTER_BYTES ||
+        (job.size !== null && job.size !== result.sourceBytes) ||
+        typeof result.sourceWidth !== "number" ||
+        typeof result.sourceHeight !== "number" ||
+        !Number.isSafeInteger(result.sourceWidth) ||
+        !Number.isSafeInteger(result.sourceHeight) ||
+        result.sourceWidth < 1 ||
+        result.sourceHeight < 1 ||
+        result.sourceWidth > 16_384 ||
+        result.sourceHeight > 16_384 ||
+        result.sourceWidth * result.sourceHeight > 40_000_000 ||
+        typeof result.frames !== "number" ||
+        !Number.isSafeInteger(result.frames) ||
+        result.frames < 1
+      )
+        return false;
+      const target = reducedRasterSize(
+        result.sourceWidth,
+        result.sourceHeight,
+        job.edge,
+      );
+      return (
+        result.previewWidth === target.width &&
+        result.previewHeight === target.height
+      );
+    }
     case "raster.inspect":
       return !Array.isArray(value);
     case "raster.stream":

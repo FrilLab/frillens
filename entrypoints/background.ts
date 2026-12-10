@@ -9,6 +9,7 @@ import {
   createOperationCoordinator,
   OPERATION_MESSAGE_TYPE,
 } from "../lib/runtime/operation-coordinator";
+import { cleanAbandonedGlbFiles } from "../lib/runtime/opfs-budget";
 import { setQuickActionIcon } from "../lib/runtime/quick-action-icon";
 import { createQuickHandoffController } from "../lib/runtime/quick-handoff";
 import { QUICK_HANDOFF } from "../lib/runtime/quick-operation";
@@ -20,6 +21,7 @@ export default defineBackground(() => {
   const handoff = createQuickHandoffController();
   const operations = createOperationCoordinator();
   void operations.hydrateAndReconcile().catch(() => {});
+  void cleanAbandonedGlbFiles().catch(() => {});
 
   async function clearQuickRecords(tabId: number) {
     await Promise.all([

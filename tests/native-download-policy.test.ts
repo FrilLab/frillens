@@ -125,6 +125,25 @@ describe("Independent original download policy", () => {
     ).toBe(false);
   });
 
+  it("rejects unsafe ordinary images before invoking Chrome downloads", async () => {
+    const download = vi.fn().mockResolvedValue(99);
+    vi.stubGlobal("chrome", { downloads: { download } });
+    const url = "https://cdn.example.test/bad.png";
+    const asset = makeAsset({
+      status: "rendering_failed",
+      diagnostic: {
+        stage: "security_validation",
+        status: "rendering_failed",
+        reason: "signature_mismatch",
+      },
+    });
+    expect(canDownloadUnverifiedOriginal(asset, url)).toBe(false);
+    await expect(requestImageDownload(url, asset)).rejects.toThrow(
+      "unavailable",
+    );
+    expect(download).not.toHaveBeenCalled();
+  });
+
   it("rejects retired media URL aliases even with image metadata", async () => {
     const download = vi.fn().mockResolvedValue(99);
     vi.stubGlobal("chrome", { downloads: { download } });

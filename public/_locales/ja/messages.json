@@ -1247,6 +1247,9 @@
   "modelGeometryPayload_invalid": {
     "message": "無効な頂点位置またはインデックス"
   },
+  "rasterReducedPreviewNotice": {
+    "message": "縮小画像プレビューです。アニメーションは最初のフレームのみ表示し、元のファイルは別途ダウンロードできます。"
+  },
   "modelPreviewReduced": {
     "message": "軽量プレビュー"
   },

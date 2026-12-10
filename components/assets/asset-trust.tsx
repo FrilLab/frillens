@@ -69,19 +69,20 @@ export function AssetTrustLabel({
   );
   const state = assetVerificationState(asset);
   const issue = advancedPreviewIssue(asset);
+  if (
+    state === "unverified" &&
+    asset.advancedMetadata?.kind === "model" &&
+    asset.advancedMetadata.coverage === "structural"
+  ) {
+    return (
+      <TrustHint
+        trust="unverified"
+        reason={chrome.i18n.getMessage("trustStructuralOnlyReason")}
+        labelKey="trustStructuralOnly"
+      />
+    );
+  }
   if (state === "verified" && !issue) {
-    if (
-      asset.category === "model" &&
-      asset.originalDownloadState === "unverified_allowed"
-    ) {
-      return showVerified ? (
-        <TrustHint
-          trust="unverified"
-          reason={chrome.i18n.getMessage("trustStructuralOnlyReason")}
-          labelKey="trustStructuralOnly"
-        />
-      ) : null;
-    }
     return showVerified ? (
       <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-green-700 dark:text-green-400">
         <CheckCircle2 size={12} aria-hidden="true" />
