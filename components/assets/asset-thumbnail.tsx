@@ -12,6 +12,13 @@ import {
 } from "../../lib/assets/dimensions";
 import { isKnownLargeRaster } from "../../lib/assets/large-raster";
 import { imageFormat } from "../../lib/assets/local";
+import {
+  canPlayMotionThumbnail,
+  inspectSvgMotion,
+  type MotionThumbnail,
+  motionThumbnailBudget,
+  prepareGifMotion,
+} from "../../lib/assets/motion-thumbnail";
 import { selectAcquisitionStrategy } from "../../lib/assets/processing-policy";
 import type { IsolatedRasterPreview } from "../../lib/assets/raster-preview-policy";
 import { canReadAsset } from "../../lib/assets/resource";
@@ -27,8 +34,8 @@ import {
 } from "../../lib/runtime/native-preview";
 import type { Asset } from "../../types/asset";
 
-// At most two full-size reads/decodes at once. Only a small, static
-// raster thumbnail is retained; animated originals remain in detail/export.
+// At most two full-size reads/decodes at once. Static posters are retained;
+// only admitted GIF and SVG sources can enter the playback budget.
 const pending: (() => Promise<void>)[] = [];
 let running = 0;
 
@@ -59,6 +66,8 @@ async function thumbnail(
   blob: Blob,
   signal: AbortSignal,
   onDimensions?: (width: number, height: number) => void,
+  rasterizeSvg = false,
+  onBlank?: (blank: boolean) => void,
 ): Promise<Blob> {
   signal.throwIfAborted();
   const fmt = imageFormat(blob.type);
@@ -97,7 +106,7 @@ async function thumbnail(
       );
     }
     onDimensions?.(width, height);
-    if (blob.type === "image/svg+xml") return blob;
+    if (blob.type === "image/svg+xml" && !rasterizeSvg) return blob;
     const ratio = Math.min(1, 180 / width, 120 / height);
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(width * ratio));
@@ -112,6 +121,17 @@ async function thumbnail(
       );
     }
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    if (onBlank) {
+      const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      let blank = true;
+      for (let index = 3; index < data.length; index += 4) {
+        if (data[index]) {
+          blank = false;
+          break;
+        }
+      }
+      onBlank(blank);
+    }
     return await encodeCanvasPreview(
       () =>
         new Promise<Blob>((resolve, reject) => {
@@ -194,8 +214,10 @@ export function AssetThumbnail({
   read,
   onDimensions,
   onDecoded,
+  paused = false,
 }: {
   asset: Asset;
+  paused?: boolean | undefined;
   read: (
     asset: Asset,
     signal: AbortSignal,
@@ -206,6 +228,14 @@ export function AssetThumbnail({
   const ref = useRef<HTMLSpanElement | null>(null);
   const [src, setSrc] = useState("");
   const [failed, setFailed] = useState("");
+  const [motion, setMotion] = useState<MotionThumbnail | null>(null);
+  const [motionSrc, setMotionSrc] = useState("");
+  const [motionFailed, setMotionFailed] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const [pageVisible, setPageVisible] = useState(() => !document.hidden);
+  const [reduceMotion, setReduceMotion] = useState(
+    () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
   const readable = canReadAsset(asset);
   const withinLimit = withinAutomaticPreviewLimit(asset);
   const streamEligible =
@@ -223,12 +253,57 @@ export function AssetThumbnail({
   latest.current = asset;
 
   useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      setVisible(Boolean(entry?.isIntersecting && entry.intersectionRatio > 0));
+    });
+    const media = matchMedia("(prefers-reduced-motion: reduce)");
+    const visibility = () => setPageVisible(!document.hidden);
+    const preference = () => setReduceMotion(media.matches);
+    observer.observe(node);
+    document.addEventListener("visibilitychange", visibility);
+    media.addEventListener("change", preference);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", visibility);
+      media.removeEventListener("change", preference);
+    };
+  }, []);
+
+  const playing =
+    !!motion &&
+    !motionFailed &&
+    !paused &&
+    visible &&
+    pageVisible &&
+    !reduceMotion &&
+    automatic &&
+    canPlayMotionThumbnail(asset);
+  useEffect(() => {
+    setMotionSrc("");
+    if (!playing || !motion) return;
+    let url = "";
+    const stop = motionThumbnailBudget.play(motion.framePixels, () => {
+      url = URL.createObjectURL(motion.blob);
+      setMotionSrc(url);
+    });
+    return () => {
+      if (url) URL.revokeObjectURL(url);
+      stop();
+    };
+  }, [playing, motion]);
+
+  useEffect(() => {
     setSrc("");
     setFailed("");
+    setMotion(null);
+    setMotionFailed(false);
     if (!automatic || !ref.current) return;
     let cancelled = false;
     const controller = new AbortController();
     let url = "";
+    let releaseMotion: (() => void) | undefined;
     let cancelQueued: (() => void) | undefined;
     const observer = new IntersectionObserver((entries) => {
       if (!entries.some((entry) => entry.isIntersecting)) return;
@@ -251,17 +326,43 @@ export function AssetThumbnail({
             setSrc(url);
             return;
           }
-          const sprite =
-            blob.type === "image/svg+xml"
-              ? inspectSvgSprite(await blob.text())
-              : null;
+          const svgSource =
+            blob.type === "image/svg+xml" ? await blob.text() : null;
+          const sprite = svgSource === null ? null : inspectSvgSprite(svgSource);
           const grid = sprite?.preview(12, 6);
+          const svgMotion =
+            svgSource !== null && !sprite ? inspectSvgMotion(svgSource) : null;
           let decoded: { width: number; height: number } | undefined;
-          const small = grid
+          let blank = false;
+          const report = (width: number, height: number) => {
+            if (!sprite) decoded = { width, height };
+          };
+          let small = grid
             ? new Blob([grid.source], { type: "image/svg+xml" })
-            : await thumbnail(blob, controller.signal, (width, height) => {
-                if (!sprite) decoded = { width, height };
-              });
+            : await thumbnail(
+                svgMotion?.poster ?? blob,
+                controller.signal,
+                report,
+                Boolean(svgMotion?.animated || svgMotion?.hiddenStroke),
+                svgMotion?.hiddenStroke
+                  ? (value) => {
+                      blank = value;
+                    }
+                  : undefined,
+              );
+          if (blank && svgMotion?.hiddenStroke) {
+            let recoveredBlank = true;
+            const recovered = await thumbnail(
+              svgMotion.hiddenStroke,
+              controller.signal,
+              undefined,
+              true,
+              (value) => {
+                recoveredBlank = value;
+              },
+            );
+            if (!recoveredBlank) small = recovered;
+          }
           if (cancelled) return;
           if (decoded) {
             const { width, height } = decoded;
@@ -273,8 +374,30 @@ export function AssetThumbnail({
           if (cancelled) return;
           url = URL.createObjectURL(small);
           setSrc(url);
+          // Optional motion must never change the asset trust or original export.
+          if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+          if (!canPlayMotionThumbnail(latest.current)) return;
+          const dimensions = decoded as
+            | { width: number; height: number }
+            | undefined;
+          const candidate =
+            blob.type === "image/gif"
+              ? await prepareGifMotion(blob, controller.signal)
+              : svgMotion?.playable &&
+                  dimensions &&
+                  dimensions.width * dimensions.height <= 1_000_000
+                ? {
+                    blob,
+                    framePixels: dimensions.width * dimensions.height,
+                  }
+                : null;
+          if (cancelled || !candidate || !canPlayMotionThumbnail(latest.current))
+            return;
+          releaseMotion =
+            motionThumbnailBudget.retain(candidate.blob.size) ?? undefined;
+          if (releaseMotion) setMotion(candidate);
         } catch (error) {
-          if (!cancelled) setFailed(previewErrorKey(error));
+          if (!cancelled && !url) setFailed(previewErrorKey(error));
         } finally {
           controller.abort();
         }
@@ -287,6 +410,7 @@ export function AssetThumbnail({
       observer.disconnect();
       cancelQueued?.();
       if (url) URL.revokeObjectURL(url);
+      releaseMotion?.();
     };
   }, [id, revision, automatic, read, onDimensions, onDecoded]);
 
@@ -311,10 +435,15 @@ export function AssetThumbnail({
     >
       {src ? (
         <img
-          src={src}
+          src={playing && motionSrc ? motionSrc : src}
+          data-motion-thumbnail={playing && motionSrc ? asset.format : undefined}
           alt=""
           className="h-full w-full object-contain"
           onError={() => {
+            if (playing && motionSrc) {
+              setMotionFailed(true);
+              return;
+            }
             setSrc("");
             setFailed("statusRenderingFailed");
           }}
@@ -340,8 +469,10 @@ export function QuickAssetThumbnail({
   onDimensions,
   onDecoded,
   verifyPreview,
+  paused,
 }: {
   asset: Asset;
+  paused?: boolean | undefined;
   read: (asset: Asset) => Promise<Blob>;
   source: string | null;
   readIsolatedPreview?: (
@@ -378,6 +509,7 @@ export function QuickAssetThumbnail({
   return (
     <AssetThumbnail
       asset={asset}
+      paused={paused}
       read={prepare}
       onDimensions={onDimensions}
       onDecoded={onDecoded}
