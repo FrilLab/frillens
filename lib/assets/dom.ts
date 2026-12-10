@@ -6,58 +6,114 @@ import { SVG_BUDGETS } from "./svg/types";
 export * from "./dom-snapshot";
 export { type DomMedia, mergeObservedMediaAsset } from "./media-discovery";
 
-// Single shared page-document scanner used by both DevTools (via eval) and
-// Popup (via chrome.scripting.executeScript). Fixed, bundled, read-only,
+type ScanLimits = {
+  maxInlineBytes: number;
+  maxInlineTotalBytes: number;
+  maxInlineResults: number;
+  maxNodeStylesPerSvg: number;
+  maxNodeStylesPerScan: number;
+};
+
+type ScanSelection = {
+  images: boolean;
+  media: boolean;
+  models: boolean;
+  fonts: boolean;
+};
+
+type RawDocumentUrl = {
+  url: string;
+  source: "dom" | "background";
+  sources?: ("dom" | "background")[];
+  observedSize?: number;
+  modelReference?: true;
+  dimensions?: { width: number; height: number };
+  domContext?: AssetDomContext;
+  declaredImage?: DeclaredImageCandidate;
+  fontEvidence?: true;
+};
+
+type RawDocumentMedia = {
+  url: string;
+  elementId?: string;
+  type?: string;
+  category?: "audio" | "video";
+  duration?: number;
+  poster?: string;
+  observedSize?: number;
+  status?: "protected" | "stream_or_blob" | "unresolved_stream";
+  dimensions?: { width: number; height: number };
+  isMediaStream?: boolean;
+  isSrcObject?: boolean;
+  httpStatus?: number;
+};
+
+type RawSvgHint = {
+  color: string;
+  fill: string;
+  stroke: string;
+  reducedMotion: boolean;
+  bounds?: number[];
+  nodes?: unknown[];
+};
+
+type DocumentScanSnapshot = {
+  urls: RawDocumentUrl[];
+  media: RawDocumentMedia[];
+  svgs: string[];
+  svgHints: RawSvgHint[];
+  origin: string;
+  timeOrigin: number;
+  href?: string;
+  generation?: string | undefined;
+  documentMime?: string;
+  suppressedImageUrls?: string[];
+  textureCandidates?: {
+    url: string;
+    source: string;
+    observedSize: number | undefined;
+  }[];
+  coverage: {
+    scannedElements: number;
+    truncated: boolean;
+    skippedCrossOriginFrames: number;
+    skippedClosedShadow: number;
+    sameOriginFrames?: number;
+  };
+};
+
+// Single shared page-document scanner used by both legacy synchronous callers
+// and Popup (via chrome.scripting.executeScript). Fixed, bundled, read-only,
 // traversing top document, open shadow roots, and accessible same-origin frames.
-// Treat its return value as untrusted.
+// Treat its return value as untrusted. Only explicit progressive calls are async.
 export function collectDocumentAssets(
   svgProperties: readonly string[],
-  limits: {
-    maxInlineBytes: number;
-    maxInlineTotalBytes: number;
-    maxInlineResults: number;
-    maxNodeStylesPerSvg: number;
-    maxNodeStylesPerScan: number;
-  },
+  limits: ScanLimits,
+  includeObservedHistory?: boolean,
+  includeAdvancedHistory?: boolean,
+  selected?: ScanSelection,
+  progressive?: false,
+): DocumentScanSnapshot;
+export function collectDocumentAssets(
+  svgProperties: readonly string[],
+  limits: ScanLimits,
+  includeObservedHistory: boolean | undefined,
+  includeAdvancedHistory: boolean | undefined,
+  selected: ScanSelection | undefined,
+  progressive: true,
+): Promise<DocumentScanSnapshot>;
+export function collectDocumentAssets(
+  svgProperties: readonly string[],
+  limits: ScanLimits,
   includeObservedHistory = false,
   includeAdvancedHistory = includeObservedHistory,
   selected = { images: true, media: false, models: true, fonts: true },
   progressive = false,
-) {
-  const urls: {
-    url: string;
-    source: "dom" | "background";
-    sources?: ("dom" | "background")[];
-    observedSize?: number;
-    modelReference?: true;
-    dimensions?: { width: number; height: number };
-    domContext?: AssetDomContext;
-    declaredImage?: DeclaredImageCandidate;
-    fontEvidence?: true;
-  }[] = [];
-  const media: {
-    url: string;
-    elementId?: string;
-    type?: string;
-    category?: "audio" | "video";
-    duration?: number;
-    poster?: string;
-    observedSize?: number;
-    status?: "protected" | "stream_or_blob" | "unresolved_stream";
-    dimensions?: { width: number; height: number };
-    isMediaStream?: boolean;
-    isSrcObject?: boolean;
-    httpStatus?: number;
-  }[] = [];
+): DocumentScanSnapshot | Promise<DocumentScanSnapshot> {
+  const urls: RawDocumentUrl[] = [];
+  const media: RawDocumentMedia[] = [];
   const svgs: string[] = [];
-  const svgHints: {
-    color: string;
-    fill: string;
-    stroke: string;
-    reducedMotion: boolean;
-    bounds?: number[];
-    nodes?: unknown[];
-  }[] = [];
+  const svgHints: RawSvgHint[] = [];
   const urlIndex = new Map<string, number>();
   const documentUrls = new Set<string>();
   const pixelUrls = new Set<string>();
@@ -864,7 +920,7 @@ export function collectDocumentAssets(
 
   const root = document.documentElement;
   if (!root) {
-    return {
+    const snapshot: DocumentScanSnapshot = {
       urls,
       media,
       svgs,
@@ -878,8 +934,9 @@ export function collectDocumentAssets(
         skippedClosedShadow: 0,
       },
     };
+    return progressive ? Promise.resolve(snapshot) : snapshot;
   }
-  function finishScan() {
+  function finishScan(): DocumentScanSnapshot {
     // Resource Timing provides URL metadata only. "img" is the only initiator
     // that proves image usage without guessing from arbitrary fetch requests.
     const topResourceEntries = performance
