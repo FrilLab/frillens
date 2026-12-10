@@ -38,36 +38,35 @@ describe("Quick Mode activation access", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it("requests optional access immediately from the ON gesture", async () => {
-    const result = authorizeQuickTab(7, 2, "permission", null, () => true);
-    expect(request).toHaveBeenCalledWith({
-      origins: ["http://*/*", "https://*/*"],
-    });
-    expect(await result).toEqual({
-      status: "ready",
-      origin: "https://example.test",
-    });
-    expect(query).toHaveBeenCalledWith({ active: true, windowId: 2 });
-  });
-
-  it("does not activate after denial or switching tabs", async () => {
-    request.mockResolvedValueOnce(false);
+  it("never requests all-sites access when the tab URL is hidden", async () => {
+    query.mockResolvedValueOnce([{ id: 7, windowId: 2 }]);
     expect(
       await authorizeQuickTab(7, 2, "permission", null, () => true),
-    ).toEqual({ status: "denied" });
-    expect(query).not.toHaveBeenCalled();
+    ).toEqual({ status: "toolbar_required" });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("reuses an existing grant if access changes before activation", async () => {
+    expect(
+      await authorizeQuickTab(7, 2, "permission", null, () => true),
+    ).toEqual({ status: "ready", origin: "https://example.test" });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("does not activate after switching tabs or losing the current operation", async () => {
     query.mockResolvedValueOnce([{ ...tab, id: 8 }]);
     expect(
       await authorizeQuickTab(7, 2, "permission", null, () => true),
     ).toEqual({ status: "stale" });
     let current = true;
-    request.mockImplementationOnce(async () => {
+    query.mockImplementationOnce(async () => {
       current = false;
-      return true;
+      return [tab];
     });
     expect(
       await authorizeQuickTab(7, 2, "permission", null, () => current),
     ).toEqual({ status: "stale" });
+    expect(request).not.toHaveBeenCalled();
   });
 
   it("refuses known restricted pages and changed origins", async () => {

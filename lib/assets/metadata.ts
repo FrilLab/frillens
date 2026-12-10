@@ -68,21 +68,18 @@ export function aspectRatio(width: number, height: number): string | null {
 /** Only submit an observed URL after explicit consent. Never upload bytes. */
 export function googleLensSearchUrl(source: string | null): string | null {
   const image = httpUrl(source);
-  if (!image) return null;
+  if (!image || image.protocol !== "https:" || image.port || image.search)
+    return null;
   const host = image.hostname.toLowerCase().replace(/\.$/, "");
-  // Avoid sending local hosts, IP addresses, or signed/authenticated URLs.
+  // Do not submit query-bearing URLs or nonstandard ports. Host checks are
+  // conservative heuristics, not proof that an image is public.
   if (
     !host.includes(".") ||
     /(?:^|\.)(?:localhost|local|internal|lan|test|invalid|home|onion)$/.test(
       host,
     ) ||
     /^[\d.]+$/.test(host) ||
-    host.includes(":") ||
-    [...image.searchParams.keys()].some((key) =>
-      /token|signature|credential|authorization|auth|secret|password|api[_-]?key|^key$|^sig$|^x-amz-|^x-goog-|^sas$|^sv$|^se$|^sp$|^sr$/i.test(
-        key,
-      ),
-    )
+    host.includes(":")
   ) {
     return null;
   }

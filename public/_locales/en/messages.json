@@ -757,7 +757,7 @@
     "message": "Could not open the side panel."
   },
   "sidePanelTabAccess": {
-    "message": "Turn ON to allow access to HTTP(S) sites. Chrome may retain this optional all-sites grant; detection runs only on tabs you turn on."
+    "message": "Click the FrilLens toolbar icon to grant access to this tab, then enable detection."
   },
   "closeAssetDetail": {
     "message": "Close details"
@@ -865,7 +865,7 @@
     "message": "Could not complete the action."
   },
   "detailLensConfirm": {
-    "message": "Google Lens will receive the original image URL, including any query parameters. Google may store the URL. Confirm only if this image is public and you are allowed to share it."
+    "message": "Google Lens will receive the image URL shown below and may retain it. Continue only if this image is public and you have permission to share it."
   },
   "detailLensManual": {
     "message": "This image has no suitable public URL. Open Google Images to manually upload a saved image? No image or URL will be sent by FrilLens."

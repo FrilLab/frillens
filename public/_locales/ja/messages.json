@@ -757,7 +757,7 @@
     "message": "サイドパネルを開けませんでした。"
   },
   "sidePanelTabAccess": {
-    "message": "ON にして HTTP(S) サイトへのアクセスを許可してください。全サイトへの任意の権限は Chrome に保持される場合があります。検出は ON にしたタブだけで行います。"
+    "message": "ツールバーの FrilLens アイコンをクリックして現在のタブへのアクセスを許可し、検出を有効にしてください。"
   },
   "closeAssetDetail": {
     "message": "詳細を閉じる"
@@ -865,7 +865,7 @@
     "message": "操作を完了できませんでした。"
   },
   "detailLensConfirm": {
-    "message": "元の画像URLとクエリパラメータがGoogle Lensに送信され、Googleが保存する場合があります。公開画像で共有権限がある場合のみ続行してください。"
+    "message": "以下の画像URLが Google Lens に送信され、保存される場合があります。公開画像で共有権限がある場合のみ続行してください。"
   },
   "detailLensManual": {
     "message": "公開検索に適したURLがありません。保存した画像を手動でアップロードするためGoogle画像検索を開きますか？FrilLensから画像やURLは送信されません。"

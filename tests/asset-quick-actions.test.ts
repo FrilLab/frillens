@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { assetTrust, trustReason } from "../lib/assets/asset-trust";
 import {
   allowQuickNativeFallback,
+  openLensTab,
   originalTabBlockReason,
   originalTabUrl,
   supportsImageActions,
@@ -118,6 +119,45 @@ describe("thumbnail actions", () => {
         },
       }),
     ).toBe("unverified");
+  });
+
+  it("blocks restricted originals even when the asset has no diagnostic", () => {
+    const restricted: Asset = {
+      ...asset,
+      originalDownloadState: "restricted",
+    };
+    expect(originalTabUrl(restricted, "https://example.com/a.webp")).toBeNull();
+    expect(allowQuickNativeFallback(restricted, new Error("unavailable"))).toBe(
+      false,
+    );
+  });
+
+  it("shows the exact URL before sharing and never transfers query URLs", async () => {
+    const confirm = vi.fn().mockReturnValue(false);
+    const create = vi.fn().mockResolvedValue({});
+    vi.stubGlobal("window", { confirm });
+    vi.stubGlobal("chrome", {
+      tabs: { create },
+      i18n: { getMessage: (key: string) => key },
+    });
+    try {
+      const source = "https://example.com/photo.webp";
+      await openLensTab(source);
+      expect(confirm).toHaveBeenCalledWith(`detailLensConfirm\n\n${source}`);
+      expect(create).not.toHaveBeenCalled();
+      confirm.mockReturnValue(true);
+      await openLensTab(`${source}?id=private`);
+      expect(create).toHaveBeenCalledWith({
+        url: "https://images.google.com/",
+      });
+      create.mockClear();
+      await openLensTab(source);
+      expect(create).toHaveBeenCalledWith({
+        url: `https://lens.google.com/uploadbyurl?url=${encodeURIComponent(source)}`,
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("never falls back to native download after a security or size rejection", () => {

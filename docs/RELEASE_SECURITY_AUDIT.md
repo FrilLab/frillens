@@ -15,14 +15,14 @@ Status: source review on the PR #171 branch, pending exact-candidate CI and nati
 
 Source configuration and manifest verification agree on required permissions: activeTab, downloads, scripting, sidePanel, storage. No required host permissions, declarative content scripts, DevTools registration or externally_connectable are expected. The packaged manifest must still pass verification.
 
-Optional host patterns are http://*/* and https://*/*. Selected observed external source access uses an origin-specific grant. When Chrome hides the active tab URL, explicit Side Panel ON can request both all-sites patterns. This broader grant is a known release decision, not an origin-specific grant. Existing document-scoped authorization is separate from Chrome's persistent permission. Do not change the activation UX without validating toolbar/Side Panel behavior.
+Optional host patterns are http://*/* and https://*/*. Selected observed external source access uses a scheme/host-specific grant. When Chrome hides the active tab URL, Side Panel ON now requires toolbar activation instead of an all-sites request. Existing grants are reused; existing document-scoped authorization is separate from Chrome's persistent permission. Native toolbar/Side Panel behavior must be verified.
 
 ## Before release
 
 - Verify actual packaged manifest and absence of retired executable code.
 - Verify all three localized manifest descriptions and matching README/store listings. The release-candidate privacy disclosure must retain the actual optional host grant, browser-native requests and external search disclosures.
 - Exercise activeTab reuse, denied/revoked grants, stale tab/document/window and cross-origin navigation.
-- Decide whether to replace first Side Panel all-sites grant with explicit toolbar activation. Keep disclosure accurate until a change is implemented.
+- Verify the replacement of first Side Panel all-sites access with explicit toolbar activation, including denied and revoked grants.
 - Verify original-download and export boundaries with real responses, including extensionless resources and misleading MIME.
 - Re-run the full visual Browser QA suite, manual Chrome save/cancel checks and store privacy review.
 

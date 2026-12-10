@@ -6,6 +6,7 @@ import { extendedFormat } from "./extended-formats";
 import { imageFormat } from "./local";
 import { isMediaAsset, isMediaUrl } from "./media";
 import { googleLensSearchUrl } from "./metadata";
+import { isDownloadBlockedByPolicy } from "./native-download";
 import { SvgStageError } from "./svg/types";
 
 type Read = Parameters<typeof prepareAssetExport>[1];
@@ -26,7 +27,7 @@ export function originalTabBlockReason(
   source: unknown,
 ): string | null {
   if (
-    assetTrust(asset) === "unsafe" ||
+    isDownloadBlockedByPolicy(asset) ||
     asset.status === "invalid_svg" ||
     asset.status === "export_restricted" ||
     asset.diagnostic?.status === "invalid_svg" ||
@@ -62,7 +63,10 @@ export function openOriginalTab(asset: Asset, source: unknown) {
 export function openLensTab(source: string | null) {
   const url = googleLensSearchUrl(source);
   const key = url ? "detailLensConfirm" : "detailLensManual";
-  if (!window.confirm(chrome.i18n.getMessage(key))) return Promise.resolve();
+  const submitted = url ? new URL(url).searchParams.get("url") : null;
+  const message = chrome.i18n.getMessage(key);
+  if (!window.confirm(submitted ? `${message}\n\n${submitted}` : message))
+    return Promise.resolve();
   return chrome.tabs
     .create({ url: url ?? "https://images.google.com/" })
     .then(() => {});
@@ -75,7 +79,7 @@ export function allowQuickNativeFallback(
   return (
     !isMediaAsset(asset) &&
     !asset.mediaStatus &&
-    assetTrust(asset) !== "unsafe" &&
+    !isDownloadBlockedByPolicy(asset) &&
     !(
       error instanceof SvgStageError &&
       (diagnosticTrust(error.diagnostic) === "unsafe" ||

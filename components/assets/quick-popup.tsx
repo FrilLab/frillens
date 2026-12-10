@@ -1035,12 +1035,10 @@ export function QuickAssetExplorer({
         });
         if (control !== controlRevision.current) return;
         if (access.status !== "ready") {
-          if (access.status !== "stale") {
-            setActivationError(
-              access.status === "denied"
-                ? "popupHostPermissionDenied"
-                : "popupScanFailed",
-            );
+          if (access.status === "toolbar_required") {
+            setTabAccess("permission");
+          } else if (access.status !== "stale") {
+            setActivationError("popupScanFailed");
           }
           return;
         }
