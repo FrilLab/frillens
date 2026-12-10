@@ -15,6 +15,7 @@ import { imageFormat } from "../../lib/assets/local";
 import {
   canPlayMotionThumbnail,
   inspectSvgMotion,
+  MOTION_THUMBNAIL_LIMITS,
   type MotionThumbnail,
   motionThumbnailBudget,
   prepareGifMotion,
@@ -37,6 +38,31 @@ import type { Asset } from "../../types/asset";
 // At most two full-size reads/decodes at once. Static posters are retained;
 // only admitted GIF and SVG sources can enter the playback budget.
 const pending: (() => Promise<void>)[] = [];
+const motionPending: (() => Promise<void>)[] = [];
+let motionRunning = false;
+
+// Full GIF frame validation must never occupy either static thumbnail slot.
+function pumpMotion() {
+  if (motionRunning) return;
+  const job = motionPending.shift();
+  if (!job) return;
+  motionRunning = true;
+  void job()
+    .catch(() => {})
+    .finally(() => {
+      motionRunning = false;
+      pumpMotion();
+    });
+}
+
+function enqueueMotion(job: () => Promise<void>) {
+  motionPending.push(job);
+  pumpMotion();
+  return () => {
+    const index = motionPending.indexOf(job);
+    if (index >= 0) motionPending.splice(index, 1);
+  };
+}
 let running = 0;
 
 function pump() {
@@ -232,10 +258,8 @@ export function AssetThumbnail({
   const [motionSrc, setMotionSrc] = useState("");
   const [motionFailed, setMotionFailed] = useState(false);
   const [visible, setVisible] = useState(false);
-  const [pageVisible, setPageVisible] = useState(() => !document.hidden);
-  const [reduceMotion, setReduceMotion] = useState(
-    () => matchMedia("(prefers-reduced-motion: reduce)").matches,
-  );
+  const [pageVisible, setPageVisible] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(true);
   const readable = canReadAsset(asset);
   const withinLimit = withinAutomaticPreviewLimit(asset);
   const streamEligible =
@@ -307,6 +331,8 @@ export function AssetThumbnail({
     let url = "";
     let releaseMotion: (() => void) | undefined;
     let cancelQueued: (() => void) | undefined;
+    let cancelMotionQueued: (() => void) | undefined;
+    const motionController = new AbortController();
     const observer = new IntersectionObserver((entries) => {
       if (!entries.some((entry) => entry.isIntersecting)) return;
       observer.disconnect();
@@ -386,22 +412,48 @@ export function AssetThumbnail({
           const dimensions = decoded as
             | { width: number; height: number }
             | undefined;
-          const candidate =
-            blob.type === "image/gif"
-              ? await prepareGifMotion(blob, controller.signal)
-              : svgMotion?.playable &&
-                  dimensions &&
-                  dimensions.width * dimensions.height <= 1_000_000
-                ? {
-                    blob,
-                    framePixels: dimensions.width * dimensions.height,
-                  }
-                : null;
-          if (cancelled || !candidate || latest.current.revision !== revision)
-            return;
-          releaseMotion =
-            motionThumbnailBudget.retain(candidate.blob.size) ?? undefined;
-          if (releaseMotion) setMotion(candidate);
+          if (blob.type === "image/gif") {
+            if (blob.size > MOTION_THUMBNAIL_LIMITS.gifBytes) return;
+            releaseMotion =
+              motionThumbnailBudget.retain(blob.size) ?? undefined;
+            if (!releaseMotion) return;
+            cancelMotionQueued = enqueueMotion(async () => {
+              let retained = false;
+              try {
+                if (cancelled) return;
+                const candidate = await prepareGifMotion(
+                  blob,
+                  motionController.signal,
+                );
+                if (
+                  cancelled ||
+                  !candidate ||
+                  latest.current.revision !== revision
+                )
+                  return;
+                retained = true;
+                setMotion(candidate);
+              } finally {
+                if (!retained) {
+                  releaseMotion?.();
+                  releaseMotion = undefined;
+                }
+              }
+            });
+          } else if (
+            svgMotion?.playable &&
+            dimensions &&
+            dimensions.width * dimensions.height <= 1_000_000 &&
+            latest.current.revision === revision
+          ) {
+            releaseMotion =
+              motionThumbnailBudget.retain(blob.size) ?? undefined;
+            if (releaseMotion)
+              setMotion({
+                blob,
+                framePixels: dimensions.width * dimensions.height,
+              });
+          }
         } catch (error) {
           if (!cancelled && !url) setFailed(previewErrorKey(error));
         } finally {
@@ -415,6 +467,8 @@ export function AssetThumbnail({
       controller.abort();
       observer.disconnect();
       cancelQueued?.();
+      motionController.abort();
+      cancelMotionQueued?.();
       if (url) URL.revokeObjectURL(url);
       releaseMotion?.();
     };

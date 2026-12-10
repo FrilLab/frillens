@@ -218,7 +218,10 @@ export function inspectSvgMotion(source: string): {
         node.parentElement.setAttribute(property, value);
         const style = node.parentElement.getAttribute("style");
         if (style) {
-          node.parentElement.setAttribute("style", `${style};${property}:${value}`);
+          node.parentElement.setAttribute(
+            "style",
+            `${style};${property}:${value}`,
+          );
         }
       }
       node.remove();
@@ -249,7 +252,8 @@ export function createMotionThumbnailBudget() {
       if (item.active) continue;
       if (activeCount >= MOTION_THUMBNAIL_LIMITS.activeCount) break;
       if (
-        activePixels + item.pixels > MOTION_THUMBNAIL_LIMITS.activeFramePixels
+        activePixels + item.pixels >
+        MOTION_THUMBNAIL_LIMITS.activeFramePixels
       )
         continue;
       item.active = true;
