@@ -1,6 +1,6 @@
 import type { Asset } from "../../types/asset";
 import { httpUrl } from "../runtime/http-url";
-import { assetTrust, diagnosticTrust, trustReason } from "./asset-trust";
+import { assetTrust, trustReason } from "./asset-trust";
 import { prepareAssetExport } from "./export";
 import { extendedFormat } from "./extended-formats";
 import { imageFormat } from "./local";
@@ -26,6 +26,7 @@ export function originalTabBlockReason(
   asset: Asset,
   source: unknown,
 ): string | null {
+  if (asset.mediaStatus) return `media_${asset.mediaStatus}`;
   if (
     isDownloadBlockedByPolicy(asset) ||
     asset.status === "invalid_svg" ||
@@ -35,7 +36,6 @@ export function originalTabBlockReason(
     asset.diagnostic?.stage === "security_validation"
   )
     return trustReason(asset);
-  if (asset.mediaStatus) return `media_${asset.mediaStatus}`;
   const url = httpUrl(source);
   if (isMediaAsset(asset) || (url && isMediaUrl(url)))
     return "trustUnavailableReason";
@@ -82,10 +82,10 @@ export function allowQuickNativeFallback(
     !isDownloadBlockedByPolicy(asset) &&
     !(
       error instanceof SvgStageError &&
-      (diagnosticTrust(error.diagnostic) === "unsafe" ||
-        ["invalid_svg", "export_restricted"].includes(
-          error.diagnostic.status,
-        ) ||
+      (isDownloadBlockedByPolicy({
+        ...asset,
+        diagnostic: error.diagnostic,
+      }) ||
         error.diagnostic.status === "size_limit_exceeded")
     )
   );

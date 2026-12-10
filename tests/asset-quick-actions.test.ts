@@ -160,6 +160,27 @@ describe("thumbnail actions", () => {
     }
   });
 
+  it.each([
+    "permission_revoked",
+    "origin_not_allowed",
+    "document_changed",
+    "redirect_requires_observed_destination",
+    "http_status_403",
+    "http_status_503",
+  ])("blocks fallback on a fresh acquisition denial: %s", (reason) => {
+    expect(
+      allowQuickNativeFallback(
+        asset,
+        new SvgStageError(
+          "unavailable",
+          "network_acquisition",
+          "source_unavailable",
+          reason,
+        ),
+      ),
+    ).toBe(false);
+  });
+
   it("never falls back to native download after a security or size rejection", () => {
     expect(allowQuickNativeFallback(asset, new Error("unavailable"))).toBe(
       true,

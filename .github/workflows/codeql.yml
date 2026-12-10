@@ -1,6 +1,8 @@
 name: CodeQL
 
 on:
+  pull_request:
+    branches: [main]
   push:
     branches: [main]
   schedule:
@@ -11,7 +13,8 @@ permissions: {}
 
 jobs:
   analyze:
-    if: github.ref == 'refs/heads/main'
+    # Pre-merge release security analysis, with no pull_request_target execution.
+    if: github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'fix/release-') || startsWith(github.head_ref, 'release/')))
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:
