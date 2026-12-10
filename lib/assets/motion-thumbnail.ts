@@ -1,5 +1,6 @@
 import type { Asset } from "../../types/asset";
 import { openAnimationFrames } from "../rendering/animation-frames";
+import { decodeRasterPreview } from "../runtime/native-preview";
 import { assetTrust } from "./asset-trust";
 import { parseRasterDimensions } from "./dimensions";
 import { matchesRasterSignature } from "./signatures";
@@ -8,6 +9,7 @@ import { parseSvgXml } from "./svg/parse";
 import { prepareSvgPipelineFromSource } from "./svg/preview";
 import { auditSvgTree, verifyReferenceGraph } from "./svg/security";
 import { unescapeCssText } from "./svg/styles";
+import { SVG_BUDGETS } from "./svg/types";
 
 export const MOTION_THUMBNAIL_LIMITS = {
   gifBytes: 256 * 1024,
@@ -234,6 +236,80 @@ export function inspectSvgMotion(source: string): {
     poster,
     hiddenStroke: !animated && small ? recoverHiddenStroke(root) : null,
   };
+}
+
+/** Test only a small decoded sample of already validated SVG bytes. */
+async function svgHasVisiblePixels(blob: Blob, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const image = new Image();
+  const url = URL.createObjectURL(blob);
+  try {
+    await decodeRasterPreview(
+      () => {
+        image.src = url;
+        return image.decode();
+      },
+      signal,
+      8000,
+    );
+    signal.throwIfAborted();
+    const { naturalWidth: width, naturalHeight: height } = image;
+    if (!width || !height || width * height > SVG_BUDGETS.maxDecodedPixels)
+      return null;
+    const ratio = Math.min(1, 180 / width, 120 / height);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width * ratio));
+    canvas.height = Math.max(1, Math.round(height * ratio));
+    try {
+      const context = canvas.getContext("2d");
+      if (!context) return null;
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const pixels = context.getImageData(
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+      ).data;
+      for (let index = 3; index < pixels.length; index += 4) {
+        if (pixels[index]) return true;
+      }
+      return false;
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  } catch {
+    signal.throwIfAborted();
+    return null;
+  } finally {
+    image.removeAttribute("src");
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** Shared display-only policy. Source/export bytes are never changed.
+ * Unknown or failed alpha sampling preserves the original instead of guessing. */
+export async function resolveSvgDisplay(
+  blob: Blob,
+  signal: AbortSignal,
+  sample: (
+    blob: Blob,
+    signal: AbortSignal,
+  ) => Promise<boolean | null> = svgHasVisiblePixels,
+) {
+  signal.throwIfAborted();
+  const motion = inspectSvgMotion(await blob.text());
+  signal.throwIfAborted();
+  let poster = motion.poster ?? blob;
+  if (
+    motion.hiddenStroke &&
+    (await sample(blob, signal)) === false &&
+    (await sample(motion.hiddenStroke, signal)) === true
+  ) {
+    poster = motion.hiddenStroke;
+  }
+  signal.throwIfAborted();
+  return { poster, animated: motion.animated, playable: motion.playable };
 }
 
 /** Per-view bounded source retention and active native playback. */

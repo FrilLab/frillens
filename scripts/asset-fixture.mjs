@@ -520,6 +520,12 @@ Promise.all(${JSON.stringify(Object.keys(compressedFixtures))}.map(async (name) 
 </script>`);
       return;
     }
+    if (path === "/svg-motion-preview.html") {
+      response.writeHead(200, { "Content-Type": "text/html" });
+      response.end(`<!doctype html><title>SVG motion preview</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -3 30 30" width="30" height="30"><path fill="none" stroke="#7fcfff" d="M1.73,12.91 8.1,19.28 22.79,4.59" stroke-width="2" stroke-dasharray="29.7833px" stroke-dashoffset="29.7833px"/></svg>`);
+      return;
+    }
     if (path === "/advanced.html") {
       const frames = Object.keys(sequences);
       const first = frames.filter((name) => !name.includes("_340_0"));
