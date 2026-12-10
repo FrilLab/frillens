@@ -156,6 +156,7 @@ import { AssetFilterBar } from "./asset-filter-bar";
 import { AssetRefinementControls } from "./asset-refinement-controls";
 import { previewErrorKey, statusMessageKey } from "./asset-thumbnail";
 import { BatchDownload } from "./batch-download";
+import { detectionHelpText } from "./detection-help";
 import { DetectionScopePicker } from "./detection-scope-picker";
 import { DownloadsPanel } from "./downloads-panel";
 import { MaterialGroupPanel } from "./material-group-panel";
@@ -1688,11 +1689,7 @@ export function QuickAssetExplorer({
             className="size-7 text-muted"
             aria-label={msg("popupQuickHelp")}
             wideTooltip
-            tooltip={[
-              msg("popupQuickCoverage"),
-              msg("assetCoverageHint"),
-              msg("exportNotice"),
-            ].join("\n\n")}
+            tooltip={detectionHelpText(state, enabled, msg)}
           >
             <CircleHelp size={15} aria-hidden="true" />
           </Button>
@@ -1832,35 +1829,6 @@ export function QuickAssetExplorer({
                 setFilter(key);
               }}
             />
-
-            {(state.skippedCrossOriginFrames ?? 0) > 0 && (
-              <p role="status" className="text-[11px] text-muted">
-                {msg(
-                  "embeddedFramesNotInspected",
-                  String(state.skippedCrossOriginFrames),
-                )}
-              </p>
-            )}
-
-            {state.discoveryScanning && !showingDetail && (
-              <p role="status" className="text-[11px] text-muted">
-                {msg("discoveryScanning", String(state.assets.length))}
-              </p>
-            )}
-            {state.scanTruncated && !showingDetail && (
-              <p role="status" className="text-[11px] text-muted">
-                {msg("discoveryPartialScan")}
-              </p>
-            )}
-            {state.discoveryLimitReached && !showingDetail && (
-              <p
-                role="status"
-                className="text-[11px] text-muted"
-                title={msg("discoveryLimitHelp")}
-              >
-                {msg("discoveryLimitReached", String(state.assets.length))}
-              </p>
-            )}
 
             {state.assets.length > 0 && (
               <BatchDownload
