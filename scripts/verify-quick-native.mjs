@@ -98,7 +98,7 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
     const popup = await attachView(cdp, popupTarget.targetId);
     const switchButton = 'document.querySelector("[role=switch]")';
     await until(() => popup(`${switchButton}?.disabled === false`), "Popup detection control");
-    const source = 'document.body.innerText.includes("fixture.png")';
+    const source = 'document.body?.innerText.includes("fixture.png") === true';
     assert.equal(await popup(`${switchButton}.getAttribute("aria-checked")`), "false");
     await popup(`${switchButton}.click()`, true);
     await until(() => popup(source), "Popup asset discovery using activeTab");
@@ -112,6 +112,9 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
     const panelTarget = await until(() => viewTarget("sidepanel"), "native docked Side Panel");
     const sidePanel = await attachView(cdp, panelTarget.targetId);
     await until(async () => !(await viewTarget("popup")), "native Popup closure");
+    // CDP may expose the Side Panel target before its document and React UI
+    // have mounted. Wait for readiness without treating an absent body as success.
+    await until(() => sidePanel(`${switchButton}?.disabled === false`), "native Side Panel detection control");
     await until(() => sidePanel(source), "shared detection and Side Panel assets");
     assert.ok(!context.pages().some((page) => page.url().startsWith(`chrome-extension://${extensionId}/`)),
       "Native check must use browser-managed surfaces");
@@ -194,7 +197,7 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
     await sidePanel(`(${rotation}).click()`);
     await until(() => sidePanel(`document.querySelector('img[alt="Frame 1 / 4"]')?.complete === true`), "native sequence playback");
     await sidePanel(`document.querySelector('button[aria-label="Next frame"]').click()`);
-    await until(() => sidePanel('document.body.innerText.includes("Frame 2 / 4 · 90°")'), "native angular navigation");
+    await until(() => sidePanel('document.body?.innerText.includes("Frame 2 / 4 · 90°") === true'), "native angular navigation");
     await sidePanel(`${switchButton}.click()`, true);
     await until(() => sidePanel(`${switchButton}?.getAttribute("aria-checked") === "false" && !document.querySelector("img[data-advanced-thumbnail], input[type=range]")`), "native OFF clears the sequence");
 
