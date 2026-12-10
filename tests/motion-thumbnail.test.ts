@@ -36,53 +36,89 @@ describe("motion thumbnail policy", () => {
 
   it("admits only verified GIFs and SVGs, not model or other image formats", () => {
     expect(canPlayMotionThumbnail(verified)).toBe(true);
-    expect(canPlayMotionThumbnail({ ...verified, status: "loading" })).toBe(false);
+    expect(canPlayMotionThumbnail({ ...verified, status: "loading" })).toBe(
+      false,
+    );
     expect(canPlayMotionThumbnail({ ...verified, format: "webp" })).toBe(false);
     expect(canPlayMotionThumbnail({ ...verified, format: "png" })).toBe(false);
     expect(canPlayMotionThumbnail({ ...verified, format: "avif" })).toBe(false);
-    expect(canPlayMotionThumbnail({ ...verified, category: "model", format: "glb" })).toBe(false);
-    expect(canPlayMotionThumbnail({ ...verified, category: "vector", format: "svg" })).toBe(true);
+    expect(
+      canPlayMotionThumbnail({ ...verified, category: "model", format: "glb" }),
+    ).toBe(false);
+    expect(
+      canPlayMotionThumbnail({
+        ...verified,
+        category: "vector",
+        format: "svg",
+      }),
+    ).toBe(true);
   });
 
   it("requires complete bounded multi-frame GIF evidence", () => {
     expect(gifMotionCost(gif)).toBe(12 * 8 * 2);
     expect(gifMotionCost(gif.subarray(0, gif.length - 1))).toBeNull();
-    expect(gifMotionCost(new Uint8Array(MOTION_THUMBNAIL_LIMITS.gifBytes + 1))).toBeNull();
+    expect(
+      gifMotionCost(new Uint8Array(MOTION_THUMBNAIL_LIMITS.gifBytes + 1)),
+    ).toBeNull();
     const tooLarge = Buffer.from(gif);
     tooLarge.writeUInt16LE(2048, 6);
     expect(gifMotionCost(tooLarge)).toBeNull();
   });
 
   it("recovers a hidden dash only in a separate validated poster", async () => {
-    const source = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -3 30 30"><path fill="none" stroke="#7fcfff" d="M1.73,12.91 8.1,19.28 22.79,4.59" stroke-width="2" stroke-dasharray="29.7833px" stroke-dashoffset="29.7833px"/></svg>';
+    const source =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -3 30 30"><path fill="none" stroke="#7fcfff" d="M1.73,12.91 8.1,19.28 22.79,4.59" stroke-width="2" stroke-dasharray="29.7833px" stroke-dashoffset="29.7833px"/></svg>';
     const result = inspectSvgMotion(source);
     expect(result.animated).toBe(false);
     expect(result.playable).toBe(false);
-    expect(await result.hiddenStroke?.text()).toContain('stroke-dashoffset="0"');
+    expect(await result.hiddenStroke?.text()).toContain(
+      'stroke-dashoffset="0"',
+    );
     expect(source).toContain('stroke-dashoffset="29.7833px"');
-    expect(inspectSvgMotion(source.replace('stroke-dasharray="29.7833px"', 'stroke-dasharray="2 3"')).hiddenStroke).toBeNull();
+    expect(
+      inspectSvgMotion(
+        source.replace(
+          'stroke-dasharray="29.7833px"',
+          'stroke-dasharray="2 3"',
+        ),
+      ).hiddenStroke,
+    ).toBeNull();
   });
 
   it("allows only audited simple declarative motion and creates a static poster", async () => {
-    const source = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 30"><circle cx="15" cy="15" r="10" opacity="0"><animate attributeName="opacity" values="0;1" dur="150ms" repeatCount="2"/></circle></svg>';
+    const source =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 30"><circle cx="15" cy="15" r="10" opacity="0"><animate attributeName="opacity" values="0;1" dur="150ms" repeatCount="2"/></circle></svg>';
     const result = inspectSvgMotion(source);
     expect(result.playable).toBe(true);
     expect(await result.poster?.text()).toContain('opacity="1"');
     expect(await result.poster?.text()).not.toContain("<animate");
-    expect(inspectSvgMotion(source.replace('attributeName="opacity"', 'attributeName="href"')).playable).toBe(false);
-    expect(inspectSvgMotion(source.replace("<circle", '<circle style="filter:blur(2px)"')).playable).toBe(false);
-    expect(inspectSvgMotion(source.replace("<circle", '<circle onload="alert(1)"')).playable).toBe(false);
+    expect(
+      inspectSvgMotion(
+        source.replace('attributeName="opacity"', 'attributeName="href"'),
+      ).playable,
+    ).toBe(false);
+    expect(
+      inspectSvgMotion(
+        source.replace("<circle", '<circle style="filter:blur(2px)"'),
+      ).playable,
+    ).toBe(false);
+    expect(
+      inspectSvgMotion(source.replace("<circle", '<circle onload="alert(1)"'))
+        .playable,
+    ).toBe(false);
   });
 
   it("caps simultaneous playback and grants a waiting card on release", () => {
     const budget = createMotionThumbnailBudget();
     const starts = Array.from({ length: 5 }, () => vi.fn());
     const stops = starts.map((start) => budget.play(1, start));
-    expect(starts.slice(0, 4).every((start) => start.mock.calls.length === 1)).toBe(true);
+    expect(
+      starts.slice(0, 4).every((start) => start.mock.calls.length === 1),
+    ).toBe(true);
     expect(starts[4]).not.toHaveBeenCalled();
     stops[0]?.();
     expect(starts[4]).toHaveBeenCalledOnce();
-    stops.forEach((stop) => stop());
+    for (const stop of stops) stop();
     const large = budget.retain(MOTION_THUMBNAIL_LIMITS.retainedBytes);
     expect(large).not.toBeNull();
     expect(budget.retain(1)).toBeNull();

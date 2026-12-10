@@ -48,8 +48,7 @@ export function gifMotionCost(bytes: Uint8Array): number | null {
     return null;
   const info = parseRasterDimensions(bytes, "gif");
   if (
-    !info ||
-    info.animated !== true ||
+    info?.animated !== true ||
     !info.frames ||
     info.frames > MOTION_THUMBNAIL_LIMITS.gifFrames ||
     info.width > 1024 ||
@@ -92,17 +91,36 @@ export async function prepareGifMotion(
   }
 }
 
-const MOTION_TAGS = new Set(["animate", "animateTransform", "animateMotion", "set"]);
+const MOTION_TAGS = new Set([
+  "animate",
+  "animateTransform",
+  "animateMotion",
+  "set",
+]);
 const LIGHT_TAGS = new Set([
-  "svg", "g", "path", "circle", "rect", "ellipse", "line", "polyline",
-  "polygon", "title", "desc", "animate", "animateTransform", "set",
+  "svg",
+  "g",
+  "path",
+  "circle",
+  "rect",
+  "ellipse",
+  "line",
+  "polyline",
+  "polygon",
+  "title",
+  "desc",
+  "animate",
+  "animateTransform",
+  "set",
 ]);
 
 function safeDerivedSvg(root: Element): Blob | null {
   try {
     const source = new XMLSerializer().serializeToString(root);
     const result = prepareSvgPipelineFromSource(source);
-    return result.exportDecision.mode === "original" ? result.previewBlob : null;
+    return result.exportDecision.mode === "original"
+      ? result.previewBlob
+      : null;
   } catch {
     return null;
   }
@@ -114,8 +132,7 @@ export function recoverHiddenStroke(root: Element): Blob | null {
   if (nodes.length !== 1) return null;
   const path = nodes[0];
   if (
-    !path ||
-    path.localName !== "path" ||
+    path?.localName !== "path" ||
     root.hasAttribute("style") ||
     path.hasAttribute("style") ||
     path.getAttribute("fill") !== "none" ||
@@ -150,18 +167,24 @@ export function inspectSvgMotion(source: string): {
     /(?:@(?:-webkit-)?keyframes\b|(?:-webkit-)?animation(?:-[\w-]+)?\s*:|transition(?:-[\w-]+)?\s*:)/i.test(
       unescapeCssText(
         node.localName === "style"
-          ? node.textContent ?? ""
-          : node.getAttribute("style") ?? "",
+          ? (node.textContent ?? "")
+          : (node.getAttribute("style") ?? ""),
       ),
     ),
   );
   const animated = animations.length > 0 || cssMotion;
   if (!animated && nodes.length !== 2)
-    return { animated: false, playable: false, poster: null, hiddenStroke: null };
+    return {
+      animated: false,
+      playable: false,
+      poster: null,
+      hiddenStroke: null,
+    };
   if (auditSvgTree(root).length || verifyReferenceGraph(root))
     return { animated, playable: false, poster: null, hiddenStroke: null };
   const small =
-    new TextEncoder().encode(source).length <= MOTION_THUMBNAIL_LIMITS.svgBytes &&
+    new TextEncoder().encode(source).length <=
+      MOTION_THUMBNAIL_LIMITS.svgBytes &&
     stats.elementCount <= MOTION_THUMBNAIL_LIMITS.svgElements;
   const playable =
     small &&
@@ -184,7 +207,9 @@ export function inspectSvgMotion(source: string): {
   let poster: Blob | null = null;
   if (animated && small && !cssMotion) {
     const clone = root.cloneNode(true) as Element;
-    for (const node of clone.querySelectorAll("animate,animateTransform,animateMotion,set")) {
+    for (const node of clone.querySelectorAll(
+      "animate,animateTransform,animateMotion,set",
+    )) {
       const property = node.getAttribute("attributeName") ?? "";
       const values = (node.getAttribute("values") ?? "").split(";");
       const last = values.length > 1 ? values.at(-1) : node.getAttribute("to");
@@ -193,7 +218,7 @@ export function inspectSvgMotion(source: string): {
         node.parentElement.setAttribute(property, value);
         const style = node.parentElement.getAttribute("style");
         if (style) {
-          node.parentElement.setAttribute("style", style + ";" + property + ":" + value);
+          node.parentElement.setAttribute("style", `${style};${property}:${value}`);
         }
       }
       node.remove();
@@ -223,7 +248,9 @@ export function createMotionThumbnailBudget() {
     for (const item of pending) {
       if (item.active) continue;
       if (activeCount >= MOTION_THUMBNAIL_LIMITS.activeCount) break;
-      if (activePixels + item.pixels > MOTION_THUMBNAIL_LIMITS.activeFramePixels)
+      if (
+        activePixels + item.pixels > MOTION_THUMBNAIL_LIMITS.activeFramePixels
+      )
         continue;
       item.active = true;
       activeCount++;

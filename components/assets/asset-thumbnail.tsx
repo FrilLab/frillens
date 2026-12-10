@@ -330,7 +330,8 @@ export function AssetThumbnail({
           }
           const svgSource =
             blob.type === "image/svg+xml" ? await blob.text() : null;
-          const sprite = svgSource === null ? null : inspectSvgSprite(svgSource);
+          const sprite =
+            svgSource === null ? null : inspectSvgSprite(svgSource);
           const grid = sprite?.preview(12, 6);
           const svgMotion =
             svgSource !== null && !sprite ? inspectSvgMotion(svgSource) : null;
@@ -377,7 +378,10 @@ export function AssetThumbnail({
           url = URL.createObjectURL(small);
           setSrc(url);
           // Optional motion must never change the asset trust or original export.
-          if (latest.current.semantic?.isTexture || latest.current.textureUsage?.length)
+          if (
+            latest.current.semantic?.isTexture ||
+            latest.current.textureUsage?.length
+          )
             return;
           const dimensions = decoded as
             | { width: number; height: number }
@@ -438,7 +442,9 @@ export function AssetThumbnail({
       {src ? (
         <img
           src={playing && motionSrc ? motionSrc : src}
-          data-motion-thumbnail={playing && motionSrc ? asset.format : undefined}
+          data-motion-thumbnail={
+            playing && motionSrc ? asset.format : undefined
+          }
           alt=""
           className="h-full w-full object-contain"
           onError={() => {
