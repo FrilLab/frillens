@@ -811,7 +811,7 @@
     "message": "Download warning"
   },
   "trustDownloadNote": {
-    "message": "Unverified files may download separately. Available unsafe SVG originals are saved as text; blocked or unavailable files are skipped. Inspect files before opening them."
+    "message": "Unverified files may be included in ZIPs or downloaded separately. Available unsafe SVG originals are saved as text; blocked or unavailable files are skipped. Inspect files before opening them."
   },
   "trustVerifiedOnly": {
     "message": "Verified only"
