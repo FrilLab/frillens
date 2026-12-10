@@ -156,6 +156,8 @@ export function inspectSvgMotion(source: string): {
     ),
   );
   const animated = animations.length > 0 || cssMotion;
+  if (!animated && nodes.length !== 2)
+    return { animated: false, playable: false, poster: null, hiddenStroke: null };
   if (auditSvgTree(root).length || verifyReferenceGraph(root))
     return { animated, playable: false, poster: null, hiddenStroke: null };
   const small =
@@ -172,7 +174,12 @@ export function inspectSvgMotion(source: string): {
         !["filter", "mask", "clip-path", "href", "xlink:href"].some((name) =>
           node.hasAttribute(name),
         ) &&
-        [...node.attributes].every((attr) => !/url\s*\(/i.test(attr.value)),
+        [...node.attributes].every(
+          (attr) =>
+            !/url\s*\(|(?:filter|mask|clip-path|box-shadow|text-shadow)\s*:/i.test(
+              unescapeCssText(attr.value),
+            ),
+        ),
     );
   let poster: Blob | null = null;
   if (animated && small && !cssMotion) {

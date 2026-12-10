@@ -254,13 +254,15 @@ export function AssetThumbnail({
 
   useEffect(() => {
     const node = ref.current;
-    if (!node) return;
+    if (!node || !motion) return;
     const observer = new IntersectionObserver(([entry]) => {
       setVisible(Boolean(entry?.isIntersecting && entry.intersectionRatio > 0));
     });
     const media = matchMedia("(prefers-reduced-motion: reduce)");
     const visibility = () => setPageVisible(!document.hidden);
     const preference = () => setReduceMotion(media.matches);
+    visibility();
+    preference();
     observer.observe(node);
     document.addEventListener("visibilitychange", visibility);
     media.addEventListener("change", preference);
@@ -269,7 +271,7 @@ export function AssetThumbnail({
       document.removeEventListener("visibilitychange", visibility);
       media.removeEventListener("change", preference);
     };
-  }, []);
+  }, [motion]);
 
   const playing =
     !!motion &&
@@ -375,8 +377,8 @@ export function AssetThumbnail({
           url = URL.createObjectURL(small);
           setSrc(url);
           // Optional motion must never change the asset trust or original export.
-          if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-          if (!canPlayMotionThumbnail(latest.current)) return;
+          if (latest.current.semantic?.isTexture || latest.current.textureUsage?.length)
+            return;
           const dimensions = decoded as
             | { width: number; height: number }
             | undefined;
@@ -391,7 +393,7 @@ export function AssetThumbnail({
                     framePixels: dimensions.width * dimensions.height,
                   }
                 : null;
-          if (cancelled || !candidate || !canPlayMotionThumbnail(latest.current))
+          if (cancelled || !candidate || latest.current.revision !== revision)
             return;
           releaseMotion =
             motionThumbnailBudget.retain(candidate.blob.size) ?? undefined;
