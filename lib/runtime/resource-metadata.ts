@@ -1,4 +1,7 @@
-import { MAX_DISCOVERY_ASSETS } from "../assets/discovery-budget";
+import {
+  discoveryMetadataFits,
+  MAX_DISCOVERY_ASSETS,
+} from "../assets/discovery-budget";
 import { httpUrl } from "./http-url";
 
 export interface ResourceMetadata {
@@ -18,7 +21,12 @@ export function parseResourceMetadataList(value: unknown): ResourceMetadata[] {
         ? (item as Record<string, unknown>)
         : null;
     const url = httpUrl(record ? record.url : item)?.href;
-    if (!url || records.has(url) || chars + url.length > 524288) continue;
+    if (
+      !url ||
+      records.has(url) ||
+      !discoveryMetadataFits(records.size + 1, chars + url.length)
+    )
+      continue;
     const size = record?.observedSize;
     const mime =
       typeof record?.mime === "string"

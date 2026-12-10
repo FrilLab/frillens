@@ -389,8 +389,7 @@ describe("isolated document URL observer", () => {
   });
 
   it("continues scanning images beyond the first 3000 elements", async () => {
-    document.body.innerHTML =
-      `${"<div></div>".repeat(3100)}<img src="/late.png">`;
+    document.body.innerHTML = `${"<div></div>".repeat(3100)}<img src="/late.png">`;
     expect(quickObserver("start", origin)).toBe(true);
     expect(quickMediaSnapshot(origin)?.scanning).toBe(true);
     await vi.advanceTimersByTimeAsync(100);

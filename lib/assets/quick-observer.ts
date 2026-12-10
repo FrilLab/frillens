@@ -46,7 +46,14 @@ export function quickObserver(
   let declaredChars = 0;
   let retained = 0;
   // Serialized observer: mirror the bounded discovery metadata policy.
-  const maxCandidates = 1000;
+  const maxCandidates = 4096;
+  function metadataFits(count: number, chars: number) {
+    return (
+      count <= maxCandidates &&
+      chars <= 524288 &&
+      count * 512 + chars * 2 <= 2097152
+    );
+  }
   const fontUrls = new Set<string>();
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -75,7 +82,7 @@ export function quickObserver(
         if (page.href === url.href) return;
       }
       if (pixelUrls.has(url.href) || urls.has(url.href)) return;
-      if (urls.size >= maxCandidates || retained + url.href.length > 524288) {
+      if (!metadataFits(urls.size + 1, retained + url.href.length)) {
         observation.limitReached = true;
         return;
       }
@@ -191,7 +198,7 @@ export function quickObserver(
     const previous = declaredImages.get(url);
     if (
       !previous &&
-      (declaredImages.size >= maxCandidates ||
+      (!metadataFits(declaredImages.size + 1, declaredChars + url.length) ||
         declaredChars + url.length > 262144)
     ) {
       observation.limitReached = true;
@@ -217,7 +224,7 @@ export function quickObserver(
         width === 1 &&
         height === 1
       ) {
-        if (pixelUrls.size < maxCandidates) pixelUrls.add(current);
+        if (pixelUrls.size < 1000) pixelUrls.add(current);
         if (urls.delete(current)) retained -= current.length;
         sizes.delete(current);
         imageDimensions.delete(current);
@@ -391,7 +398,7 @@ export function quickObserver(
     const fontRefs = selected.fonts
       ? fontReferences(document)
       : new Set<string>();
-    for (const entry of entries.slice(-1000)) {
+    for (const entry of entries.slice(-maxCandidates)) {
       if (entry.entryType !== "resource") continue;
       const resource = entry as PerformanceResourceTiming;
       const href = http(resource.name);
@@ -579,10 +586,10 @@ export function quickMediaSnapshot(
   };
   const observation = scope.__frillensQuickObservationV1;
   if (!observation || !(observation.urls instanceof Set)) return null;
-  const maxCandidates = 1000;
+  const maxCandidates = 4096;
   const known = new Set(knownUrls.slice(0, maxCandidates));
   const sizeUpdates = new Map<string, number>();
-  for (const entry of performance.getEntriesByType("resource").slice(-1000)) {
+  for (const entry of performance.getEntriesByType("resource").slice(-maxCandidates)) {
     const resource = entry as PerformanceResourceTiming;
     if (
       resource.responseStatus &&
@@ -598,14 +605,34 @@ export function quickMediaSnapshot(
       if (known.has(url.href)) sizeUpdates.set(url.href, size);
     } catch {}
   }
+  const actual = [...observation.urls].slice(0, maxCandidates);
+  let chars = actual.reduce((sum, url) => sum + url.length, 0);
+  const declared: {
+    url: string;
+    source: "dom";
+    declaredImage: { width?: number; density?: number };
+  }[] = [];
+  let limitReached = observation.limitReached === true;
+  for (const [url, declaredImage] of observation.declaredImages ?? []) {
+    if (observation.urls.has(url)) continue;
+    const count = actual.length + declared.length + 1;
+    const nextChars = chars + url.length;
+    if (
+      count > maxCandidates ||
+      nextChars > 524288 ||
+      count * 512 + nextChars * 2 > 2097152
+    ) {
+      limitReached = true;
+      continue;
+    }
+    chars = nextChars;
+    declared.push({ url, source: "dom", declaredImage });
+  }
   return {
     origin: location.origin,
     href: location.href,
     generation: observation.generation,
-    limitReached:
-      observation.limitReached === true ||
-      observation.urls.size + (observation.declaredImages?.size ?? 0) >
-        maxCandidates,
+    limitReached,
     scanning: observation.scanning === true,
     textureCandidates: [...(observation.textureCandidates ?? [])].map(
       ([url, observedSize]) => ({ url, source: "dom", observedSize }),
@@ -615,7 +642,7 @@ export function quickMediaSnapshot(
       observedSize,
     })),
     urls: [
-      ...[...observation.urls].slice(0, maxCandidates).map((url) => ({
+      ...actual.map((url) => ({
         url,
         source: "dom",
         observedSize: observation.sizes?.get(url),
@@ -624,17 +651,11 @@ export function quickMediaSnapshot(
           ? { dimensions: observation.imageDimensions.get(url) }
           : {}),
       })),
-      ...[...(observation.declaredImages ?? [])]
-        .filter(([url]) => !observation.urls?.has(url))
-        .slice(0, Math.max(0, maxCandidates - observation.urls.size))
-        .map(([url, declaredImage]) => ({ url, source: "dom", declaredImage })),
+      ...declared,
     ],
     ...(observation.pixelUrls?.size
       ? {
-          suppressedImageUrls: [...observation.pixelUrls].slice(
-            0,
-            maxCandidates,
-          ),
+          suppressedImageUrls: [...observation.pixelUrls].slice(0, 1000),
         }
       : {}),
     media: [],

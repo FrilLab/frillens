@@ -515,7 +515,7 @@ export function createPopupSession(
   }
 
   function suppressImage(url: string, id?: number, remember = true): boolean {
-    if (remember && suppressedImages.size < MAX_DISCOVERY_ASSETS)
+    if (remember && suppressedImages.size < 1000)
       suppressedImages.add(url);
     if (id === undefined || !assets.has(id)) return false;
     assets.delete(id);
@@ -617,6 +617,7 @@ export function createPopupSession(
             external,
             external,
             selected,
+            true,
           ],
         }),
         10000,
@@ -663,7 +664,10 @@ export function createPopupSession(
         suppressImage(url);
       }
       if (!op.isCurrent()) return;
-      const observed = new Set(snapshot.urls.map((item) => item.url));
+      const observed = new Set<string>();
+      for (const item of snapshot.urls) {
+        if (discoveryIdentities.admit(item.url)) observed.add(item.url);
+      }
       const urls = new Map<string, number>();
       let inlineBytes = 0;
       let localBytes = 0;
@@ -1086,6 +1090,11 @@ export function createPopupSession(
           for (const url of evidence.external.values()) {
             const item = textureCandidates.get(url);
             if (!item || suppressedImages.has(url)) continue;
+            if (!discoveryIdentities.admit(url)) {
+              if (!discoveryLimitReached) changed = true;
+              discoveryLimitReached = true;
+              continue;
+            }
             observed.add(url);
             if (registerImage(item, true)) changed = true;
           }
@@ -1142,6 +1151,11 @@ export function createPopupSession(
             if (suppressImage(url, urls.get(url))) changed = true;
           }
           for (const item of live.urls) {
+            if (!discoveryIdentities.admit(item.url)) {
+              if (!discoveryLimitReached) changed = true;
+              discoveryLimitReached = true;
+              continue;
+            }
             observed.add(item.url);
             if (registerImage(item)) changed = true;
           }

@@ -6,8 +6,8 @@ import type {
 import type { AssetDomContext } from "../../types/semantic";
 import { classifyAssetMimeType } from "./classify";
 import {
+  discoveryMetadataFits,
   MAX_DISCOVERY_ASSETS,
-  MAX_DISCOVERY_URL_CHARS,
 } from "./discovery-budget";
 import { classifyExtendedExtension } from "./extended-formats";
 import { isLocalBlobUrl, MAX_DATA_URL, MAX_LOCAL_TOTAL } from "./local";
@@ -263,7 +263,7 @@ function parseCoverage(value: unknown): DomCoverage | undefined {
       ? Math.max(0, Math.min(10000, Math.trunc(value)))
       : 0;
   return {
-    scannedElements: count(c.scannedElements),
+    scannedElements: Math.min(24000, Math.max(0, Math.trunc(c.scannedElements))),
     truncated: c.truncated === true,
     skippedCrossOriginFrames: count(c.skippedCrossOriginFrames),
     ...(count(c.sameOriginFrames) > 0
@@ -332,7 +332,12 @@ export function parseDomSnapshot(value: unknown) {
       }
       const parsed = parseDomImage(raw);
       if (parsed) {
-        if (httpChars + parsed.url.length > MAX_DISCOVERY_URL_CHARS) {
+        if (
+          !discoveryMetadataFits(
+            urls.length + locals.length + 1,
+            httpChars + parsed.url.length,
+          )
+        ) {
           discoveryTruncated = true;
           continue;
         }
@@ -382,9 +387,18 @@ export function parseSuppressedImageUrls(
 ): string[] {
   if (!Array.isArray(value)) return [];
   const urls = new Set<string>();
-  for (const raw of value.slice(0, MAX_DISCOVERY_ASSETS)) {
+  let chars = 0;
+  for (const raw of value.slice(0, 1000)) {
     const item = parseDomImage({ url: raw, source: "dom" });
-    if (item && new URL(item.url).origin !== origin) urls.add(item.url);
+    if (
+      item &&
+      new URL(item.url).origin !== origin &&
+      !urls.has(item.url) &&
+      discoveryMetadataFits(urls.size + 1, chars + item.url.length)
+    ) {
+      urls.add(item.url);
+      chars += item.url.length;
+    }
   }
   return [...urls];
 }

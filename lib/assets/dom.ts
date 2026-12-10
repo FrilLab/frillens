@@ -22,6 +22,7 @@ export function collectDocumentAssets(
   includeObservedHistory = false,
   includeAdvancedHistory = includeObservedHistory,
   selected = { images: true, media: false, models: true, fonts: true },
+  progressive = false,
 ) {
   const urls: {
     url: string;
@@ -67,8 +68,20 @@ export function collectDocumentAssets(
   let localBytes = 0;
   let httpChars = 0;
   // Serialized scanner: mirror discovery-budget.ts without external closures.
-  const maxCandidates = 1000;
-  const maxHttpChars = 524288;
+  const maxCandidates = 4096;
+  const maxScannedElements = progressive ? 24000 : 3000;
+  const deadline = progressive ? performance.now() + 5000 : Infinity;
+  let sliceStarted = progressive ? performance.now() : 0;
+  function metadataFits(count: number, chars: number) {
+    return (
+      count <= maxCandidates &&
+      chars <= 524288 &&
+      count * 512 + chars * 2 <= 2097152
+    );
+  }
+  const scanExhausted = () =>
+    scannedElements >= maxScannedElements ||
+    (progressive && performance.now() >= deadline);
   let svgNodeBudget = limits.maxNodeStylesPerScan;
   let scannedElements = 0;
   let truncated = false;
@@ -194,7 +207,10 @@ export function collectDocumentAssets(
         }
         return;
       }
-      if (urls.length >= maxCandidates || localBytes + value.length > 1048576) {
+      if (
+        !metadataFits(urls.length + 1, httpChars) ||
+        localBytes + value.length > 1048576
+      ) {
         truncated = true;
         return;
       }
@@ -224,7 +240,7 @@ export function collectDocumentAssets(
       // All asset inspectors use intrinsic dimensions, not CSS size or URL keywords.
       if (url.origin !== location.origin && dims) {
         if (dims.width === 1 && dims.height === 1) {
-          if (pixelUrls.size < maxCandidates) pixelUrls.add(url.href);
+          if (pixelUrls.size < 1000) pixelUrls.add(url.href);
           return;
         }
         pixelUrls.delete(url.href);
@@ -246,10 +262,7 @@ export function collectDocumentAssets(
         }
         return;
       }
-      if (
-        urls.length >= maxCandidates ||
-        httpChars + url.href.length > maxHttpChars
-      ) {
+      if (!metadataFits(urls.length + 1, httpChars + url.href.length)) {
         truncated = true;
         return;
       }
@@ -361,7 +374,7 @@ export function collectDocumentAssets(
       const previous = declaredImages.get(url.href);
       if (
         !previous &&
-        (declaredImages.size >= maxCandidates ||
+        (!metadataFits(declaredImages.size + 1, declaredChars + url.href.length) ||
           declaredChars + url.href.length > 262144)
       ) {
         truncated = true;
@@ -415,13 +428,13 @@ export function collectDocumentAssets(
   };
 
   const visitedRoots = new Set<Node>();
-  const scanRoot = (
+  function* scanRoot(
     rootNode: Element | ShadowRoot,
     doc: Document,
     depth: number,
-  ) => {
-    if (depth > 8 || visitedRoots.has(rootNode) || scannedElements >= 3000) {
-      if (scannedElements >= 3000) truncated = true;
+  ): Generator<void, void, unknown> {
+    if (depth > 8 || visitedRoots.has(rootNode) || scanExhausted()) {
+      if (depth > 8 || scanExhausted()) truncated = true;
       return;
     }
     visitedRoots.add(rootNode);
@@ -442,9 +455,20 @@ export function collectDocumentAssets(
     let element: Node | null =
       rootNode.nodeType === 1 ? walker.currentNode : walker.nextNode();
     while (element) {
-      if (scannedElements >= 3000) {
+      if (scanExhausted()) {
         truncated = true;
         break;
+      }
+      if (
+        progressive &&
+        (scannedElements % 128 === 127 || performance.now() - sliceStarted >= 8)
+      ) {
+        yield;
+        sliceStarted = performance.now();
+        if (scanExhausted()) {
+          truncated = true;
+          break;
+        }
       }
       scannedElements += 1;
       const node = element as Element;
@@ -727,7 +751,7 @@ export function collectDocumentAssets(
         backgrounds(node, "::after", baseUri);
         backgrounds(node, "::marker", baseUri);
       }
-      if (node.shadowRoot) scanRoot(node.shadowRoot, doc, depth + 1);
+      if (node.shadowRoot) yield* scanRoot(node.shadowRoot, doc, depth + 1);
       if (isHtml && tag === "iframe") {
         try {
           const frameDoc = (node as HTMLIFrameElement).contentDocument;
@@ -737,11 +761,11 @@ export function collectDocumentAssets(
               frameDoc.location?.origin === location.origin &&
               frameTimingDocuments.size < 8 &&
               depth < 8 &&
-              scannedElements < 3000
+              !scanExhausted()
             ) {
               frameTimingDocuments.add(frameDoc);
             }
-            scanRoot(frameDoc.documentElement, frameDoc, depth + 1);
+            yield* scanRoot(frameDoc.documentElement, frameDoc, depth + 1);
           } else {
             skippedCrossOriginFrames += 1;
           }
@@ -751,7 +775,7 @@ export function collectDocumentAssets(
       }
       element = walker.nextNode();
     }
-  };
+  }
 
   function fontReferences(doc: Document) {
     const result = new Set<string>();
@@ -852,343 +876,358 @@ export function collectDocumentAssets(
       },
     };
   }
-  scanRoot(root, document, 0);
-  // Resource Timing provides URL metadata only. "img" is the only initiator
-  // that proves image usage without guessing from arbitrary fetch requests.
-  const topResourceEntries = performance
-    .getEntriesByType("resource")
-    .slice(-1000);
-  const frameResourceEntries: PerformanceEntry[] = [];
-  const fontRefs = selected.fonts
-    ? fontReferences(document)
-    : new Set<string>();
-  // Same-origin, already accessible documents only. The existing scan
-  // session can safely use advisory non-media metadata for these URLs.
-  // Do not promote child media requests to the top-document download scope.
-  for (const frameDoc of frameTimingDocuments) {
-    try {
-      if (frameDoc.location?.origin !== location.origin) continue;
-      const frameFontRefs = selected.fonts
-        ? fontReferences(frameDoc)
-        : new Set<string>();
-      for (const url of frameFontRefs) {
-        if (fontRefs.size >= 160) break;
-        fontRefs.add(url);
-      }
-      const entries = frameDoc.defaultView?.performance
-        .getEntriesByType("resource")
-        .slice(-32);
-      for (const entry of entries ?? []) {
-        const resource = entry as PerformanceResourceTiming;
-        const url = new URL(entry.name);
-        url.hash = "";
-        const observedFont =
-          selected.fonts && fontTiming(resource, url, frameFontRefs);
-        if (url.origin !== location.origin && !observedFont) continue;
-        if (
-          observedFont ||
-          resource.initiatorType === "img" ||
-          /\.(glb|gltf|ktx2|hdr|ttf|otf|woff2?)$/i.test(url.pathname)
-        ) {
-          frameResourceEntries.push(entry);
+  function finishScan() {
+    // Resource Timing provides URL metadata only. "img" is the only initiator
+    // that proves image usage without guessing from arbitrary fetch requests.
+    const topResourceEntries = performance
+      .getEntriesByType("resource")
+      .slice(-maxCandidates);
+    const frameResourceEntries: PerformanceEntry[] = [];
+    const fontRefs = selected.fonts
+      ? fontReferences(document)
+      : new Set<string>();
+    // Same-origin, already accessible documents only. The existing scan
+    // session can safely use advisory non-media metadata for these URLs.
+    // Do not promote child media requests to the top-document download scope.
+    for (const frameDoc of frameTimingDocuments) {
+      try {
+        if (frameDoc.location?.origin !== location.origin) continue;
+        const frameFontRefs = selected.fonts
+          ? fontReferences(frameDoc)
+          : new Set<string>();
+        for (const url of frameFontRefs) {
+          if (fontRefs.size >= 160) break;
+          fontRefs.add(url);
         }
-      }
-    } catch {
-      // The frame may have navigated or no longer be accessible.
-    }
-  }
-  const resourceEntries = [...topResourceEntries, ...frameResourceEntries];
-  for (const entry of resourceEntries) {
-    try {
-      const url = new URL(entry.name);
-      const resource = entry as PerformanceResourceTiming;
-      url.hash = "";
-      const font = selected.fonts && fontTiming(resource, url, fontRefs);
-      const model =
-        selected.models && /\.(glb|gltf|ktx2|hdr)$/i.test(url.pathname);
-      const observedFont =
-        font &&
-        (!resource.responseStatus ||
-          resource.responseStatus === 200 ||
-          resource.responseStatus === 304);
-      const sameOriginAdvanced =
-        includeAdvancedHistory &&
-        url.origin === location.origin &&
-        (model ||
-          (selected.fonts && /\.(ttf|otf|woff2?)$/i.test(url.pathname))) &&
-        resource.responseStatus === 200;
-      // Cross-origin timing can hide status/size without implying failure.
-      // These are candidates, not validated resources.
-      const observedExternalAdvanced =
-        includeAdvancedHistory &&
-        url.origin !== location.origin &&
-        model &&
-        ["fetch", "xmlhttprequest", "link"].includes(resource.initiatorType) &&
-        (!resource.responseStatus ||
-          resource.responseStatus === 200 ||
-          resource.responseStatus === 304);
-      if (!observedFont && !sameOriginAdvanced && !observedExternalAdvanced)
-        continue;
-      if (font) {
-        add(url.href, "dom", document.baseURI);
-        const index = urlIndex.get(url.href);
-        const item = index === undefined ? undefined : urls[index];
-        if (item) {
-          item.fontEvidence = true;
+        const entries = frameDoc.defaultView?.performance
+          .getEntriesByType("resource")
+          .slice(-32);
+        for (const entry of entries ?? []) {
+          const resource = entry as PerformanceResourceTiming;
+          const url = new URL(entry.name);
+          url.hash = "";
+          const observedFont =
+            selected.fonts && fontTiming(resource, url, frameFontRefs);
+          if (url.origin !== location.origin && !observedFont) continue;
+          if (
+            observedFont ||
+            resource.initiatorType === "img" ||
+            /\.(glb|gltf|ktx2|hdr|ttf|otf|woff2?)$/i.test(url.pathname)
+          ) {
+            frameResourceEntries.push(entry);
+          }
         }
-      } else {
-        add(url.href, "dom", document.baseURI);
+      } catch {
+        // The frame may have navigated or no longer be accessible.
       }
-    } catch {}
-  }
-  for (const entry of resourceEntries) {
-    if (
-      selected.images &&
-      (entry as PerformanceResourceTiming).initiatorType === "img" &&
-      (!(entry as PerformanceResourceTiming).responseStatus ||
-        (entry as PerformanceResourceTiming).responseStatus === 200 ||
-        (entry as PerformanceResourceTiming).responseStatus === 304)
-    ) {
-      add(entry.name, "dom", document.baseURI);
     }
-  }
-
-  // Keep fetch/XHR raster candidates separate from the image catalog until
-  // an inspected model provides an exact material reference.
-  const textureCandidates = new Map<string, number | undefined>();
-  let candidateChars = 0;
-  if (selected.models && includeAdvancedHistory) {
+    const resourceEntries = [...topResourceEntries, ...frameResourceEntries];
     for (const entry of resourceEntries) {
-      const resource = entry as PerformanceResourceTiming;
+      try {
+        const url = new URL(entry.name);
+        const resource = entry as PerformanceResourceTiming;
+        url.hash = "";
+        const font = selected.fonts && fontTiming(resource, url, fontRefs);
+        const model =
+          selected.models && /\.(glb|gltf|ktx2|hdr)$/i.test(url.pathname);
+        const observedFont =
+          font &&
+          (!resource.responseStatus ||
+            resource.responseStatus === 200 ||
+            resource.responseStatus === 304);
+        const sameOriginAdvanced =
+          includeAdvancedHistory &&
+          url.origin === location.origin &&
+          (model ||
+            (selected.fonts && /\.(ttf|otf|woff2?)$/i.test(url.pathname))) &&
+          resource.responseStatus === 200;
+        // Cross-origin timing can hide status/size without implying failure.
+        // These are candidates, not validated resources.
+        const observedExternalAdvanced =
+          includeAdvancedHistory &&
+          url.origin !== location.origin &&
+          model &&
+          ["fetch", "xmlhttprequest", "link"].includes(resource.initiatorType) &&
+          (!resource.responseStatus ||
+            resource.responseStatus === 200 ||
+            resource.responseStatus === 304);
+        if (!observedFont && !sameOriginAdvanced && !observedExternalAdvanced)
+          continue;
+        if (font) {
+          add(url.href, "dom", document.baseURI);
+          const index = urlIndex.get(url.href);
+          const item = index === undefined ? undefined : urls[index];
+          if (item) {
+            item.fontEvidence = true;
+          }
+        } else {
+          add(url.href, "dom", document.baseURI);
+        }
+      } catch {}
+    }
+    for (const entry of resourceEntries) {
       if (
-        !["fetch", "xmlhttprequest"].includes(resource.initiatorType) ||
+        selected.images &&
+        (entry as PerformanceResourceTiming).initiatorType === "img" &&
+        (!(entry as PerformanceResourceTiming).responseStatus ||
+          (entry as PerformanceResourceTiming).responseStatus === 200 ||
+          (entry as PerformanceResourceTiming).responseStatus === 304)
+      ) {
+        add(entry.name, "dom", document.baseURI);
+      }
+    }
+
+    // Keep fetch/XHR raster candidates separate from the image catalog until
+    // an inspected model provides an exact material reference.
+    const textureCandidates = new Map<string, number | undefined>();
+    let candidateChars = 0;
+    if (selected.models && includeAdvancedHistory) {
+      for (const entry of resourceEntries) {
+        const resource = entry as PerformanceResourceTiming;
+        if (
+          !["fetch", "xmlhttprequest"].includes(resource.initiatorType) ||
+          (resource.responseStatus &&
+            resource.responseStatus !== 200 &&
+            resource.responseStatus !== 304)
+        )
+          continue;
+        try {
+          const url = new URL(entry.name);
+          if (
+            !["http:", "https:"].includes(url.protocol) ||
+            url.username ||
+            url.password ||
+            !/\.(png|jpe?g|webp|ktx2)$/i.test(url.pathname)
+          )
+            continue;
+          url.hash = "";
+          if (
+            url.href.length > 8192 ||
+            textureCandidates.has(url.href) ||
+            textureCandidates.size >= 100 ||
+            candidateChars + url.href.length > 262144
+          )
+            continue;
+          candidateChars += url.href.length;
+          const size = resource.decodedBodySize;
+          textureCandidates.set(
+            url.href,
+            Number.isSafeInteger(size) && size > 0 ? size : undefined,
+          );
+        } catch {}
+      }
+    }
+
+    let generation: string | undefined;
+    if (selected.fonts && includeAdvancedHistory) {
+      let remainingFontRules = 800;
+      let fontReferences = 0;
+      const sheets = document.styleSheets;
+      for (let index = 0; index < Math.min(40, sheets.length); index++) {
+        const sheet = sheets[index];
+        if (!sheet) continue;
+        if (remainingFontRules <= 0 || fontReferences >= 20) break;
+        try {
+          const base = sheet.href ?? document.baseURI;
+          if (new URL(base, document.baseURI).origin !== location.origin)
+            continue;
+          for (
+            let index = 0;
+            index < sheet.cssRules.length &&
+            remainingFontRules > 0 &&
+            fontReferences < 20;
+            index++
+          ) {
+            remainingFontRules -= 1;
+            const rule = sheet.cssRules[index];
+            if (!(rule instanceof CSSFontFaceRule)) continue;
+            const src = rule.style.getPropertyValue("src");
+            if (src.length > 4096) continue;
+            for (const match of src.matchAll(
+              /url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s)]+))\s*\)/gi,
+            )) {
+              if (fontReferences >= 20) break;
+              const value = match[1] ?? match[2] ?? match[3];
+              if (!value || value.includes("\\")) continue;
+              try {
+                const url = new URL(value, base);
+                if (
+                  url.origin !== location.origin ||
+                  !/\.(ttf|otf|woff2?)$/i.test(url.pathname)
+                )
+                  continue;
+                add(url.href, "dom", base);
+                fontReferences += 1;
+              } catch {}
+            }
+          }
+        } catch {}
+      }
+    }
+    if (includeObservedHistory) {
+      const scope = globalThis as typeof globalThis & {
+        __frillensQuickObservationV1?: {
+          generation?: string;
+          selectionKey?: string;
+          urls: Set<string>;
+          sizes?: Map<string, number>;
+          imageDimensions?: Map<string, { width: number; height: number }>;
+          pixelUrls?: Set<string>;
+          declaredImages?: Map<string, DeclaredImageCandidate>;
+          fontUrls?: Set<string>;
+        };
+      };
+      const current = scope.__frillensQuickObservationV1;
+      const expectedSelectionKey = `${selected.images ? 1 : 0}0${selected.models ? 1 : 0}${selected.fonts ? 1 : 0}`;
+      const observation =
+        (current?.selectionKey === undefined &&
+          selected.images &&
+          selected.models &&
+          selected.fonts) ||
+        current?.selectionKey === expectedSelectionKey
+          ? current
+          : undefined;
+      generation = observation?.generation;
+      if (selected.images && observation?.pixelUrls instanceof Set) {
+        for (const url of observation.pixelUrls) {
+          if (pixelUrls.size >= 1000) break;
+          if (typeof url === "string" && url.length <= 8192) pixelUrls.add(url);
+        }
+      }
+      const observed = observation?.urls;
+      if (observed instanceof Set) {
+        for (const url of observed) {
+          if (typeof url === "string") {
+            if (observation?.fontUrls?.has(url) && !selected.fonts) continue;
+            const dimensions = observation?.imageDimensions?.get(url);
+            add(
+              url,
+              "dom",
+              document.baseURI,
+              dimensions?.width,
+              dimensions?.height,
+            );
+          }
+        }
+      }
+      if (selected.fonts && observation?.fontUrls instanceof Set) {
+        for (const url of observation.fontUrls) {
+          const index = urlIndex.get(url);
+          const item = index === undefined ? undefined : urls[index];
+          if (item) {
+            item.fontEvidence = true;
+          }
+        }
+      }
+      if (selected.images && observation?.declaredImages instanceof Map) {
+        for (const [url, hint] of observation.declaredImages) {
+          declareImage(url, document.baseURI, hint);
+        }
+      }
+      if (observation?.sizes instanceof Map) {
+        for (const item of urls) {
+          const size = observation.sizes.get(item.url);
+          if (
+            typeof size === "number" &&
+            Number.isSafeInteger(size) &&
+            size > 0
+          ) {
+            item.observedSize = size;
+          }
+        }
+      }
+    }
+    // Prioritize actual observed resources before adding unrequested variants.
+    for (const [url, declaredImage] of declaredImages) {
+      if (documentUrls.has(url) || pixelUrls.has(url)) continue;
+      const domContext = declaredContexts.get(url);
+      const index = urlIndex.get(url);
+      if (index !== undefined) {
+        // Timing or observer evidence can promote a pending image during this
+        // scan. Preserve its DOM semantics without keeping the candidate flag.
+        const existing = urls[index];
+        if (existing && domContext && !existing.domContext) {
+          existing.domContext = domContext;
+        }
+        continue;
+      }
+      if (!metadataFits(urls.length + 1, httpChars + url.length)) {
+        truncated = true;
+        break;
+      }
+      httpChars += url.length;
+      urlIndex.set(url, urls.length);
+      urls.push({
+        url,
+        source: "dom",
+        declaredImage,
+        ...(domContext ? { domContext } : {}),
+      });
+    }
+    // Only attach timing metadata to discovered URLs; zero can mean withheld.
+    for (const entry of resourceEntries) {
+      const resource = entry as PerformanceResourceTiming & {
+        contentType?: string;
+      };
+      const size = resource.decodedBodySize;
+      if (
         (resource.responseStatus &&
           resource.responseStatus !== 200 &&
-          resource.responseStatus !== 304)
+          resource.responseStatus !== 304) ||
+        !Number.isSafeInteger(size) ||
+        size <= 0
       )
         continue;
       try {
         const url = new URL(entry.name);
-        if (
-          !["http:", "https:"].includes(url.protocol) ||
-          url.username ||
-          url.password ||
-          !/\.(png|jpe?g|webp|ktx2)$/i.test(url.pathname)
-        )
-          continue;
         url.hash = "";
-        if (
-          url.href.length > 8192 ||
-          textureCandidates.has(url.href) ||
-          textureCandidates.size >= 100 ||
-          candidateChars + url.href.length > 262144
-        )
-          continue;
-        candidateChars += url.href.length;
-        const size = resource.decodedBodySize;
-        textureCandidates.set(
-          url.href,
-          Number.isSafeInteger(size) && size > 0 ? size : undefined,
-        );
+        const index = urlIndex.get(url.href);
+        if (index === undefined) continue;
+        const item = urls[index];
+        if (item) item.observedSize = size;
       } catch {}
     }
+    return {
+      urls: urls.filter(
+        (item) => !pixelUrls.has(item.url) && !documentUrls.has(item.url),
+      ),
+      ...(pixelUrls.size ? { suppressedImageUrls: [...pixelUrls] } : {}),
+      textureCandidates: [...textureCandidates].map(([url, observedSize]) => ({
+        url,
+        source: "dom",
+        observedSize,
+      })),
+      media,
+      svgs,
+      svgHints,
+      origin: location.origin,
+      timeOrigin: performance.timeOrigin,
+      generation,
+      href: location.href,
+      documentMime: document.contentType,
+      coverage: {
+        scannedElements,
+        truncated,
+        skippedCrossOriginFrames,
+        sameOriginFrames: frameTimingDocuments.size,
+        skippedClosedShadow,
+      },
+    };
   }
 
-  let generation: string | undefined;
-  if (selected.fonts && includeAdvancedHistory) {
-    let remainingFontRules = 800;
-    let fontReferences = 0;
-    const sheets = document.styleSheets;
-    for (let index = 0; index < Math.min(40, sheets.length); index++) {
-      const sheet = sheets[index];
-      if (!sheet) continue;
-      if (remainingFontRules <= 0 || fontReferences >= 20) break;
-      try {
-        const base = sheet.href ?? document.baseURI;
-        if (new URL(base, document.baseURI).origin !== location.origin)
-          continue;
-        for (
-          let index = 0;
-          index < sheet.cssRules.length &&
-          remainingFontRules > 0 &&
-          fontReferences < 20;
-          index++
-        ) {
-          remainingFontRules -= 1;
-          const rule = sheet.cssRules[index];
-          if (!(rule instanceof CSSFontFaceRule)) continue;
-          const src = rule.style.getPropertyValue("src");
-          if (src.length > 4096) continue;
-          for (const match of src.matchAll(
-            /url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s)]+))\s*\)/gi,
-          )) {
-            if (fontReferences >= 20) break;
-            const value = match[1] ?? match[2] ?? match[3];
-            if (!value || value.includes("\\")) continue;
-            try {
-              const url = new URL(value, base);
-              if (
-                url.origin !== location.origin ||
-                !/\.(ttf|otf|woff2?)$/i.test(url.pathname)
-              )
-                continue;
-              add(url.href, "dom", base);
-              fontReferences += 1;
-            } catch {}
-          }
-        }
-      } catch {}
-    }
+  const traversal = scanRoot(root, document, 0);
+  if (progressive) {
+    return (async () => {
+      for (const _ of traversal) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      }
+      return finishScan();
+    })();
   }
-  if (includeObservedHistory) {
-    const scope = globalThis as typeof globalThis & {
-      __frillensQuickObservationV1?: {
-        generation?: string;
-        selectionKey?: string;
-        urls: Set<string>;
-        sizes?: Map<string, number>;
-        imageDimensions?: Map<string, { width: number; height: number }>;
-        pixelUrls?: Set<string>;
-        declaredImages?: Map<string, DeclaredImageCandidate>;
-        fontUrls?: Set<string>;
-      };
-    };
-    const current = scope.__frillensQuickObservationV1;
-    const expectedSelectionKey = `${selected.images ? 1 : 0}0${selected.models ? 1 : 0}${selected.fonts ? 1 : 0}`;
-    const observation =
-      (current?.selectionKey === undefined &&
-        selected.images &&
-        selected.models &&
-        selected.fonts) ||
-      current?.selectionKey === expectedSelectionKey
-        ? current
-        : undefined;
-    generation = observation?.generation;
-    if (selected.images && observation?.pixelUrls instanceof Set) {
-      for (const url of observation.pixelUrls) {
-        if (pixelUrls.size >= maxCandidates) break;
-        if (typeof url === "string" && url.length <= 8192) pixelUrls.add(url);
-      }
-    }
-    const observed = observation?.urls;
-    if (observed instanceof Set) {
-      for (const url of observed) {
-        if (typeof url === "string") {
-          if (observation?.fontUrls?.has(url) && !selected.fonts) continue;
-          const dimensions = observation?.imageDimensions?.get(url);
-          add(
-            url,
-            "dom",
-            document.baseURI,
-            dimensions?.width,
-            dimensions?.height,
-          );
-        }
-      }
-    }
-    if (selected.fonts && observation?.fontUrls instanceof Set) {
-      for (const url of observation.fontUrls) {
-        const index = urlIndex.get(url);
-        const item = index === undefined ? undefined : urls[index];
-        if (item) {
-          item.fontEvidence = true;
-        }
-      }
-    }
-    if (selected.images && observation?.declaredImages instanceof Map) {
-      for (const [url, hint] of observation.declaredImages) {
-        declareImage(url, document.baseURI, hint);
-      }
-    }
-    if (observation?.sizes instanceof Map) {
-      for (const item of urls) {
-        const size = observation.sizes.get(item.url);
-        if (
-          typeof size === "number" &&
-          Number.isSafeInteger(size) &&
-          size > 0
-        ) {
-          item.observedSize = size;
-        }
-      }
-    }
+  while (!traversal.next().done) {
+    // Legacy synchronous callers keep the original 3000-element bound.
   }
-  // Prioritize actual observed resources before adding unrequested variants.
-  for (const [url, declaredImage] of declaredImages) {
-    if (documentUrls.has(url) || pixelUrls.has(url)) continue;
-    const domContext = declaredContexts.get(url);
-    const index = urlIndex.get(url);
-    if (index !== undefined) {
-      // Timing or observer evidence can promote a pending image during this
-      // scan. Preserve its DOM semantics without keeping the candidate flag.
-      const existing = urls[index];
-      if (existing && domContext && !existing.domContext) {
-        existing.domContext = domContext;
-      }
-      continue;
-    }
-    if (urls.length >= maxCandidates || httpChars + url.length > maxHttpChars) {
-      truncated = true;
-      break;
-    }
-    httpChars += url.length;
-    urlIndex.set(url, urls.length);
-    urls.push({
-      url,
-      source: "dom",
-      declaredImage,
-      ...(domContext ? { domContext } : {}),
-    });
-  }
-  // Only attach timing metadata to discovered URLs; zero can mean withheld.
-  for (const entry of resourceEntries) {
-    const resource = entry as PerformanceResourceTiming & {
-      contentType?: string;
-    };
-    const size = resource.decodedBodySize;
-    if (
-      (resource.responseStatus &&
-        resource.responseStatus !== 200 &&
-        resource.responseStatus !== 304) ||
-      !Number.isSafeInteger(size) ||
-      size <= 0
-    )
-      continue;
-    try {
-      const url = new URL(entry.name);
-      url.hash = "";
-      const index = urlIndex.get(url.href);
-      if (index === undefined) continue;
-      const item = urls[index];
-      if (item) item.observedSize = size;
-    } catch {}
-  }
-  return {
-    urls: urls.filter(
-      (item) => !pixelUrls.has(item.url) && !documentUrls.has(item.url),
-    ),
-    ...(pixelUrls.size ? { suppressedImageUrls: [...pixelUrls] } : {}),
-    textureCandidates: [...textureCandidates].map(([url, observedSize]) => ({
-      url,
-      source: "dom",
-      observedSize,
-    })),
-    media,
-    svgs,
-    svgHints,
-    origin: location.origin,
-    timeOrigin: performance.timeOrigin,
-    generation,
-    href: location.href,
-    documentMime: document.contentType,
-    coverage: {
-      scannedElements,
-      truncated,
-      skippedCrossOriginFrames,
-      sameOriginFrames: frameTimingDocuments.size,
-      skippedClosedShadow,
-    },
-  };
+  return finishScan();
 }
 
 export const DOM_SCAN_LIMITS = {
