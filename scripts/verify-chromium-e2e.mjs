@@ -956,7 +956,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         const modelFilter = view.getByRole("button", { name: "3D", exact: true });
         await modelFilter.and(view.locator("button:enabled")).waitFor();
         await modelFilter.click();
-        await view.getByRole("searchbox").fill(largeName);
+        await view.getByRole("searchbox").fill("frillens-no-matching-fixture");
         assert.equal(await tile(view, largeName).count(), 0, "large source not observed yet");
       }
       await website.evaluate(async () => {
@@ -965,11 +965,21 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       const largeThumbnailUrls = [];
       for (const view of [popup, sidePanel]) {
         await view.bringToFront();
+        await view.getByRole("searchbox").fill(largeName);
         const card = tile(view, largeName);
         await card.scrollIntoViewIfNeeded();
         const thumb = card.locator('img[data-advanced-thumbnail="glb"]');
-        await thumb.waitFor();
-        await thumb.evaluate((img) => img.decode());
+        try {
+          await thumb.waitFor();
+          await thumb.evaluate((img) => img.decode());
+        } catch (error) {
+          console.error("Large GLB thumbnail diagnostics:", JSON.stringify({
+            surface: view === popup ? "popup" : "sidepanel",
+            card: await card.locator("..").innerText({ timeout: 1000 }).catch(String),
+            requests: await (await fetch(`${primaryOrigin}/advanced-requests.json`)).json(),
+          }));
+          throw error;
+        }
         largeThumbnailUrls.push(await thumb.getAttribute("src"));
       }
       const completedLargeRequests = (await website.evaluate(() => fetch("/advanced-requests.json").then((r) => r.json())))[`/${largeName}`];

@@ -4,6 +4,7 @@ import type { AssetDomContext } from "../../types/semantic";
 import { createAssetSessionBudget } from "../runtime/budget";
 import { hostPermissionPattern, httpUrl } from "../runtime/http-url";
 import { processingMetrics } from "../runtime/processing-metrics";
+import { acquireObservedStreamLock } from "../runtime/observed-stream-lock";
 import type { QuickDocumentScope } from "../runtime/quick-operation";
 import { createReadAdmission } from "../runtime/read-admission";
 import { parseResourceMetadataList } from "../runtime/resource-metadata";
@@ -2771,11 +2772,13 @@ export function createPopupSession(
       });
     let opened = false;
     let retained = false;
+    let unlock: (() => void) | undefined;
     const release = () => {
       reservation.release();
       op.cancel();
     };
     try {
+      unlock = await acquireObservedStreamLock(documentId, signal);
       const [tab] = await chrome.tabs.query({
         active: true,
         currentWindow: true,
@@ -2826,14 +2829,18 @@ export function createPopupSession(
       retained = true;
       return { kind: "model", format: "glb", details, blob, sourceBytes: size };
     } finally {
-      if (opened) {
-        await withOperationTimeout(
-          execute("close"),
-          1000,
-          new AbortController().signal,
-        ).catch(() => {});
+      try {
+        if (opened) {
+          await withOperationTimeout(
+            execute("close"),
+            1000,
+            new AbortController().signal,
+          ).catch(() => {});
+        }
+      } finally {
+        unlock?.();
+        if (!retained) release();
       }
-      if (!retained) release();
     }
 
     function lifecycleRelease() {
