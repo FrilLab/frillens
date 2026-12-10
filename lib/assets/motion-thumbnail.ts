@@ -292,8 +292,10 @@ async function svgHasVisiblePixels(blob: Blob, signal: AbortSignal) {
 export async function resolveSvgDisplay(
   blob: Blob,
   signal: AbortSignal,
-  sample: (blob: Blob, signal: AbortSignal) => Promise<boolean | null> =
-    svgHasVisiblePixels,
+  sample: (
+    blob: Blob,
+    signal: AbortSignal,
+  ) => Promise<boolean | null> = svgHasVisiblePixels,
 ) {
   signal.throwIfAborted();
   const motion = inspectSvgMotion(await blob.text());

@@ -1470,12 +1470,14 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       assert.equal(await sidePanel.locator("[data-material-thumbnail]").count(), 0);
       assert.equal(await sidePanel.locator("[data-advanced-thumbnail]").count(), 0);
     }
-    assert.deepEqual(errors.flat(), [], "Packaged Quick surfaces must not throw");
-    // Report only executed asset scenarios. Sequence handoff evidence lives in
-    // advancedMilestone.sequenceHandoff; the former video-only fields were retired.
     if (!full) {
       await website.bringToFront();
       await website.goto(`${primaryOrigin}/svg-motion-preview.html`);
+      // The preceding material scenario deliberately ended detection.
+      // This independent fixture must explicitly start a new inspection.
+      await popupSwitch.and(popup.locator('button[aria-checked="false"]:enabled')).waitFor();
+      await popup.bringToFront();
+      await popupSwitch.evaluate((node) => node.click());
       await waitForDetection("/svg-motion-preview.html");
       const alphaPixels = (locator) => locator.evaluate(async (image) => {
         await image.decode();
@@ -1503,6 +1505,9 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         await view.getByRole("button", { name: "Close details", exact: true }).click();
       }
     }
+    assert.deepEqual(errors.flat(), [], "Packaged Quick surfaces must not throw");
+    // Report only executed asset scenarios. Sequence handoff evidence lives in
+    // advancedMilestone.sequenceHandoff; the former video-only fields were retired.
     return { startupMs, discoveryMs, viewers, details, sampleExports, localAssets, rasterExports, compressedAssets, advancedMilestone,
       bridgeMessages: bridgeMessages?.map(({ platformLookups, messages }) => ({ platformLookups, messages: [...new Set(messages)] })),
       loopbackGrant: true };
