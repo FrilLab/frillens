@@ -1195,9 +1195,13 @@
   "sequenceCurrentFailed": {
     "message": "Could not download the current frame."
   },
-  "discoveryLimitReached": { "message": "$1 assets · Limit reached" },
+  "discoveryLimitReached": { "message": "$1 assets · Discovery capacity reached" },
+  "discoveryScanning": { "message": "$1 assets · Scanning…" },
+  "discoveryPartialScan": {
+    "message": "Initial DOM scan was bounded. Additional observed images may still be discovered."
+  },
   "discoveryLimitHelp": {
-    "message": "FrilLens stops adding new assets after reaching the per-session discovery limit."
+    "message": "A metadata collection budget was reached. Some candidates may be missing; file verification limits are separate."
   },
   "previewUnavailableOriginalAvailable": {
     "message": "Preview unavailable — original download available."

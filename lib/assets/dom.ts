@@ -65,6 +65,10 @@ export function collectDocumentAssets(
   let declaredChars = 0;
   let bytes = 0;
   let localBytes = 0;
+  let httpChars = 0;
+  // Serialized scanner: mirror discovery-budget.ts without external closures.
+  const maxCandidates = 1000;
+  const maxHttpChars = 524288;
   let svgNodeBudget = limits.maxNodeStylesPerScan;
   let scannedElements = 0;
   let truncated = false;
@@ -190,7 +194,7 @@ export function collectDocumentAssets(
         }
         return;
       }
-      if (urls.length >= 200 || localBytes + value.length > 1048576) {
+      if (urls.length >= maxCandidates || localBytes + value.length > 1048576) {
         truncated = true;
         return;
       }
@@ -220,7 +224,7 @@ export function collectDocumentAssets(
       // All asset inspectors use intrinsic dimensions, not CSS size or URL keywords.
       if (url.origin !== location.origin && dims) {
         if (dims.width === 1 && dims.height === 1) {
-          if (pixelUrls.size < 200) pixelUrls.add(url.href);
+          if (pixelUrls.size < maxCandidates) pixelUrls.add(url.href);
           return;
         }
         pixelUrls.delete(url.href);
@@ -242,10 +246,14 @@ export function collectDocumentAssets(
         }
         return;
       }
-      if (urls.length >= 200) {
+      if (
+        urls.length >= maxCandidates ||
+        httpChars + url.href.length > maxHttpChars
+      ) {
         truncated = true;
         return;
       }
+      httpChars += url.href.length;
       urlIndex.set(url.href, urls.length);
       urls.push({
         url: url.href,
@@ -353,9 +361,12 @@ export function collectDocumentAssets(
       const previous = declaredImages.get(url.href);
       if (
         !previous &&
-        (declaredImages.size >= 80 || declaredChars + url.href.length > 262144)
-      )
+        (declaredImages.size >= maxCandidates ||
+          declaredChars + url.href.length > 262144)
+      ) {
+        truncated = true;
         return;
+      }
       if (!previous) declaredChars += url.href.length;
       if (domContext && !declaredContexts.has(url.href)) {
         declaredContexts.set(url.href, domContext);
@@ -887,8 +898,6 @@ export function collectDocumentAssets(
     }
   }
   const resourceEntries = [...topResourceEntries, ...frameResourceEntries];
-  let advanced = 0;
-  const fonts = new Set<string>();
   for (const entry of resourceEntries) {
     try {
       const url = new URL(entry.name);
@@ -921,17 +930,14 @@ export function collectDocumentAssets(
       if (!observedFont && !sameOriginAdvanced && !observedExternalAdvanced)
         continue;
       if (font) {
-        if (fonts.size >= 100 && !fonts.has(url.href)) continue;
         add(url.href, "dom", document.baseURI);
         const index = urlIndex.get(url.href);
         const item = index === undefined ? undefined : urls[index];
         if (item) {
           item.fontEvidence = true;
-          fonts.add(url.href);
         }
-      } else if (advanced < 30) {
+      } else {
         add(url.href, "dom", document.baseURI);
-        advanced += 1;
       }
     } catch {}
   }
@@ -1060,23 +1066,15 @@ export function collectDocumentAssets(
     generation = observation?.generation;
     if (selected.images && observation?.pixelUrls instanceof Set) {
       for (const url of observation.pixelUrls) {
-        if (pixelUrls.size >= 200) break;
+        if (pixelUrls.size >= maxCandidates) break;
         if (typeof url === "string" && url.length <= 8192) pixelUrls.add(url);
       }
     }
     const observed = observation?.urls;
     if (observed instanceof Set) {
       for (const url of observed) {
-        if (urls.length >= 200) {
-          truncated = true;
-          break;
-        }
         if (typeof url === "string") {
-          if (
-            observation?.fontUrls?.has(url) &&
-            (!selected.fonts || (fonts.size >= 100 && !fonts.has(url)))
-          )
-            continue;
+          if (observation?.fontUrls?.has(url) && !selected.fonts) continue;
           const dimensions = observation?.imageDimensions?.get(url);
           add(
             url,
@@ -1085,18 +1083,15 @@ export function collectDocumentAssets(
             dimensions?.width,
             dimensions?.height,
           );
-          if (observation?.fontUrls?.has(url)) fonts.add(url);
         }
       }
     }
     if (selected.fonts && observation?.fontUrls instanceof Set) {
       for (const url of observation.fontUrls) {
-        if (fonts.size >= 100 && !fonts.has(url)) continue;
         const index = urlIndex.get(url);
         const item = index === undefined ? undefined : urls[index];
         if (item) {
           item.fontEvidence = true;
-          fonts.add(url);
         }
       }
     }
@@ -1132,10 +1127,14 @@ export function collectDocumentAssets(
       }
       continue;
     }
-    if (urls.length >= 200) {
+    if (
+      urls.length >= maxCandidates ||
+      httpChars + url.length > maxHttpChars
+    ) {
       truncated = true;
       break;
     }
+    httpChars += url.length;
     urlIndex.set(url, urls.length);
     urls.push({
       url,

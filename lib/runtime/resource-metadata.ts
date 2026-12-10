@@ -1,4 +1,4 @@
-import { MAX_ASSETS } from "../assets/resource";
+import { MAX_DISCOVERY_ASSETS } from "../assets/discovery-budget";
 import { httpUrl } from "./http-url";
 
 export interface ResourceMetadata {
@@ -12,7 +12,7 @@ export function parseResourceMetadataList(value: unknown): ResourceMetadata[] {
   if (!Array.isArray(value)) return [];
   const records = new Map<string, ResourceMetadata>();
   let chars = 0;
-  for (const item of value.slice(0, MAX_ASSETS)) {
+  for (const item of value.slice(0, MAX_DISCOVERY_ASSETS)) {
     const record =
       typeof item === "object" && item !== null
         ? (item as Record<string, unknown>)

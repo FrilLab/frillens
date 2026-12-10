@@ -17,6 +17,7 @@ export function quickObserver(
     declaredImages: Map<string, { width?: number; density?: number }>;
     fontUrls: Set<string>;
     limitReached: boolean;
+    scanning: boolean;
     stop: () => void;
   };
   const scope = globalThis as typeof globalThis & {
@@ -44,7 +45,8 @@ export function quickObserver(
   >();
   let declaredChars = 0;
   let retained = 0;
-  const advanced = new Set<string>();
+  // Serialized observer: mirror the bounded discovery metadata policy.
+  const maxCandidates = 1000;
   const fontUrls = new Set<string>();
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -73,7 +75,7 @@ export function quickObserver(
         if (page.href === url.href) return;
       }
       if (pixelUrls.has(url.href) || urls.has(url.href)) return;
-      if (urls.size >= 200 || retained + url.href.length > 524288) {
+      if (urls.size >= maxCandidates || retained + url.href.length > 524288) {
         observation.limitReached = true;
         return;
       }
@@ -189,9 +191,12 @@ export function quickObserver(
     const previous = declaredImages.get(url);
     if (
       !previous &&
-      (declaredImages.size >= 80 || declaredChars + url.length > 262144)
-    )
+      (declaredImages.size >= maxCandidates ||
+        declaredChars + url.length > 262144)
+    ) {
+      observation.limitReached = true;
       return;
+    }
     if (!previous) declaredChars += url.length;
     const width = Math.max(previous?.width ?? 0, hint.width ?? 0);
     const density = Math.max(previous?.density ?? 0, hint.density ?? 0);
@@ -212,7 +217,7 @@ export function quickObserver(
         width === 1 &&
         height === 1
       ) {
-        if (pixelUrls.size < 200) pixelUrls.add(current);
+        if (pixelUrls.size < maxCandidates) pixelUrls.add(current);
         if (urls.delete(current)) retained -= current.length;
         sizes.delete(current);
         imageDimensions.delete(current);
@@ -236,41 +241,62 @@ export function quickObserver(
     }
   }
 
+  type WalkFrame = { walker: TreeWalker; node: Node | null; depth: number };
+  const walk: WalkFrame[] = [];
+  let rescanRequested = false;
+
+  function pushRoot(root: Element | ShadowRoot, depth: number) {
+    if (depth > 8) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walk.push({
+      walker,
+      node: root.nodeType === 1 ? walker.currentNode : walker.nextNode(),
+      depth,
+    });
+  }
+
   function scan() {
     timer = undefined;
     if (stopped || !document.documentElement || !selected.images) return;
+    if (!walk.length) {
+      rescanRequested = false;
+      pushRoot(document.documentElement, 0);
+    }
     let scanned = 0;
-    const walkRoot = (root: Element | ShadowRoot, depth: number) => {
-      if (depth > 8 || scanned >= 3000) return;
-      const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
-      let node: Node | null =
-        root.nodeType === 1 ? walker.currentNode : walker.nextNode();
-      for (; node && scanned < 3000; node = walker.nextNode()) {
-        scanned++;
-        if (selected.images && node instanceof HTMLImageElement) addImage(node);
-        if (
-          node instanceof Element &&
-          node.localName === "source" &&
-          node.parentElement?.localName === "picture"
-        ) {
-          for (const { url, ...hint } of declaredImageSources(node)) {
-            declareImage(url, hint);
-          }
-        }
-        if (selected.images && node instanceof HTMLVideoElement)
-          add(node.poster);
-        if (node instanceof Element && node.shadowRoot) {
-          walkRoot(node.shadowRoot, depth + 1);
+    while (walk.length && scanned < 3000) {
+      const frame = walk[walk.length - 1];
+      if (!frame) break;
+      const node = frame.node;
+      if (!node) {
+        walk.pop();
+        continue;
+      }
+      frame.node = frame.walker.nextNode();
+      scanned++;
+      if (node instanceof HTMLImageElement) addImage(node);
+      if (
+        node instanceof Element &&
+        node.localName === "source" &&
+        node.parentElement?.localName === "picture"
+      ) {
+        for (const { url, ...hint } of declaredImageSources(node)) {
+          declareImage(url, hint);
         }
       }
-    };
-    walkRoot(document.documentElement, 0);
+      if (node instanceof HTMLVideoElement) add(node.poster);
+      if (node instanceof Element && node.shadowRoot) {
+        pushRoot(node.shadowRoot, frame.depth + 1);
+      }
+    }
+    observation.scanning = walk.length > 0;
+    if (observation.scanning) timer = setTimeout(scan, 25);
+    else if (rescanRequested) timer = setTimeout(scan, 1000);
   }
 
   function schedule() {
-    if (!stopped && timer === undefined) {
-      timer = setTimeout(scan, 1000);
-    }
+    if (stopped) return;
+    if (walk.length) rescanRequested = true;
+    if (timer === undefined) timer = setTimeout(scan, 1000);
   }
 
   function loaded(event: Event) {
@@ -415,19 +441,10 @@ export function quickObserver(
             (selected.fonts &&
               /\.(ttf|otf|woff2?)$/i.test(new URL(href).pathname))));
       if (observedFont) {
-        if (fontUrls.size >= 100 && !fontUrls.has(href)) {
-          observation.limitReached = true;
-          continue;
-        }
         add(href);
         if (urls.has(href)) fontUrls.add(href);
-      } else if (isAdvanced) {
-        if (advanced.size >= 30 && !advanced.has(href)) {
-          observation.limitReached = true;
-          continue;
-        }
-        advanced.add(href);
       } else if (
+        !isAdvanced &&
         (!selected.images || resource.initiatorType !== "img") &&
         (!href || !urls.has(href))
       )
@@ -465,7 +482,7 @@ export function quickObserver(
     imageDimensions.clear();
     declaredImages.clear();
     fontUrls.clear();
-    advanced.clear();
+    walk.length = 0;
     if (scope.__frillensQuickObservationV1 === observation) {
       delete scope.__frillensQuickObservationV1;
     }
@@ -486,6 +503,7 @@ export function quickObserver(
     declaredImages,
     fontUrls,
     limitReached: false,
+    scanning: false,
     stop,
   };
   scope.__frillensQuickObservationV1 = observation;
@@ -556,11 +574,13 @@ export function quickMediaSnapshot(
       declaredImages?: Map<string, { width?: number; density?: number }>;
       fontUrls?: Set<string>;
       limitReached?: boolean;
+      scanning?: boolean;
     };
   };
   const observation = scope.__frillensQuickObservationV1;
   if (!observation || !(observation.urls instanceof Set)) return null;
-  const known = new Set(knownUrls.slice(0, 200));
+  const maxCandidates = 1000;
+  const known = new Set(knownUrls.slice(0, maxCandidates));
   const sizeUpdates = new Map<string, number>();
   for (const entry of performance.getEntriesByType("resource").slice(-1000)) {
     const resource = entry as PerformanceResourceTiming;
@@ -582,7 +602,11 @@ export function quickMediaSnapshot(
     origin: location.origin,
     href: location.href,
     generation: observation.generation,
-    limitReached: observation.limitReached === true,
+    limitReached:
+      observation.limitReached === true ||
+      observation.urls.size + (observation.declaredImages?.size ?? 0) >
+        maxCandidates,
+    scanning: observation.scanning === true,
     textureCandidates: [...(observation.textureCandidates ?? [])].map(
       ([url, observedSize]) => ({ url, source: "dom", observedSize }),
     ),
@@ -591,7 +615,7 @@ export function quickMediaSnapshot(
       observedSize,
     })),
     urls: [
-      ...[...observation.urls].slice(0, 200).map((url) => ({
+      ...[...observation.urls].slice(0, maxCandidates).map((url) => ({
         url,
         source: "dom",
         observedSize: observation.sizes?.get(url),
@@ -602,11 +626,11 @@ export function quickMediaSnapshot(
       })),
       ...[...(observation.declaredImages ?? [])]
         .filter(([url]) => !observation.urls?.has(url))
-        .slice(0, Math.max(0, 200 - observation.urls.size))
+        .slice(0, Math.max(0, maxCandidates - observation.urls.size))
         .map(([url, declaredImage]) => ({ url, source: "dom", declaredImage })),
     ],
     ...(observation.pixelUrls?.size
-      ? { suppressedImageUrls: [...observation.pixelUrls].slice(0, 200) }
+      ? { suppressedImageUrls: [...observation.pixelUrls].slice(0, maxCandidates) }
       : {}),
     media: [],
   };

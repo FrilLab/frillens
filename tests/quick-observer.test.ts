@@ -339,6 +339,48 @@ describe("isolated document URL observer", () => {
     expect(urls[1]?.url).toBe(`${origin}/poster.webp`);
   });
 
+  it("collects more than 100 fonts and 30 advanced assets", () => {
+    const entries = [
+      ...Array.from({ length: 120 }, (_, index) => ({
+        name: `https://cdn.test/font-${index}.woff2`,
+        initiatorType: "css",
+        responseStatus: 200,
+      })),
+      ...Array.from({ length: 40 }, (_, index) => ({
+        name: `https://cdn.test/model-${index}.glb`,
+        initiatorType: "fetch",
+        responseStatus: 200,
+      })),
+    ].map(
+      (entry) =>
+        ({ entryType: "resource", ...entry }) as PerformanceResourceTiming,
+    );
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue(entries);
+    try {
+      expect(quickObserver("start", origin)).toBe(true);
+      const snapshot = quickMediaSnapshot(origin);
+      expect(
+        snapshot?.urls.filter((item) => item.url.startsWith("https://cdn.test/")),
+      ).toHaveLength(160);
+      expect(snapshot?.limitReached).toBe(false);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("continues scanning images beyond the first 3000 elements", async () => {
+    document.body.innerHTML =
+      "<div></div>".repeat(3100) + '<img src="/late.png">';
+    expect(quickObserver("start", origin)).toBe(true);
+    expect(quickMediaSnapshot(origin)?.scanning).toBe(true);
+    await vi.advanceTimersByTimeAsync(100);
+    const snapshot = quickMediaSnapshot(origin);
+    expect(snapshot?.scanning).toBe(false);
+    expect(
+      snapshot?.urls.some((item) => item.url === `${origin}/late.png`),
+    ).toBe(true);
+  });
+
   it("does not observe a different origin and expires cleanly", () => {
     expect(quickObserver("start", "https://other.test")).toBe(false);
     expect(scope.__frillensQuickObservationV1).toBeUndefined();

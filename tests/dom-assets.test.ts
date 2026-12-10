@@ -281,6 +281,14 @@ describe("DOM asset metadata", () => {
     });
   });
 
+  it("retains more than 200 candidate URLs within the metadata budget", () => {
+    const urls = Array.from({ length: 500 }, (_, index) => ({
+      url: `https://example.test/image-${index}.png`,
+      source: "dom",
+    }));
+    expect(parseDomSnapshot({ urls }).urls).toHaveLength(500);
+  });
+
   it("bounds untrusted snapshot strings", () => {
     expect(
       parseDomSnapshot({
