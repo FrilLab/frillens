@@ -9,6 +9,7 @@ import { useCallback } from "react";
 import { isAdvancedAsset } from "../../lib/assets/advanced-format";
 import type { AssetFilter } from "../../lib/assets/asset-filter";
 import type { FontFamilyCard } from "../../lib/assets/font-family";
+import { assetDisplayName } from "../../lib/assets/font-name";
 import { assetMetadata, selectedAssetBytes } from "../../lib/assets/metadata";
 import type { PopupSession } from "../../lib/assets/popup";
 import type { ThumbnailStore } from "../../lib/assets/thumbnail-queue";
@@ -166,7 +167,8 @@ export function QuickAssetGrid({
     <ul className={gridClass}>
       {visibleCards.map(({ asset, key, members, family }) => {
         const grouped = members.length > 1;
-        const name = grouped && family ? family : asset.name;
+        const name = grouped && family ? family : assetDisplayName(asset);
+        const nameTitle = name === asset.name ? name : `${name}\n${asset.name}`;
         const formats = [
           ...new Set(members.map((member) => member.format.toUpperCase())),
         ].join(" / ");
@@ -239,7 +241,7 @@ export function QuickAssetGrid({
                   }
                 />
               )}
-              <span className="w-full truncate font-medium" title={name}>
+              <span className="w-full truncate font-medium" title={nameTitle}>
                 {name}
               </span>
               <span
