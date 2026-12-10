@@ -10,11 +10,8 @@ export function DetectionScopePicker({
   disabled: boolean;
 }) {
   return (
-    <fieldset
-      className="shrink-0 rounded-md border px-2 py-1.5"
-      disabled={disabled}
-    >
-      <legend className="px-1 text-[11px] text-muted">
+    <fieldset className="m-0 min-w-0 shrink-0 border-0 p-0" disabled={disabled}>
+      <legend className="sr-only">
         {chrome.i18n.getMessage("detectionScopeLabel")}
       </legend>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -34,11 +31,6 @@ export function DetectionScopePicker({
           </label>
         ))}
       </div>
-      {disabled && (
-        <p className="mt-1 text-[10px] text-muted">
-          {chrome.i18n.getMessage("detectionScopePausedHint")}
-        </p>
-      )}
     </fieldset>
   );
 }
