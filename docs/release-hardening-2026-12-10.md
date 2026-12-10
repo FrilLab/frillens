@@ -8,6 +8,7 @@
 - Keep structurally inspected models unverified in batch review; they remain exportable with explicit Download all consent, not Verified only. Reject fresh acquisition-denial diagnostics in both individual and batch fallback.
 - Synchronize privacy and store disclosures with progressive discovery, independent verification scheduling, disk-backed raster/GLB previews and session retention.
 - Keep existing asset categories, validation limits, consent, packaging and permissions declaration; no new dependency or permission.
+- Native Browser QA previously failed locating a renamed font using the exact visible filename/title. Select fixture cards using a stable source filename attribute, without changing displayed font names or thumbnail assertions. Re-run to establish actual browser behavior.
 
 ## Release gates still required
 

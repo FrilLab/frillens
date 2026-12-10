@@ -246,7 +246,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       await img.decode();
       await fetch("/fixture.glb?phase4-late").then((response) => response.arrayBuffer());
     });
-    const tile = (page, name) => page.locator("li > button").filter({ has: page.getByText(name, { exact: true }) }).first();
+    const tile = (page, name) => page.locator(`li > button[data-source-name=${JSON.stringify(name)}]`).first();
     await Promise.all([popup, sidePanel].map((page) => tile(page, "fixture.glb").waitFor()));
     const discoveryMs = performance.now() - beginDiscovery;
     assert.equal(await popup.getByRole("checkbox", { name: /rgb.png/i }).count(),

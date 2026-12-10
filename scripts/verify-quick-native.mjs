@@ -162,7 +162,7 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
         const control = filter(category);
         await until(() => view(`(${control})?.disabled === false`), `native ${category} filter`);
         await view(`(${control}).click()`);
-        const card = `document.querySelector('li > button span[title="${file}"]')?.closest("button")`;
+        const card = `document.querySelector('li > button[data-source-name="${file}"]')`;
         await until(() => view(`Boolean(${card})`), `native ${file} card`);
         await view(`(${card}).scrollIntoView({block:"nearest"})`);
         await until(() => view(`(${card})?.querySelector('img[data-advanced-thumbnail="${format}"]')?.naturalWidth === 192`), `native ${file} static PNG`);

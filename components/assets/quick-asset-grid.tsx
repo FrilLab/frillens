@@ -232,6 +232,7 @@ export function QuickAssetGrid({
             />
             <button
               type="button"
+              data-source-name={asset.name}
               aria-pressed={members.some((member) => member.id === selectedId)}
               onClick={() => openAsset(asset)}
               className="flex w-full min-w-0 shrink-0 flex-col gap-1 rounded-sm text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
