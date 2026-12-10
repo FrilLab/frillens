@@ -127,13 +127,26 @@ export function applyGlbMetadata(
         }
       : {}),
     size: sourceBytes,
+    ...(details.geometryPayload === "invalid"
+      ? {
+          diagnostic: {
+            stage: "security_validation" as const,
+            status: "source_unavailable" as const,
+            reason: "corrupt_payload",
+          },
+        }
+      : {}),
     validationStage:
-      streamed && details.validationCoverage === "structural"
-        ? "container_validated"
-        : "header_inspected",
-    originalDownloadState: "unverified_allowed",
+      details.geometryPayload === "invalid"
+        ? "invalid"
+        : streamed && details.validationCoverage === "structural"
+          ? "container_validated"
+          : "header_inspected",
+    originalDownloadState:
+      details.geometryPayload === "invalid" ? "restricted" : "unverified_allowed",
     formatConfidence: "confirmed",
-    status: "ready",
+    status:
+      details.geometryPayload === "invalid" ? "source_unavailable" : "ready",
     advancedMetadata: {
       kind: "model",
       meshes: details.meshes,

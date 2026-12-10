@@ -1,6 +1,7 @@
 import {
   AmbientLight,
   DirectionalLight,
+  DoubleSide,
   MeshBasicMaterial,
   PerspectiveCamera,
   Scene,
@@ -17,6 +18,7 @@ import {
 import { SessionOperationError } from "../runtime/session";
 import { assetWorker } from "../workers/client";
 import { detectGpuTextureCapabilities } from "./gpu-formats";
+import { hasRenderedModel } from "./model-preview-pixels";
 import { loadLocalModel, modelBounds } from "./model-source";
 import {
   allowsWireframeFallback,
@@ -39,6 +41,7 @@ export async function renderModelThumbnail(
   let renderer: WebGLRenderer | undefined;
   let dispose: (() => void) | undefined;
   let lost = false;
+  let neutral: MeshBasicMaterial | undefined;
   let wireframe: MeshBasicMaterial | undefined;
   const retiredImages = new Set<ImageBitmap>();
   const contextLost = () => {
@@ -46,7 +49,12 @@ export async function renderModelThumbnail(
   };
   try {
     try {
-      renderer = new WebGLRenderer({ alpha: true, antialias: true });
+      renderer = new WebGLRenderer({
+        alpha: true,
+        antialias: true,
+        preserveDrawingBuffer: true,
+      });
+      renderer.setClearColor(0x000000, 0);
     } catch {
       throw new ModelPreviewError("renderer_unavailable");
     }
@@ -138,6 +146,7 @@ export async function renderModelThumbnail(
     const activeRenderer = renderer;
     const draw = async () => {
       activeRenderer.render(scene, camera);
+      if (!hasRenderedModel(activeRenderer.getContext())) return null;
       return encodeCanvasPreview(
         () =>
           new Promise<Blob | null>((resolve) =>
@@ -156,6 +165,12 @@ export async function renderModelThumbnail(
       return null;
     });
     signal.throwIfAborted();
+    if (!png && !lost && !renderer.getContext().isContextLost()) {
+      neutral = new MeshBasicMaterial({ color: 0x1186ce, side: DoubleSide });
+      scene.overrideMaterial = neutral;
+      png = await draw();
+    }
+    signal.throwIfAborted();
     if (
       !png &&
       !lost &&
@@ -167,12 +182,15 @@ export async function renderModelThumbnail(
       png = await draw();
     }
     signal.throwIfAborted();
-    if (!png || lost || renderer.getContext().isContextLost())
+    if (lost || renderer.getContext().isContextLost())
       throw new ModelPreviewError("renderer_unavailable");
+    if (!png)
+      throw new ModelPreviewError("render_failed", "Empty model preview");
     return png;
   } finally {
     try {
       dispose?.();
+      neutral?.dispose();
       wireframe?.dispose();
       for (const image of retiredImages) image.close();
     } finally {

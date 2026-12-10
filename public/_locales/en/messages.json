@@ -79,7 +79,7 @@
     "message": "Images"
   },
   "filterAnimated": {
-    "message": "Animated"
+    "message": "GIFs"
   },
   "filterAnimatedTooltip": {
     "message": "GIF, Animated WebP, APNG & AVIF"
@@ -1231,6 +1231,21 @@
   },
   "svgEditExportShort": {
     "message": "Export"
+  },
+  "modelReducedDetailNotice": {
+    "message": "Reduced geometry preview. Original materials and topology may be omitted."
+  },
+  "modelGeometryPayload": {
+    "message": "Geometry payload"
+  },
+  "modelGeometryPayload_checked": {
+    "message": "Embedded positions and indices checked"
+  },
+  "modelGeometryPayload_partial": {
+    "message": "Partial / unsupported geometry checks"
+  },
+  "modelGeometryPayload_invalid": {
+    "message": "Invalid position or index data"
   },
   "rasterReducedPreviewNotice": {
     "message": "Reduced raster preview (first frame for animations). Original download is separate."

@@ -320,6 +320,96 @@ describe("Quick Mode popup session", () => {
     }
   });
 
+  it("loads reduced detail geometry for a 41 MiB observed model", async () => {
+    vi.useFakeTimers();
+    const origin = "https://example.test";
+    const url = "https://cdn.test/large.glb";
+    const identity = {
+      frameId: 0,
+      documentId: "large-detail",
+      result: { generation: "a".repeat(32), href: activeUrl },
+    };
+    Object.assign(chrome, {
+      storage: {
+        session: {
+          get: vi.fn(async () => ({ [detectionKey(42)]: origin })),
+        },
+      },
+    });
+    Object.assign(chrome.tabs, {
+      query: vi.fn(async () => [{ id: 42, url: activeUrl, windowId: 7 }]),
+    });
+    const bytes = createFixtureAssets().models["fixture.glb"]?.[1];
+    if (!bytes) throw new Error("missing model fixture");
+    const preview = new Blob([new Uint8Array(bytes)], {
+      type: "model/gltf-binary",
+    });
+    const size = 41 * 1024 * 1024;
+    const details = {
+      ...inspectModel(new Uint8Array(bytes), "glb"),
+      geometryPayload: "checked" as const,
+      packageReady: false,
+    };
+    executeMock.mockResolvedValueOnce([
+      {
+        ...identity,
+        result: {
+          ...identity.result,
+          origin,
+          urls: [{ url, source: "dom", observedSize: size }],
+        },
+      },
+    ]);
+    let current: PopupInspectionState | undefined;
+    const session = createPopupSession((state) => {
+      current = state;
+    });
+    const worker = vi.spyOn(assetWorker, "run").mockResolvedValue({
+      details,
+      dependencies: [],
+      sourceBytes: size,
+      preview,
+    });
+    try {
+      await session.inspect(true);
+      const model = current?.assets[0];
+      if (!model) throw new Error("missing observed model");
+      executeMock.mockImplementation(async ({ args }: { args: unknown[] }) => {
+        if (args[0] === origin && args.length === 1) return [identity];
+        if (args[1] === "open")
+          return [{ result: { size, mime: "application/octet-stream" } }];
+        if (args[1] === "close") return [{ result: {} }];
+        throw new Error("Unexpected browser request");
+      });
+      const controller = new AbortController();
+      const result = await session.readObservedGlbPreview(
+        model,
+        controller.signal,
+        vi.fn(),
+      );
+      expect(result).toMatchObject({
+        kind: "model",
+        reduced: true,
+        sourceBytes: size,
+        blob: preview,
+      });
+      expect(worker).toHaveBeenCalledWith(
+        expect.objectContaining({ operation: "model.stream", preview: true }),
+        expect.any(AbortSignal),
+        expect.any(Function),
+      );
+      expect(current?.assets[0]?.originalDownloadState).toBe(
+        "unverified_allowed",
+      );
+      controller.abort();
+      expect(session.budgetSnapshot?.().pendingBytes).toBe(0);
+    } finally {
+      worker.mockRestore();
+      session.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it("retains external GLB prefix metadata when geometry ranges are unavailable", async () => {
     const origin = "https://example.test";
     const url = "https://cdn.test/large.glb";

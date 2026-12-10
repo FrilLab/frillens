@@ -112,3 +112,9 @@ export async function verifySampledGlb(
     layout.free();
   }
 }
+
+/** Acquire the bounded value validator once per staged geometry scan. */
+export async function loadGlbValueValidator() {
+  const core = await loadCore();
+  return core.validate_glb_values;
+}

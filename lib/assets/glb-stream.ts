@@ -15,6 +15,7 @@ export async function inspectObservedGlbStream(
   url: string,
   parent: AbortSignal,
   preview: boolean,
+  progress?: (bytes: number) => void,
 ) {
   const signal = AbortSignal.any([parent, AbortSignal.timeout(120_000)]);
   const { tabId, documentId, origin } = document;
@@ -79,10 +80,10 @@ export async function inspectObservedGlbStream(
       },
       { highWaterMark: 0 },
     );
-    return await assetWorker.run(
-      { operation: "model.stream", stream, size, preview },
-      signal,
-    );
+    const job = { operation: "model.stream" as const, stream, size, preview };
+    return await (progress
+      ? assetWorker.run(job, signal, (completed) => progress(completed))
+      : assetWorker.run(job, signal));
   } finally {
     if (opened)
       await withOperationTimeout(

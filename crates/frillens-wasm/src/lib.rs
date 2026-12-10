@@ -99,6 +99,17 @@ impl GlbHeaders {
 }
 
 #[wasm_bindgen]
+pub fn validate_glb_values(
+    bytes: &[u8],
+    stride: u32,
+    count: u32,
+    component: u32,
+    limit: u32,
+) -> bool {
+    frillens_binary::validate_glb_values(bytes, stride as usize, count as usize, component, limit)
+}
+
+#[wasm_bindgen]
 pub fn raster_header(bytes: &[u8]) -> Vec<u32> {
     frillens_binary::raster_header(bytes).map_or_else(Vec::new, |header| {
         vec![
