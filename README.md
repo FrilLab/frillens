@@ -59,7 +59,7 @@ Run `pnpm lint`, `pnpm typecheck`, `pnpm verify:architecture`, `pnpm test`, `pnp
 
 Inspection is explicitly initiated and tab-scoped. Parsing, decoding, rendering and export run locally; no telemetry or remote executable code. Optional host access requires user approval. Normal inspection reads omit credentials and referrers and reject redirects; browser-managed original downloads have separate semantics. Export only assets you are authorized to use. FrilLens is not a website copier or an access-control bypass tool.
 
-[Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+[Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Third-party notices](public/third-party-notices.txt) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
 ## Release status
 

@@ -115,6 +115,23 @@ for (const pattern of [
 }
 for (const file of ["wasm/frillens.js", "wasm/frillens_bg.wasm"]) verifyFile(file);
 verifyFile("decoder-licenses.txt");
+verifyFile("third-party-notices.txt");
+const notices = read("third-party-notices.txt").split("\n");
+const npmPackages = new Set(modules.flatMap((module) => {
+  const marker = "node_modules/";
+  const start = module.lastIndexOf(marker);
+  if (start < 0) return [];
+  const prefix = module.slice(0, start + marker.length);
+  const name = module.slice(prefix.length).match(/^(@[^/]+\/[^/]+|[^/]+)/)?.[0];
+  return name ? [`${prefix}${name}`] : [];
+}));
+npmPackages.add("node_modules/tailwindcss");
+for (const path of npmPackages) {
+  const { name, version } = JSON.parse(readFileSync(join(path, "package.json"), "utf8"));
+  const label = `npm ${name}@${version}`;
+  assert.ok(notices.some((line) => line === label || line.startsWith(`${label} `)),
+    `Missing third-party notice: ${label}`);
+}
 assert.ok(inventory.chunks.some(({ file }) => /^assets\/local-decoder\.worker-.*\.js$/.test(file)),
   "Missing static decoder module Worker");
 for (const { wasm, wasmHash } of packagedDecoderWasm) {

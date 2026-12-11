@@ -12,7 +12,7 @@ Target: v1.0.0, asset-focused public Chrome extension. Not submitted, published 
 
 Discover. Inspect. Export.
 
-FrilLens helps developers, designers and creators inspect visual web assets. Turn detection on in the toolbar Popup or Side Panel, browse observed resources, preview supported files and export authorized assets. Inspect raster channels and SVG source, browse supported animation frames and image sequences, preview eligible GLB/glTF models, HDR/KTX2 textures and materials, and group supported font families. Save validated originals, supported static image exports or reviewed ZIP collections.
+FrilLens helps developers, designers and creators inspect visual web assets. Turn detection on in the toolbar Popup or Side Panel, browse observed resources, preview supported files and export authorized assets. FrilLens uses the active page URL, observed resource URLs and limited page content for this inspection. For optional image search, Google Lens receives only an eligible source URL that you confirm. Inspect raster channels and SVG source, browse supported animation frames and image sequences, preview eligible GLB/glTF models, HDR/KTX2 textures and materials, and group supported font families. Save validated originals, supported static image exports or reviewed ZIP collections.
 
 Compatibility depends on browser support, access, resource budgets and validation. Processing is local, detection is opt-in, and host permissions are optional.
 
@@ -22,7 +22,7 @@ Compatibility depends on browser support, access, resource budgets and validatio
 
 **짧은 설명:** 현재 웹페이지의 이미지, SVG, 애니메이션 이미지, 3D 모델, 텍스처, 글꼴 및 이미지 시퀀스를 탐지하고 검사하며 다운로드합니다.
 
-FrilLens는 개발자와 디자이너, 제작자를 위한 웹 에셋 검사 도구입니다. 팝업이나 사이드 패널에서 탐지를 켜고 관찰된 리소스의 미리보기와 정보를 확인합니다. SVG 소스, 애니메이션 이미지, 시퀀스, 지원 GLB/glTF, HDR/KTX2, 재질 및 글꼴을 검사하고 권한이 있는 원본과 지원되는 이미지 변환 결과, ZIP을 저장합니다. 지원 여부는 브라우저, 접근 권한과 검증 결과에 따라 달라집니다. 로컬 처리와 명시적 승인을 원칙으로 합니다.
+FrilLens는 개발자와 디자이너, 제작자를 위한 웹 에셋 검사 도구입니다. 팝업이나 사이드 패널에서 탐지를 켜고 관찰된 리소스의 미리보기와 정보를 확인합니다. SVG 소스, 애니메이션 이미지, 시퀀스, 지원 GLB/glTF, HDR/KTX2, 재질 및 글꼴을 검사하고 권한이 있는 원본과 지원되는 이미지 변환 결과, ZIP을 저장합니다. 지원 여부는 브라우저, 접근 권한과 검증 결과에 따라 달라집니다. 현재 페이지 URL, 관찰된 리소스 URL과 일부 페이지 콘텐츠를 로컬에서 검사합니다. 선택 기능인 이미지 검색에서 승인한 지원 URL만 Google Lens로 전달합니다.
 
 ### 日本語
 
@@ -30,7 +30,7 @@ FrilLens는 개발자와 디자이너, 제작자를 위한 웹 에셋 검사 도
 
 **短い説明:** 現在のウェブページの画像、SVG、アニメーション画像、3D モデル、テクスチャ、フォント、画像シーケンスを検出・検査・ダウンロードできます。
 
-FrilLens は開発者、デザイナー、クリエイター向けのウェブアセット検査ツールです。ポップアップまたはサイドパネルで検出を有効にし、観測されたリソースのプレビューと情報を確認できます。SVG ソース、アニメーション画像、シーケンス、対応 GLB/glTF、HDR/KTX2、マテリアル、フォントを検査し、許可された原本や対応する画像変換結果、ZIP を保存します。対応状況はブラウザー、アクセス権限、検証結果によって異なります。ローカル処理と明示的な許可を原則とします。
+FrilLens は開発者、デザイナー、クリエイター向けのウェブアセット検査ツールです。ポップアップまたはサイドパネルで検出を有効にし、観測されたリソースのプレビューと情報を確認できます。SVG ソース、アニメーション画像、シーケンス、対応 GLB/glTF、HDR/KTX2、マテリアル、フォントを検査し、許可された原本や対応する画像変換結果、ZIP を保存します。対応状況はブラウザー、アクセス権限、検証結果によって異なります。現在のページと観測されたリソースの URL、およびページの一部の内容を端末上で調査します。任意の画像検索機能では、確認した対象 URL だけを Google Lens に送信します。
 
 ## Permissions and privacy
 
@@ -55,7 +55,7 @@ Public support uses the [FrilLab issue tracker](https://github.com/FrilLab/frill
 
 - Verify the completed separation and the retained shared capabilities. No Video/Audio or DevTools-exclusive UI, entrypoints or executable modules in the intended public package.
 - Synchronize README, en/ko/ja manifest metadata, privacy/security disclosures, package inventory, CI and browser fixtures with the actual asset-only implementation.
-- Build and verify the versioned Quick ZIP using frozen lockfiles, pinned Rust/WASM and existing security checks. Do not submit an earlier combined candidate.
+- Build and verify the versioned Quick ZIP using frozen lockfiles, pinned Rust/WASM, packaged third-party notices and existing security checks. Do not submit an earlier combined candidate.
 - Run exact-commit Browser QA covering retained visual asset workflows, real native Popup and Side Panel, large-file processing, permissions, cancellation and cleanup. Record actual results; do not skip failing checks.
 - Perform native permission and save-dialog acceptance, light/dark and en/ko/ja checks, and capture actual product screenshots from owned synthetic fixtures.
 - Confirm privacy URL, publisher contact, store metadata and owner approval. No automated publication.
