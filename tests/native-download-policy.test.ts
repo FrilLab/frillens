@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   canDownloadUnverifiedOriginal,
+  canPreviewNative,
+  canUseNativeDetailPreview,
   requestImageDownload,
 } from "../lib/assets/native-download";
 import {
@@ -23,6 +25,54 @@ function makeAsset(overrides: Partial<Asset>): Asset {
 }
 
 describe("Independent original download policy", () => {
+  it("keeps payload safety limits in force across native fallbacks", async () => {
+    const download = vi.fn();
+    vi.stubGlobal("chrome", { downloads: { download } });
+    const url = "https://cdn.example.test/asset.svg";
+    const asset = makeAsset({
+      category: "vector",
+      format: "svg",
+      status: "size_limit_exceeded",
+      diagnostic: {
+        stage: "security_validation",
+        status: "size_limit_exceeded",
+        reason: "filter_cost_exceeded",
+      },
+    });
+    expect(canPreviewNative(asset)).toBe(false);
+    expect(
+      canUseNativeDetailPreview(
+        { ...asset, status: "source_unavailable" },
+        false,
+        true,
+      ),
+    ).toBe(false);
+    expect(canDownloadUnverifiedOriginal(asset, url)).toBe(false);
+    await expect(requestImageDownload(url, asset)).rejects.toThrow(
+      "unavailable",
+    );
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it("preserves native original eligibility for source byte limits", () => {
+    const asset = makeAsset({
+      category: "vector",
+      format: "svg",
+      status: "size_limit_exceeded",
+      diagnostic: {
+        stage: "xml_parsing",
+        status: "size_limit_exceeded",
+        reason: "source_bytes_exceeded",
+      },
+    });
+    expect(
+      canDownloadUnverifiedOriginal(
+        asset,
+        "https://cdn.example.test/asset.svg",
+      ),
+    ).toBe(true);
+  });
+
   it("allows observed HTTP(S) large images, models, textures, and fonts with matching extensions", () => {
     expect(
       canDownloadUnverifiedOriginal(

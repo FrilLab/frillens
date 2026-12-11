@@ -61,6 +61,18 @@ export function isDownloadBlockedByPolicy(asset: Asset): boolean {
   ) {
     return true;
   }
+  // A source byte limit can select a native original download. A limit
+  // established by inspecting the payload cannot be bypassed that way.
+  const diagnostic = asset.diagnostic;
+  if (
+    diagnostic?.status === "size_limit_exceeded" &&
+    diagnostic.reason !== "source_bytes_exceeded" &&
+    (diagnostic.stage === "decoding" ||
+      diagnostic.stage === "xml_parsing" ||
+      diagnostic.stage === "security_validation")
+  ) {
+    return true;
+  }
   if (BLOCKED_DOWNLOAD_REASON.test(asset.diagnostic?.reason ?? "")) {
     return true;
   }
@@ -72,7 +84,7 @@ export function canUseNativeDetailPreview(
   loading: boolean,
   hasError: boolean,
 ): boolean {
-  if (isMediaAsset(asset)) return false;
+  if (!canPreviewNative(asset)) return false;
   return (
     hasStreamValidatedRaster(asset) ||
     (!loading &&
