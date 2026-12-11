@@ -30,16 +30,20 @@ const msg = (key: string) => chrome.i18n.getMessage(key);
 
 export function AssetFilterBar({
   available,
+  allowed,
   active,
   onSelect,
 }: {
   available: ReadonlySet<AssetFilter>;
+  allowed: ReadonlySet<AssetFilter>;
   active: AssetFilter;
   onSelect: (key: AssetFilter) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const visible = visibleAssetFilters(filters, available, expanded);
-  const hasHidden = filters.some(({ key }) => !available.has(key));
+  const visible = visibleAssetFilters(filters, available, expanded, allowed);
+  const hasHidden = filters.some(
+    ({ key }) => allowed.has(key) && !available.has(key),
+  );
   const toggleLabel = msg(expanded ? "filterCollapse" : "filterExpand");
   return (
     <div className="flex items-start gap-1" data-asset-filters="">

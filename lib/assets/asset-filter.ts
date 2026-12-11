@@ -1,5 +1,6 @@
 import type { Asset, AssetCategory } from "../../types/asset";
 import { assetAllowedInMode } from "./batch";
+import { ALL_DISCOVERY_GROUPS, discoveryFlags } from "./discovery-scope";
 import { isSpecializedTextureFormat } from "./texture-classification";
 
 export type AssetFilter =
@@ -21,12 +22,32 @@ export function matchesAssetFilter(asset: Asset, filter: AssetFilter): boolean {
   );
 }
 
+/** Scope controls which category controls can exist, independently of results. */
+export function allowedAssetFilters(mask: number): ReadonlySet<AssetFilter> {
+  const flags = discoveryFlags(mask);
+  const allowed = new Set<AssetFilter>(["all"]);
+  if (flags.images) {
+    allowed.add("image");
+    allowed.add("animation");
+    allowed.add("vector");
+    allowed.add("sequences");
+  }
+  if (flags.models) {
+    allowed.add("model");
+    allowed.add("texture");
+    allowed.add("materials");
+  }
+  if (flags.fonts) allowed.add("font");
+  return allowed;
+}
+
 /** Search narrows results, not the availability of asset categories. */
 export function availableAssetFilters(
   assets: readonly Asset[],
   safeMode: boolean,
   hasSequences = false,
   hasMaterials = false,
+  mask = ALL_DISCOVERY_GROUPS,
 ): ReadonlySet<AssetFilter> {
   const available = new Set<AssetFilter>(["all"]);
   if (hasSequences) available.add("sequences");
@@ -36,14 +57,18 @@ export function availableAssetFilters(
     available.add(asset.category);
     if (matchesAssetFilter(asset, "texture")) available.add("texture");
   }
-  return available;
+  const allowed = allowedAssetFilters(mask);
+  return new Set([...available].filter((key) => allowed.has(key)));
 }
 
-/** Compact mode omits empty categories; expanded mode keeps the original order. */
+/** Compact mode omits empty categories; neither mode shows excluded scopes. */
 export function visibleAssetFilters<T extends { key: AssetFilter }>(
   filters: readonly T[],
   available: ReadonlySet<AssetFilter>,
   expanded: boolean,
+  allowed = allowedAssetFilters(ALL_DISCOVERY_GROUPS),
 ): readonly T[] {
-  return expanded ? filters : filters.filter(({ key }) => available.has(key));
+  return filters.filter(
+    ({ key }) => allowed.has(key) && (expanded || available.has(key)),
+  );
 }
