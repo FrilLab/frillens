@@ -523,7 +523,8 @@ Promise.all(${JSON.stringify(Object.keys(compressedFixtures))}.map(async (name) 
     if (path === "/svg-motion-preview.html") {
       response.writeHead(200, { "Content-Type": "text/html" });
       response.end(`<!doctype html><title>SVG motion preview</title>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -3 30 30" width="30" height="30"><path fill="none" stroke="#7fcfff" d="M1.73,12.91 8.1,19.28 22.79,4.59" stroke-width="2" stroke-dasharray="29.7833px" stroke-dashoffset="29.7833px"/></svg>`);
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -3 30 30" width="30" height="30"><path fill="none" stroke="#7fcfff" d="M1.73,12.91 8.1,19.28 22.79,4.59" stroke-width="2" stroke-dasharray="29.7833px" stroke-dashoffset="29.7833px"/></svg>
+<svg fill="white" viewBox="0 0 12 20" xmlns="http://www.w3.org/2000/svg" class="size-5 cursor-pointer none md:block opacity-0 group-hover/container:opacity-100" opacity="0" display="block" font-size="16px" width="12" height="20"><path fill-rule="evenodd" clip-rule="evenodd" d="M3.00439 0C3.09224 0 3.18009 0.0390432 3.26794 0.117131L11.8946 9.69253C11.9649 9.77713 12 9.87799 12 9.99512C12 10.1122 11.9649 10.2131 11.8946 10.2977L3.26794 19.8731C3.19766 19.9577 3.10835 20 3 20C2.89165 20 2.80234 19.9577 2.73206 19.8731L0.105418 16.9546C0.0351392 16.8765 0 16.7773 0 16.6569C0 16.5365 0.0351392 16.4373 0.105418 16.3592L5.83309 9.99512L0.105418 3.63104C0.0351392 3.55295 0 3.45372 0 3.33333C0 3.21295 0.0351392 3.11371 0.105418 3.03563L2.73206 0.117131C2.81991 0.0390432 2.91069 0 3.00439 0Z" fill="rgb(255, 255, 255)" font-size="16px"/></svg>`);
       return;
     }
     if (path === "/advanced.html") {

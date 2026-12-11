@@ -154,6 +154,92 @@ export function recoverHiddenStroke(root: Element): Blob | null {
   return safeDerivedSvg(clone);
 }
 
+const VISIBILITY_SHAPES = new Set([
+  "path",
+  "circle",
+  "rect",
+  "ellipse",
+  "line",
+  "polyline",
+  "polygon",
+]);
+const VISIBILITY_TAGS = new Set([
+  ...VISIBILITY_SHAPES,
+  "svg",
+  "g",
+  "title",
+  "desc",
+]);
+
+function isZeroOpacity(value: string | null): boolean {
+  return /^(?:0+(?:\.0*)?|\.0+)%?$/.test(value?.trim() ?? "");
+}
+
+function hasHiddenVisibility(node: Element): boolean {
+  return (
+    isZeroOpacity(node.getAttribute("opacity")) ||
+    isZeroOpacity(node.getAttribute("fill-opacity")) ||
+    isZeroOpacity(node.getAttribute("stroke-opacity")) ||
+    node.getAttribute("visibility") === "hidden" ||
+    node.getAttribute("visibility") === "collapse" ||
+    node.getAttribute("display") === "none"
+  );
+}
+
+/** Recover only a whole-icon suppression or a single drawable's explicit
+ * presentation state. Never reveal individual hidden layers of a complex SVG.
+ * This is a display-only candidate; both alpha samples must confirm recovery. */
+function recoverHiddenVisibility(root: Element): Blob | null {
+  const nodes = [root, ...root.querySelectorAll("*")];
+  if (
+    nodes.some(
+      (node) =>
+        !VISIBILITY_TAGS.has(node.localName) ||
+        (node !== root && node.localName === "svg") ||
+        ["style", "filter", "mask", "clip-path", "href", "xlink:href"].some(
+          (name) => node.hasAttribute(name),
+        ) ||
+        [...node.attributes].some((attr) => /url\s*\(/i.test(attr.value)),
+    )
+  )
+    return null;
+
+  const shapes = nodes.filter((node) => VISIBILITY_SHAPES.has(node.localName));
+  if (!shapes.length) return null;
+  const clone = root.cloneNode(true) as Element;
+  const target =
+    hasHiddenVisibility(root)
+      ? clone
+      : shapes.length === 1
+        ? [...clone.querySelectorAll("*")].find((node) =>
+            VISIBILITY_SHAPES.has(node.localName),
+          )
+        : undefined;
+  if (!target) return null;
+
+  let changed = false;
+  for (const name of ["opacity", "fill-opacity", "stroke-opacity"]) {
+    // Paint opacity is only restored for a single shape; keep the authored
+    // paint values (including "none") and all other geometry untouched.
+    if (
+      (name === "opacity" || shapes.length === 1) &&
+      isZeroOpacity(target.getAttribute(name))
+    ) {
+      target.setAttribute(name, "1");
+      changed = true;
+    }
+  }
+  if (["hidden", "collapse"].includes(target.getAttribute("visibility") ?? "")) {
+    target.setAttribute("visibility", "visible");
+    changed = true;
+  }
+  if (target.getAttribute("display") === "none") {
+    target.setAttribute("display", "inline");
+    changed = true;
+  }
+  return changed ? safeDerivedSvg(clone) : null;
+}
+
 /** Only small, simple, audited declarative animations may play automatically.
  * CSS-only animations and complex effects remain static in the grid. */
 export function inspectSvgMotion(source: string): {
@@ -161,6 +247,7 @@ export function inspectSvgMotion(source: string): {
   playable: boolean;
   poster: Blob | null;
   hiddenStroke: Blob | null;
+  hiddenVisibility: Blob | null;
 } {
   const { root, stats } = parseSvgXml(source);
   const nodes = [root, ...root.querySelectorAll("*")];
@@ -175,15 +262,23 @@ export function inspectSvgMotion(source: string): {
     ),
   );
   const animated = animations.length > 0 || cssMotion;
-  if (!animated && nodes.length !== 2)
+  const visibilityCandidate = !animated && nodes.some(hasHiddenVisibility);
+  if (!animated && nodes.length !== 2 && !visibilityCandidate)
     return {
       animated: false,
       playable: false,
       poster: null,
       hiddenStroke: null,
+      hiddenVisibility: null,
     };
   if (auditSvgTree(root).length || verifyReferenceGraph(root))
-    return { animated, playable: false, poster: null, hiddenStroke: null };
+    return {
+      animated,
+      playable: false,
+      poster: null,
+      hiddenStroke: null,
+      hiddenVisibility: null,
+    };
   const small =
     new TextEncoder().encode(source).length <=
       MOTION_THUMBNAIL_LIMITS.svgBytes &&
@@ -235,6 +330,8 @@ export function inspectSvgMotion(source: string): {
     playable,
     poster,
     hiddenStroke: !animated && small ? recoverHiddenStroke(root) : null,
+    hiddenVisibility:
+      small && visibilityCandidate ? recoverHiddenVisibility(root) : null,
   };
 }
 
@@ -301,12 +398,13 @@ export async function resolveSvgDisplay(
   const motion = inspectSvgMotion(await blob.text());
   signal.throwIfAborted();
   let poster = motion.poster ?? blob;
+  const recovery = motion.hiddenStroke ?? motion.hiddenVisibility;
   if (
-    motion.hiddenStroke &&
+    recovery &&
     (await sample(blob, signal)) === false &&
-    (await sample(motion.hiddenStroke, signal)) === true
+    (await sample(recovery, signal)) === true
   ) {
-    poster = motion.hiddenStroke;
+    poster = recovery;
   }
   signal.throwIfAborted();
   return { poster, animated: motion.animated, playable: motion.playable };
