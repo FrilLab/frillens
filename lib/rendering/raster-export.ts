@@ -173,11 +173,12 @@ export async function encodeRasterExport(
   )
     throw new Error("Raster export source dimensions");
 
-  if (
-    inputFormat === "jpeg" &&
-    (bytes.at(-2) !== 0xff || bytes.at(-1) !== 0xd9)
-  )
-    throw new Error("Truncated JPEG source");
+  if (inputFormat === "jpeg") {
+    const end = new Uint8Array(await source.slice(-2).arrayBuffer());
+    signal.throwIfAborted();
+    if (end[0] !== 0xff || end[1] !== 0xd9)
+      throw new Error("Truncated JPEG source");
+  }
   const canvas = new OffscreenCanvas(output.width, output.height);
   try {
     const bitmap = await createImageBitmap(source, {

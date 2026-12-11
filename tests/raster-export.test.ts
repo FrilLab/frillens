@@ -118,4 +118,36 @@ describe("bounded raster export", () => {
     expect(toBlob).toHaveBeenCalledWith({ type: "image/webp", quality: 0.6 });
     expect(canvases[0]).toMatchObject({ width: 0, height: 0 });
   });
+
+  it("checks large JPEG completeness at EOF rather than the header prefix", async () => {
+    const jpeg = fixture("fixture.jpg");
+    const comment = new Uint8Array(65537);
+    comment.set([0xff, 0xfe, 0xff, 0xff]);
+    const largeJpeg = new Blob(
+      [jpeg.slice(0, -2), comment, comment, comment, comment, jpeg.slice(-2)],
+      { type: jpeg.type },
+    );
+    const close = vi.fn();
+    const decode = vi.fn().mockResolvedValue({ ...source, close });
+    vi.stubGlobal("createImageBitmap", decode);
+    const output = fixture("fixture.png");
+    vi.stubGlobal(
+      "OffscreenCanvas",
+      class {
+        getContext = () => ({ drawImage: vi.fn() });
+        convertToBlob = async () => output;
+      },
+    );
+    await expect(
+      encodeRasterExport(largeJpeg, source, target, "png", 0, signal),
+    ).resolves.toBe(output);
+    expect(decode).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+
+    const truncated = largeJpeg.slice(0, -2, largeJpeg.type);
+    await expect(
+      encodeRasterExport(truncated, source, target, "png", 0, signal),
+    ).rejects.toThrow("Truncated JPEG source");
+    expect(decode).toHaveBeenCalledOnce();
+  });
 });

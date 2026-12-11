@@ -856,6 +856,24 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         await dialog.waitFor({ state: "detached" });
         results.exportAfterSettle = true;
 
+        await tile(view, "large-exif.jpg").evaluate((node) => node.click());
+        await view.getByRole("button", { name: "Export", exact: true }).click();
+        await dialog.waitFor();
+        assert.equal(await width.inputValue(), "8");
+        assert.equal(await height.inputValue(), "12");
+        const [largeJpegExport] = await Promise.all([
+          view.waitForEvent("download"),
+          exportButton.click(),
+        ]);
+        await assertDownloadName(view, largeJpegExport, "large-exif-8x12.png");
+        const largeJpegPng = readFileSync(await largeJpegExport.path());
+        assert.equal(largeJpegPng.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+        assert.deepEqual([largeJpegPng.readUInt32BE(16), largeJpegPng.readUInt32BE(20)], [8, 12]);
+        await dialog.getByText("Export complete.", { exact: true }).waitFor();
+        await view.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached" });
+        results.largeExifJpegPng = sha256Bytes(largeJpegPng);
+
         await tile(view, "animated.webp").evaluate((node) => node.click());
         await view.getByRole("button", { name: "Inspect", exact: true }).waitFor();
         assert.equal(await view.getByRole("button", { name: "Export", exact: true }).count(), 0);

@@ -588,6 +588,14 @@ export function createFixtureAssets() {
     "base64",
   );
   const jpegExif = buildExifRotatedJpeg(jpegBase);
+  const scanStart = jpegExif.indexOf(Buffer.from([0xff, 0xda]));
+  const jpegComment = Buffer.alloc(65537);
+  jpegComment.set([0xff, 0xfe, 0xff, 0xff]);
+  const largeExifJpeg = Buffer.concat([
+    jpegExif.subarray(0, scanStart),
+    jpegComment, jpegComment, jpegComment, jpegComment,
+    jpegExif.subarray(scanStart),
+  ]);
 
   const webpLossy = Buffer.from(
     "UklGRjoAAABXRUJQVlA4IC4AAAAQAgCdASoMAAgAAUAmJaACdLoB+AH4AAPIAP7rjl/9QWCsy/ew/+xmP2jP8bwA",
@@ -715,6 +723,7 @@ export function createFixtureAssets() {
       "animated.apng": ["image/apng", apng],
       "fixture.jpg": ["image/jpeg", jpegBase],
       "exif-rotated.jpg": ["image/jpeg", jpegExif],
+      "large-exif.jpg": ["image/jpeg", largeExifJpeg],
       "fixture.webp": ["image/webp", webpLossy],
       "animated.webp": ["image/webp", webpAnimated],
       "fixture.avif": ["image/avif", avif],
