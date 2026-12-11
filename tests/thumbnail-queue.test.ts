@@ -53,6 +53,35 @@ describe("view thumbnail lane", () => {
     expect(create).not.toHaveBeenCalled();
     expect(store.get("1:0:glb")).toBe("");
   });
+
+  it("cancels obsolete revisions and keeps the lane until active work settles", async () => {
+    const store = createThumbnailStore();
+    let finish = () => {};
+    let signal: AbortSignal | undefined;
+    const active = vi.fn(async (workSignal: AbortSignal) => {
+      signal = workSignal;
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      return png();
+    });
+    const queued = vi.fn(async () => png());
+    const replacement = vi.fn(async () => png());
+    store.request("model:0", active);
+    store.request("texture:0", queued);
+    await vi.waitFor(() => expect(active).toHaveBeenCalledOnce());
+    store.retain(new Set(["model:1"]));
+    expect(signal?.aborted).toBe(true);
+    store.request("model:1", replacement);
+    expect(replacement).not.toHaveBeenCalled();
+    finish();
+    await store.whenIdle();
+    expect(store.get("model:0")).toBe("");
+    expect(queued).not.toHaveBeenCalled();
+    expect(replacement).toHaveBeenCalledOnce();
+    expect(store.get("model:1")).toBeTruthy();
+    store.clear();
+  });
 });
 
 describe("view thumbnail cache", () => {

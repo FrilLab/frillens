@@ -65,6 +65,14 @@ export function createThumbnailQueue() {
         active.controller.abort();
       }
     },
+    retain(keys: ReadonlySet<string>) {
+      for (const [key, { controller }] of pending) {
+        if (keys.has(key)) continue;
+        controller.abort();
+        pending.delete(key);
+      }
+      if (active && !keys.has(active.key)) active.controller.abort();
+    },
     clear() {
       for (const { controller } of pending.values()) controller.abort();
       pending.clear();
@@ -159,6 +167,7 @@ export function createThumbnailStore() {
       });
     },
     retain(keys: ReadonlySet<string>) {
+      queue.retain(keys);
       for (const key of attempted) {
         if (keys.has(key)) continue;
         attempted.delete(key);

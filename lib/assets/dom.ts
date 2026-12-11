@@ -459,13 +459,35 @@ export function collectDocumentAssets(
       const url = match[1] ?? match[2] ?? match[3];
       if (url && !url.includes("\\")) add(url, "background", baseUri);
     }
-    const imageSetPattern = /(?:-webkit-)?image-set\(([^)]+)\)/gi;
-    for (const setMatch of value.matchAll(imageSetPattern)) {
-      const body = setMatch[1] ?? "";
-      const quotedPattern = /(?:"([^"]+)"|'([^']+)')/g;
-      for (const qMatch of body.matchAll(quotedPattern)) {
-        const url = qMatch[1] ?? qMatch[2];
-        if (url && !url.includes("\\")) add(url, "background", baseUri);
+    if (!/image-set\(/i.test(value)) return;
+    // A quoted image-set source is the first token of an option. Nested
+    // strings (such as type("image/avif")) are not asset references.
+    const functions: { imageSet: boolean; opening: boolean }[] = [];
+    const tokens =
+      /"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([\w-]*)\(|([),])|\S/g;
+    for (const [
+      ,
+      doubleQuoted,
+      singleQuoted,
+      fn,
+      punctuation,
+    ] of value.matchAll(tokens)) {
+      const parent = functions.at(-1);
+      if (punctuation === ")") {
+        functions.pop();
+        continue;
+      }
+      if (punctuation === ",") {
+        if (parent?.imageSet) parent.opening = true;
+        continue;
+      }
+      const url = doubleQuoted ?? singleQuoted;
+      if (parent?.opening && url && !url.includes("\\"))
+        add(url, "background", baseUri);
+      if (parent) parent.opening = false;
+      if (fn !== undefined) {
+        const imageSet = /^(?:-webkit-)?image-set$/i.test(fn);
+        functions.push({ imageSet, opening: imageSet });
       }
     }
   };

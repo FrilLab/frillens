@@ -281,6 +281,40 @@ describe("DOM asset metadata", () => {
     });
   });
 
+  it("reads CSS image-set options without collecting MIME descriptors", () => {
+    const dom = new JSDOM('<div id="asset"></div>', {
+      url: "https://example.test/",
+    });
+    vi.stubGlobal("document", dom.window.document);
+    vi.stubGlobal("location", dom.window.location);
+    vi.stubGlobal("NodeFilter", dom.window.NodeFilter);
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    vi.stubGlobal(
+      "getComputedStyle",
+      (node: Element, pseudo: string | null) => ({
+        backgroundImage:
+          node.id === "asset" && pseudo === "::before"
+            ? 'image-set("/first.avif" type("image/avif") 1x, url("/second.png") 2x, "/third.webp" 3x), url("/layer.png")'
+            : "none",
+        getPropertyValue: () => "",
+      }),
+    );
+    try {
+      const { urls } = parseDomSnapshot(
+        collectDocumentAssets([], DOM_SCAN_LIMITS, false, false),
+      );
+      expect(urls.map(({ url }) => new URL(url).pathname).sort()).toEqual([
+        "/first.avif",
+        "/layer.png",
+        "/second.png",
+        "/third.webp",
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+      dom.window.close();
+    }
+  });
+
   it("retains more than 1000 candidate URLs within the metadata budget", () => {
     const urls = Array.from({ length: 1500 }, (_, index) => ({
       url: `https://example.test/image-${index}.png`,

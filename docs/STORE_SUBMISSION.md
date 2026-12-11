@@ -25,7 +25,7 @@ FrilLens helps you find and save assets used by the active webpage. Turn detecti
 - Animated images and sequences: browse supported animation frames and image sequences, save selected frames, and export originals in ZIP archives.
 - Fonts: group discovered font families and preview and save supported font files.
 
-Processing stays on your device. FrilLens has no account or analytics server. It inspects the active tab only when you enable detection. Optional host access is requested through Chrome; user-initiated external image search can share a confirmed public image URL with Google Lens.
+Processing stays on your device. FrilLens has no account or analytics server. It inspects the active tab only when you enable detection. Optional host access is requested through Chrome; user-initiated external image search can share an eligible HTTPS image URL with Google Lens after you confirm the displayed URL. FrilLens uses the active page URL, observed resource URLs and limited page content to discover, identify and group assets.
 
 Only save assets you own or have permission to download. Video and audio, protected media, and unsupported visual formats are outside the public product scope. Availability depends on the site's access rules, browser compatibility and local processing budgets.
 

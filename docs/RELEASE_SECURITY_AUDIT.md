@@ -1,29 +1,30 @@
-# Visual asset release — service and permission review
+# Visual asset release security review
 
-Status: source review on the PR #171 branch, pending exact-candidate CI and native browser verification.
+Scope reviewed 2026-12-11 under [#201](https://github.com/FrilLab/frillens/issues/201) and [#203](https://github.com/FrilLab/frillens/issues/203). Exact-candidate results are tracked in [#204](https://github.com/FrilLab/frillens/issues/204) and [draft PR #205](https://github.com/FrilLab/frillens/pull/205).
 
-## Service boundaries
+## Findings and verification
 
-- Recognize retired media formats and known URL suffixes only to reject them.
-- Reject retired formats and stale media status in read admission and automatic validation.
-- Reject media from native preview/download and original-tab actions, including mismatched image metadata.
-- Reject legacy handoff operations and media-specific export configuration at the background message boundary.
-- Keep visual formats, existing document proof, source observation, cancellation and native download consent intact.
-- URL suffix evidence does not establish actual response content. Unverified original downloads remain explicitly unverified; validation and signature checks are still required for verified exports.
+| Severity | Finding and affected path | Mitigation and evidence |
+| --- | --- | --- |
+| Medium | A payload inspection limit could leave native preview or original download eligible. | [Native policy](../lib/assets/native-download.ts) now honors XML, decoder and security inspection limits. Acquisition byte limits still select the existing explicitly unverified route. [Tests](../tests/native-download-policy.test.ts) verify no Chrome download is requested for a blocked diagnostic. |
+| Low | Obsolete thumbnail revisions could continue rendering and publish a cache entry. | [Thumbnail ownership](../lib/assets/thumbnail-queue.ts) now cancels queued and active obsolete revisions and waits for active decoder settlement. [Tests](../tests/thumbnail-queue.test.ts) exercise a late result and retained lane. |
+| Release disclosure | The security policy described retired execution paths and incorrect permission and retention behavior. | Synchronized the public [security policy](../SECURITY.md), [privacy policy](../PRIVACY.md), [store worksheet](STORE_SUBMISSION.md) and localized [listing drafts](RELEASE.md) with shipped scope and actual access. |
+| Supply chain | The ZIP included decoder notices only, while bundled JavaScript, CSS and WASM use other third-party code. | Packaged [additional notices](../public/third-party-notices.txt) from the bundle inventory and locked WASM Cargo graph. ZIP verification requires them and compares the emitted npm versions against notice labels. Decoder license and hash checks remain in place. |
 
-## Manifest and permission review
+## Reviewed boundaries
 
-Source configuration and manifest verification agree on required permissions: activeTab, downloads, scripting, sidePanel, storage. No required host permissions, declarative content scripts, DevTools registration or externally_connectable are expected. The packaged manifest must still pass verification.
+- [DOM metadata admission](../lib/assets/dom-snapshot.ts), [read admission](../lib/assets/resource-reader.ts), and [observed acquisition](../lib/assets/popup.ts) bind candidates to bounded discovery and actual document evidence. Tests cover stale scope, credentials, redirects, and resource limits. Native URL downloads can receive different bytes from an earlier validation. Their consent and trust labels disclose that distinction.
+- [Background messages](../entrypoints/background.ts), [tab controls](../lib/runtime/tab-controls.ts), [handoffs](../lib/runtime/quick-handoff.ts) and [operation coordination](../lib/runtime/operation-coordinator.ts) enforce sender, active context and document ownership checks. Permission revocation can prevent an observer teardown injection. The isolated observer then expires within its existing window or stops on pagehide.
+- [SVG](../lib/assets/svg/security.ts), [binary source](../lib/assets/binary-source.ts), [model dependency](../lib/assets/gltf-dependencies.ts), and [font preview](../components/assets/font-preview.tsx) apply bounded validations and isolated rendering. [ZIP](../lib/assets/zip.ts) and [export](../lib/assets/export.ts) enforce separate structured and flat archive policies. Synthetic negatives and Rust property tests cover malformed data within fixed budgets.
+- Lens shares an eligible HTTPS URL only after confirmation. Hostname checks are heuristic and query exclusion does not establish that the path is public. [Privacy](../PRIVACY.md) discloses that residual risk.
+- The actual package verifies MV3, the five declared API permissions, optional HTTP(S) patterns, three language catalogs, CSP, bundled code provenance, WASM and decoder hashes, and absence of dedicated retired executables. Protection relies on these checks and application-level boundaries together.
 
-Optional host patterns are http://*/* and https://*/*. Selected observed external source access uses a scheme/host-specific grant. When Chrome hides the active tab URL, Side Panel ON now requires toolbar activation instead of an all-sites request. Existing grants are reused; existing document-scoped authorization is separate from Chrome's persistent permission. Native toolbar/Side Panel behavior must be verified.
+## Store policy and release gates
 
-## Before release
+Reviewed the Chrome Web Store program policies, Limited Use and disclosure rules, permission guidance, and remote hosted code requirements on 2026-12-11. The disclosed single purpose is active-tab visual asset inspection and export. The runtime requests optional access for one observed external scheme and host, while Chrome's manifest declares eligible patterns. The package bundles executable code locally. Local processing still handles website content and URLs, and the listing discloses the optional confirmed URL transfer. [Program policies](https://developer.chrome.com/docs/webstore/program-policies/) · [Limited Use](https://developer.chrome.com/docs/webstore/program-policies/limited-use) · [Disclosure requirements](https://developer.chrome.com/docs/webstore/program-policies/disclosure-requirements) · [Declare permissions](https://developer.chrome.com/docs/extensions/develop/concepts/declare-permissions) · [Remote hosted code](https://developer.chrome.com/docs/extensions/develop/migrate/remote-hosted-code)
 
-- Verify actual packaged manifest and absence of retired executable code.
-- Verify all three localized manifest descriptions and matching README/store listings. The release-candidate privacy disclosure must retain the actual optional host grant, browser-native requests and external search disclosures.
-- Exercise activeTab reuse, denied/revoked grants, stale tab/document/window and cross-origin navigation.
-- Verify the replacement of first Side Panel all-sites access with explicit toolbar activation, including denied and revoked grants.
-- Verify original-download and export boundaries with real responses, including extensionless resources and misleading MIME.
-- Re-run the full visual Browser QA suite, manual Chrome save/cancel checks and store privacy review.
+Existing large raster and GLB paths use operation-scoped OPFS. This behavior is documented in the privacy disclosure and exercised by processing QA. The maintainer-approved [AGENTS.md](../AGENTS.md) reconciliation permits these existing paths only, with the same origin-wide lock, quota and resource limits, and cleanup obligations. No runtime storage expansion is included. Cleanup after abrupt shutdown or a failed deletion remains best-effort on the next lock-protected cleanup.
 
-Source inspection is not proof of security or browser compatibility; no release or merge approval is implied.
+The follow-up native policy review identified session admission/cache exhaustion reported at the decoding stage, which is not evidence of a payload safety failure. The correction permits only the established matching-extension, explicitly unverified original route, not native preview or verified export. Known security/authorization denials are not overwritten by a later session budget failure. Tests cover direct policy, payload limits and batch review/verified-only exclusion. Exact-candidate verification must be repeated.
+
+Require exact-candidate verification, desktop permission and save-dialog acceptance, review of dependency and toolchain notices, and dashboard declarations. Automated scanning gives bounded evidence about the checked revision. The dashboard and submission remain owner-controlled.
