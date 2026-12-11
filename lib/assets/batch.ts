@@ -303,8 +303,7 @@ export async function exportReviewedBatch({
   prepare = prepareAssetExport,
 }: BatchExportOptions) {
   const chosen = reviewed.filter(
-    (item) =>
-      (!(verifiedOnly || safeMode) || item.trust === "verified"),
+    (item) => !(verifiedOnly || safeMode) || item.trust === "verified",
   );
   const accepted: number[] = [];
   const failures: BatchFailure[] = [];

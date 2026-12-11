@@ -228,8 +228,7 @@ export function BatchDownload({
     setBusy(true);
     setReviewDestination(null);
     const chosen = items.filter(
-      (item) =>
-        (!(verifiedOnly || safeMode) || item.trust === "verified"),
+      (item) => !(verifiedOnly || safeMode) || item.trust === "verified",
     );
     if (verifiedOnly || safeMode)
       applySelection(chosen.map((item) => item.asset.id));
