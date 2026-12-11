@@ -1507,20 +1507,32 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       });
       for (const view of [popup, sidePanel]) {
         await view.bringToFront();
-        const card = view.locator('li > button[data-source-name^="inline-"][data-source-name$=".svg"]').first();
-        await card.waitFor();
-        await card.scrollIntoViewIfNeeded();
-        const thumb = card.locator('img[src^="blob:"]');
-        await thumb.waitFor();
-        const thumbnailAlpha = await alphaPixels(thumb);
-        assert.ok(thumbnailAlpha > 0, "recovered SVG thumbnail must be visible");
-        await card.click();
-        const preview = view.getByRole("img", { name: "Preview", exact: true });
-        await preview.waitFor();
-        assert.equal(await alphaPixels(preview), thumbnailAlpha, "detail matches recovered thumbnail");
-        const editor = view.getByRole("textbox", { name: "SVG source", exact: true });
-        assert.match(await editor.inputValue(), /stroke-dashoffset="29.7833px"/);
-        await view.getByRole("button", { name: "Close details", exact: true }).click();
+        const cards = view.locator('li > button[data-source-name^="inline-"][data-source-name$=".svg"]');
+        await cards.nth(1).waitFor();
+        assert.equal(await cards.count(), 2);
+        const cases = new Set();
+        for (let i = 0; i < 2; i++) {
+          const card = cards.nth(i);
+          await card.scrollIntoViewIfNeeded();
+          const thumb = card.locator('img[src^="blob:"]');
+          await thumb.waitFor();
+          const thumbnailAlpha = await alphaPixels(thumb);
+          assert.ok(thumbnailAlpha > 0, "recovered SVG thumbnail must be visible");
+          await card.click();
+          const preview = view.getByRole("img", { name: "Preview", exact: true });
+          await preview.waitFor();
+          assert.equal(await alphaPixels(preview), thumbnailAlpha, "detail matches recovered thumbnail");
+          const editor = view.getByRole("textbox", { name: "SVG source", exact: true });
+          const source = await editor.inputValue();
+          if (/stroke-dashoffset="29.7833px"/.test(source)) cases.add("stroke");
+          else {
+            assert.match(source, /opacity="0"/);
+            assert.match(source, /M3\.00439 0C3\.09224/);
+            cases.add("opacity");
+          }
+          await view.getByRole("button", { name: "Close details", exact: true }).click();
+        }
+        assert.deepEqual([...cases].sort(), ["opacity", "stroke"]);
       }
     }
     assert.deepEqual(errors.flat(), [], "Packaged Quick surfaces must not throw");
