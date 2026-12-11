@@ -166,7 +166,7 @@
     "message": "Safe"
   },
   "safeModeHelp": {
-    "message": "Unsafe로 판정된 에셋을 숨깁니다. 미검증 에셋은 표시됩니다."
+    "message": "Verified로 검증된 에셋만 표시합니다. 미검증 또는 Unsafe 에셋을 검사하려면 Safe를 끄세요."
   },
   "selectVisible": {
     "message": "표시 항목 선택"

@@ -166,7 +166,7 @@
     "message": "Safe"
   },
   "safeModeHelp": {
-    "message": "Unsafe と判定されたアセットを非表示にします。未検証のアセットは表示されます。"
+    "message": "Verified と判定されたアセットのみ表示します。未検証または Unsafe のアセットを確認するには Safe をオフにしてください。"
   },
   "selectVisible": {
     "message": "表示項目を選択"

@@ -102,7 +102,10 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
     assert.equal(await popup(`${switchButton}.getAttribute("aria-checked")`), "false");
     await until(() => popup('document.querySelectorAll("[data-discovery-scope] input").length === 3'), "OFF scope picker");
     await popup(`${switchButton}.click()`, true);
-    await until(() => popup(source), "Popup asset discovery using activeTab");
+    await until(() => popup(source), "Popup verified asset discovery using activeTab");
+    const safeButton = '[...document.querySelectorAll("button")].find(button => button.textContent.trim() === "Safe")';
+    assert.equal(await popup(`(${safeButton})?.getAttribute("aria-pressed")`), "true");
+    assert.equal(await popup('document.querySelector(\'li > button[data-source-name="fixture.glb"]\') === null'), true);
     assert.equal(await popup('document.querySelector("[data-discovery-scope]") === null'), true);
 
     assert.ok(!(await viewTarget("sidepanel")), "Side Panel must not already be open");
@@ -143,6 +146,13 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
     await until(() => advancedPopup(`${switchButton}?.disabled === false`), "native advanced detection control");
     assert.equal(await advancedPopup(`${switchButton}.getAttribute("aria-checked")`), "false");
     await advancedPopup(`${switchButton}.click()`, true);
+    // Structural model/texture inspection intentionally requires Safe OFF.
+    for (const view of [advancedPopup, sidePanel]) {
+      await until(() => view(`Boolean(${safeButton})`), "native Safe control");
+      if (await view(`(${safeButton}).getAttribute("aria-pressed") === "true"`))
+        await view(`(${safeButton}).click()`);
+      await until(() => view(`(${safeButton}).getAttribute("aria-pressed") === "false"`), "native all-assets mode");
+    }
 
     // Only fixed, trusted expressions are sent to Runtime.evaluate.
     // Labels select an expression; they are never interpolated into code.

@@ -15,6 +15,8 @@ const image: Asset = {
   category: "image",
   size: 6,
   sources: ["dom"],
+  status: "ready",
+  formatConfidence: "confirmed",
 };
 
 describe("asset category filters", () => {
@@ -83,6 +85,16 @@ describe("asset category filters", () => {
       new Set(["all", "vector"]),
     );
     expect(availableAssetFilters([image], true).has("image")).toBe(true);
+    const pending: Asset = {
+      ...image,
+      category: "font",
+      format: "woff2",
+      status: "loading",
+    };
+    expect(availableAssetFilters([pending], true)).toEqual(new Set(["all"]));
+    expect(availableAssetFilters([pending], false)).toEqual(
+      new Set(["all", "font"]),
+    );
   });
 });
 

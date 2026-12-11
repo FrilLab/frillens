@@ -22,7 +22,7 @@ const asset = (id: number): Asset => ({
 });
 
 describe("batch selection", () => {
-  it("defaults to hiding unsafe assets without hiding unverified assets", () => {
+  it("shows and selects only verified assets in Safe mode", () => {
     const verified: Asset = {
       ...asset(1),
       status: "ready",
@@ -37,22 +37,34 @@ describe("batch selection", () => {
         reason: "signature_mismatch",
       },
     };
-    const all = [verified, unchecked, unsafe];
+    const verifying: Asset = { ...asset(4), status: "loading" };
+    const structural: Asset = {
+      ...verified,
+      id: 5,
+      validationStage: "container_validated",
+    };
+    const all = [verified, unchecked, unsafe, verifying, structural];
     const visible = all.filter((item) => assetAllowedInMode(item, true));
-    expect(visible.map((item) => item.id)).toEqual([1, 2]);
+    expect(visible.map((item) => item.id)).toEqual([1]);
     expect(
       batchSelection(
         visible.map((item) => item.id),
         [],
       ).ids,
-    ).toEqual([1, 2]);
-    const selected = pruneAssetSelection(all, [1, 2, 3, 4], true);
-    expect(selected).toEqual([1, 2]);
+    ).toEqual([1]);
+    const selected = pruneAssetSelection(all, [1, 2, 3, 4, 5], true);
+    expect(selected).toEqual([1]);
     expect(pruneAssetSelection(all, selected, false)).toBe(selected);
     expect(all.filter((item) => assetAllowedInMode(item, false))).toHaveLength(
-      3,
+      5,
     );
     expect(pruneAssetSelection([unsafe], [3], true)).toEqual([]);
+    expect(
+      assetAllowedInMode(
+        { ...unchecked, status: "ready", formatConfidence: "confirmed" },
+        true,
+      ),
+    ).toBe(true);
   });
 
   it("tracks empty, partial and complete selection", () => {
@@ -165,6 +177,13 @@ describe("download review", () => {
       verifiedOnly: true,
     });
     expect(verified?.accepted).toEqual([]);
+    expect(savePart).not.toHaveBeenCalled();
+    const safe = await exportReviewedBatch({
+      ...options,
+      verifiedOnly: false,
+      safeMode: true,
+    });
+    expect(safe?.accepted).toEqual([]);
     expect(savePart).not.toHaveBeenCalled();
     const all = await exportReviewedBatch({
       ...options,
