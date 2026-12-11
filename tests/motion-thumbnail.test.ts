@@ -184,7 +184,8 @@ describe("motion thumbnail policy", () => {
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path opacity="0" d="M0 0H20V20Z"/><path d="M0 0H10V10Z"/></svg>';
     expect(inspectSvgMotion(source).hiddenVisibility).toBeNull();
     const rootHidden = source.replace("<svg ", '<svg opacity="0" ');
-    const recovered = await inspectSvgMotion(rootHidden).hiddenVisibility?.text();
+    const recovered =
+      await inspectSvgMotion(rootHidden).hiddenVisibility?.text();
     expect(recovered).toContain('opacity="1"');
     expect(recovered).toContain('<path opacity="0"');
     expect(

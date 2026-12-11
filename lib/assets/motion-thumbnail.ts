@@ -207,14 +207,13 @@ function recoverHiddenVisibility(root: Element): Blob | null {
   const shapes = nodes.filter((node) => VISIBILITY_SHAPES.has(node.localName));
   if (!shapes.length) return null;
   const clone = root.cloneNode(true) as Element;
-  const target =
-    hasHiddenVisibility(root)
-      ? clone
-      : shapes.length === 1
-        ? [...clone.querySelectorAll("*")].find((node) =>
-            VISIBILITY_SHAPES.has(node.localName),
-          )
-        : undefined;
+  const target = hasHiddenVisibility(root)
+    ? clone
+    : shapes.length === 1
+      ? [...clone.querySelectorAll("*")].find((node) =>
+          VISIBILITY_SHAPES.has(node.localName),
+        )
+      : undefined;
   if (!target) return null;
 
   let changed = false;
@@ -229,7 +228,9 @@ function recoverHiddenVisibility(root: Element): Blob | null {
       changed = true;
     }
   }
-  if (["hidden", "collapse"].includes(target.getAttribute("visibility") ?? "")) {
+  if (
+    ["hidden", "collapse"].includes(target.getAttribute("visibility") ?? "")
+  ) {
     target.setAttribute("visibility", "visible");
     changed = true;
   }
