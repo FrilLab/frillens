@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   type AssetFilter,
+  allowedAssetFilters,
   availableAssetFilters,
   matchesAssetFilter,
   visibleAssetFilters,
@@ -14,6 +15,8 @@ const image: Asset = {
   category: "image",
   size: 6,
   sources: ["dom"],
+  status: "ready",
+  formatConfidence: "confirmed",
 };
 
 describe("asset category filters", () => {
@@ -82,6 +85,75 @@ describe("asset category filters", () => {
       new Set(["all", "vector"]),
     );
     expect(availableAssetFilters([image], true).has("image")).toBe(true);
+    const pending: Asset = {
+      ...image,
+      category: "font",
+      format: "woff2",
+      status: "loading",
+    };
+    expect(availableAssetFilters([pending], true)).toEqual(new Set(["all"]));
+    expect(availableAssetFilters([pending], false)).toEqual(
+      new Set(["all", "font"]),
+    );
+  });
+});
+
+describe("discovery scope category controls", () => {
+  it.each<[number, AssetFilter[]]>([
+    [1, ["all", "image", "animation", "vector", "sequences"]],
+    [4, ["all", "model", "texture", "materials"]],
+    [8, ["all", "font"]],
+    [
+      5,
+      [
+        "all",
+        "image",
+        "animation",
+        "vector",
+        "sequences",
+        "model",
+        "texture",
+        "materials",
+      ],
+    ],
+    [9, ["all", "image", "animation", "vector", "sequences", "font"]],
+    [12, ["all", "model", "texture", "materials", "font"]],
+    [
+      13,
+      [
+        "all",
+        "image",
+        "animation",
+        "vector",
+        "sequences",
+        "model",
+        "texture",
+        "materials",
+        "font",
+      ],
+    ],
+  ])("restricts categories to mask %s", (mask, keys) => {
+    expect(allowedAssetFilters(mask)).toEqual(new Set(keys));
+  });
+
+  it("excludes out-of-scope results and derived groups even when expanded", () => {
+    const assets: Asset[] = [
+      image,
+      { ...image, id: 4, format: "hdr" },
+      { ...image, id: 2, category: "model", format: "glb" },
+      { ...image, id: 3, category: "font", format: "woff2" },
+    ];
+    const allowed = allowedAssetFilters(1);
+    const available = availableAssetFilters(assets, true, false, true, 1);
+    const controls = [...allowedAssetFilters(13)].map((key) => ({ key }));
+    expect(available).toEqual(new Set(["all", "image"]));
+    expect(visibleAssetFilters(controls, available, false, allowed)).toEqual([
+      { key: "all" },
+      { key: "image" },
+    ]);
+    expect(visibleAssetFilters(controls, available, true, allowed)).toEqual(
+      controls.filter(({ key }) => allowed.has(key)),
+    );
   });
 });
 
@@ -89,7 +161,7 @@ describe("compact filter visibility", () => {
   const filters: { key: AssetFilter }[] = [
     { key: "all" },
     { key: "image" },
-    { key: "video" },
+    { key: "vector" },
     { key: "texture" },
     { key: "materials" },
   ];

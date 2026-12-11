@@ -228,9 +228,7 @@ export function BatchDownload({
     setBusy(true);
     setReviewDestination(null);
     const chosen = items.filter(
-      (item) =>
-        (!verifiedOnly || item.trust === "verified") &&
-        (!safeMode || item.trust !== "unsafe"),
+      (item) => !(verifiedOnly || safeMode) || item.trust === "verified",
     );
     if (verifiedOnly || safeMode)
       applySelection(chosen.map((item) => item.asset.id));
@@ -468,7 +466,7 @@ export function BatchDownload({
       );
       if (!items || current !== revision.current) return;
       const allowed = safeMode
-        ? items.filter((item) => item.trust !== "unsafe")
+        ? items.filter((item) => item.trust === "verified")
         : items;
       if (allowed.length !== items.length)
         applySelection(allowed.map((item) => item.asset.id));

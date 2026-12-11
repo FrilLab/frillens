@@ -166,7 +166,7 @@
     "message": "Safe"
   },
   "safeModeHelp": {
-    "message": "Hide assets classified as Unsafe. Unverified assets remain visible."
+    "message": "Show only Verified assets. Turn Safe off to inspect unverified or unsafe assets."
   },
   "selectVisible": {
     "message": "Select visible"

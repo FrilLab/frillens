@@ -29,6 +29,7 @@ import {
 } from "../../lib/assets/advanced-inspection";
 import {
   type AssetFilter,
+  allowedAssetFilters,
   availableAssetFilters,
   matchesAssetFilter,
 } from "../../lib/assets/asset-filter";
@@ -265,6 +266,10 @@ export function QuickAssetExplorer({
   useEffect(() => {
     if (materialGroupId && !materialGroup) setMaterialGroupId(null);
   }, [materialGroupId, materialGroup]);
+  const allowedFilters = useMemo(
+    () => allowedAssetFilters(discoveryMask),
+    [discoveryMask],
+  );
   const availableFilters = useMemo(
     () =>
       availableAssetFilters(
@@ -272,8 +277,15 @@ export function QuickAssetExplorer({
         safeMode,
         sequences.length > 0,
         materialGroups.length > 0,
+        discoveryMask,
       ),
-    [state.assets, safeMode, sequences.length, materialGroups.length],
+    [
+      state.assets,
+      safeMode,
+      sequences.length,
+      materialGroups.length,
+      discoveryMask,
+    ],
   );
   const activeFilter = availableFilters.has(filter) ? filter : "all";
   useEffect(() => {
@@ -1794,11 +1806,11 @@ export function QuickAssetExplorer({
         </p>
       )}
 
-      {!showingDetail && tabAccess !== "unsupported" && (
+      {!enabled && !showingDetail && tabAccess !== "unsupported" && (
         <DetectionScopePicker
           value={discoveryMask}
           onChange={setDiscoveryMask}
-          disabled={enabled || controlBusy || busy}
+          disabled={controlBusy || busy}
         />
       )}
       {enabled && busy && (
@@ -1865,6 +1877,7 @@ export function QuickAssetExplorer({
 
             <AssetFilterBar
               available={availableFilters}
+              allowed={allowedFilters}
               active={activeFilter}
               onSelect={(key) => {
                 resetPreview();

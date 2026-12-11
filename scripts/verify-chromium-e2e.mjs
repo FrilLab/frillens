@@ -247,7 +247,22 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       await fetch("/fixture.glb?phase4-late").then((response) => response.arrayBuffer());
     });
     const tile = (page, name) => page.locator(`li > button[data-source-name=${JSON.stringify(name)}]`).first();
-    await Promise.all([popup, sidePanel].map((page) => tile(page, "fixture.glb").waitFor()));
+    async function setSafe(view, enabled) {
+      const safe = view.getByRole("button", { name: "Safe", exact: true });
+      await safe.waitFor();
+      if (await safe.getAttribute("aria-pressed") !== String(enabled))
+        await safe.evaluate((node) => node.click());
+      await safe.and(view.locator(`button[aria-pressed="${enabled}"]`)).waitFor();
+    }
+    for (const view of [popup, sidePanel]) {
+      const safe = view.getByRole("button", { name: "Safe", exact: true });
+      await safe.waitFor();
+      assert.equal(await safe.getAttribute("aria-pressed"), "true");
+      await tile(view, "fixture.png").waitFor();
+      assert.equal(await tile(view, "fixture.glb").count(), 0, "Safe excludes structural models");
+      await setSafe(view, false);
+      await tile(view, "fixture.glb").waitFor();
+    }
     const discoveryMs = performance.now() - beginDiscovery;
     assert.equal(await popup.getByRole("checkbox", { name: /rgb.png/i }).count(),
       await sidePanel.getByRole("checkbox", { name: /rgb.png/i }).count());
@@ -570,10 +585,9 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       await popup.evaluate(() => { ImageDecoder.isTypeSupported = window.frillensTestTypeSupported; });
 
       const safe = popup.getByRole("button", { name: "Safe", exact: true });
-      assert.equal(await safe.getAttribute("aria-pressed"), "true");
-      await safe.evaluate((node) => node.click());
       assert.equal(await safe.getAttribute("aria-pressed"), "false");
-      await safe.evaluate((node) => node.click());
+      await setSafe(popup, true);
+      await tile(popup, "fixture.glb").waitFor({ state: "detached" });
       for (const name of ["fixture.png", "rgb.png"]) {
         const checkbox = popup.getByRole("checkbox", { name: new RegExp(name.replace(".", "\\."), "i") }).first();
         await checkbox.evaluate((node) => node.click());
@@ -588,6 +602,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         assert.equal(sha256Bytes(execFileSync("unzip", ["-p", archivePath, name])), manifest.hashes[name]);
       }
       sampleExports = { individual: "fixture.png", archive: ["fixture.png", "rgb.png"] };
+      await setSafe(popup, false);
 
       await website.evaluate(async () => {
         await Promise.all(["/embedded-fixture.gltf", "/fixture.hdr"].map(async (name) => (await fetch(name)).arrayBuffer()));
@@ -664,7 +679,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
           await downloadOriginal(name, fixture);
           await close.evaluate((node) => node.click());
         }
-        await view.getByRole("button", { name: "Safe", exact: true }).evaluate((node) => node.click());
+        await setSafe(view, false);
         for (const name of names.slice(12, 14)) {
           await tile(view, name).evaluate((node) => node.click());
           await view.getByText(/^(Source unavailable|Export restricted)$/i).last().waitFor();
@@ -672,7 +687,6 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
           assert.equal(await view.getByRole("button", { name: /^(Open|Close) 3D View$/ }).count(), 0);
           await close.evaluate((node) => node.click());
         }
-        await view.getByRole("button", { name: "Safe", exact: true }).evaluate((node) => node.click());
         localAssets[surface] = outputs;
       }
       await website.evaluate(() => window.removeLocalModelReference());
@@ -948,9 +962,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
           await close.evaluate((node) => node.click());
           assert.equal(await card.locator("[data-advanced-thumbnail]").count(), 0, file);
         }
-        const safe = view.getByRole("button", { name: "Safe", exact: true });
-        assert.equal(await safe.getAttribute("aria-pressed"), "true");
-        await safe.evaluate((node) => node.click());
+        await setSafe(view, false);
         // Truncated KTX2 data can already be classified as unsafe during
         // automatic thumbnail inspection. Inspect its diagnostic with Safe off.
         const truncated = tile(view, "truncated-basis.ktx2");
@@ -961,8 +973,10 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         await close.evaluate((node) => node.click());
         await truncated.locator("..").getByText("Unsafe", { exact: true }).waitFor();
         assert.equal(await truncated.locator("[data-advanced-thumbnail]").count(), 0);
-        await safe.evaluate((node) => node.click());
+        await setSafe(view, true);
         await truncated.waitFor({ state: "detached" });
+        await tile(view, "draco.glb").waitFor({ state: "detached" });
+        await setSafe(view, false);
         compressedAssets[surface] = outcomes;
       }
     }

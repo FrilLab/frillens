@@ -10,7 +10,11 @@ export function DetectionScopePicker({
   disabled: boolean;
 }) {
   return (
-    <fieldset className="m-0 min-w-0 shrink-0 border-0 p-0" disabled={disabled}>
+    <fieldset
+      className="m-0 min-w-0 shrink-0 border-0 p-0"
+      data-discovery-scope=""
+      disabled={disabled}
+    >
       <legend className="sr-only">
         {chrome.i18n.getMessage("detectionScopeLabel")}
       </legend>

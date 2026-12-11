@@ -100,8 +100,13 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
     await until(() => popup(`${switchButton}?.disabled === false`), "Popup detection control");
     const source = 'document.body?.innerText.includes("fixture.png") === true';
     assert.equal(await popup(`${switchButton}.getAttribute("aria-checked")`), "false");
+    await until(() => popup('document.querySelectorAll("[data-discovery-scope] input").length === 3'), "OFF scope picker");
     await popup(`${switchButton}.click()`, true);
-    await until(() => popup(source), "Popup asset discovery using activeTab");
+    await until(() => popup(source), "Popup verified asset discovery using activeTab");
+    const safeButton = '[...document.querySelectorAll("button")].find(button => button.textContent.trim() === "Safe")';
+    assert.equal(await popup(`(${safeButton})?.getAttribute("aria-pressed")`), "true");
+    assert.equal(await popup('document.querySelector(\'li > button[data-source-name="fixture.glb"]\') === null'), true);
+    assert.equal(await popup('document.querySelector("[data-discovery-scope]") === null'), true);
 
     assert.ok(!(await viewTarget("sidepanel")), "Side Panel must not already be open");
     await popup(
@@ -116,6 +121,7 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
     // have mounted. Wait for readiness without treating an absent body as success.
     await until(() => sidePanel(`${switchButton}?.disabled === false`), "native Side Panel detection control");
     await until(() => sidePanel(source), "shared detection and Side Panel assets");
+    assert.equal(await sidePanel('document.querySelector("[data-discovery-scope]") === null'), true);
     assert.ok(!context.pages().some((page) => page.url().startsWith(`chrome-extension://${extensionId}/`)),
       "Native check must use browser-managed surfaces");
 
@@ -140,6 +146,13 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
     await until(() => advancedPopup(`${switchButton}?.disabled === false`), "native advanced detection control");
     assert.equal(await advancedPopup(`${switchButton}.getAttribute("aria-checked")`), "false");
     await advancedPopup(`${switchButton}.click()`, true);
+    // Structural model/texture inspection intentionally requires Safe OFF.
+    for (const view of [advancedPopup, sidePanel]) {
+      await until(() => view(`Boolean(${safeButton})`), "native Safe control");
+      if (await view(`(${safeButton}).getAttribute("aria-pressed") === "true"`))
+        await view(`(${safeButton}).click()`);
+      await until(() => view(`(${safeButton}).getAttribute("aria-pressed") === "false"`), "native all-assets mode");
+    }
 
     // Only fixed, trusted expressions are sent to Runtime.evaluate.
     // Labels select an expression; they are never interpolated into code.
@@ -219,6 +232,30 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
     await until(() => sidePanel('document.body?.innerText.includes("Frame 2 / 4 · 90°") === true'), "native angular navigation");
     await sidePanel(`${switchButton}.click()`, true);
     await until(() => sidePanel(`${switchButton}?.getAttribute("aria-checked") === "false" && !document.querySelector("img[data-advanced-thumbnail], input[type=range]")`), "native OFF clears the sequence");
+
+    // A new images-only inspection must not expose model/texture/font controls,
+    // including through the expanded list. The OFF picker remains editable.
+    const picker = 'document.querySelector("[data-discovery-scope]")';
+    await until(() => sidePanel(`${picker}?.disabled === false`), "OFF scope picker restored");
+    for (const [index, checked] of [[0, true], [1, false], [2, false]]) {
+      const input = `${picker}.querySelectorAll("input")[${index}]`;
+      if (await sidePanel(`${input}.checked !== ${checked}`))
+        await sidePanel(`${input}.click()`);
+      await until(() => sidePanel(`${input}.checked === ${checked}`), "scope checkbox updated");
+    }
+    await until(() => sidePanel(`[...${picker}.querySelectorAll("input")].map(input => input.checked).join(",") === "true,false,false"`), "images-only scope");
+    await sidePanel(`${switchButton}.click()`, true);
+    await until(() => sidePanel('Boolean(document.querySelector("[data-asset-filters]"))'), "images-only filters");
+    assert.equal(await sidePanel(`${picker} === null`), true);
+    const expand = 'document.querySelector("[data-asset-filters] button[aria-expanded=false]")';
+    if (await sidePanel(`Boolean(${expand})`)) {
+      await sidePanel(`${expand}.click()`);
+      await until(() => sidePanel('Boolean(document.querySelector("[data-asset-filters] button[aria-expanded=true]"))'), "expanded scope categories");
+    }
+    const categories = await sidePanel('[...document.querySelectorAll("[data-asset-filters] button")].map(button => button.textContent.trim()).filter(Boolean)');
+    assert.deepEqual(categories, ["All", "Images", "GIFs", "SVG", "Frames"]);
+    await sidePanel(`${switchButton}.click()`, true);
+    await until(() => sidePanel(`${picker}?.disabled === false`), "scope restored after stopping images-only inspection");
 
     const { product } = await cdp.send("Browser.getVersion");
     await browser.close();

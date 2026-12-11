@@ -23,12 +23,12 @@ export interface BatchFailure {
   reason: string;
 }
 
-/** Safe is a visibility/selection policy, not a verification verdict. */
+/** Safe displays/selects only assets with an existing verified trust verdict. */
 export function assetAllowedInMode(asset: Asset, safeMode: boolean): boolean {
-  return !safeMode || assetTrust(asset) !== "unsafe";
+  return !safeMode || assetTrust(asset) === "verified";
 }
 
-/** Drop removed and newly unsafe IDs rather than restoring them on mode changes. */
+/** Drop removed and no-longer-verified IDs rather than restoring them on mode changes. */
 export function pruneAssetSelection(
   assets: readonly Asset[],
   ids: number[],
@@ -303,9 +303,7 @@ export async function exportReviewedBatch({
   prepare = prepareAssetExport,
 }: BatchExportOptions) {
   const chosen = reviewed.filter(
-    (item) =>
-      (!verifiedOnly || item.trust === "verified") &&
-      (!safeMode || item.trust !== "unsafe"),
+    (item) => !(verifiedOnly || safeMode) || item.trust === "verified",
   );
   const accepted: number[] = [];
   const failures: BatchFailure[] = [];
@@ -410,6 +408,7 @@ export async function exportReviewedBatch({
       try {
         if (
           verifiedOnly ||
+          safeMode ||
           !canDownloadOriginal?.(item.asset) ||
           !downloadOriginal
         ) {
