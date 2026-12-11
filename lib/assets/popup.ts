@@ -70,6 +70,7 @@ import { ModelPreviewError } from "./model-preview-failure";
 import {
   canDownloadUnverifiedOriginal,
   canPreviewNative,
+  isDownloadBlockedByPolicy,
   requestImageDownload,
 } from "./native-download";
 import { observedResourceChunk } from "./observed-stream";
@@ -1604,7 +1605,12 @@ export function createPopupSession(
           "session_budget_exceeded",
         );
         const latest = assets.get(asset.id);
-        if (op.isCurrent() && latest && latest.status === undefined) {
+        if (
+          op.isCurrent() &&
+          latest &&
+          latest.status === undefined &&
+          !isDownloadBlockedByPolicy(latest)
+        ) {
           assets.set(asset.id, {
             ...latest,
             status: error.diagnostic.status,
@@ -1652,7 +1658,14 @@ export function createPopupSession(
           if (op.isCurrent()) {
             readCache.delete(asset.id);
             const current = assets.get(asset.id);
-            if (current && error instanceof SvgStageError) {
+            if (
+              current &&
+              error instanceof SvgStageError &&
+              // A failed cache admission must not erase a known safety limit
+              // or an earlier security/authorization denial.
+              (error.diagnostic.reason !== "session_budget_exceeded" ||
+                !isDownloadBlockedByPolicy(current))
+            ) {
               assets.set(asset.id, {
                 ...current,
                 status: error.diagnostic.status,

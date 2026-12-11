@@ -203,6 +203,43 @@ describe("download review", () => {
     },
   );
 
+  it("distinguishes session exhaustion from payload safety limits in batch review", async () => {
+    const items = await reviewBatch(
+      [asset(1), asset(2)],
+      async () => new Blob(),
+      () => true,
+      undefined,
+      () => true,
+      async (item) => {
+        throw new SvgStageError(
+          "oversize",
+          "decoding",
+          "size_limit_exceeded",
+          item.id === 1
+            ? "session_budget_exceeded"
+            : "raster_dimensions_exceeded",
+        );
+      },
+    );
+    expect(items?.[0]?.trust).toBe("unverified");
+    expect(items?.[0]?.native).toBe(true);
+    expect(items?.[1]?.native).toBeUndefined();
+    expect(items?.[1]?.failure?.reason).toBe("raster_dimensions_exceeded");
+    const downloadOriginal = vi.fn(async () => 99);
+    const savePart = vi.fn(async () => {});
+    await exportReviewedBatch({
+      reviewed: items ?? [],
+      verifiedOnly: true,
+      read: async () => new Blob(),
+      active: () => true,
+      downloadOriginal,
+      savePart,
+      onAccepted: () => {},
+    });
+    expect(downloadOriginal).not.toHaveBeenCalled();
+    expect(savePart).not.toHaveBeenCalled();
+  });
+
   it("reviews the actual export and excludes unverified files from verified-only ZIPs", async () => {
     const prepare = vi.fn(async (item: Asset) => {
       if (item.id === 2) throw new Error("unavailable");

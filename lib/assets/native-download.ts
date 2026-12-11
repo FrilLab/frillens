@@ -40,6 +40,15 @@ function hasMatchingOriginalExtension(url: URL, format: AssetFormat): boolean {
   return ext === format || (format === "ogg" && ext === "opus");
 }
 
+/** Admission/cache exhaustion is not a verdict about the source payload. */
+function isSessionReadLimit(asset: Asset): boolean {
+  return (
+    asset.diagnostic?.stage === "decoding" &&
+    asset.diagnostic.status === "size_limit_exceeded" &&
+    asset.diagnostic.reason === "session_budget_exceeded"
+  );
+}
+
 export function isDownloadBlockedByPolicy(asset: Asset): boolean {
   if (
     asset.mediaStatus ||
@@ -61,12 +70,13 @@ export function isDownloadBlockedByPolicy(asset: Asset): boolean {
   ) {
     return true;
   }
-  // A source byte limit can select a native original download. A limit
-  // established by inspecting the payload cannot be bypassed that way.
+  // Acquisition and session read limits may select an explicitly unverified
+  // original download. Payload inspection limits cannot be bypassed that way.
   const diagnostic = asset.diagnostic;
   if (
     diagnostic?.status === "size_limit_exceeded" &&
     diagnostic.reason !== "source_bytes_exceeded" &&
+    !isSessionReadLimit(asset) &&
     (diagnostic.stage === "decoding" ||
       diagnostic.stage === "xml_parsing" ||
       diagnostic.stage === "security_validation")
@@ -98,6 +108,8 @@ export function canPreviewNative(asset: Asset): boolean {
   if (
     isMediaAsset(asset) ||
     isDownloadBlockedByPolicy(asset) ||
+    // Do not start a native decode while the session is resource-constrained.
+    isSessionReadLimit(asset) ||
     extendedFormat(asset.format) ||
     asset.category === "model" ||
     asset.category === "font" ||
@@ -171,6 +183,7 @@ export function canDownloadUnverifiedOriginal(
     return false;
   }
   const exceedsBufferLimit =
+    isSessionReadLimit(asset) ||
     asset.status === "size_limit_exceeded" ||
     (asset.size !== null && asset.size > maxBytesForFormat(asset.format));
   if (
