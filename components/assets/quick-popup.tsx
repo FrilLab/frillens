@@ -28,8 +28,8 @@ import {
   inspectAdvancedAsset,
 } from "../../lib/assets/advanced-inspection";
 import {
-  allowedAssetFilters,
   type AssetFilter,
+  allowedAssetFilters,
   availableAssetFilters,
   matchesAssetFilter,
 } from "../../lib/assets/asset-filter";

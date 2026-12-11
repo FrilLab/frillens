@@ -238,11 +238,12 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
     await until(() => sidePanel('Boolean(document.querySelector("[data-asset-filters]"))'), "images-only filters");
     assert.equal(await sidePanel(`${picker} === null`), true);
     const expand = 'document.querySelector("[data-asset-filters] button[aria-expanded=false]")';
-    if (await sidePanel(`Boolean(${expand})`)) await sidePanel(`${expand}.click()`);
+    if (await sidePanel(`Boolean(${expand})`)) {
+      await sidePanel(`${expand}.click()`);
+      await until(() => sidePanel('Boolean(document.querySelector("[data-asset-filters] button[aria-expanded=true]"))'), "expanded scope categories");
+    }
     const categories = await sidePanel('[...document.querySelectorAll("[data-asset-filters] button")].map(button => button.textContent.trim()).filter(Boolean)');
-    assert.ok(categories.includes("All"));
-    assert.ok(categories.includes("Images"));
-    assert.ok(categories.every(label => ["All", "Images", "GIFs", "SVG", "Frames"].includes(label)), JSON.stringify(categories));
+    assert.deepEqual(categories, ["All", "Images", "GIFs", "SVG", "Frames"]);
     await sidePanel(`${switchButton}.click()`, true);
     await until(() => sidePanel(`${picker}?.disabled === false`), "scope restored after stopping images-only inspection");
 

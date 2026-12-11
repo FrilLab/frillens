@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  allowedAssetFilters,
   type AssetFilter,
+  allowedAssetFilters,
   availableAssetFilters,
   matchesAssetFilter,
   visibleAssetFilters,
