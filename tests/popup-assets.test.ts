@@ -262,9 +262,11 @@ describe("Quick Mode popup session", () => {
       });
     const embedded = createFixtureAssets().models["textures/albedo.png"]?.[1];
     if (!embedded) throw new Error("missing embedded texture fixture");
-    const extraction = vi.spyOn(assetWorker, "run").mockResolvedValue(
-      new Blob([new Uint8Array(embedded)], { type: "image/png" }),
-    );
+    const extraction = vi
+      .spyOn(assetWorker, "run")
+      .mockResolvedValue(
+        new Blob([new Uint8Array(embedded)], { type: "image/png" }),
+      );
     let current: PopupInspectionState | undefined;
     const session = createPopupSession((state) => {
       current = state;

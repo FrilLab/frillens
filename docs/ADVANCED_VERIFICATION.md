@@ -36,3 +36,11 @@ models without a retained original remain unavailable for this lane. Full
 model payload coverage, compressed texture payload validation and fresh
 browser performance regressions remain release follow-up work. Do not mark
 release GO from this change alone.
+
+KTX2 coverage now distinguishes a container-range check from supported full
+payload checks. Uncompressed 2D RGBA8 uses exact mip byte counts and disjoint
+ranges. Supported Basis ETC1S/UASTC validates every mip with the packaged
+CPU decoder, within the existing 2 million decoded-pixel inspection ceiling.
+Unsupported layouts or decoder failures remain unverified, not automatically
+unsafe. Prefix reads cannot claim payload validation. Model-wide compressed
+geometry and external dependencies remain outside this proof.

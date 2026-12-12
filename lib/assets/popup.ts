@@ -192,7 +192,8 @@ export function createPopupSession(
       revision: Asset["revision"];
     }
   >();
-  const automaticGlbInspections = new Map<number, Promise<unknown>>();
+  const automaticAdvancedInspections = new Map<number, Promise<unknown>>();
+  const thumbnailClaims = new Set<number>();
   // Render-only geometry from an inspected immutable response. Its bytes are
   // accounted in the same session LRU, never available as an original export.
   const glbPreviewGeometry = new Map<
@@ -529,7 +530,8 @@ export function createPopupSession(
     observedHttp.clear();
     glbSources.clear();
     glbInspections.clear();
-    automaticGlbInspections.clear();
+    automaticAdvancedInspections.clear();
+    thumbnailClaims.clear();
     glbPreviewGeometry.clear();
     previewVerificationAttempts.clear();
     previewVerifications.clear();
@@ -560,7 +562,8 @@ export function createPopupSession(
     observedHttp.delete(id);
     glbSources.delete(id);
     glbInspections.delete(id);
-    automaticGlbInspections.delete(id);
+    automaticAdvancedInspections.delete(id);
+    thumbnailClaims.delete(id);
     budget.evict(`glb-preview:${id}`);
     glbPreviewGeometry.delete(id);
     previewVerificationAttempts.delete(id);
@@ -1244,6 +1247,7 @@ export function createPopupSession(
           [...assets.values()].find((item) => {
             if (
               attempted.has(item.id) ||
+              thumbnailClaims.has(item.id) ||
               assetTrust(item) !== "unverified" ||
               item.status !== undefined ||
               (!item.embeddedTexture && !observedHttp.get(item.id)?.dom) ||
@@ -1315,6 +1319,7 @@ export function createPopupSession(
             !latest ||
             latest.status !== undefined ||
             latest.advancedThumbnailStatus ||
+            thumbnailClaims.has(candidate.id) ||
             readCache.has(candidate.id)
           )
             return;
@@ -1330,7 +1335,14 @@ export function createPopupSession(
           if (!strategy) return;
           if (strategy === "complete") {
             try {
-              await readEntry(latest, automatic, "automatic");
+              const pending = readEntry(latest, automatic, "automatic");
+              automaticAdvancedInspections.set(latest.id, pending);
+              try {
+                await pending;
+              } finally {
+                if (automaticAdvancedInspections.get(latest.id) === pending)
+                  automaticAdvancedInspections.delete(latest.id);
+              }
               return;
             } catch (error) {
               // Only an acquisition-size failure can select streaming, not a
@@ -1356,12 +1368,12 @@ export function createPopupSession(
             op.signal,
             "automatic",
           );
-          automaticGlbInspections.set(streamCandidate.id, pending);
+          automaticAdvancedInspections.set(streamCandidate.id, pending);
           try {
             await pending;
           } finally {
-            if (automaticGlbInspections.get(streamCandidate.id) === pending)
-              automaticGlbInspections.delete(streamCandidate.id);
+            if (automaticAdvancedInspections.get(streamCandidate.id) === pending)
+              automaticAdvancedInspections.delete(streamCandidate.id);
           }
         },
         (candidate) => {
@@ -2157,9 +2169,10 @@ export function createPopupSession(
     let inspected = false;
     try {
       if (!document) throw new Error("unavailable");
-      // A queued automatic GLB inspection owns the stream until settlement.
-      // Do not contend with it while reserving the thumbnail read budget.
-      const verification = automaticGlbInspections.get(asset.id);
+      // Claim the card before awaiting document checks or read admission.
+      // Existing automatic acquisitions settle before reserving a second slot.
+      thumbnailClaims.add(asset.id);
+      const verification = automaticAdvancedInspections.get(asset.id);
       if (verification)
         await withOperationTimeout(verification, 120_000, signal).catch(
           () => {},
@@ -2381,6 +2394,7 @@ export function createPopupSession(
       }
       throw error;
     } finally {
+      thumbnailClaims.delete(asset.id);
       progress?.finish();
       if (advanced && started) {
         const latest = assets.get(asset.id);
