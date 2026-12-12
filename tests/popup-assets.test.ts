@@ -282,14 +282,14 @@ describe("Quick Mode popup session", () => {
             },
           ];
         if (args[0] === textureUrl)
-          return [
-            { result: { mime: "image/vnd.radiance", body: "UkdCRQ==" } },
-          ];
+          return [{ result: { mime: "image/vnd.radiance", body: "UkdCRQ==" } }];
         throw new Error("Unexpected browser request");
       });
       await vi.advanceTimersByTimeAsync(1800);
       const model = current?.assets.find(({ name }) => name === "lamp.glb");
-      const texture = current?.assets.find(({ name }) => name === "lighting.hdr");
+      const texture = current?.assets.find(
+        ({ name }) => name === "lighting.hdr",
+      );
       expect(model?.advancedMetadata?.kind).toBe("model");
       expect(model && assetTrust(model)).toBe("unverified");
       expect(texture?.advancedMetadata?.kind).toBe("texture");

@@ -1234,7 +1234,8 @@ export function createPopupSession(
               return (
                 lane === "heavy" &&
                 automaticReaders.has(item.id) &&
-                automaticAdvancedStrategy(item, glbSources.has(item.id)) !== null
+                automaticAdvancedStrategy(item, glbSources.has(item.id)) !==
+                  null
               );
             }
             return (
@@ -1305,16 +1306,24 @@ export function createPopupSession(
                 throw error;
             }
           }
-          const candidate = assets.get(latest.id);
-          if (!op.isCurrent() || !candidate || isDownloadBlockedByPolicy(candidate))
+          const streamCandidate = assets.get(latest.id);
+          if (
+            !op.isCurrent() ||
+            !streamCandidate ||
+            isDownloadBlockedByPolicy(streamCandidate)
+          )
             return;
-          const pending = inspectLargeGlb(candidate, op.signal, "automatic");
-          automaticGlbInspections.set(candidate.id, pending);
+          const pending = inspectLargeGlb(
+            streamCandidate,
+            op.signal,
+            "automatic",
+          );
+          automaticGlbInspections.set(streamCandidate.id, pending);
           try {
             await pending;
           } finally {
-            if (automaticGlbInspections.get(candidate.id) === pending)
-              automaticGlbInspections.delete(candidate.id);
+            if (automaticGlbInspections.get(streamCandidate.id) === pending)
+              automaticGlbInspections.delete(streamCandidate.id);
           }
         },
         (candidate) => {
@@ -2114,7 +2123,9 @@ export function createPopupSession(
       // Do not contend with it while reserving the thumbnail read budget.
       const verification = automaticGlbInspections.get(asset.id);
       if (verification)
-        await withOperationTimeout(verification, 120_000, signal).catch(() => {});
+        await withOperationTimeout(verification, 120_000, signal).catch(
+          () => {},
+        );
       signal.throwIfAborted();
       current();
       await assertCurrentDocument(document, signal);
@@ -2625,11 +2636,7 @@ export function createPopupSession(
       throw new Error("unavailable");
     const op = scope.begin();
     const signal = markTaskPriority(
-      AbortSignal.any([
-        op.signal,
-        userSignal,
-        AbortSignal.timeout(120_000),
-      ]),
+      AbortSignal.any([op.signal, userSignal, AbortSignal.timeout(120_000)]),
       priority,
     );
     const reservation = await readAdmission.reserve(
@@ -2639,7 +2646,9 @@ export function createPopupSession(
       signal,
     );
     const progress =
-      priority === "automatic" ? verificationProgress.begin(asset.id) : undefined;
+      priority === "automatic"
+        ? verificationProgress.begin(asset.id)
+        : undefined;
     try {
       if (!reservation) throw new Error("limit");
       const [tab] = await chrome.tabs.query({

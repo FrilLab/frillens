@@ -44,7 +44,9 @@ export function scopedMaterialGroups(
   );
   if (!safeMode) return groups;
   const verified = new Set(
-    assets.filter((asset) => assetAllowedInMode(asset, true)).map(({ id }) => id),
+    assets
+      .filter((asset) => assetAllowedInMode(asset, true))
+      .map(({ id }) => id),
   );
   return groups.filter(
     (group) =>

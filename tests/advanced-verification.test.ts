@@ -18,7 +18,10 @@ describe("independent advanced verification admission", () => {
   it("admits unknown and existing complete-buffer sizes without a card", () => {
     expect(automaticAdvancedStrategy(model, true)).toBe("complete");
     expect(
-      automaticAdvancedStrategy({ ...model, observedSize: 7.5 * 1024 * 1024 }, true),
+      automaticAdvancedStrategy(
+        { ...model, observedSize: 7.5 * 1024 * 1024 },
+        true,
+      ),
     ).toBe("complete");
     expect(
       automaticAdvancedStrategy({ ...model, size: MAX_MODEL_BYTES }, true),
