@@ -617,6 +617,35 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
           return { status: "missing", matchedAsset: null };
         },
       });
+      if (job.format === "glb") {
+        const { jsonBytes, binOffset, binLength } = await readGlbMetadata(
+          blob,
+          controller.signal,
+        );
+        const { inspectGlbGeometryPayload } = await import(
+          "../assets/glb-payload"
+        );
+        const model = JSON.parse(
+          new TextDecoder("utf-8", { fatal: true }).decode(jsonBytes),
+        ) as Record<string, unknown>;
+        const geometryPayload = await inspectGlbGeometryPayload(
+          blob,
+          model,
+          binOffset,
+          binLength,
+          controller.signal,
+        );
+        if (geometryPayload === "invalid") {
+          send({ id, session, kind: "error", code: "invalid" });
+          return;
+        }
+        details.geometryPayload = geometryPayload;
+        if (geometryPayload === "checked")
+          details.checksPerformed.push(
+            "Embedded primitive positions and index values (bounded WASM scan)",
+          );
+      }
+      controller.signal.throwIfAborted();
       send({ id, session, kind: "result", result: { details, dependencies } });
       return;
     }
