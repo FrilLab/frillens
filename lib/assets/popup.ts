@@ -193,6 +193,12 @@ export function createPopupSession(
     }
   >();
   const automaticGlbInspections = new Map<number, Promise<unknown>>();
+  // Render-only geometry from an inspected immutable response. Its bytes are
+  // accounted in the same session LRU, never available as an original export.
+  const glbPreviewGeometry = new Map<
+    number,
+    { blob: Blob; revision: Asset["revision"] }
+  >();
   const observedHttp = new Map<number, { url: string; dom: boolean }>();
   const previewVerificationAttempts = new Set<number>();
   const previewVerifications = new Map<number, Promise<Asset | undefined>>();
@@ -361,6 +367,27 @@ export function createPopupSession(
           blob.size !== byteLength
         )
           throw new Error("unavailable");
+        if (mimeType === "image/ktx2") {
+          const details = await assetWorker.run(
+            { operation: "texture.inspect", blob, format: "ktx2" },
+            op.signal,
+          );
+          await assertCurrentDocument(document, op.signal);
+          if (
+            !assets.has(id) ||
+            modelTextures.get(modelId)?.source !== source
+          )
+            throw new Error("unavailable");
+          return {
+            blob,
+            advancedMetadata: {
+              kind: "texture",
+              width: details.width,
+              height: details.height,
+              coverage: details.validationStatus,
+            },
+          };
+        }
         return { blob };
       } finally {
         op.cancel();
@@ -506,6 +533,7 @@ export function createPopupSession(
     glbSources.clear();
     glbInspections.clear();
     automaticGlbInspections.clear();
+    glbPreviewGeometry.clear();
     previewVerificationAttempts.clear();
     previewVerifications.clear();
     discoveryLimitReached = false;
@@ -536,6 +564,8 @@ export function createPopupSession(
     glbSources.delete(id);
     glbInspections.delete(id);
     automaticGlbInspections.delete(id);
+    budget.evict(`glb-preview:${id}`);
+    glbPreviewGeometry.delete(id);
     previewVerificationAttempts.delete(id);
     previewVerifications.delete(id);
     budget.evict(`popup:${id}`);
@@ -1219,11 +1249,18 @@ export function createPopupSession(
               attempted.has(item.id) ||
               assetTrust(item) !== "unverified" ||
               item.status !== undefined ||
-              !observedHttp.get(item.id)?.dom ||
+              (!item.embeddedTexture && !observedHttp.get(item.id)?.dom) ||
               !readers.has(item.id) ||
               readCache.has(item.id)
             )
               return false;
+            if (item.embeddedTexture)
+              return (
+                lane === "heavy" &&
+                canReadAsset(item) &&
+                !isDownloadBlockedByPolicy(item) &&
+                readCache.has(item.embeddedTexture.modelAssetId)
+              );
             if (lane === "font")
               return (
                 item.category === "font" &&
@@ -1248,6 +1285,10 @@ export function createPopupSession(
           }),
         async (lane, candidate) => {
           if (!op.isCurrent() || !documentScope || !external) return;
+          if (candidate.embeddedTexture) {
+            await readEntry(candidate, undefined, "automatic");
+            return;
+          }
           if (lane === "raster" || !isAdvancedAsset(candidate)) {
             await verifyPreview(candidate, "automatic");
             return;
@@ -2146,6 +2187,9 @@ export function createPopupSession(
       }
       const thumbnailBufferLimit = completeBufferLimitForFormat(item.format);
       const knownThumbSize = item.size ?? item.observedSize ?? null;
+      const prepared = glbPreviewGeometry.get(asset.id);
+      const preparedKey = `glb-preview:${asset.id}`;
+      if (prepared) budget.touch(preparedKey);
       const reserveBytes =
         knownThumbSize && knownThumbSize > 0
           ? Math.min(knownThumbSize, thumbnailBufferLimit)
@@ -2200,6 +2244,24 @@ export function createPopupSession(
                 });
             },
           });
+        if (
+          prepared &&
+          prepared.revision === asset.revision &&
+          !isDownloadBlockedByPolicy(current()) &&
+          glbPreviewGeometry.get(asset.id) === prepared
+        ) {
+          inspected = true;
+          const png = await render(prepared.blob, signal);
+          await assertCurrentDocument(document, signal);
+          current();
+          signal.throwIfAborted();
+          publish((latest) => ({
+            ...latest,
+            previewState: { status: "reduced" },
+          }));
+          budget.evict(preparedKey);
+          return png;
+        }
         if (
           !cached &&
           glbRangeUrl &&
@@ -2675,6 +2737,7 @@ export function createPopupSession(
         origin,
         url,
         signal,
+        priority === "automatic",
       );
       await assertCurrentDocument(document, signal);
       const latest = assets.get(asset.id);
@@ -2703,6 +2766,29 @@ export function createPopupSession(
           details: result.details,
           revision: latest.revision,
         });
+      if (
+        priority === "automatic" &&
+        result.preview &&
+        result.preview.size > 0 &&
+        result.preview.size <= 12 * BINARY_CHUNK_BYTES &&
+        result.details.geometryPayload !== "invalid"
+      ) {
+        const entry = { blob: result.preview, revision: latest.revision };
+        if (
+          budget.commit(
+            `glb-preview:${asset.id}`,
+            entry.blob.size,
+            "geometry",
+            {
+              onEvict: () => {
+                if (glbPreviewGeometry.get(asset.id) === entry)
+                  glbPreviewGeometry.delete(asset.id);
+              },
+            },
+          )
+        )
+          glbPreviewGeometry.set(asset.id, entry);
+      }
       emit({ assets: [...assets.values()] });
       return result;
     } finally {

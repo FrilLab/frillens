@@ -80,6 +80,7 @@ export async function inspectObservedGlbRanges(
   origin: string,
   url: string,
   signal: AbortSignal,
+  preparePreview = false,
 ) {
   const reader = observedGlbReader(tabId, documentId, origin, url, signal);
   const sample = await reader.sample().catch(() => null);
@@ -94,12 +95,17 @@ export async function inspectObservedGlbRanges(
     { tabId, documentId, origin },
     url,
     signal,
-    false,
+    preparePreview,
   ).catch(() => null);
   signal.throwIfAborted();
   if (complete) return { ...complete, streamed: true as const };
   if (!sample || !result) throw new Error("GLB inspection unavailable");
-  return { ...result, sourceBytes: sample.size, streamed: false as const };
+  return {
+    ...result,
+    sourceBytes: sample.size,
+    streamed: false as const,
+    preview: undefined,
+  };
 }
 
 export function applyGlbMetadata(
