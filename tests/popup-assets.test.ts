@@ -260,6 +260,11 @@ describe("Quick Mode popup session", () => {
           details: inspectModel(bytes, "glb"),
         };
       });
+    const embedded = createFixtureAssets().models["textures/albedo.png"]?.[1];
+    if (!embedded) throw new Error("missing embedded texture fixture");
+    const extraction = vi.spyOn(assetWorker, "run").mockResolvedValue(
+      new Blob([new Uint8Array(embedded)], { type: "image/png" }),
+    );
     let current: PopupInspectionState | undefined;
     const session = createPopupSession((state) => {
       current = state;
@@ -294,9 +299,20 @@ describe("Quick Mode popup session", () => {
       expect(model && assetTrust(model)).toBe("unverified");
       expect(texture?.advancedMetadata?.kind).toBe("texture");
       expect(texture && assetTrust(texture)).toBe("verified");
+      const child = current?.assets.find((item) => item.embeddedTexture);
+      expect(child?.embeddedTexture?.modelAssetId).toBe(model?.id);
+      expect(child && assetTrust(child)).toBe("verified");
+      expect(extraction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          operation: "model.texture",
+          imageIndex: child?.embeddedTexture?.imageIndex,
+        }),
+        expect.any(AbortSignal),
+      );
       expect(inspection).toHaveBeenCalledTimes(2);
       expect(session.budgetSnapshot?.().pendingBytes).toBe(0);
     } finally {
+      extraction.mockRestore();
       inspection.mockRestore();
       session.dispose();
       vi.useRealTimers();
