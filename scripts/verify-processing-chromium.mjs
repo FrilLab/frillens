@@ -8,6 +8,7 @@ import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { buildProfile } from "../config/build-profile.ts";
+import { localDecoders } from "../config/local-decoders.ts";
 import { createFixtureAssets, makeLargeFixtureGlb } from "./fixtures/assets.mjs";
 
 const profile = buildProfile();
@@ -37,7 +38,7 @@ if (temporary) {
   writeFileSync(entry, exports.map(([name, module]) =>
     `export { ${name} } from ${JSON.stringify(resolve(`lib/assets/${module}.ts`))};`).join("\n"));
   await build({
-    configFile: false, publicDir: false, base: "./", worker: { format: "es" },
+    configFile: false, publicDir: false, base: "./", worker: { format: "es", plugins: () => [localDecoders()] },
     build: { outDir: resolve(temporary, "bench"), lib: { entry, formats: ["es"], fileName: "baseline" } },
   });
 }

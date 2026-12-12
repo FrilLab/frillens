@@ -200,6 +200,127 @@ describe("Quick Mode popup session", () => {
     }
   });
 
+  it("verifies observed model and texture candidates without mounting cards", async () => {
+    vi.useFakeTimers();
+    const origin = "https://example.test";
+    const modelUrl = `${origin}/lamp.glb`;
+    const textureUrl = `${origin}/lighting.hdr`;
+    const identity = {
+      frameId: 0,
+      documentId: "independent-advanced",
+      result: { generation: "a".repeat(32), href: activeUrl },
+    };
+    Object.assign(chrome, {
+      storage: {
+        session: {
+          get: vi.fn(async () => ({ [detectionKey(42)]: origin })),
+        },
+      },
+    });
+    Object.assign(chrome.tabs, {
+      query: vi.fn(async () => [{ id: 42, url: activeUrl, windowId: 7 }]),
+    });
+    executeMock.mockResolvedValueOnce([
+      {
+        ...identity,
+        result: {
+          ...identity.result,
+          origin,
+          urls: [
+            { url: modelUrl, source: "dom", observedSize: 7.5 * 1024 * 1024 },
+            { url: textureUrl, source: "dom" },
+          ],
+        },
+      },
+    ]);
+    const inspection = vi
+      .spyOn(advancedInspection, "inspectAdvancedAsset")
+      .mockImplementation(async (blob, format) => {
+        if (format === "hdr")
+          return {
+            kind: "texture",
+            blob,
+            details: {
+              format: "hdr",
+              width: 4,
+              height: 4,
+              depth: 1,
+              levels: 1,
+              layers: 1,
+              faces: 1,
+              encoding: "32-bit_rle_rgbe",
+              validationStatus: "validated_payload",
+            },
+          };
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        return {
+          kind: "model",
+          format: "glb",
+          blob,
+          details: inspectModel(bytes, "glb"),
+        };
+      });
+    const embedded = createFixtureAssets().models["textures/albedo.png"]?.[1];
+    if (!embedded) throw new Error("missing embedded texture fixture");
+    const extraction = vi
+      .spyOn(assetWorker, "run")
+      .mockResolvedValue(
+        new Blob([new Uint8Array(embedded)], { type: "image/png" }),
+      );
+    let current: PopupInspectionState | undefined;
+    const session = createPopupSession((state) => {
+      current = state;
+    });
+    try {
+      await session.inspect(true);
+      const fixture = createFixtureAssets().models["fixture.glb"]?.[1];
+      if (!fixture) throw new Error("missing GLB fixture");
+      executeMock.mockImplementation(async ({ args }: { args: unknown[] }) => {
+        if (args[0] === origin && args.length === 1) return [identity];
+        if (args[0] === origin && args.length === 2)
+          return [{ ...identity, result: { ...identity.result, origin } }];
+        if (args[0] === modelUrl)
+          return [
+            {
+              result: {
+                mime: "model/gltf-binary",
+                body: Buffer.from(fixture).toString("base64"),
+              },
+            },
+          ];
+        if (args[0] === textureUrl)
+          return [{ result: { mime: "image/vnd.radiance", body: "UkdCRQ==" } }];
+        throw new Error("Unexpected browser request");
+      });
+      await vi.advanceTimersByTimeAsync(1800);
+      const model = current?.assets.find(({ name }) => name === "lamp.glb");
+      const texture = current?.assets.find(
+        ({ name }) => name === "lighting.hdr",
+      );
+      expect(model?.advancedMetadata?.kind).toBe("model");
+      expect(model && assetTrust(model)).toBe("unverified");
+      expect(texture?.advancedMetadata?.kind).toBe("texture");
+      expect(texture && assetTrust(texture)).toBe("verified");
+      const child = current?.assets.find((item) => item.embeddedTexture);
+      expect(child?.embeddedTexture?.modelAssetId).toBe(model?.id);
+      expect(child && assetTrust(child)).toBe("verified");
+      expect(extraction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          operation: "model.texture",
+          imageIndex: child?.embeddedTexture?.imageIndex,
+        }),
+        expect.any(AbortSignal),
+      );
+      expect(inspection).toHaveBeenCalledTimes(2);
+      expect(session.budgetSnapshot?.().pendingBytes).toBe(0);
+    } finally {
+      extraction.mockRestore();
+      inspection.mockRestore();
+      session.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it("caps unknown-size CDN thumbnail reads without granting original export", async () => {
     vi.useFakeTimers();
     const origin = "https://example.test";

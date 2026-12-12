@@ -919,6 +919,11 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
             return [img.naturalWidth, img.naturalHeight];
           }), [192, 112]);
         }
+        await setSafe(view, true);
+        for (const file of ["etc1s.ktx2", "uastc.ktx2"]) {
+          await tile(view, file).waitFor();
+        }
+        await setSafe(view, false);
         for (const file of ["draco.glb", "draco.gltf", "draco-basis.glb", "etc1s.ktx2", "uastc.ktx2"]) {
           if (file.endsWith(".ktx2")) {
             await tile(view, file).evaluate((node) => node.click());

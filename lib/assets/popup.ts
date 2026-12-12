@@ -17,6 +17,7 @@ import { markTaskPriority, type TaskPriority } from "../runtime/task-priority";
 import { assetWorker, ProcessingError } from "../workers/client";
 import { isAdvancedAsset } from "./advanced-format";
 import type { AdvancedPreview } from "./advanced-inspection";
+import { automaticAdvancedStrategy } from "./advanced-verification";
 import { assetTrust, needsPreviewVerification } from "./asset-trust";
 import { base64Bytes } from "./base64";
 import { BINARY_CHUNK_BYTES } from "./binary-source";
@@ -191,6 +192,14 @@ export function createPopupSession(
       revision: Asset["revision"];
     }
   >();
+  const automaticAdvancedInspections = new Map<number, Promise<unknown>>();
+  const thumbnailClaims = new Set<number>();
+  // Render-only geometry from an inspected immutable response. Its bytes are
+  // accounted in the same session LRU, never available as an original export.
+  const glbPreviewGeometry = new Map<
+    number,
+    { blob: Blob; revision: Asset["revision"] }
+  >();
   const observedHttp = new Map<number, { url: string; dom: boolean }>();
   const previewVerificationAttempts = new Set<number>();
   const previewVerifications = new Map<number, Promise<Asset | undefined>>();
@@ -359,6 +368,24 @@ export function createPopupSession(
           blob.size !== byteLength
         )
           throw new Error("unavailable");
+        if (mimeType === "image/ktx2") {
+          const details = await assetWorker.run(
+            { operation: "texture.inspect", blob, format: "ktx2" },
+            op.signal,
+          );
+          await assertCurrentDocument(document, op.signal);
+          if (!assets.has(id) || modelTextures.get(modelId)?.source !== source)
+            throw new Error("unavailable");
+          return {
+            blob,
+            advancedMetadata: {
+              kind: "texture",
+              width: details.width,
+              height: details.height,
+              coverage: details.validationStatus,
+            },
+          };
+        }
         return { blob };
       } finally {
         op.cancel();
@@ -503,6 +530,9 @@ export function createPopupSession(
     observedHttp.clear();
     glbSources.clear();
     glbInspections.clear();
+    automaticAdvancedInspections.clear();
+    thumbnailClaims.clear();
+    glbPreviewGeometry.clear();
     previewVerificationAttempts.clear();
     previewVerifications.clear();
     discoveryLimitReached = false;
@@ -532,6 +562,10 @@ export function createPopupSession(
     observedHttp.delete(id);
     glbSources.delete(id);
     glbInspections.delete(id);
+    automaticAdvancedInspections.delete(id);
+    thumbnailClaims.delete(id);
+    budget.evict(`glb-preview:${id}`);
+    glbPreviewGeometry.delete(id);
     previewVerificationAttempts.delete(id);
     previewVerifications.delete(id);
     budget.evict(`popup:${id}`);
@@ -1204,22 +1238,30 @@ export function createPopupSession(
       }
       if (external) op.setTimeout(() => void pollObservedAssets(), 2000);
 
-      // Automatic verification uses only observed, opted-in document
-      // sources. Only small, known-size advanced assets are read eagerly;
-      // large model/texture range and preview paths remain demand-driven.
+      // Verification is independent of mounted cards and Safe/category filters.
+      // The heavy lane uses existing bounded complete reads or GLB staging;
+      // neither path creates a rendering context.
       const verificationScheduler = createVerificationScheduler(
         op,
         (lane, attempted) =>
           [...assets.values()].find((item) => {
             if (
               attempted.has(item.id) ||
+              thumbnailClaims.has(item.id) ||
               assetTrust(item) !== "unverified" ||
               item.status !== undefined ||
-              !observedHttp.get(item.id)?.dom ||
+              (!item.embeddedTexture && !observedHttp.get(item.id)?.dom) ||
               !readers.has(item.id) ||
               readCache.has(item.id)
             )
               return false;
+            if (item.embeddedTexture)
+              return (
+                lane === "heavy" &&
+                canReadAsset(item) &&
+                !isDownloadBlockedByPolicy(item) &&
+                readCache.has(item.embeddedTexture.modelAssetId)
+              );
             if (lane === "font")
               return (
                 item.category === "font" &&
@@ -1227,15 +1269,11 @@ export function createPopupSession(
                 automaticReaders.has(item.id)
               );
             if (isAdvancedAsset(item)) {
-              const size = item.size ?? item.observedSize ?? 0;
               return (
                 lane === "heavy" &&
-                item.category !== "font" &&
-                size > 0 &&
-                size <= MAX_ASSET_BYTES &&
-                !item.advancedThumbnailStatus &&
-                canAutoThumbnail(item) &&
-                automaticReaders.has(item.id)
+                automaticReaders.has(item.id) &&
+                automaticAdvancedStrategy(item, glbSources.has(item.id)) !==
+                  null
               );
             }
             return (
@@ -1248,6 +1286,10 @@ export function createPopupSession(
           }),
         async (lane, candidate) => {
           if (!op.isCurrent() || !documentScope || !external) return;
+          if (candidate.embeddedTexture) {
+            await readEntry(candidate, undefined, "automatic");
+            return;
+          }
           if (lane === "raster" || !isAdvancedAsset(candidate)) {
             await verifyPreview(candidate, "automatic");
             return;
@@ -1277,10 +1319,64 @@ export function createPopupSession(
             !latest ||
             latest.status !== undefined ||
             latest.advancedThumbnailStatus ||
+            thumbnailClaims.has(candidate.id) ||
             readCache.has(candidate.id)
           )
             return;
-          await readEntry(latest, automatic, "automatic");
+          const strategy = automaticAdvancedStrategy(
+            latest,
+            glbSources.has(latest.id),
+          );
+          // Fonts keep their existing bounded lane.
+          if (lane === "font") {
+            await readEntry(latest, automatic, "automatic");
+            return;
+          }
+          if (!strategy) return;
+          if (strategy === "complete") {
+            try {
+              const pending = readEntry(latest, automatic, "automatic");
+              automaticAdvancedInspections.set(latest.id, pending);
+              try {
+                await pending;
+              } finally {
+                if (automaticAdvancedInspections.get(latest.id) === pending)
+                  automaticAdvancedInspections.delete(latest.id);
+              }
+              return;
+            } catch (error) {
+              // Only an acquisition-size failure can select streaming, not a
+              // payload/permission denial or a session admission failure.
+              if (
+                latest.format !== "glb" ||
+                !glbSources.has(latest.id) ||
+                !(error instanceof SvgStageError) ||
+                error.diagnostic.reason !== "response_oversize"
+              )
+                throw error;
+            }
+          }
+          const streamCandidate = assets.get(latest.id);
+          if (
+            !op.isCurrent() ||
+            !streamCandidate ||
+            isDownloadBlockedByPolicy(streamCandidate)
+          )
+            return;
+          const pending = inspectLargeGlb(
+            streamCandidate,
+            op.signal,
+            "automatic",
+          );
+          automaticAdvancedInspections.set(streamCandidate.id, pending);
+          try {
+            await pending;
+          } finally {
+            if (
+              automaticAdvancedInspections.get(streamCandidate.id) === pending
+            )
+              automaticAdvancedInspections.delete(streamCandidate.id);
+          }
         },
         (candidate) => {
           const latest = assets.get(candidate.id);
@@ -2075,6 +2171,15 @@ export function createPopupSession(
     let inspected = false;
     try {
       if (!document) throw new Error("unavailable");
+      // Claim the card before awaiting document checks or read admission.
+      // Existing automatic acquisitions settle before reserving a second slot.
+      thumbnailClaims.add(asset.id);
+      const verification = automaticAdvancedInspections.get(asset.id);
+      if (verification)
+        await withOperationTimeout(verification, 120_000, signal).catch(
+          () => {},
+        );
+      signal.throwIfAborted();
       current();
       await assertCurrentDocument(document, signal);
       const item = current();
@@ -2094,6 +2199,9 @@ export function createPopupSession(
       }
       const thumbnailBufferLimit = completeBufferLimitForFormat(item.format);
       const knownThumbSize = item.size ?? item.observedSize ?? null;
+      const prepared = glbPreviewGeometry.get(asset.id);
+      const preparedKey = `glb-preview:${asset.id}`;
+      if (prepared) budget.touch(preparedKey);
       const reserveBytes =
         knownThumbSize && knownThumbSize > 0
           ? Math.min(knownThumbSize, thumbnailBufferLimit)
@@ -2148,6 +2256,24 @@ export function createPopupSession(
                 });
             },
           });
+        if (
+          prepared &&
+          prepared.revision === asset.revision &&
+          !isDownloadBlockedByPolicy(current()) &&
+          glbPreviewGeometry.get(asset.id) === prepared
+        ) {
+          inspected = true;
+          const png = await render(prepared.blob, signal);
+          await assertCurrentDocument(document, signal);
+          current();
+          signal.throwIfAborted();
+          publish((latest) => ({
+            ...latest,
+            previewState: { status: "reduced" },
+          }));
+          budget.evict(preparedKey);
+          return png;
+        }
         if (
           !cached &&
           glbRangeUrl &&
@@ -2270,6 +2396,7 @@ export function createPopupSession(
       }
       throw error;
     } finally {
+      thumbnailClaims.delete(asset.id);
       progress?.finish();
       if (advanced && started) {
         const latest = assets.get(asset.id);
@@ -2560,7 +2687,11 @@ export function createPopupSession(
     }
   }
 
-  async function inspectLargeGlb(asset: Asset, userSignal: AbortSignal) {
+  async function inspectLargeGlb(
+    asset: Asset,
+    userSignal: AbortSignal,
+    priority: TaskPriority = "manual",
+  ) {
     const url = glbSources.get(asset.id);
     const tabId = activeTabId;
     const documentId = activeDocumentId;
@@ -2570,7 +2701,7 @@ export function createPopupSession(
     if (
       asset.format !== "glb" ||
       !current ||
-      assetTrust(current) === "unsafe" ||
+      isDownloadBlockedByPolicy(current) ||
       !document ||
       !url ||
       tabId === null ||
@@ -2579,17 +2710,20 @@ export function createPopupSession(
     )
       throw new Error("unavailable");
     const op = scope.begin();
-    const signal = AbortSignal.any([
-      op.signal,
-      userSignal,
-      AbortSignal.timeout(120_000),
-    ]);
+    const signal = markTaskPriority(
+      AbortSignal.any([op.signal, userSignal, AbortSignal.timeout(120_000)]),
+      priority,
+    );
     const reservation = await readAdmission.reserve(
       `glb:${asset.id}`,
       16 * BINARY_CHUNK_BYTES,
-      "manual",
+      priority,
       signal,
     );
+    const progress =
+      priority === "automatic"
+        ? verificationProgress.begin(asset.id)
+        : undefined;
     try {
       if (!reservation) throw new Error("limit");
       const [tab] = await chrome.tabs.query({
@@ -2616,6 +2750,7 @@ export function createPopupSession(
         origin,
         url,
         signal,
+        priority === "automatic",
       );
       await assertCurrentDocument(document, signal);
       const latest = assets.get(asset.id);
@@ -2625,9 +2760,10 @@ export function createPopupSession(
         !latest ||
         latest.revision !== current.revision ||
         glbSources.get(asset.id) !== url ||
-        assetTrust(latest) === "unsafe"
+        isDownloadBlockedByPolicy(latest)
       )
         throw new Error("unavailable");
+      progress?.acquired();
       assets.set(
         asset.id,
         applyGlbMetadata(
@@ -2643,9 +2779,33 @@ export function createPopupSession(
           details: result.details,
           revision: latest.revision,
         });
+      if (
+        priority === "automatic" &&
+        result.preview &&
+        result.preview.size > 0 &&
+        result.preview.size <= 12 * BINARY_CHUNK_BYTES &&
+        result.details.geometryPayload !== "invalid"
+      ) {
+        const entry = { blob: result.preview, revision: latest.revision };
+        if (
+          budget.commit(
+            `glb-preview:${asset.id}`,
+            entry.blob.size,
+            "geometry",
+            {
+              onEvict: () => {
+                if (glbPreviewGeometry.get(asset.id) === entry)
+                  glbPreviewGeometry.delete(asset.id);
+              },
+            },
+          )
+        )
+          glbPreviewGeometry.set(asset.id, entry);
+      }
       emit({ assets: [...assets.values()] });
       return result;
     } finally {
+      progress?.finish();
       reservation?.release();
       op.cancel();
     }
