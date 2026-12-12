@@ -30,6 +30,12 @@ describe("asset category filters", () => {
       id: 2,
       format: "hdr",
       category: "image",
+      advancedMetadata: {
+        kind: "texture",
+        width: 4,
+        height: 4,
+        coverage: "validated_payload",
+      },
     };
     const font: Asset = {
       ...image,
@@ -40,6 +46,8 @@ describe("asset category filters", () => {
     expect(availableAssetFilters([image, texture, font], true)).toEqual(
       new Set(["all", "image", "texture", "font"]),
     );
+    const { advancedMetadata: _coverage, ...unchecked } = texture;
+    expect(availableAssetFilters([unchecked], true)).toEqual(new Set(["all"]));
     expect(matchesAssetFilter(texture, "texture")).toBe(true);
     expect(matchesAssetFilter(image, "texture")).toBe(false);
   });
