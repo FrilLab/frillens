@@ -379,18 +379,19 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
         if (job.blob.size <= MAX_TEXTURE_BUFFER_BYTES) {
           const bytes = new Uint8Array(await job.blob.arrayBuffer());
           controller.signal.throwIfAborted();
-          const { verifyKtx2Payload } = await import(
-            "../assets/ktx2-payload"
+          const { verifyKtx2Payload } = await import("../assets/ktx2-payload");
+          const result = await verifyKtx2Payload(
+            bytes,
+            async (source, maxPixels) => {
+              const { decodeBasis, loadBasis } = await import(
+                "../rendering/basis-decoder"
+              );
+              const module = await loadBasis();
+              controller.signal.throwIfAborted();
+              // All mips, CPU RGBA32 only; no GPU or retained decoded output.
+              decodeBasis(module, { kind: "basis", bytes: source, maxPixels });
+            },
           );
-          const result = await verifyKtx2Payload(bytes, async (source, maxPixels) => {
-            const { decodeBasis, loadBasis } = await import(
-              "../rendering/basis-decoder"
-            );
-            const module = await loadBasis();
-            controller.signal.throwIfAborted();
-            // All mips, CPU RGBA32 only; no GPU or retained decoded output.
-            decodeBasis(module, { kind: "basis", bytes: source, maxPixels });
-          });
           controller.signal.throwIfAborted();
           send({ id, session, kind: "result", result });
         } else if (

@@ -46,7 +46,8 @@ export async function verifyKtx2Payload(
     view.getUint32(36, true) !== 1 ||
     view.getUint32(44, true) !== 0 ||
     levels < 1 ||
-    levels > 1 + Math.floor(Math.log2(Math.max(metadata.width, metadata.height)))
+    levels >
+      1 + Math.floor(Math.log2(Math.max(metadata.width, metadata.height)))
   )
     return partial("ktx2_layout_unverified");
   const spans: { start: bigint; end: bigint }[] = [];

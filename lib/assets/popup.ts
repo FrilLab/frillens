@@ -1372,7 +1372,9 @@ export function createPopupSession(
           try {
             await pending;
           } finally {
-            if (automaticAdvancedInspections.get(streamCandidate.id) === pending)
+            if (
+              automaticAdvancedInspections.get(streamCandidate.id) === pending
+            )
               automaticAdvancedInspections.delete(streamCandidate.id);
           }
         },
