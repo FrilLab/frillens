@@ -373,10 +373,7 @@ export function createPopupSession(
             op.signal,
           );
           await assertCurrentDocument(document, op.signal);
-          if (
-            !assets.has(id) ||
-            modelTextures.get(modelId)?.source !== source
-          )
+          if (!assets.has(id) || modelTextures.get(modelId)?.source !== source)
             throw new Error("unavailable");
           return {
             blob,
