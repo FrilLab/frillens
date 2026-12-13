@@ -42,6 +42,11 @@ export function assetTrust(asset: Asset): AssetTrust {
   if (extendedFormat(asset.format)) return "unverified";
   const metadata = asset.advancedMetadata;
   if (
+    (asset.format === "hdr" || asset.format === "ktx2") &&
+    metadata?.kind !== "texture"
+  )
+    return "unverified";
+  if (
     metadata &&
     (metadata.kind === "model" || metadata.coverage !== "validated_payload")
   )

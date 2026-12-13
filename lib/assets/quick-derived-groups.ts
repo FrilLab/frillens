@@ -29,11 +29,9 @@ export function scopedMaterialGroups(
 ) {
   const flags = discoveryFlags(mask);
   if (!flags.images && !flags.models) return [];
-  return groupMaterialAssets(
+  const groups = groupMaterialAssets(
     assets
-      .filter(
-        (asset) => !asset.declaredImage && assetAllowedInMode(asset, safeMode),
-      )
+      .filter((asset) => !asset.declaredImage)
       .map((asset) => {
         const url = session.sourceDetails(asset)?.url;
         const domContext = session.domContext(asset.id);
@@ -43,5 +41,16 @@ export function scopedMaterialGroups(
           ...(domContext ? { domContext } : {}),
         };
       }),
+  );
+  if (!safeMode) return groups;
+  const verified = new Set(
+    assets
+      .filter((asset) => assetAllowedInMode(asset, true))
+      .map(({ id }) => id),
+  );
+  return groups.filter(
+    (group) =>
+      group.maps.every((map) => verified.has(map.assetId)) &&
+      (group.previewAssetIds ?? []).every((id) => verified.has(id)),
   );
 }

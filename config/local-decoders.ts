@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { UserConfig } from "wxt";
-import { staticBasisBindings } from "./basis-bindings";
-import { localDecoderLibrary as library } from "./local-decoder-manifest";
+import { staticBasisBindings } from "./basis-bindings.ts";
+import { localDecoderLibrary as library } from "./local-decoder-manifest.ts";
 
 function readDecoder(file: string, expected: string) {
   const path = fileURLToPath(import.meta.resolve(`three/addons/libs/${file}`));
