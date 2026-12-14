@@ -1,4 +1,4 @@
-import { Box, ChevronDown, ChevronUp, LoaderCircle } from "lucide-react";
+import { Box, ChevronDown, LoaderCircle } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import type { AdvancedPreview } from "../../lib/assets/advanced-inspection";
 import { Button } from "../ui/button";
@@ -33,19 +33,19 @@ export function AdvancedAssetPreview({
       {value.kind === "font" && <LocalFont {...value} />}
       {value.kind === "model" && (
         <>
-          {(value.blob || loadModel) && (
+          {(value.blob || loadModel) && !modelOpen && (
             <Button
               type="button"
               variant="outline"
-              className="relative h-9 w-full shrink-0 border-[#1186ce] bg-[#1186ce]/10 px-8 text-foreground hover:bg-[#1186ce]/20 hover:text-foreground"
-              aria-expanded={modelOpen}
+              className="relative h-9 w-full shrink-0 border-[#1186ce]/50 bg-[#1186ce]/10 px-8 font-medium text-foreground hover:bg-[#1186ce]/15 hover:text-foreground dark:border-[#1186ce]/60 dark:bg-[#1186ce]/15 dark:hover:bg-[#1186ce]/25"
+              aria-expanded={false}
               aria-busy={loadingModel}
               disabled={loadingModel}
               onClick={() => {
                 if (!value.blob) {
                   setShow(true);
                   loadModel?.();
-                } else setShow(!show);
+                } else setShow(true);
               }}
             >
               {loadingModel ? (
@@ -57,30 +57,16 @@ export function AdvancedAssetPreview({
               ) : (
                 <Box
                   size={16}
-                  className="shrink-0 text-[#856000] dark:text-[#ffcd49]"
+                  className="shrink-0 text-[#1186ce] dark:text-[#5cc0ff]"
                   aria-hidden="true"
                 />
               )}
-              {msg(
-                loadingModel
-                  ? "previewLoading"
-                  : modelOpen
-                    ? "modelViewerClose"
-                    : "modelViewerOpen",
-              )}
-              {modelOpen ? (
-                <ChevronUp
-                  size={14}
-                  className="absolute right-2"
-                  aria-hidden="true"
-                />
-              ) : (
-                <ChevronDown
-                  size={14}
-                  className="absolute right-2"
-                  aria-hidden="true"
-                />
-              )}
+              {msg(loadingModel ? "previewLoading" : "modelViewerOpen")}
+              <ChevronDown
+                size={14}
+                className="absolute right-2.5 text-muted"
+                aria-hidden="true"
+              />
             </Button>
           )}
           {value.blob && show && (
@@ -89,6 +75,7 @@ export function AdvancedAssetPreview({
               format={value.format}
               beforeRender={beforeModelRender}
               onSnapshot={onModelSnapshot}
+              onClose={() => setShow(false)}
             />
           )}
           {value.reduced && (
