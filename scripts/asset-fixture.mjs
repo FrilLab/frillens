@@ -530,6 +530,50 @@ Promise.all(${JSON.stringify(Object.keys(compressedFixtures))}.map(async (name) 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><rect x="0" y="0" width="24" height="12" fill="rgb(0, 200, 83)"/><rect x="0" y="12" width="24" height="12" fill="rgb(255, 23, 68)" opacity="0"/></svg>`);
       return;
     }
+    if (/^\/badge-img\/[a-z0-9-]+\.png$/.test(path)) {
+      const [mime, bytes] = assets.images["fixture.png"];
+      response.writeHead(200, { "Content-Type": mime, "Content-Length": bytes.length });
+      response.end(bytes);
+      return;
+    }
+    if (/^\/badge-missing\/[a-z0-9-]+\.png$/.test(path)) {
+      response.writeHead(404);
+      response.end();
+      return;
+    }
+    if (path === "/badge-count.html") {
+      const validImgs = Array.from({ length: 105 }, (_, i) => `<img src="/badge-img/${i + 1}.png" width="16" height="16" alt="">`).join("");
+      const missingImgs = Array.from({ length: 3 }, (_, i) => `<img src="/badge-missing/${i + 1}.png" width="16" height="16" alt="">`).join("");
+      const duplicateImgs = Array.from({ length: 4 }, (_, i) => `<img src="/badge-img/${i + 1}.png" width="16" height="16" alt="">`).join("");
+      response.writeHead(200, { "Content-Type": "text/html" });
+      response.end(`<!doctype html><title>Toolbar badge count</title>
+<button id="add-badge-assets">Add badge assets</button>
+<div id="badge-grid">${validImgs}${missingImgs}${duplicateImgs}</div>
+<script>
+document.querySelector("#add-badge-assets").onclick = () => {
+  for (let i = 106; i <= 108; i++) {
+    const img = new Image();
+    img.src = "/badge-img/" + i + ".png";
+    document.querySelector("#badge-grid").append(img);
+  }
+};
+</script>`);
+      return;
+    }
+    if (path === "/badge-1024.html") {
+      const imgs = Array.from(
+        { length: 1024 },
+        (_, i) => `<img loading="lazy" src="/badge-img/d-${i + 1}.png" width="16" height="16" alt="">`,
+      ).join("");
+      response.writeHead(200, { "Content-Type": "text/html" });
+      response.end(`<!doctype html><title>Toolbar badge 1024</title><div style="margin-top:4000px" id="badge-1024">${imgs}</div>`);
+      return;
+    }
+    if (path === "/badge-empty.html") {
+      response.writeHead(200, { "Content-Type": "text/html" });
+      response.end("<!doctype html><title>Toolbar badge empty</title><p>No assets on this page.</p>");
+      return;
+    }
     if (path === "/advanced.html") {
       const frames = Object.keys(sequences);
       const first = frames.filter((name) => !name.includes("_340_0"));

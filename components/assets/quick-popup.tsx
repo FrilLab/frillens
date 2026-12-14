@@ -134,6 +134,10 @@ import {
   type QuickTabAccess,
   quickTabAccess,
 } from "../../lib/runtime/quick-access";
+import {
+  countDetectedAssets,
+  createBadgePublisher,
+} from "../../lib/runtime/quick-action-badge";
 import { offerRunningOperationHandoff } from "../../lib/runtime/quick-handoff";
 import {
   assetSourceId,
@@ -488,10 +492,22 @@ export function QuickAssetExplorer({
     let disposed = false;
     const timers = timersRef.current;
     const urls = urlsRef.current;
+    const badgePublisher = createBadgePublisher();
     const instance = createPopupSession((next) => {
       if (disposed) return;
       setState(next);
+      if (next.scanned && next.error === null) {
+        const scope = instance.documentScope();
+        if (scope) {
+          badgePublisher.publish(
+            scope,
+            countDetectedAssets(next.assets),
+            Boolean(next.discoveryScanning),
+          );
+        }
+      }
       if (!next.scanned) {
+        badgePublisher.reset();
         thumbnails.clear();
         sequenceQueue.clear();
         setSequenceId(null);
@@ -660,6 +676,7 @@ export function QuickAssetExplorer({
       quickActionLock.current?.abort();
       detailInspection.current?.abort();
       operationClient.markLocalNonNativeInterrupted();
+      badgePublisher.dispose();
       instance.dispose();
     }
     window.addEventListener("pagehide", pageHidden);
@@ -679,6 +696,7 @@ export function QuickAssetExplorer({
       chrome.storage.onChanged.removeListener(detectionChanged);
       urls.revoke(previewUrl.current);
       previewUrl.current = null;
+      badgePublisher.dispose();
       instance.dispose();
       session.current = null;
       thumbnails.clear();
