@@ -25,12 +25,15 @@ export function createNativePreviewGate(
       // actual settlement within the same deadline.
       const remaining = deadline - performance.now();
       if (remaining <= 0) throw new SessionOperationError("timeout");
-      const slot = Promise.withResolvers<void>();
-      available.add(slot.resolve);
+      let wake = () => {};
+      const slot = new Promise<void>((resolve) => {
+        wake = resolve;
+        available.add(resolve);
+      });
       try {
-        await withOperationTimeout(slot.promise, remaining, signal);
+        await withOperationTimeout(slot, remaining, signal);
       } finally {
-        available.delete(slot.resolve);
+        available.delete(wake);
       }
       signal.throwIfAborted();
     }

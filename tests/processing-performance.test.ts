@@ -79,9 +79,12 @@ describe("processing performance and isolation", () => {
     const gate = createNativePreviewGate(1, "test", true);
     const first = new AbortController();
     const next = new AbortController();
-    const late = Promise.withResolvers<string>();
+    let complete = (_value: string) => {};
+    const late = new Promise<string>((resolve) => {
+      complete = resolve;
+    });
     const dispose = vi.fn();
-    const abandoned = gate(() => late.promise, first.signal, 1000, dispose);
+    const abandoned = gate(() => late, first.signal, 1000, dispose);
     await Promise.resolve();
     first.abort();
     await expect(abandoned).rejects.toMatchObject({ reason: "cancelled" });
@@ -95,7 +98,7 @@ describe("processing performance and isolation", () => {
     await expect(discarded).rejects.toMatchObject({ reason: "cancelled" });
     expect(render).not.toHaveBeenCalled();
 
-    late.resolve("late resource");
+    complete("late resource");
     await expect(waiting).resolves.toBe("thumbnail");
     expect(dispose).toHaveBeenCalledWith("late resource");
     expect(render).toHaveBeenCalledTimes(1);
