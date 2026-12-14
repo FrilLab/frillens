@@ -5,7 +5,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { assetTrust } from "../../lib/assets/asset-trust";
+import { advancedPreviewIssue, assetTrust } from "../../lib/assets/asset-trust";
 import { base64Bytes } from "../../lib/assets/base64";
 import { classifyAssetMimeType } from "../../lib/assets/classify";
 import { isFontFormat } from "../../lib/assets/font";
@@ -48,6 +48,11 @@ export function AdvancedThumbnail({
   );
   const snapshot = useCallback(() => store.get(key), [store, key]);
   const src = useSyncExternalStore(subscribe, snapshot);
+  const issue =
+    asset.category === "model" ? advancedPreviewIssue(asset) : undefined;
+  const failureReason = asset.modelPreviewFailure
+    ? chrome.i18n.getMessage(`modelPreviewFailure_${asset.modelPreviewFailure}`)
+    : undefined;
   useEffect(() => {
     const node = ref.current;
     if (!node) return;
@@ -132,7 +137,9 @@ export function AdvancedThumbnail({
           )}
         </>
       ) : (
-        asset.format.toUpperCase()
+        <span title={failureReason}>
+          {issue ? chrome.i18n.getMessage(issue) : asset.format.toUpperCase()}
+        </span>
       )}
     </span>
   );

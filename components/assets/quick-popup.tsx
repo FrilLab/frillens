@@ -771,7 +771,10 @@ export function QuickAssetExplorer({
     if (windowId === null) return;
     setSidePanelError(false);
     // Preserve the user gesture; do not await a tab query here.
-    void openQuickSidePanel(windowId).catch(() => setSidePanelError(true));
+    void openQuickSidePanel(windowId).then(
+      () => window.close(),
+      () => setSidePanelError(true),
+    );
   }
 
   function continueOperationInSidePanel(op: OperationProgress) {
