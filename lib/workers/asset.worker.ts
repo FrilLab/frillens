@@ -647,26 +647,54 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
         send({ id, session, kind: "error", code: "limit" });
         return;
       }
-      const glb =
-        job.format === "glb"
-          ? await readGlbMetadata(blob, controller.signal)
-          : undefined;
+      let glb: Awaited<ReturnType<typeof readGlbMetadata>> | undefined;
+      if (job.format === "glb") {
+        if (blob.size < 20) {
+          send({ id, session, kind: "error", code: "invalid" });
+          return;
+        }
+        try {
+          glb = await readGlbMetadata(blob, controller.signal);
+        } catch (error) {
+          // These are the Rust layout validator's explicit input errors.
+          // Worker initialization, memory limits and cancellation stay distinct.
+          if (error !== "invalid GLB header" && error !== "invalid GLB chunk")
+            throw error;
+          send({ id, session, kind: "error", code: "invalid" });
+          return;
+        }
+      }
       const dependencies: DependencyResolutionRequest[] = [];
       const bytes = new Uint8Array(await blob.arrayBuffer());
       let thumbnailAdmission: RenderAdmission | undefined;
-      const details = inspectModel(bytes, job.format, {
-        ...("thumbnail" in job && job.thumbnail === true
-          ? {
-              onThumbnailAdmission: (admission: RenderAdmission) => {
-                thumbnailAdmission = admission;
-              },
-            }
-          : {}),
-        resolveDependency: (request) => {
-          dependencies.push(request);
-          return { status: "missing", matchedAsset: null };
-        },
-      });
+      let details: ReturnType<typeof inspectModel>;
+      try {
+        details = inspectModel(bytes, job.format, {
+          ...("thumbnail" in job && job.thumbnail === true
+            ? {
+                onThumbnailAdmission: (admission: RenderAdmission) => {
+                  thumbnailAdmission = admission;
+                },
+              }
+            : {}),
+          resolveDependency: (request) => {
+            dependencies.push(request);
+            return { status: "missing", matchedAsset: null };
+          },
+        });
+      } catch (error) {
+        if (error instanceof RangeError) {
+          send({ id, session, kind: "error", code: "limit" });
+          return;
+        }
+        if (
+          error instanceof Error &&
+          error.message === "unsupported glTF version"
+        )
+          throw error;
+        send({ id, session, kind: "error", code: "invalid" });
+        return;
+      }
       if (glb) {
         const { jsonBytes, binOffset, binLength } = glb;
         const { inspectGlbGeometryPayload } = await import(

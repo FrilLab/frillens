@@ -218,11 +218,11 @@ export function parseDataUriBytes(
   if (isBase64) {
     const clean = payload.replace(/\s+/g, "");
     if (clean.length > Math.ceil(maxBytes / 3) * 4) {
-      throw new Error("oversize embedded data");
+      throw new RangeError("oversize embedded data");
     }
     const binary = atob(clean);
     if (binary.length === 0 || binary.length > maxBytes) {
-      throw new Error("oversize embedded data");
+      throw new RangeError("oversize embedded data");
     }
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) {
@@ -231,12 +231,12 @@ export function parseDataUriBytes(
     return { mime, bytes };
   }
   if (payload.length > maxBytes * 3) {
-    throw new Error("oversize embedded data");
+    throw new RangeError("oversize embedded data");
   }
   const text = decodeURIComponent(payload);
   const encoded = new TextEncoder().encode(text);
   if (encoded.length === 0 || encoded.length > maxBytes) {
-    throw new Error("oversize embedded data");
+    throw new RangeError("oversize embedded data");
   }
   const copy = new Uint8Array(encoded.length);
   copy.set(encoded);
