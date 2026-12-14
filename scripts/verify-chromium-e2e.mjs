@@ -627,7 +627,9 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport, recorder)
       const safe = popup.getByRole("button", { name: "Safe", exact: true });
       assert.equal(await safe.getAttribute("aria-pressed"), "false");
       await setSafe(popup, true);
-      await tile(popup, "fixture.glb").waitFor({ state: "detached" });
+      const excludedModel = tile(popup, "fixture.glb");
+      await excludedModel.locator("..").getByText("Structural", { exact: true }).waitFor();
+      assert.equal(await excludedModel.locator("..").getByRole("checkbox").isDisabled(), true);
       for (const name of ["fixture.png", "rgb.png"]) {
         const checkbox = popup.getByRole("checkbox", { name: new RegExp(name.replace(".", "\\."), "i") }).first();
         await checkbox.evaluate((node) => node.click());
@@ -638,6 +640,8 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport, recorder)
         popup.getByRole("button", { name: "Download (ZIP)", exact: true }).evaluate((node) => node.click()),
       ]);
       const archivePath = await archive.path();
+      assert.deepEqual(execFileSync("unzip", ["-Z1", archivePath], { encoding: "utf8" }).trim().split("\n").sort(),
+        ["fixture.png", "rgb.png"]);
       for (const name of ["fixture.png", "rgb.png"]) {
         assert.equal(sha256Bytes(execFileSync("unzip", ["-p", archivePath, name])), manifest.hashes[name]);
       }
@@ -1120,7 +1124,13 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport, recorder)
               const ctx = canvas.getContext("2d");
               ctx.drawImage(element, 0, 0);
               const values = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-              return { width: canvas.width, height: canvas.height, alpha: values.filter((v, i) => i % 4 === 3 && v > 0).length, url: element.src, bytes: (await (await fetch(element.src)).blob()).size };
+              let chromatic = 0;
+              for (let i = 0; i < values.length; i += 4) {
+                if (values[i + 3] < 240) continue;
+                const rgb = [values[i], values[i + 1], values[i + 2]];
+                if (Math.max(...rgb) - Math.min(...rgb) > 24) chromatic++;
+              }
+              return { width: canvas.width, height: canvas.height, alpha: values.filter((v, i) => i % 4 === 3 && v > 0).length, chromatic, url: element.src, bytes: (await (await fetch(element.src)).blob()).size };
             });
             assert.ok(image.bytes > 0 && image.bytes <= 128 * 1024);
             encodedThumbnailBytes += image.bytes;
@@ -1128,6 +1138,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport, recorder)
             assert.equal(image.height, 112);
             assert.ok(image.alpha > 0);
             if (category === "3D") assert.ok(image.alpha < 192 * 112, "model has transparent padding");
+            if (filename === "fixture.glb") assert.ok(image.chromatic > 40, "textured fixture preserves color in its static PNG");
             await card.scrollIntoViewIfNeeded();
             assert.equal(await thumbnail.getAttribute("src"), image.url, "scrolling reuses the cached URL");
             if (filename === largeName) {
