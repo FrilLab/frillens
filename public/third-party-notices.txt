@@ -44,8 +44,9 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 -------------------------------------------------------------------------------
 
-npm @radix-ui/react-compose-refs@1.1.5 [LICENSE]
-npm @radix-ui/react-slot@1.5.0 [LICENSE]
+npm @radix-ui/react-compose-refs@1.1.7 [LICENSE]
+npm @radix-ui/react-slot@1.5.3 [LICENSE]
+npm @radix-ui/utils@0.0.5 [LICENSE]
 
 MIT License
 
@@ -975,7 +976,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 -------------------------------------------------------------------------------
 
-npm lucide-react@1.87.0 [LICENSE]
+npm lucide-react@1.90.0 [LICENSE]
 
 ISC License
 
