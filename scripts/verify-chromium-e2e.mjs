@@ -270,6 +270,21 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       await setSafe(view, false);
       await model.waitFor();
     }
+    await website.evaluate(async () => {
+      for (const path of ["/text-model.gltf", "/invalid-text-model.gltf"]) {
+        const response = await fetch(path);
+        await response.arrayBuffer();
+      }
+    });
+    for (const view of [popup, sidePanel]) {
+      const valid = tile(view, "text-model.gltf");
+      const invalid = tile(view, "invalid-text-model.gltf");
+      await valid.locator("..").getByText(/GLTF · 1 tris/).waitFor();
+      await invalid.locator("..").getByText("Unsafe", { exact: true }).waitFor();
+      await setSafe(view, true);
+      await invalid.waitFor({ state: "detached" });
+      await setSafe(view, false);
+    }
     const discoveryMs = performance.now() - beginDiscovery;
     assert.equal(await popup.getByRole("checkbox", { name: /rgb.png/i }).count(),
       await sidePanel.getByRole("checkbox", { name: /rgb.png/i }).count());

@@ -747,6 +747,8 @@ export function createFixtureAssets() {
       "fixture.woff2": ["font/woff2", readFileSync(new URL("./fixture.woff2", import.meta.url))],
       "fixture.woff": ["font/woff", readFileSync(new URL("./fixture.woff", import.meta.url))],
       "fixture.gltf": ["model/gltf+json", gltfJson],
+      "text-model.gltf": ["text/plain; charset=utf-8", gltfJson],
+      "invalid-text-model.gltf": ["text/plain; charset=utf-8", Buffer.from("<!doctype html><p>Fixture error response")],
       "fixture.bin": ["application/octet-stream", bin],
       "textures/albedo.png": ["image/png", pngRgba],
       "fixture.glb": ["model/gltf-binary", glb],
