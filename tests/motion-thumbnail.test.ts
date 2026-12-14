@@ -202,6 +202,235 @@ describe("motion thumbnail policy", () => {
     ).toBeNull();
   });
 
+  it("recovers the reported download SVG with hidden root, hidden descendants, and non-painted bounding path", async () => {
+    const source =
+      '<svg stroke="rgb(215, 215, 215)" fill="rgb(215, 215, 215)" stroke-width="0" viewBox="0 0 24 24" height="24" width="24" xmlns="http://www.w3.org/2000/svg" color="rgb(215, 215, 215)" visibility="hidden" display="block" font-size="13.6px" font-weight="700"><path fill="none" d="M0 0h24v24H0z" stroke="rgb(215, 215, 215)" stroke-width="0px" visibility="hidden" font-size="13.6px" font-weight="700"/><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z" fill="rgb(215, 215, 215)" stroke="rgb(215, 215, 215)" stroke-width="0px" visibility="hidden" font-size="13.6px" font-weight="700"/></svg>';
+    const original = new Blob([source], { type: "image/svg+xml" });
+    const signal = new AbortController().signal;
+    const sample = vi
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    const result = await resolveSvgDisplay(original, signal, sample);
+    const recovered = await result.poster.text();
+    expect(recovered).toContain('viewBox="0 0 24 24"');
+    expect(recovered).toContain('width="24"');
+    expect(recovered).toContain('height="24"');
+    expect(recovered).toContain('stroke-width="0"');
+    // Non-painted bounding path stays fill="none" and stroke-width="0px".
+    expect(recovered).toMatch(
+      /<path[^>]*fill="none"[^>]*d="M0 0h24v24H0z"[^>]*stroke-width="0px"[^>]*\/>/,
+    );
+    // Painted download icon path becomes visible with original color and geometry.
+    expect(recovered).toMatch(
+      /<path[^>]*d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"[^>]*fill="rgb\(215, 215, 215\)"[^>]*visibility="visible"[^>]*\/>/,
+    );
+    expect(await original.text()).toBe(source);
+    expect(result.animated).toBe(false);
+    expect(result.playable).toBe(false);
+    expect(sample).toHaveBeenCalledTimes(2);
+  });
+
+  it("recovers nested group, multi-path inherited visibility, opacity, display, and bounding-box icons", async () => {
+    const multiInherited =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" visibility="hidden"><path fill="none" d="M0 0h24v24H0z" visibility="hidden"/><path fill="#fff" d="M12 3v12" visibility="hidden"/><path fill="#fff" d="M5 18h14v2H5z" visibility="hidden"/></svg>';
+    const recoveredMulti =
+      await inspectSvgMotion(multiInherited).hiddenVisibility?.text();
+    expect(recoveredMulti).toContain('visibility="visible"');
+    expect(recoveredMulti).toMatch(/d="M12 3v12"[^>]*visibility="visible"/);
+    expect(recoveredMulti).toMatch(
+      /d="M5 18h14v2H5z"[^>]*visibility="visible"/,
+    );
+    expect(recoveredMulti).toMatch(
+      /<path fill="none" d="M0 0h24v24H0z" visibility="hidden"\/>/,
+    );
+
+    const nestedGroup =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g opacity="0"><g display="none"><path fill="#fff" d="M2 2h8v8H2z"/><circle fill="#fff" cx="16" cy="16" r="4"/></g></g></svg>';
+    const recoveredGroup =
+      await inspectSvgMotion(nestedGroup).hiddenVisibility?.text();
+    expect(recoveredGroup).toContain('<g opacity="1">');
+    expect(recoveredGroup).toContain('<g display="inline">');
+
+    const singleInHiddenGroup =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g visibility="collapse"><path fill="#fff" d="M4 4h16v16H4z"/></g></svg>';
+    expect(
+      await inspectSvgMotion(singleInHiddenGroup).hiddenVisibility?.text(),
+    ).toContain('<g visibility="visible">');
+
+    const transparentBounding =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="rgba(0, 0, 0, 0)" d="M0 0h24v24H0z"/><path opacity="0" fill="#fff" d="M4 4h16v16H4z"/></svg>';
+    const recoveredBounding =
+      await inspectSvgMotion(transparentBounding).hiddenVisibility?.text();
+    expect(recoveredBounding).toContain('fill="rgba(0, 0, 0, 0)"');
+    expect(recoveredBounding).toContain('opacity="1"');
+
+    const wholeOpacity =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" opacity="0"><path fill="#fff" d="M2 2h8v8H2z"/><path fill="#fff" d="M12 12h8v8h-8z"/></svg>';
+    expect(
+      await inspectSvgMotion(wholeOpacity).hiddenVisibility?.text(),
+    ).toContain('opacity="1"');
+
+    const wholeDisplay =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path display="none" fill="#fff" d="M2 2h8v8H2z"/><path display="none" fill="#fff" d="M12 12h8v8h-8z"/></svg>';
+    const recoveredDisplay =
+      await inspectSvgMotion(wholeDisplay).hiddenVisibility?.text();
+    expect(recoveredDisplay).toMatch(/display="inline"[^>]*d="M2 2h8v8H2z"/);
+    expect(recoveredDisplay).toMatch(/display="inline"[^>]*d="M12 12h8v8h-8z"/);
+  });
+
+  it("evaluates bounded candidates in order and supports combined stroke and visibility recovery", async () => {
+    const combinedSource =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -3 30 30" visibility="hidden"><g visibility="hidden"><path visibility="hidden" fill="none" stroke="#7fcfff" d="M1.73,12.91 8.1,19.28 22.79,4.59" stroke-width="2" stroke-dasharray="29.7833px" stroke-dashoffset="29.7833px"/></g></svg>';
+    const motion = inspectSvgMotion(combinedSource);
+    expect(motion.hiddenStroke).not.toBeNull();
+    expect(motion.hiddenVisibility).not.toBeNull();
+    expect(motion.combinedRecovery).not.toBeNull();
+    expect(motion.recoveryCandidates).toHaveLength(3);
+
+    const original = new Blob([combinedSource], { type: "image/svg+xml" });
+    const signal = new AbortController().signal;
+
+    // First candidate (stroke) fails, second (visibility) fails, third (combined) succeeds.
+    const sampleCombined = vi
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    const combinedResult = await resolveSvgDisplay(
+      original,
+      signal,
+      sampleCombined,
+    );
+    const combinedText = await combinedResult.poster.text();
+    expect(combinedText).toContain('stroke-dashoffset="0"');
+    expect(combinedText).toContain('visibility="visible"');
+    expect(combinedText).not.toContain('visibility="hidden"');
+    expect(await original.text()).toBe(combinedSource);
+    expect(sampleCombined).toHaveBeenCalledTimes(4);
+
+    // First candidate fails with null (inconclusive), second candidate succeeds.
+    const sampleFallback = vi
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(true);
+    const fallbackResult = await resolveSvgDisplay(
+      original,
+      signal,
+      sampleFallback,
+    );
+    const fallbackText = await fallbackResult.poster.text();
+    expect(fallbackText).toBe(await motion.recoveryCandidates[1]?.text());
+    expect(fallbackText).toContain('visibility="visible"');
+    expect(fallbackText).toContain('stroke-dashoffset="29.7833px"');
+    expect(sampleFallback).toHaveBeenCalledTimes(3);
+
+    // Already visible original is never replaced and candidates are never sampled.
+    const sampleVisible = vi.fn().mockResolvedValue(true);
+    expect(
+      (await resolveSvgDisplay(original, signal, sampleVisible)).poster,
+    ).toBe(original);
+    expect(sampleVisible).toHaveBeenCalledOnce();
+
+    // All candidates failing preserves the original.
+    const sampleAllFail = vi.fn().mockResolvedValue(false);
+    expect(
+      (await resolveSvgDisplay(original, signal, sampleAllFail)).poster,
+    ).toBe(original);
+    expect(sampleAllFail).toHaveBeenCalledTimes(4);
+  });
+
+  it("protects intentionally hidden layers, rejects ambiguous or unsafe SVGs, and respects cancellation", async () => {
+    // Inherited visibility="hidden" plus an intentionally hidden opacity="0" layer:
+    // only visibility is restored; opacity="0" layer remains hidden.
+    const layeredInherited =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" visibility="hidden"><path visibility="hidden" opacity="0" fill="#f00" d="M0 12h24v12H0z"/><path visibility="hidden" fill="#0f0" d="M0 0h24v12H0z"/></svg>';
+    const recoveredLayered =
+      await inspectSvgMotion(layeredInherited).hiddenVisibility?.text();
+    expect(recoveredLayered).toContain('opacity="0"');
+    expect(recoveredLayered).toMatch(
+      /visibility="visible"[^>]*fill="#0f0"[^>]*d="M0 0h24v12H0z"/,
+    );
+
+    // Wrapper group hidden with an intentionally hidden child layer:
+    const groupWithHiddenChild =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g opacity="0"><path display="none" fill="#f00" d="M0 12h24v12H0z"/><path fill="#0f0" d="M0 0h24v12H0z"/></g></svg>';
+    const recoveredGroupChild =
+      await inspectSvgMotion(groupWithHiddenChild).hiddenVisibility?.text();
+    expect(recoveredGroupChild).toContain('<g opacity="1">');
+    expect(recoveredGroupChild).toContain('display="none"');
+
+    // Root opacity="0" over a group with visibility="hidden" where one child
+    // explicitly overrides visibility="visible": restore only root opacity so
+    // the child inheriting visibility="hidden" stays hidden.
+    const rootOpacityOverVisibilityGroup =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" opacity="0"><g visibility="hidden"><path visibility="visible" fill="#0f0" d="M0 0h24v12H0z"/><path fill="#f00" d="M0 12h24v12H0z"/></g></svg>';
+    const recoveredVisibilityGroup = await inspectSvgMotion(
+      rootOpacityOverVisibilityGroup,
+    ).hiddenVisibility?.text();
+    expect(recoveredVisibilityGroup).toContain('opacity="1"');
+    expect(recoveredVisibilityGroup).toContain('<g visibility="hidden">');
+
+    // Sibling hidden group alongside a visible group must not recover.
+    const siblingHiddenGroup =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g opacity="0"><path fill="#f00" d="M0 12h24v12H0z"/></g><g><path fill="#0f0" d="M0 0h24v12H0z"/></g></svg>';
+    expect(inspectSvgMotion(siblingHiddenGroup).hiddenVisibility).toBeNull();
+
+    // Already-visible descendant overriding hidden root must not recover.
+    const visibleOverride =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" visibility="hidden"><path visibility="hidden" fill="#f00" d="M0 12h24v12H0z"/><path visibility="visible" fill="#0f0" d="M0 0h24v12H0z"/></svg>';
+    expect(inspectSvgMotion(visibleOverride).hiddenVisibility).toBeNull();
+
+    // Ambiguous mixed suppression mechanisms across sibling shapes stay conservative.
+    const mixedSuppression =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path display="none" fill="#fff" d="M0 0h10v10H0z"/><path opacity="0" fill="#fff" d="M12 12h10v10H12z"/></svg>';
+    expect(inspectSvgMotion(mixedSuppression).hiddenVisibility).toBeNull();
+
+    // Visible shape alongside a dash-hidden path does not trigger stroke recovery.
+    const partialStroke =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="#fff"/><path fill="none" stroke="#7fcfff" stroke-width="2" stroke-dasharray="20" stroke-dashoffset="20" d="M2 12L10 20L22 4"/></svg>';
+    expect(inspectSvgMotion(partialStroke).hiddenStroke).toBeNull();
+
+    // Scripts, external refs, nested SVG documents, stylesheets, and over-budget SVGs stay rejected.
+    const nestedSvg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" opacity="0"><svg viewBox="0 0 24 24"><path fill="#fff" d="M0 0h24v24H0z"/></svg></svg>';
+    expect(inspectSvgMotion(nestedSvg).hiddenVisibility).toBeNull();
+
+    const scriptSvg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" opacity="0"><script>alert(1)</script><path fill="#fff" d="M0 0h24v24H0z"/></svg>';
+    expect(inspectSvgMotion(scriptSvg).hiddenVisibility).toBeNull();
+
+    const externalRefSvg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" opacity="0"><use href="https://example.com/icon.svg#a"/></svg>';
+    expect(inspectSvgMotion(externalRefSvg).hiddenVisibility).toBeNull();
+
+    const styleElSvg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" opacity="0"><style>path{fill:red}</style><path d="M0 0h24v24H0z"/></svg>';
+    expect(inspectSvgMotion(styleElSvg).hiddenVisibility).toBeNull();
+
+    const tooManyElements = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" opacity="0">${'<path fill="#fff" d="M0 0h1v1H0z"/>'.repeat(MOTION_THUMBNAIL_LIMITS.svgElements)}</svg>`;
+    expect(inspectSvgMotion(tooManyElements).hiddenVisibility).toBeNull();
+
+    // Aborted recovery rejects cleanly and never returns a stale candidate.
+    const abortable = new Blob(
+      [
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" visibility="hidden"><path visibility="hidden" fill="#fff" d="M4 4h16v16H4z"/></svg>',
+      ],
+      { type: "image/svg+xml" },
+    );
+    const controller = new AbortController();
+    const cancelDuringSample = vi.fn().mockImplementation(async () => {
+      controller.abort();
+      return false;
+    });
+    await expect(
+      resolveSvgDisplay(abortable, controller.signal, cancelDuringSample),
+    ).rejects.toThrow();
+    expect(cancelDuringSample).toHaveBeenCalledOnce();
+  });
+
   it("caps simultaneous playback and grants a waiting card on release", () => {
     const budget = createMotionThumbnailBudget();
     const starts = Array.from({ length: 5 }, () => vi.fn());

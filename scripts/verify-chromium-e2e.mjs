@@ -1567,42 +1567,121 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport, recorder)
       await popup.bringToFront();
       await popupSwitch.evaluate((node) => node.click());
       await waitForDetection("/svg-motion-preview.html");
-      const alphaPixels = (locator) => locator.evaluate(async (image) => {
+      const sampleImage = (locator, size = 30) => locator.evaluate(async (image, dim) => {
         await image.decode();
-        const canvas = new OffscreenCanvas(30, 30);
+        const canvas = new OffscreenCanvas(dim, dim);
         const ctx = canvas.getContext("2d");
-        ctx.drawImage(image, 0, 0, 30, 30);
-        return ctx.getImageData(0, 0, 30, 30).data
-          .filter((value, i) => i % 4 === 3 && value > 0).length;
-      });
-      for (const view of [popup, sidePanel]) {
+        ctx.drawImage(image, 0, 0, dim, dim);
+        const data = ctx.getImageData(0, 0, dim, dim).data;
+        const pixelAt = (x, y) => {
+          const offset = (y * dim + x) * 4;
+          return [data[offset], data[offset + 1], data[offset + 2], data[offset + 3]];
+        };
+        let alphaCount = 0;
+        let bottomAlpha = 0;
+        for (let y = 0; y < dim; y++) {
+          for (let x = 0; x < dim; x++) {
+            const alpha = data[(y * dim + x) * 4 + 3];
+            if (alpha > 0) {
+              alphaCount++;
+              if (y >= Math.ceil(dim / 2) + 1) bottomAlpha++;
+            }
+          }
+        }
+        return {
+          alphaCount,
+          bottomAlpha,
+          corner: pixelAt(1, 1),
+          arrowShaft: pixelAt(Math.floor(dim / 2), Math.floor(dim / 3)),
+          tray: pixelAt(Math.floor(dim / 2), Math.min(dim - 1, Math.round((19 / 24) * dim))),
+          topCenter: pixelAt(Math.floor(dim / 2), Math.floor(dim / 6)),
+        };
+      }, size);
+      for (const [surfaceName, view] of [["popup", popup], ["sidepanel", sidePanel]]) {
         await view.bringToFront();
         const cards = view.locator('li > button[data-source-name^="inline-"][data-source-name$=".svg"]');
-        await cards.nth(1).waitFor();
-        assert.equal(await cards.count(), 2);
+        await cards.nth(4).waitFor();
+        assert.equal(await cards.count(), 5);
         const cases = new Set();
-        for (let i = 0; i < 2; i++) {
+        let reportedDownloadName = null;
+        for (let i = 0; i < 5; i++) {
           const card = cards.nth(i);
           await card.scrollIntoViewIfNeeded();
+          const cardName = await card.getAttribute("data-source-name");
           const thumb = card.locator('img[src^="blob:"]');
           await thumb.waitFor();
-          const thumbnailAlpha = await alphaPixels(thumb);
-          assert.ok(thumbnailAlpha > 0, "recovered SVG thumbnail must be visible");
+          const thumbSample = await sampleImage(thumb, 24);
+          assert.ok(thumbSample.alphaCount > 0, "SVG thumbnail must be visible");
           await card.click();
           const preview = view.getByRole("img", { name: "Preview", exact: true });
           await preview.waitFor();
-          assert.equal(await alphaPixels(preview), thumbnailAlpha, "detail matches recovered thumbnail");
+          const previewSample = await sampleImage(preview, 24);
+          assert.equal(previewSample.alphaCount, thumbSample.alphaCount, "detail matches thumbnail");
           const editor = view.getByRole("textbox", { name: "SVG source", exact: true });
           const source = await editor.inputValue();
-          if (/stroke-dashoffset="29.7833px"/.test(source)) cases.add("stroke");
-          else {
+          if (/M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z/.test(source)) {
+            assert.match(source, /visibility="hidden"/);
+            assert.match(source, /M0 0h24v24H0z/);
+            // Non-painted bounding box corner stays transparent; arrow shaft and bottom tray render in authored rgb(215, 215, 215).
+            for (const sample of [thumbSample, previewSample]) {
+              assert.equal(sample.corner[3], 0, "non-painted bounding box corner must remain transparent");
+              assert.ok(sample.arrowShaft[3] > 200, "download arrow shaft must render visibly");
+              assert.ok(sample.tray[3] > 200, "download tray must render visibly");
+              assert.ok(Math.abs(sample.arrowShaft[0] - 215) <= 2 && Math.abs(sample.arrowShaft[1] - 215) <= 2 && Math.abs(sample.arrowShaft[2] - 215) <= 2,
+                `expected rgb(215,215,215) on arrow shaft, got ${sample.arrowShaft}`);
+            }
+            if (surfaceName === "popup") {
+              reportedDownloadName = cardName;
+              const [svgDownload] = await Promise.all([
+                view.waitForEvent("download"),
+                view.getByRole("button", { name: "Download", exact: true }).last().evaluate((node) => node.click()),
+              ]);
+              const downloadedSvg = readFileSync(await svgDownload.path(), "utf8");
+              assert.match(downloadedSvg, /visibility="hidden"/, "individual download must preserve original visibility");
+              assert.doesNotMatch(downloadedSvg, /visibility="visible"/, "individual download must not contain recovered preview attributes");
+            }
+            cases.add("reported-download");
+          } else if (/stroke-dashoffset="29.7833px"/.test(source) && /visibility="hidden"/.test(source)) {
+            cases.add("combined-nested");
+          } else if (/stroke-dashoffset="29.7833px"/.test(source)) {
+            cases.add("stroke");
+          } else if (/M3\.00439 0C3\.09224/.test(source)) {
             assert.match(source, /opacity="0"/);
-            assert.match(source, /M3\.00439 0C3\.09224/);
             cases.add("opacity");
+          } else {
+            assert.match(source, /opacity="0"/);
+            assert.match(source, /255, 23, 68/);
+            for (const sample of [thumbSample, previewSample]) {
+              assert.ok(sample.topCenter[3] > 200 && sample.topCenter[1] > 150, "visible top layer must render");
+              assert.equal(sample.bottomAlpha, 0, "intentionally hidden bottom layer must remain transparent");
+            }
+            cases.add("hidden-layer-protected");
           }
           await view.getByRole("button", { name: "Close details", exact: true }).click();
         }
-        assert.deepEqual([...cases].sort(), ["opacity", "stroke"]);
+        assert.deepEqual([...cases].sort(), [
+          "combined-nested",
+          "hidden-layer-protected",
+          "opacity",
+          "reported-download",
+          "stroke",
+        ]);
+        if (surfaceName === "popup" && reportedDownloadName) {
+          const checkbox = view.getByRole("checkbox", { name: new RegExp(reportedDownloadName.replace(".", "\\."), "i") }).first();
+          await checkbox.evaluate((node) => node.click());
+          assert.ok(await checkbox.isChecked(), "Expected reported SVG checkbox selected for ZIP verification");
+          const [svgZip] = await Promise.all([
+            view.waitForEvent("download"),
+            view.getByRole("button", { name: "Download (ZIP)", exact: true }).evaluate((node) => node.click()),
+          ]);
+          const zipPath = await svgZip.path();
+          const entries = execFileSync("unzip", ["-Z1", zipPath], { encoding: "utf8" }).trim().split("\n");
+          assert.equal(entries.length, 1);
+          const zippedSvg = execFileSync("unzip", ["-p", zipPath, entries[0]], { encoding: "utf8" });
+          assert.match(zippedSvg, /visibility="hidden"/, "ZIP export must preserve original SVG visibility");
+          assert.doesNotMatch(zippedSvg, /visibility="visible"/, "ZIP export must not contain recovered preview attributes");
+          await checkbox.evaluate((node) => node.click());
+        }
       }
     }
     assert.deepEqual(errors.flat(), [], "Packaged Quick surfaces must not throw");

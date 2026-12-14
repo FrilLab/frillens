@@ -128,32 +128,6 @@ function safeDerivedSvg(root: Element): Blob | null {
   }
 }
 
-/** Poster-only fallback. The caller must confirm the original raster is blank. */
-export function recoverHiddenStroke(root: Element): Blob | null {
-  const nodes = [...root.querySelectorAll("*")];
-  if (nodes.length !== 1) return null;
-  const path = nodes[0];
-  if (
-    path?.localName !== "path" ||
-    root.hasAttribute("style") ||
-    path.hasAttribute("style") ||
-    path.getAttribute("fill") !== "none" ||
-    !path.getAttribute("stroke") ||
-    path.getAttribute("stroke") === "none"
-  )
-    return null;
-  const dash = path.getAttribute("stroke-dasharray") ?? "";
-  const offset = path.getAttribute("stroke-dashoffset") ?? "";
-  const numeric = /^(?:\d+(?:\.\d+)?|\.\d+)(?:px)?$/;
-  if (!numeric.test(dash) || !numeric.test(offset)) return null;
-  const length = Number.parseFloat(dash);
-  if (length <= 0 || length > 10000 || Number.parseFloat(offset) !== length)
-    return null;
-  const clone = root.cloneNode(true) as Element;
-  clone.querySelector("path")?.setAttribute("stroke-dashoffset", "0");
-  return safeDerivedSvg(clone);
-}
-
 const VISIBILITY_SHAPES = new Set([
   "path",
   "circle",
@@ -171,8 +145,66 @@ const VISIBILITY_TAGS = new Set([
   "desc",
 ]);
 
+type SuppressionKind =
+  | "opacity"
+  | "visibility"
+  | "display"
+  | "fill-opacity"
+  | "stroke-opacity";
+
+interface ShapePaint {
+  hasFill: boolean;
+  hasStroke: boolean;
+}
+
+const DISALLOWED_RECOVERY_ATTRS = [
+  "style",
+  "filter",
+  "mask",
+  "clip-path",
+  "href",
+  "xlink:href",
+] as const;
+
 function isZeroOpacity(value: string | null): boolean {
   return /^(?:0+(?:\.0*)?|\.0+)%?$/.test(value?.trim() ?? "");
+}
+
+function isZeroLength(value: string | null): boolean {
+  return /^(?:0+(?:\.0*)?|\.0+)(?:px|em|rem|ex|ch|pt|pc|in|cm|mm|%)?$/i.test(
+    value?.trim() ?? "",
+  );
+}
+
+function isHiddenVisibilityValue(value: string | null): boolean {
+  const normalized = value?.trim();
+  return normalized === "hidden" || normalized === "collapse";
+}
+
+function isNoneDisplayValue(value: string | null): boolean {
+  return value?.trim() === "none";
+}
+
+function isNonePaint(value: string | null): boolean {
+  const normalized = value?.trim().toLowerCase() ?? "";
+  if (!normalized || normalized.length > 64) return false;
+  if (normalized === "none" || normalized === "transparent") return true;
+  if (/^#[0-9a-f]{3}0$|^#[0-9a-f]{6}00$/.test(normalized)) return true;
+  if (
+    (normalized.startsWith("rgba(") || normalized.startsWith("hsla(")) &&
+    normalized.endsWith(")")
+  ) {
+    const parts = normalized.slice(5, -1).split(",");
+    return parts.length === 4 && isZeroOpacity(parts[3] ?? null);
+  }
+  if (
+    (normalized.startsWith("rgb(") || normalized.startsWith("hsl(")) &&
+    normalized.endsWith(")")
+  ) {
+    const parts = normalized.slice(4, -1).split("/");
+    return parts.length === 2 && isZeroOpacity(parts[1] ?? null);
+  }
+  return false;
 }
 
 function hasHiddenVisibility(node: Element): boolean {
@@ -180,65 +212,288 @@ function hasHiddenVisibility(node: Element): boolean {
     isZeroOpacity(node.getAttribute("opacity")) ||
     isZeroOpacity(node.getAttribute("fill-opacity")) ||
     isZeroOpacity(node.getAttribute("stroke-opacity")) ||
-    node.getAttribute("visibility") === "hidden" ||
-    node.getAttribute("visibility") === "collapse" ||
-    node.getAttribute("display") === "none"
+    isHiddenVisibilityValue(node.getAttribute("visibility")) ||
+    isNoneDisplayValue(node.getAttribute("display"))
   );
 }
 
-/** Recover only a whole-icon suppression or a single drawable's explicit
- * presentation state. Never reveal individual hidden layers of a complex SVG.
- * This is a display-only candidate; both alpha samples must confirm recovery. */
-function recoverHiddenVisibility(root: Element): Blob | null {
-  const nodes = [root, ...root.querySelectorAll("*")];
+function isSimpleRecoveryTree(root: Element, nodes: Element[]): boolean {
+  return !nodes.some(
+    (node) =>
+      !VISIBILITY_TAGS.has(node.localName) ||
+      (node !== root && node.localName === "svg") ||
+      DISALLOWED_RECOVERY_ATTRS.some((name) => node.hasAttribute(name)) ||
+      [...node.attributes].some((attr) => /url\s*\(/i.test(attr.value)),
+  );
+}
+
+function ancestorChain(root: Element, node: Element): Element[] {
+  const chain: Element[] = [];
+  let current: Element | null = node;
+  while (current) {
+    chain.push(current);
+    if (current === root) break;
+    current = current.parentElement;
+  }
+  return chain.reverse();
+}
+
+function inheritedAttribute(chain: Element[], name: string): string | null {
+  for (let index = chain.length - 1; index >= 0; index--) {
+    const raw = chain[index]?.getAttribute(name);
+    if (raw === null || raw === undefined) continue;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.toLowerCase() === "inherit") continue;
+    return trimmed;
+  }
+  return null;
+}
+
+function resolvePaintColor(
+  chain: Element[],
+  name: "fill" | "stroke",
+  fallback: string,
+): string {
+  const value = inheritedAttribute(chain, name) ?? fallback;
+  if (value.toLowerCase() === "currentcolor") {
+    return inheritedAttribute(chain, "color") ?? "black";
+  }
+  return value;
+}
+
+function describeShapePaint(chain: Element[]): ShapePaint {
+  const hasFill = !isNonePaint(resolvePaintColor(chain, "fill", "black"));
+  const strokeColor = resolvePaintColor(chain, "stroke", "none");
+  const strokeWidth = inheritedAttribute(chain, "stroke-width");
+  const hasStroke =
+    !isNonePaint(strokeColor) &&
+    (strokeWidth === null || !isZeroLength(strokeWidth));
+  return { hasFill, hasStroke };
+}
+
+function shapeSuppressions(
+  chain: Element[],
+  paint: ShapePaint,
+): Set<SuppressionKind> {
+  const suppressions = new Set<SuppressionKind>();
+  for (const node of chain) {
+    if (isZeroOpacity(node.getAttribute("opacity")))
+      suppressions.add("opacity");
+    if (isNoneDisplayValue(node.getAttribute("display")))
+      suppressions.add("display");
+  }
+  if (isHiddenVisibilityValue(inheritedAttribute(chain, "visibility"))) {
+    suppressions.add("visibility");
+  }
+  const fillOpacityZero = isZeroOpacity(
+    inheritedAttribute(chain, "fill-opacity"),
+  );
+  const strokeOpacityZero = isZeroOpacity(
+    inheritedAttribute(chain, "stroke-opacity"),
+  );
+  const fillSuppressed = !paint.hasFill || fillOpacityZero;
+  const strokeSuppressed = !paint.hasStroke || strokeOpacityZero;
+  if (fillSuppressed && strokeSuppressed) {
+    if (paint.hasFill && fillOpacityZero) suppressions.add("fill-opacity");
+    if (paint.hasStroke && strokeOpacityZero)
+      suppressions.add("stroke-opacity");
+  }
+  return suppressions;
+}
+
+function restoreSuppression(node: Element, kind: SuppressionKind): boolean {
   if (
-    nodes.some(
-      (node) =>
-        !VISIBILITY_TAGS.has(node.localName) ||
-        (node !== root && node.localName === "svg") ||
-        ["style", "filter", "mask", "clip-path", "href", "xlink:href"].some(
-          (name) => node.hasAttribute(name),
-        ) ||
-        [...node.attributes].some((attr) => /url\s*\(/i.test(attr.value)),
+    kind === "opacity" ||
+    kind === "fill-opacity" ||
+    kind === "stroke-opacity"
+  ) {
+    if (!isZeroOpacity(node.getAttribute(kind))) return false;
+    node.setAttribute(kind, "1");
+    return true;
+  }
+  if (kind === "visibility") {
+    if (!isHiddenVisibilityValue(node.getAttribute("visibility"))) return false;
+    node.setAttribute("visibility", "visible");
+    return true;
+  }
+  if (!isNoneDisplayValue(node.getAttribute("display"))) return false;
+  node.setAttribute("display", "inline");
+  return true;
+}
+
+function commonPrefix(chains: Element[][]): Element[] {
+  const first = chains[0];
+  if (!first) return [];
+  const prefix: Element[] = [];
+  for (let depth = 0; depth < first.length; depth++) {
+    const candidate = first[depth];
+    if (!candidate || !chains.every((chain) => chain[depth] === candidate)) {
+      break;
+    }
+    prefix.push(candidate);
+  }
+  return prefix;
+}
+
+function isDashHiddenPath(
+  path: Element,
+  chain: Element[],
+  paint: ShapePaint,
+): boolean {
+  if (path.localName !== "path" || paint.hasFill || !paint.hasStroke) {
+    return false;
+  }
+  const dash = inheritedAttribute(chain, "stroke-dasharray") ?? "";
+  const offset = inheritedAttribute(chain, "stroke-dashoffset") ?? "";
+  const numeric = /^(?:\d+(?:\.\d+)?|\.\d+)(?:px)?$/;
+  if (!numeric.test(dash) || !numeric.test(offset)) return false;
+  const length = Number.parseFloat(dash);
+  return length > 0 && length <= 10000 && Number.parseFloat(offset) === length;
+}
+
+function applyHiddenStroke(root: Element): boolean {
+  const nodes = [root, ...root.querySelectorAll("*")];
+  if (!isSimpleRecoveryTree(root, nodes)) return false;
+  const shapes = nodes.filter((node) => VISIBILITY_SHAPES.has(node.localName));
+  if (!shapes.length) return false;
+  const paintables = shapes
+    .map((shape) => {
+      const chain = ancestorChain(root, shape);
+      return { shape, chain, paint: describeShapePaint(chain) };
+    })
+    .filter(({ paint }) => paint.hasFill || paint.hasStroke);
+  if (!paintables.length) return false;
+  if (
+    !paintables.every(({ shape, chain, paint }) =>
+      isDashHiddenPath(shape, chain, paint),
     )
-  )
-    return null;
+  ) {
+    return false;
+  }
+  for (const { shape } of paintables) {
+    shape.setAttribute("stroke-dashoffset", "0");
+  }
+  return true;
+}
+
+/** Poster-only fallback. The caller must confirm the original raster is blank. */
+export function recoverHiddenStroke(root: Element): Blob | null {
+  const clone = root.cloneNode(true) as Element;
+  return applyHiddenStroke(clone) ? safeDerivedSvg(clone) : null;
+}
+
+/** Recover whole-icon visibility suppression in simple audited SVGs without
+ * revealing intentionally hidden layers. Shared-ancestor recovery runs first;
+ * descendant recovery runs only when every paintable shape remains suppressed
+ * and shares the same suppression mechanism (or there is a single paintable
+ * shape). Display-only; both alpha samples must confirm recovery. */
+function applyHiddenVisibility(root: Element): boolean {
+  const nodes = [root, ...root.querySelectorAll("*")];
+  if (!isSimpleRecoveryTree(root, nodes)) return false;
 
   const shapes = nodes.filter((node) => VISIBILITY_SHAPES.has(node.localName));
-  if (!shapes.length) return null;
-  const clone = root.cloneNode(true) as Element;
-  const target = hasHiddenVisibility(root)
-    ? clone
-    : shapes.length === 1
-      ? [...clone.querySelectorAll("*")].find((node) =>
-          VISIBILITY_SHAPES.has(node.localName),
-        )
-      : undefined;
-  if (!target) return null;
+  if (!shapes.length) return false;
+
+  if (shapes.length === 1) {
+    const onlyShape = shapes[0];
+    if (!onlyShape) return false;
+    const chain = ancestorChain(root, onlyShape);
+    const paint = describeShapePaint(chain);
+    if (!paint.hasFill && !paint.hasStroke) return false;
+    const suppressions = shapeSuppressions(chain, paint);
+    const hasExplicitPaintZero =
+      isZeroOpacity(inheritedAttribute(chain, "fill-opacity")) ||
+      isZeroOpacity(inheritedAttribute(chain, "stroke-opacity"));
+    if (suppressions.size === 0 && !hasExplicitPaintZero) return false;
+    let changed = false;
+    for (const node of chain) {
+      for (const kind of [
+        "opacity",
+        "fill-opacity",
+        "stroke-opacity",
+        "visibility",
+        "display",
+      ] as const) {
+        if (restoreSuppression(node, kind)) changed = true;
+      }
+    }
+    return changed;
+  }
+
+  const paintables = shapes
+    .map((shape) => {
+      const chain = ancestorChain(root, shape);
+      return { shape, chain, paint: describeShapePaint(chain) };
+    })
+    .filter(({ paint }) => paint.hasFill || paint.hasStroke);
+
+  if (!paintables.length) return false;
+  const initialSets = paintables.map(({ chain, paint }) =>
+    shapeSuppressions(chain, paint),
+  );
+  if (initialSets.some((set) => set.size === 0)) {
+    return false;
+  }
 
   let changed = false;
-  for (const name of ["opacity", "fill-opacity", "stroke-opacity"]) {
-    // Paint opacity is only restored for a single shape; keep the authored
-    // paint values (including "none") and all other geometry untouched.
-    if (
-      (name === "opacity" || shapes.length === 1) &&
-      isZeroOpacity(target.getAttribute(name))
-    ) {
-      target.setAttribute(name, "1");
-      changed = true;
+  const sharedAncestors = commonPrefix(paintables.map(({ chain }) => chain));
+  const firstInitial = initialSets[0];
+  const initialSharedKinds = firstInitial
+    ? [...firstInitial].filter((kind) =>
+        initialSets.every((set) => set.has(kind)),
+      )
+    : [];
+  for (const ancestor of sharedAncestors) {
+    for (const kind of initialSharedKinds) {
+      if (restoreSuppression(ancestor, kind)) changed = true;
     }
   }
+
   if (
-    ["hidden", "collapse"].includes(target.getAttribute("visibility") ?? "")
+    changed &&
+    paintables.some(
+      ({ chain, paint }) => shapeSuppressions(chain, paint).size === 0,
+    )
   ) {
-    target.setAttribute("visibility", "visible");
-    changed = true;
+    return true;
   }
-  if (target.getAttribute("display") === "none") {
-    target.setAttribute("display", "inline");
-    changed = true;
+
+  if (paintables.length === 1) {
+    const only = paintables[0];
+    if (!only) return false;
+    const remaining = shapeSuppressions(only.chain, only.paint);
+    for (const node of only.chain) {
+      for (const kind of remaining) {
+        if (restoreSuppression(node, kind)) changed = true;
+      }
+    }
+    return changed && shapeSuppressions(only.chain, only.paint).size === 0;
   }
-  return changed ? safeDerivedSvg(clone) : null;
+
+  const remainingSets = paintables.map(({ chain, paint }) =>
+    shapeSuppressions(chain, paint),
+  );
+  const firstRemaining = remainingSets[0];
+  if (!firstRemaining) return false;
+  const sharedKinds = [...firstRemaining].filter((kind) =>
+    remainingSets.every((set) => set.has(kind)),
+  );
+  if (!sharedKinds.length) return false;
+
+  for (const { chain } of paintables) {
+    for (const node of chain) {
+      for (const kind of sharedKinds) {
+        if (restoreSuppression(node, kind)) changed = true;
+      }
+    }
+  }
+
+  return (
+    changed &&
+    paintables.some(
+      ({ chain, paint }) => shapeSuppressions(chain, paint).size === 0,
+    )
+  );
 }
 
 /** Only small, simple, audited declarative animations may play automatically.
@@ -249,6 +504,8 @@ export function inspectSvgMotion(source: string): {
   poster: Blob | null;
   hiddenStroke: Blob | null;
   hiddenVisibility: Blob | null;
+  combinedRecovery: Blob | null;
+  recoveryCandidates: Blob[];
 } {
   const { root, stats } = parseSvgXml(source);
   const nodes = [root, ...root.querySelectorAll("*")];
@@ -263,29 +520,26 @@ export function inspectSvgMotion(source: string): {
     ),
   );
   const animated = animations.length > 0 || cssMotion;
+  const strokeCandidate =
+    !animated && nodes.some((node) => node.hasAttribute("stroke-dashoffset"));
   const visibilityCandidate = !animated && nodes.some(hasHiddenVisibility);
-  if (!animated && nodes.length !== 2 && !visibilityCandidate)
-    return {
-      animated: false,
-      playable: false,
-      poster: null,
-      hiddenStroke: null,
-      hiddenVisibility: null,
-    };
-  if (auditSvgTree(root).length || verifyReferenceGraph(root))
-    return {
-      animated,
-      playable: false,
-      poster: null,
-      hiddenStroke: null,
-      hiddenVisibility: null,
-    };
+  const empty = {
+    animated,
+    playable: false,
+    poster: null,
+    hiddenStroke: null,
+    hiddenVisibility: null,
+    combinedRecovery: null,
+    recoveryCandidates: [] as Blob[],
+  };
+  if (!animated && !strokeCandidate && !visibilityCandidate) return empty;
   const small =
     new TextEncoder().encode(source).length <=
       MOTION_THUMBNAIL_LIMITS.svgBytes &&
     stats.elementCount <= MOTION_THUMBNAIL_LIMITS.svgElements;
+  if (!small) return empty;
+  if (auditSvgTree(root).length || verifyReferenceGraph(root)) return empty;
   const playable =
-    small &&
     animations.length > 0 &&
     animations.length <= MOTION_THUMBNAIL_LIMITS.svgAnimations &&
     !cssMotion &&
@@ -303,7 +557,7 @@ export function inspectSvgMotion(source: string): {
         ),
     );
   let poster: Blob | null = null;
-  if (animated && small && !cssMotion) {
+  if (animated && !cssMotion) {
     const clone = root.cloneNode(true) as Element;
     for (const node of clone.querySelectorAll(
       "animate,animateTransform,animateMotion,set",
@@ -326,13 +580,35 @@ export function inspectSvgMotion(source: string): {
     }
     poster = safeDerivedSvg(clone);
   }
+  let hiddenStroke: Blob | null = null;
+  if (strokeCandidate) {
+    const clone = root.cloneNode(true) as Element;
+    if (applyHiddenStroke(clone)) hiddenStroke = safeDerivedSvg(clone);
+  }
+  let hiddenVisibility: Blob | null = null;
+  let combinedRecovery: Blob | null = null;
+  if (visibilityCandidate) {
+    const clone = root.cloneNode(true) as Element;
+    if (applyHiddenVisibility(clone)) {
+      hiddenVisibility = safeDerivedSvg(clone);
+      if (hiddenVisibility && hiddenStroke && applyHiddenStroke(clone)) {
+        combinedRecovery = safeDerivedSvg(clone);
+      }
+    }
+  }
+  const recoveryCandidates = [
+    hiddenStroke,
+    hiddenVisibility,
+    combinedRecovery,
+  ].filter((candidate): candidate is Blob => candidate !== null);
   return {
     animated,
     playable,
     poster,
-    hiddenStroke: !animated && small ? recoverHiddenStroke(root) : null,
-    hiddenVisibility:
-      small && visibilityCandidate ? recoverHiddenVisibility(root) : null,
+    hiddenStroke,
+    hiddenVisibility,
+    combinedRecovery,
+    recoveryCandidates,
   };
 }
 
@@ -399,13 +675,18 @@ export async function resolveSvgDisplay(
   const motion = inspectSvgMotion(await blob.text());
   signal.throwIfAborted();
   let poster = motion.poster ?? blob;
-  const recovery = motion.hiddenStroke ?? motion.hiddenVisibility;
   if (
-    recovery &&
-    (await sample(blob, signal)) === false &&
-    (await sample(recovery, signal)) === true
+    !motion.poster &&
+    motion.recoveryCandidates.length > 0 &&
+    (await sample(blob, signal)) === false
   ) {
-    poster = recovery;
+    for (const candidate of motion.recoveryCandidates) {
+      signal.throwIfAborted();
+      if ((await sample(candidate, signal)) === true) {
+        poster = candidate;
+        break;
+      }
+    }
   }
   signal.throwIfAborted();
   return { poster, animated: motion.animated, playable: motion.playable };
