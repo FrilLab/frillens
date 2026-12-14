@@ -155,8 +155,8 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
     const panelTarget = await until(() => viewTarget("sidepanel"), "native docked Side Panel");
     const sidePanel = await attachView(cdp, panelTarget.targetId);
     views.set("sidepanel", sidePanel);
-    views.delete("popup");
     await until(async () => !(await viewTarget("popup")), "native Popup closure");
+    views.delete("popup");
     // CDP may expose the Side Panel target before its document and React UI
     // have mounted. Wait for readiness without treating an absent body as success.
     await until(() => sidePanel(`${switchButton}?.disabled === false`), "native Side Panel detection control");
@@ -315,7 +315,6 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
     await until(() => sidePanel(`${picker}?.disabled === false`), "scope restored after stopping images-only inspection");
 
     const { product } = await cdp.send("Browser.getVersion");
-    await browser.close();
     return { product, productionManifest: true, toolbarPopup: true, dockedSidePanel: true,
       sharedDetection: true, popupClosed: true, tabSwitchCleared: true, crossOriginStopped: true, advancedThumbnails: true, sequenceNavigation: true };
   } catch (error) {

@@ -25,7 +25,7 @@ const QA_ARTIFACTS_DIR = process.env.QA_ARTIFACTS_DIR
   : resolve(profile.outDir, "qa-artifacts");
 mkdirSync(ARTIFACT_DIR, { recursive: true });
 
-async function verifyQuickViews(primaryOrigin, manifest, directReport) {
+async function verifyQuickViews(primaryOrigin, manifest, directReport, recorder) {
   const scratch = mkdtempSync(resolve(tmpdir(), "frillens-quick-e2e-"));
   const extension = resolve(scratch, "extension");
   cpSync(EXTENSION_DIR, extension, { recursive: true });
@@ -36,6 +36,9 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
   testManifest.host_permissions = ["http://127.0.0.1/*"];
   writeFileSync(manifestPath, JSON.stringify(testManifest));
   let context;
+  const diagnosticViews = [];
+  let website;
+  const requests = [];
   try {
     context = await chromium.launchPersistentContext(resolve(scratch, "profile"), {
       headless: false,
@@ -47,7 +50,12 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
     const origin = new URL(worker.url()).origin === "null"
       ? `chrome-extension://${new URL(worker.url()).host}`
       : new URL(worker.url()).origin;
-    const website = context.pages()[0];
+    website = context.pages()[0];
+    website.on("response", (response) => {
+      const { origin, pathname } = new URL(response.url());
+      requests.push({ url: origin + pathname, status: response.status() });
+      if (requests.length > 100) requests.shift();
+    });
     await website.goto(`${primaryOrigin}/`);
     const bootstrap = await context.newPage();
     await bootstrap.goto(`${origin}/sidepanel.html`);
@@ -125,6 +133,16 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
     const popup = await detachedView("popup");
     const sidePanel = await detachedView("sidepanel");
     const errors = [popup, sidePanel].map(capture);
+    diagnosticViews.push(["popup", popup, errors[0]], ["sidepanel", sidePanel, errors[1]]);
+    for (const [, view, viewErrors] of diagnosticViews) {
+      view.on("console", (entry) => {
+        if (entry.type() === "error" && viewErrors.length < 30) {
+          // Record separately from JS exceptions used by the assertion.
+          requests.push({ consoleError: entry.text().slice(0, 400) });
+          if (requests.length > 100) requests.shift();
+        }
+      });
+    }
     await bootstrap.close();
     await website.bringToFront();
 
@@ -1582,6 +1600,22 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
     return { startupMs, discoveryMs, viewers, details, sampleExports, localAssets, rasterExports, compressedAssets, advancedMilestone,
       bridgeMessages: bridgeMessages?.map(({ platformLookups, messages }) => ({ platformLookups, messages: [...new Set(messages)] })),
       loopbackGrant: true };
+  } catch (error) {
+    const surfaces = await Promise.all(diagnosticViews.map(async ([name, view, pageErrors]) => {
+      await view.screenshot({ path: recorder.screenshotPath(`quick-${name}-failure.png`), timeout: 2500 }).catch(() => {});
+      const state = await view.evaluate(() => ({
+        detection: document.querySelector("[role=switch]")?.getAttribute("aria-checked"),
+        filters: document.querySelector("[data-asset-filters]")?.textContent,
+        search: document.querySelector("input[type=search]")?.value,
+        assets: [...document.querySelectorAll("li > button[data-source-name]")].slice(0, 30).map((node) => node.parentElement.innerText),
+      })).catch(String);
+      return { name, pageErrors, state };
+    }));
+    const documentScope = await website?.evaluate(() => ({
+      origin: location.origin, path: location.pathname, timeOrigin: performance.timeOrigin,
+    })).catch(String);
+    recorder.writeDiagnostic("detached-browser-state.json", { documentScope, surfaces, requests });
+    throw error;
   } finally {
     await context?.close();
     rmSync(scratch, { recursive: true, force: true });
@@ -1634,7 +1668,7 @@ async function main() {
         name: "quick-mode-workflows",
         expected: "Discovery, previews, SVG edits, sequences, textures, 3D models, downloads, and ZIP export pass.",
       },
-      () => verifyQuickViews(servers.primaryOrigin, servers.manifest, directReport),
+      () => verifyQuickViews(servers.primaryOrigin, servers.manifest, directReport, recorder),
     );
 
     const evidence = {
