@@ -14,11 +14,13 @@ export function TrustHint({
   reason,
   pending = false,
   labelKey,
+  badge = false,
 }: {
   trust: "unverified" | "unsafe";
   reason: string;
   pending?: boolean;
   labelKey?: string;
+  badge?: boolean;
 }) {
   const id = useId();
   const label = chrome.i18n.getMessage(
@@ -29,18 +31,29 @@ export function TrustHint({
           ? "trustUnsafe"
           : "trustUnverified"),
   );
+  const toneClass = badge
+    ? pending
+      ? "rounded-full border border-border bg-accent/60 px-1.5 py-0.5 text-[11px] font-medium leading-none text-muted hover:bg-accent"
+      : trust === "unsafe"
+        ? "rounded-full border border-red-600/30 bg-red-600/10 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-red-700 hover:bg-red-600/15 dark:border-red-400/30 dark:bg-red-400/10 dark:text-red-300 dark:hover:bg-red-400/20"
+        : "rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium leading-none text-amber-700 hover:bg-amber-500/15 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-300 dark:hover:bg-amber-400/20"
+    : pending
+      ? "rounded-sm text-xs text-muted"
+      : trust === "unsafe"
+        ? "rounded-sm text-xs font-semibold text-red-700 dark:text-red-400"
+        : "rounded-sm text-xs text-amber-700 dark:text-amber-400";
 
   return (
     <Tooltip id={id} text={reason}>
       <button
         type="button"
-        className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-sm text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${pending ? "text-muted" : trust === "unsafe" ? "font-semibold text-red-700 dark:text-red-400" : "text-amber-700 dark:text-amber-400"}`}
+        className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${toneClass}`}
         aria-describedby={id}
       >
         {pending ? (
-          <Clock size={12} aria-hidden="true" />
+          <Clock size={11} aria-hidden="true" />
         ) : (
-          <CircleHelp size={12} aria-hidden="true" />
+          <CircleHelp size={11} aria-hidden="true" />
         )}
         {label}
       </button>
@@ -51,10 +64,12 @@ export function TrustHint({
 export function AssetTrustLabel({
   asset,
   showVerified = false,
+  badge = false,
   progressStore,
 }: {
   asset: Asset;
   showVerified?: boolean;
+  badge?: boolean;
   progressStore?: VerificationProgressStore | undefined;
 }) {
   const subscribe = useCallback(
@@ -79,13 +94,20 @@ export function AssetTrustLabel({
         trust="unverified"
         reason={chrome.i18n.getMessage("trustStructuralOnlyReason")}
         labelKey="trustStructuralOnly"
+        badge={badge}
       />
     );
   }
   if (state === "verified" && !issue) {
     return showVerified ? (
-      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-green-700 dark:text-green-400">
-        <CheckCircle2 size={12} aria-hidden="true" />
+      <span
+        className={
+          badge
+            ? "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-green-600/25 bg-green-600/10 px-1.5 py-0.5 text-[11px] font-medium leading-none text-green-700 dark:border-green-400/25 dark:bg-green-400/10 dark:text-green-300"
+            : "inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-green-700 dark:text-green-400"
+        }
+      >
+        <CheckCircle2 size={11} aria-hidden="true" />
         {chrome.i18n.getMessage("trustVerified")}
         {progressStore && <span className="tabular-nums">100%</span>}
       </span>
@@ -121,6 +143,7 @@ export function AssetTrustLabel({
       trust={state === "unsafe" ? "unsafe" : "unverified"}
       reason={chrome.i18n.getMessage(trustReason(asset))}
       pending={state === "pending"}
+      badge={badge}
       {...(issue &&
       state !== "unsafe" &&
       (state === "verified" || !asset.advancedMetadata)

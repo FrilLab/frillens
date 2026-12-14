@@ -29,6 +29,7 @@ export function AssetDetailHeader({
       <AssetTrustLabel
         asset={asset}
         showVerified
+        badge
         progressStore={progressStore}
       />
     </DetailHeader>
@@ -52,38 +53,44 @@ export function DetailHeader({
 }) {
   const closeLabel = chrome.i18n.getMessage("closeAssetDetail");
   return (
-    <div className="flex min-w-0 shrink-0 items-center gap-1.5 text-xs">
-      <div className="flex min-w-0 flex-1 items-center gap-1.5">
-        <span
-          className="min-w-0 truncate font-medium"
-          title={
-            originalName && originalName !== name
-              ? `${name}\n${originalName}`
-              : name
-          }
-        >
-          {name}
-        </span>
-        {children}
+    <div className="flex min-w-0 shrink-0 items-start gap-2 border-b border-border/70 pb-2 text-xs">
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span
+            className="min-w-0 truncate text-[13px] font-semibold tracking-[-0.01em] text-foreground"
+            title={
+              originalName && originalName !== name
+                ? `${name}\n${originalName}`
+                : name
+            }
+          >
+            {name}
+          </span>
+          {children}
+        </div>
+        {metadata && (
+          <p
+            className="truncate text-[11px] leading-tight text-muted tabular-nums"
+            title={metadata}
+          >
+            {metadata}
+          </p>
+        )}
       </div>
-      <span
-        className="min-w-0 max-w-[48%] truncate text-right text-[11px] text-muted"
-        title={metadata}
-      >
-        {metadata}
-      </span>
-      {actions}
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className="size-7 shrink-0"
-        aria-label={closeLabel}
-        title={closeLabel}
-        onClick={onClose}
-      >
-        <X size={15} aria-hidden="true" />
-      </Button>
+      <div className="flex shrink-0 items-center gap-1">
+        {actions}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-7 shrink-0"
+          aria-label={closeLabel}
+          title={closeLabel}
+          onClick={onClose}
+        >
+          <X size={15} aria-hidden="true" />
+        </Button>
+      </div>
     </div>
   );
 }
