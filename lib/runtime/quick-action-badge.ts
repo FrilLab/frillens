@@ -6,8 +6,6 @@ import { setQuickActionIcon } from "./quick-action-icon";
 import type { QuickDocumentScope } from "./quick-operation";
 
 export const QUICK_BADGE_MESSAGE = "frillens-quick-badge";
-export const BADGE_BACKGROUND_COLOR = "#1186CE";
-export const BADGE_TEXT_COLOR = "#FFFFFF";
 
 export interface QuickBadgeSnapshot {
   origin: string;
@@ -43,16 +41,6 @@ export function countDetectedAssets(assets: readonly Asset[]): number {
     if (!isMediaCategory(asset.category)) count++;
   }
   return count;
-}
-
-/** Exact counts 0..9999, then compact <=4-character notation for larger values. */
-export function formatBadgeCount(count: number): string {
-  if (!Number.isSafeInteger(count) || count < 0) return "";
-  if (count <= 9999) return String(count);
-  if (count < 1_000_000) return `${Math.floor(count / 1000)}k`;
-  if (count < 1_000_000_000) return `${Math.floor(count / 1_000_000)}M`;
-  if (count < 1_000_000_000_000) return `${Math.floor(count / 1_000_000_000)}G`;
-  return "999G";
 }
 
 function localizedMessage(key: string, substitutions?: string[]): string {
@@ -179,26 +167,14 @@ async function applyActionAppearance(
   enabled: boolean,
   snapshot: QuickBadgeSnapshot | null,
   updateIcon: boolean,
-  styledTabs: Set<number>,
 ): Promise<void> {
   const target = tabId === undefined ? {} : { tabId };
   if (updateIcon) {
     await setQuickActionIcon(tabId, enabled);
   }
   try {
-    const text = enabled && snapshot ? formatBadgeCount(snapshot.count) : "";
-    if (text && (tabId === undefined || !styledTabs.has(tabId))) {
-      await chrome.action.setBadgeBackgroundColor?.({
-        ...target,
-        color: BADGE_BACKGROUND_COLOR,
-      });
-      await chrome.action.setBadgeTextColor?.({
-        ...target,
-        color: BADGE_TEXT_COLOR,
-      });
-      if (tabId !== undefined) styledTabs.add(tabId);
-    }
-    await chrome.action.setBadgeText?.({ ...target, text });
+    // Keep the brand icon unobstructed, including after worker restart.
+    await chrome.action.setBadgeText?.({ ...target, text: "" });
     await chrome.action.setTitle?.({
       ...target,
       title: formatActionTitle(
@@ -215,7 +191,6 @@ async function applyActionAppearance(
 export function createQuickActionBadgeController() {
   const pending = new Map<number, Promise<unknown>>();
   const applied = new Map<number, AppliedTabState>();
-  const styledTabs = new Set<number>();
 
   function queue<T>(tabId: number, work: () => Promise<T>): Promise<T> {
     const previous = pending.get(tabId) ?? Promise.resolve();
@@ -276,7 +251,7 @@ export function createQuickActionBadgeController() {
         await chrome.storage.session.remove(badgeKey(tabId)).catch(() => {});
         const next: AppliedTabState = { enabled: false };
         if (sameApplied(applied.get(tabId), next)) return;
-        await applyActionAppearance(tabId, false, null, true, styledTabs);
+        await applyActionAppearance(tabId, false, null, true);
         applied.set(tabId, next);
         return;
       }
@@ -285,7 +260,7 @@ export function createQuickActionBadgeController() {
         await chrome.storage.session.remove(badgeKey(tabId)).catch(() => {});
         const next: AppliedTabState = { enabled: false };
         if (sameApplied(applied.get(tabId), next)) return;
-        await applyActionAppearance(tabId, false, null, true, styledTabs);
+        await applyActionAppearance(tabId, false, null, true);
         applied.set(tabId, next);
         return;
       }
@@ -297,7 +272,6 @@ export function createQuickActionBadgeController() {
         true,
         snapshot,
         applied.get(tabId)?.enabled !== true,
-        styledTabs,
       );
       applied.set(tabId, next);
     });
@@ -308,7 +282,6 @@ export function createQuickActionBadgeController() {
       await chrome.storage.session.remove(badgeKey(tabId)).catch(() => {});
       if (tabRemoved) {
         applied.delete(tabId);
-        styledTabs.delete(tabId);
         return;
       }
       const origin = await readDetectionOrigin(tabId);
@@ -316,7 +289,7 @@ export function createQuickActionBadgeController() {
         ? { enabled: true, snapshot: null }
         : { enabled: false };
       if (sameApplied(applied.get(tabId), next)) return;
-      await applyActionAppearance(tabId, next.enabled, null, false, styledTabs);
+      await applyActionAppearance(tabId, next.enabled, null, false);
       applied.set(tabId, next);
     });
   }
@@ -369,7 +342,6 @@ export function createQuickActionBadgeController() {
         true,
         snapshot,
         applied.get(scope.tabId)?.enabled !== true,
-        styledTabs,
       );
       applied.set(scope.tabId, next);
       return true;
@@ -382,15 +354,7 @@ export function createQuickActionBadgeController() {
   }
 
   async function hydrate(): Promise<void> {
-    await applyActionAppearance(undefined, false, null, true, styledTabs);
-    try {
-      await chrome.action.setBadgeBackgroundColor?.({
-        color: BADGE_BACKGROUND_COLOR,
-      });
-      await chrome.action.setBadgeTextColor?.({ color: BADGE_TEXT_COLOR });
-    } catch {
-      // Ignore styling errors during startup hydration.
-    }
+    await applyActionAppearance(undefined, false, null, true);
     const stored = await chrome.storage.session.get(null).catch(() => ({}));
     const activeTabs = new Map<number, string>();
     const badgeTabs = new Set<number>();
@@ -426,12 +390,11 @@ export function createQuickActionBadgeController() {
               .remove(badgeKey(tabId))
               .catch(() => {});
             applied.delete(tabId);
-            styledTabs.delete(tabId);
             return;
           }
           const snapshot = await readSnapshot(tabId, origin);
           const next: AppliedTabState = { enabled: true, snapshot };
-          await applyActionAppearance(tabId, true, snapshot, true, styledTabs);
+          await applyActionAppearance(tabId, true, snapshot, true);
           applied.set(tabId, next);
         }),
       ),

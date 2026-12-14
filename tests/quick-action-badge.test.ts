@@ -1,14 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { detectionKey } from "../lib/assets/quick-detection";
 import {
-  BADGE_BACKGROUND_COLOR,
-  BADGE_TEXT_COLOR,
   badgeKey,
   countDetectedAssets,
   createBadgePublisher,
   createQuickActionBadgeController,
   formatActionTitle,
-  formatBadgeCount,
   QUICK_BADGE_MESSAGE,
 } from "../lib/runtime/quick-action-badge";
 import type { QuickDocumentScope } from "../lib/runtime/quick-operation";
@@ -44,43 +41,9 @@ function makeAsset(id: number, overrides: Partial<Asset> = {}): Asset {
   };
 }
 
-describe("toolbar asset count badge formatting and counting", () => {
+describe("toolbar asset count and tooltip formatting", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
-  });
-
-  it("formats exact counts 0..9999 and compact <=4-char counts for larger values", () => {
-    const cases: [number, string][] = [
-      [0, "0"],
-      [1, "1"],
-      [9, "9"],
-      [99, "99"],
-      [100, "100"],
-      [101, "101"],
-      [999, "999"],
-      [1000, "1000"],
-      [1024, "1024"],
-      [4096, "4096"],
-      [9999, "9999"],
-      [10_000, "10k"],
-      [12_345, "12k"],
-      [99_999, "99k"],
-      [100_000, "100k"],
-      [999_999, "999k"],
-      [1_000_000, "1M"],
-      [999_999_999, "999M"],
-      [1_000_000_000, "1G"],
-      [10_000_000_000_000, "999G"],
-    ];
-    for (const [count, expected] of cases) {
-      const formatted = formatBadgeCount(count);
-      expect(formatted).toBe(expected);
-      expect(formatted.length).toBeLessThanOrEqual(4);
-    }
-    expect(formatBadgeCount(-1)).toBe("");
-    expect(formatBadgeCount(Number.NaN)).toBe("");
-    expect(formatBadgeCount(Number.POSITIVE_INFINITY)).toBe("");
-    expect(formatBadgeCount(12.5)).toBe("");
   });
 
   it("counts all distinct non-media registered assets regardless of verification status or grouping", () => {
@@ -299,7 +262,7 @@ describe("quick action badge controller lifecycle and security", () => {
     vi.resetModules();
   });
 
-  it("displays 0 and >100 counts with FrilLab blue styling and suppresses redundant updates", async () => {
+  it("keeps the icon clear while reporting exact counts and suppressing redundant updates", async () => {
     const controller = createQuickActionBadgeController();
     const scope = makeScope();
     storage.set(detectionKey(1), "https://example.test");
@@ -311,21 +274,19 @@ describe("quick action badge controller lifecycle and security", () => {
       title: "FrilLens — Detecting",
     });
 
-    // Authoritative 0-asset snapshot displays "0".
+    // Authoritative 0-asset snapshot appears only in the tooltip.
     expect(await controller.updateCount(scope, 0, false)).toBe(true);
-    expect(setBadgeBackgroundColor).toHaveBeenCalledWith({
+    expect(setBadgeBackgroundColor).not.toHaveBeenCalled();
+    expect(setBadgeTextColor).not.toHaveBeenCalled();
+    expect(setBadgeText).toHaveBeenLastCalledWith({ tabId: 1, text: "" });
+    expect(setTitle).toHaveBeenLastCalledWith({
       tabId: 1,
-      color: BADGE_BACKGROUND_COLOR,
+      title: "FrilLens — 0 assets",
     });
-    expect(setBadgeTextColor).toHaveBeenCalledWith({
-      tabId: 1,
-      color: BADGE_TEXT_COLOR,
-    });
-    expect(setBadgeText).toHaveBeenLastCalledWith({ tabId: 1, text: "0" });
 
     // Progressive updates 250 -> 1024 -> 12345.
     expect(await controller.updateCount(scope, 250, true)).toBe(true);
-    expect(setBadgeText).toHaveBeenLastCalledWith({ tabId: 1, text: "250" });
+    expect(setBadgeText).toHaveBeenLastCalledWith({ tabId: 1, text: "" });
     expect(setTitle).toHaveBeenLastCalledWith({
       tabId: 1,
       title: "FrilLens — 250 assets (scanning)",
@@ -339,9 +300,9 @@ describe("quick action badge controller lifecycle and security", () => {
     expect(executeScript.mock.calls.length).toBe(scriptCallsBefore);
 
     expect(await controller.updateCount(scope, 1024, false)).toBe(true);
-    expect(setBadgeText).toHaveBeenLastCalledWith({ tabId: 1, text: "1024" });
+    expect(setBadgeText).toHaveBeenLastCalledWith({ tabId: 1, text: "" });
     expect(await controller.updateCount(scope, 12_345, false)).toBe(true);
-    expect(setBadgeText).toHaveBeenLastCalledWith({ tabId: 1, text: "12k" });
+    expect(setBadgeText).toHaveBeenLastCalledWith({ tabId: 1, text: "" });
     expect(setTitle).toHaveBeenLastCalledWith({
       tabId: 1,
       title: `FrilLens — ${(12_345).toLocaleString()} assets`,
@@ -379,8 +340,16 @@ describe("quick action badge controller lifecycle and security", () => {
         false,
       ),
     ).toBe(true);
-    expect(setBadgeText).toHaveBeenCalledWith({ tabId: 1, text: "140" });
-    expect(setBadgeText).toHaveBeenCalledWith({ tabId: 2, text: "7" });
+    expect(setBadgeText).toHaveBeenCalledWith({ tabId: 1, text: "" });
+    expect(setBadgeText).toHaveBeenCalledWith({ tabId: 2, text: "" });
+    expect(setTitle).toHaveBeenCalledWith({
+      tabId: 1,
+      title: "FrilLens — 140 assets",
+    });
+    expect(setTitle).toHaveBeenCalledWith({
+      tabId: 2,
+      title: "FrilLens — 7 assets",
+    });
 
     // Turning OFF tab 1 clears only tab 1; tab 2 remains intact.
     storage.delete(detectionKey(1));
@@ -470,12 +439,15 @@ describe("quick action badge controller lifecycle and security", () => {
     const restarted = createQuickActionBadgeController();
     await restarted.hydrate();
 
-    expect(setBadgeText).toHaveBeenCalledWith({ tabId: 1, text: "250" });
+    expect(setBadgeText).toHaveBeenCalledWith({ tabId: 1, text: "" });
     expect(setTitle).toHaveBeenCalledWith({
       tabId: 1,
       title: "FrilLens — 250 assets",
     });
     expect(storage.has(badgeKey(99))).toBe(false);
+    expect(setBadgeText).toHaveBeenCalledWith({ text: "" });
+    expect(setBadgeBackgroundColor).not.toHaveBeenCalled();
+    expect(setBadgeTextColor).not.toHaveBeenCalled();
   });
 
   it("never throws when Chrome action APIs fail", async () => {
