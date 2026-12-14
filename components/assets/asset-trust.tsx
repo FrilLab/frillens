@@ -70,7 +70,7 @@ export function AssetTrustLabel({
   const state = assetVerificationState(asset);
   const issue = advancedPreviewIssue(asset);
   if (
-    state === "unverified" &&
+    state !== "unsafe" &&
     asset.advancedMetadata?.kind === "model" &&
     asset.advancedMetadata.coverage === "structural"
   ) {

@@ -152,7 +152,27 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
           const preview =
             job.preview && details.geometryPayload !== "invalid"
               ? await localGlbGeometry(file, controller.signal)
-                  .then((blob) => ({ preview: blob }))
+                  .then(async (blob) => {
+                    let thumbnailAdmission: RenderAdmission | undefined;
+                    if (details.validationCoverage === "structural") {
+                      try {
+                        thumbnailAdmission = modelRenderAdmission(
+                          new Uint8Array(await blob.arrayBuffer()),
+                          "glb",
+                          true,
+                        );
+                      } catch {
+                        thumbnailAdmission = {
+                          allowed: false,
+                          reason: "structure",
+                        };
+                      }
+                    }
+                    return {
+                      preview: blob,
+                      ...(thumbnailAdmission ? { thumbnailAdmission } : {}),
+                    };
+                  })
                   .catch((error) => ({
                     previewFailure: geometryPreviewFailure(error),
                   }))
