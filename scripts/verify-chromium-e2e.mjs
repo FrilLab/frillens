@@ -1711,62 +1711,68 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport, recorder)
         }
       }
 
-      // Verify tab-scoped toolbar asset count badge via Chrome's real action API.
-      const waitForBadge = async (tabId, expected, timeoutMs = 15_000) => {
+      // Keep the toolbar icon unobstructed; exact counts remain in the tooltip.
+      const readToolbar = (tabId) => popup.evaluate(async (id) => ({
+        badge: await chrome.action.getBadgeText({ tabId: id }),
+        title: await chrome.action.getTitle({ tabId: id }),
+        defaultTitle: chrome.i18n.getMessage("extensionName"),
+      }), tabId);
+      const matchesToolbarCount = (state, expected) => state.badge === "" && (
+        expected === null ? state.title === state.defaultTitle :
+          new RegExp(`\\b${expected}\\b`).test(state.title.replaceAll(",", ""))
+      );
+      const assertToolbarCount = async (tabId, expected) => {
+        const state = await readToolbar(tabId);
+        assert.equal(state.badge, "", "Toolbar badge must never obscure the icon");
+        assert.ok(matchesToolbarCount(state, expected), `Unexpected toolbar title: ${state.title}; expected ${expected}`);
+      };
+      const waitForToolbarCount = async (tabId, expected, timeoutMs = 15_000) => {
         const deadline = Date.now() + timeoutMs;
-        let actual = "";
         while (Date.now() < deadline) {
-          actual = await popup.evaluate((id) => chrome.action.getBadgeText({ tabId: id }), tabId);
-          if (actual === expected) return actual;
+          if (matchesToolbarCount(await readToolbar(tabId), expected)) return;
           await new Promise((resolve) => setTimeout(resolve, 100));
         }
-        assert.equal(actual, expected, `Expected toolbar badge "${expected}" on tab ${tabId}`);
-        return actual;
+        await assertToolbarCount(tabId, expected);
       };
       const websiteTabId = await popup.evaluate(async (prefix) => {
         const all = await chrome.tabs.query({});
         return all.find((tab) => tab.url?.startsWith(prefix))?.id ?? null;
       }, primaryOrigin);
       assert.ok(typeof websiteTabId === "number", "Expected active fixture tab id");
-      await waitForBadge(websiteTabId, "5");
+      await waitForToolbarCount(websiteTabId, 5);
 
       // Navigate to >100-asset fixture (105 valid PNGs + 3 unverified 404s + 4 duplicates = 108 distinct).
       await website.bringToFront();
       await website.goto(`${primaryOrigin}/badge-count.html`);
       await waitForDetection("/badge-count.html");
-      await waitForBadge(websiteTabId, "108");
-      const badgeColor = await popup.evaluate(
-        (id) => chrome.action.getBadgeBackgroundColor({ tabId: id }),
-        websiteTabId,
-      );
-      assert.deepEqual(badgeColor, [17, 134, 206, 255], "Badge background must use FrilLab blue #1186CE");
+      await waitForToolbarCount(websiteTabId, 108);
       const badgeTitle108 = await popup.evaluate(
         (id) => chrome.action.getTitle({ tabId: id }),
         websiteTabId,
       );
       assert.match(badgeTitle108, /108/, `Expected exact count in tooltip, got "${badgeTitle108}"`);
 
-      // Badge must stay independent of Safe mode, search query, and category filters.
+      // Tooltip count must stay independent of Safe mode, search query, and category filters.
       await popup.bringToFront();
       await setSafe(popup, true);
       const searchBox = popup.getByRole("searchbox");
       await searchBox.fill("nonexistent-badge-filter-xyz");
-      assert.equal(await popup.evaluate((id) => chrome.action.getBadgeText({ tabId: id }), websiteTabId), "108");
+      await assertToolbarCount(websiteTabId, 108);
       await searchBox.fill("");
       await popup.getByRole("button", { name: "Images", exact: true }).evaluate((node) => node.click());
-      assert.equal(await popup.evaluate((id) => chrome.action.getBadgeText({ tabId: id }), websiteTabId), "108");
+      await assertToolbarCount(websiteTabId, 108);
       const expandFilters = popup.getByRole("button", { name: "Show all categories", exact: true });
       if (await expandFilters.count()) await expandFilters.evaluate((node) => node.click());
       await popup.getByRole("button", { name: "SVG", exact: true }).evaluate((node) => node.click());
-      assert.equal(await popup.evaluate((id) => chrome.action.getBadgeText({ tabId: id }), websiteTabId), "108");
+      await assertToolbarCount(websiteTabId, 108);
       await popup.getByRole("button", { name: "All", exact: true }).evaluate((node) => node.click());
       await setSafe(popup, false);
-      assert.equal(await popup.evaluate((id) => chrome.action.getBadgeText({ tabId: id }), websiteTabId), "108");
+      await assertToolbarCount(websiteTabId, 108);
 
       // Progressive registration adds 3 more distinct assets (108 -> 111) without summing Popup + Side Panel.
       await website.bringToFront();
       await website.locator("#add-badge-assets").click();
-      await waitForBadge(websiteTabId, "111");
+      await waitForToolbarCount(websiteTabId, 111);
 
       // Independent tab must not inherit the count.
       const otherTab = await context.newPage();
@@ -1777,37 +1783,37 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport, recorder)
           return all.find((tab) => tab.url === targetUrl)?.id ?? null;
         }, `${primaryOrigin}/badge-empty.html`);
         assert.ok(typeof otherTabId === "number" && otherTabId !== websiteTabId);
-        assert.equal(await popup.evaluate((id) => chrome.action.getBadgeText({ tabId: id }), otherTabId), "");
-        assert.equal(await popup.evaluate((id) => chrome.action.getBadgeText({ tabId: id }), websiteTabId), "111");
+        await assertToolbarCount(otherTabId, null);
+        await assertToolbarCount(websiteTabId, 111);
       } finally {
         await otherTab.close();
       }
 
-      // Four-digit badge rendering (1024 distinct declared assets).
+      // Four-digit tooltip count (1024 distinct declared assets).
       await website.bringToFront();
       await website.goto(`${primaryOrigin}/badge-1024.html`);
       await waitForDetection("/badge-1024.html");
-      await waitForBadge(websiteTabId, "1024");
+      await waitForToolbarCount(websiteTabId, 1024);
       const badgeTitle1024 = await popup.evaluate(
         (id) => chrome.action.getTitle({ tabId: id }),
         websiteTabId,
       );
       assert.match(badgeTitle1024, /1,?024/, `Expected exact 1024 count in tooltip, got "${badgeTitle1024}"`);
 
-      // Same-origin navigation to an empty page clears stale count and displays "0".
+      // Same-origin navigation to an empty page clears stale count and reports "0" in the tooltip.
       await website.bringToFront();
       await website.goto(`${primaryOrigin}/badge-empty.html`);
-      await waitForBadge(websiteTabId, "0");
+      await waitForToolbarCount(websiteTabId, 0);
       const badgeTitle0 = await popup.evaluate(
         (id) => chrome.action.getTitle({ tabId: id }),
         websiteTabId,
       );
       assert.match(badgeTitle0, /\b0\b/, `Expected 0 in empty-page tooltip, got "${badgeTitle0}"`);
 
-      // Turning detection OFF clears the badge and restores the default tooltip.
+      // Turning detection OFF restores the default tooltip and keeps the icon clear.
       await popup.bringToFront();
       await popupSwitch.evaluate((node) => node.click());
-      await waitForBadge(websiteTabId, "");
+      await waitForToolbarCount(websiteTabId, null);
       const titleOff = await popup.evaluate(
         (id) => chrome.action.getTitle({ tabId: id }),
         websiteTabId,
