@@ -73,7 +73,11 @@ export function createNativePreviewGate(
   };
 }
 
-export const decodeRasterPreview = createNativePreviewGate(2, "image.decode");
+export const decodeRasterPreview = createNativePreviewGate(
+  2,
+  "image.decode",
+  true,
+);
 export const encodeCanvasPreview = createNativePreviewGate(
   2,
   "canvas.encode",
