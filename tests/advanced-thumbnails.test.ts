@@ -376,7 +376,7 @@ describe("automatic model render admission", () => {
     }
   });
 
-  it("falls back to geometry-only snapshots when thumbnail textures exceed pixel budgets", () => {
+  it("resizes bounded raster maps and falls back to geometry when the decode budget is exceeded", () => {
     const png = makeSolidFixturePng(2048, 2048);
     const uri = `data:image/png;base64,${png.toString("base64")}`;
     const model = {
@@ -389,7 +389,9 @@ describe("automatic model render admission", () => {
     expect(modelRenderAdmission(encode(), "gltf")).toEqual({ allowed: true });
     expect(modelRenderAdmission(encode(), "gltf", true)).toEqual({
       allowed: true,
-      geometryOnly: true,
+      resizeRaster: Object.fromEntries(
+        model.images.map((_, index) => [index, { width: 2048, height: 2048 }]),
+      ),
     });
     model.images.push({ uri });
     expect(modelRenderAdmission(encode(), "gltf")).toEqual({

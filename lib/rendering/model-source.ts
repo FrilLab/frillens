@@ -5,6 +5,7 @@ import {
   type CompressedPixelFormat,
   CompressedTexture,
   DataTexture,
+  ImageBitmapLoader,
   Line,
   LinearSRGBColorSpace,
   LoadingManager,
@@ -49,6 +50,9 @@ function stripTexturesForGeometryOnly(model: Record<string, unknown>) {
       const mat = raw as Record<string, unknown>;
       delete mat.normalTexture;
       delete mat.occlusionTexture;
+      // The factor scales the map. Without the map a white factor would
+      // become uniform white emission and obscure all geometry and lighting.
+      if (mat.emissiveTexture !== undefined) delete mat.emissiveFactor;
       delete mat.emissiveTexture;
       if (
         mat.pbrMetallicRoughness &&
@@ -65,12 +69,11 @@ function stripTexturesForGeometryOnly(model: Record<string, unknown>) {
   }
 }
 
-function disposeModel(resources: Iterable<unknown>) {
+function disposeModel(resources: Iterable<unknown>, images: Set<ImageBitmap>) {
   const geometries = new Set<BufferGeometry>();
   const materials = new Set<Material>();
   const textures = new Set<Texture>();
   const skeletons = new Set<SkinnedMesh["skeleton"]>();
-  const images = new Set<ImageBitmap>();
   function collectMaterial(material: Material) {
     materials.add(material);
     for (const value of Object.values(material))
@@ -183,9 +186,11 @@ export async function loadLocalModel(
   let textureFailed = false;
   const pending = new Set<Promise<unknown>>();
   const resources = new Set<unknown>();
+  const resizedImages = new Set<ImageBitmap>();
   const dispose = () => {
-    disposeModel(resources);
+    disposeModel(resources, resizedImages);
     resources.clear();
+    resizedImages.clear();
   };
   try {
     const loader = assetLoader(urls);
@@ -330,6 +335,50 @@ export async function loadLocalModel(
         stripTexturesForGeometryOnly(parser.json as Record<string, unknown>);
       }
       localizeModelResources(parser.json, urls);
+      if (
+        !geometryOnly &&
+        admission.resizeRaster &&
+        options?.maxTextureDimension
+      ) {
+        const plan = admission.resizeRaster;
+        const limit = Math.min(
+          options.maxTextureDimension,
+          Object.keys(plan).length > 8 ? 128 : 256,
+        );
+        let lane = Promise.resolve();
+        const loadImage = parser.loadImageSource.bind(parser);
+        parser.loadImageSource = (index, originalLoader) => {
+          const dimensions = plan[index];
+          if (!dimensions || !("isImageBitmapLoader" in originalLoader)) {
+            return loadImage(index, originalLoader);
+          }
+          const { width, height } = dimensions;
+          const scale = Math.min(1, limit / Math.max(width, height));
+          const resized = new ImageBitmapLoader(originalLoader.manager);
+          resized.load = (url, onLoad, _progress, onError) => {
+            const work = lane.then(async () => {
+              signal.throwIfAborted();
+              const local = resized.manager.resolveURL(url);
+              const response = await fetch(local, { signal });
+              const bitmap = await createImageBitmap(await response.blob(), {
+                resizeWidth: Math.max(1, Math.round(width * scale)),
+                resizeHeight: Math.max(1, Math.round(height * scale)),
+                resizeQuality: "high",
+                premultiplyAlpha: "none",
+                colorSpaceConversion: "none",
+              });
+              resizedImages.add(bitmap);
+              signal.throwIfAborted();
+              onLoad?.(bitmap);
+            });
+            lane = work.catch((error) => {
+              textureFailed = true;
+              onError?.(error);
+            });
+          };
+          return loadImage(index, resized);
+        };
+      }
       const original = parser.getDependency.bind(parser);
       const tracked = new WeakSet<Promise<unknown>>();
       parser.getDependency = (type, index) => {

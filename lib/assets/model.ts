@@ -953,6 +953,7 @@ export type RenderAdmission =
       draco?: Record<number, DracoPrimitive>;
       basis?: { maxPixels: number };
       geometryOnly?: true;
+      resizeRaster?: Record<number, { width: number; height: number }>;
     }
   | {
       allowed: false;
@@ -1241,6 +1242,7 @@ function checkModelRenderAdmission(
   }
   let pixels = 0;
   let basis = false;
+  let resizeRaster: Extract<RenderAdmission, { allowed: true }>["resizeRaster"];
   // Explicit raster previews may use a larger bounded allocation. When
   // thumbnail textures exceed pixel/dimension budgets, fall back to a
   // geometry-only snapshot instead of rejecting the model thumbnail.
@@ -1332,11 +1334,27 @@ function checkModelRenderAdmission(
           return { allowed: false, reason: "dependencies" };
         }
       } else if (pixels > (basis ? maxBasisPixels : maxTexturePixels)) {
-        if (thumbnail) {
+        if (!thumbnail) return { allowed: false, reason: "budget" };
+        // Downsample locally, in series, before handing raster textures to Three.
+        // Bound temporary RGBA to the existing texture byte ceiling per image
+        // and total source pixels to the existing full preview ceiling.
+        if (
+          !basis &&
+          pixels <= 24_000_000 &&
+          images.every(
+            ({ width, height }) =>
+              width !== undefined &&
+              height !== undefined &&
+              width * height * 4 <= MAX_TEXTURE_BUFFER_BYTES,
+          )
+        ) {
+          resizeRaster = {};
+          for (const { index, width, height } of images) {
+            if (width && height) resizeRaster[index] = { width, height };
+          }
+        } else {
           geometryOnly = true;
           basis = false;
-        } else {
-          return { allowed: false, reason: "budget" };
         }
       }
     }
@@ -1475,5 +1493,6 @@ function checkModelRenderAdmission(
     ...(draco.jobs ? { draco: draco.plans } : {}),
     ...(basis && !geometryOnly ? { basis: { maxPixels: maxBasisPixels } } : {}),
     ...(geometryOnly ? { geometryOnly: true } : {}),
+    ...(resizeRaster ? { resizeRaster } : {}),
   };
 }
