@@ -166,7 +166,7 @@
     "message": "Safe"
   },
   "safeModeHelp": {
-    "message": "Show only Verified assets. Turn Safe off to inspect unverified or unsafe assets."
+    "message": "Show Verified assets and Structural models admitted for local preview. Turn Safe off to inspect other assets or access eligible Structural originals."
   },
   "selectVisible": {
     "message": "Select visible"

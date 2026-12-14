@@ -42,6 +42,7 @@ import {
 } from "../../lib/assets/asset-refinement";
 import {
   assetTrust,
+  canShowAssetInSafeMode,
   hasStreamValidatedRaster,
 } from "../../lib/assets/asset-trust";
 import {
@@ -297,7 +298,7 @@ export function QuickAssetExplorer({
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const selectedAsset = state.assets.find((asset) => asset.id === selectedId);
   const hiddenDetail = Boolean(
-    selectedAsset && !assetAllowedInMode(selectedAsset, safeMode),
+    selectedAsset && safeMode && !canShowAssetInSafeMode(selectedAsset),
   );
   const selected = hiddenDetail ? undefined : selectedAsset;
   const [batchIds, setBatchIds] = useState<number[]>([]);
@@ -770,7 +771,10 @@ export function QuickAssetExplorer({
     if (windowId === null) return;
     setSidePanelError(false);
     // Preserve the user gesture; do not await a tab query here.
-    void openQuickSidePanel(windowId).catch(() => setSidePanelError(true));
+    void openQuickSidePanel(windowId).then(
+      () => window.close(),
+      () => setSidePanelError(true),
+    );
   }
 
   function continueOperationInSidePanel(op: OperationProgress) {
@@ -1382,6 +1386,7 @@ export function QuickAssetExplorer({
   async function downloadSelected(representation?: "png" | "edited-svg") {
     if (
       !selected ||
+      !assetAllowedInMode(selected, safeMode) ||
       !canReadAsset(selected) ||
       downloadBusy ||
       rasterExportBusy ||
@@ -1483,7 +1488,14 @@ export function QuickAssetExplorer({
 
   async function downloadOriginal() {
     const instance = session.current;
-    if (!selected || !instance || !enabled || downloadBusy || rasterExportBusy)
+    if (
+      !selected ||
+      !assetAllowedInMode(selected, safeMode) ||
+      !instance ||
+      !enabled ||
+      downloadBusy ||
+      rasterExportBusy
+    )
       return;
     if (!window.confirm(msg("trustNativeConfirm"))) return;
     const current = revision.current;
@@ -1557,7 +1569,7 @@ export function QuickAssetExplorer({
   );
   const categoryAssets = state.assets.filter(
     (asset) =>
-      assetAllowedInMode(asset, safeMode) &&
+      (!safeMode || canShowAssetInSafeMode(asset)) &&
       matchesAssetFilter(asset, activeFilter),
   );
   const showRefinement =
@@ -1603,11 +1615,12 @@ export function QuickAssetExplorer({
 
   const selectable = visible.filter(
     (asset) =>
-      canReadAsset(asset) || session.current?.canDownloadOriginal(asset),
+      assetAllowedInMode(asset, safeMode) &&
+      (canReadAsset(asset) || session.current?.canDownloadOriginal(asset)),
   );
   const selectableIds = new Set(selectable.map((asset) => asset.id));
   const batchSelected = selectable.filter((asset) =>
-    batchIds.includes(asset.id),
+    allowedBatchIds.includes(asset.id),
   );
 
   const svgMotionUrl = useSvgDetailMotion(
@@ -1634,7 +1647,9 @@ export function QuickAssetExplorer({
     ? msg("downloadCurrentFile")
     : downloadLabel;
   const pngLabel = msg("downloadSvgPng") || "Save PNG snapshot";
+  const canExportSelected = selected && assetAllowedInMode(selected, safeMode);
   const canDownloadOriginal =
+    canExportSelected &&
     selected &&
     enabled &&
     (!preview || previewError || exportRestricted) &&
@@ -2513,6 +2528,7 @@ export function QuickAssetExplorer({
                           : "h-auto min-h-7 min-w-0 whitespace-normal"
                       }
                       disabled={
+                        !canExportSelected ||
                         !canReadAsset(selected) ||
                         Boolean(extendedFormat(selected.format)) ||
                         downloadBusy ||

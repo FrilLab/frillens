@@ -66,6 +66,7 @@ function validateModelStructure(
   format: ModelFormat,
   metadata?: ParsedModelContainer,
 ): {
+  jsonBytes: number;
   model: Record<string, unknown>;
   assetInfo: Record<string, unknown>;
   binChunk: Uint8Array | null;
@@ -493,6 +494,7 @@ function validateModelStructure(
   }
 
   return {
+    jsonBytes: jsonBytes.length,
     model,
     assetInfo,
     binChunk,
@@ -530,10 +532,7 @@ function modelCoverage(
     (ext) => !SUPPORTED_CORE_EXTENSIONS.has(ext),
   );
   const incomplete = dependencies.some(
-    ({ status }) =>
-      status === "missing" ||
-      status === "ambiguous" ||
-      status === "invalid_uri",
+    ({ status }) => status !== "validated" && status !== "present",
   );
   const validationCoverage: ModelValidationCoverage = unsupported
     ? "unsupported_extension"
@@ -595,7 +594,10 @@ export function inspectModel(
   format: ModelFormat,
   matchOrOptions?:
     | ((uri: string) => string | null)
-    | { resolveDependency?: DependencyResolver },
+    | {
+        resolveDependency?: DependencyResolver;
+        onThumbnailAdmission?: (admission: RenderAdmission) => void;
+      },
   metadataBinLength?: number | null | { maxUnobservedBinBytes: number },
 ): ModelDetails {
   const resolveDep: DependencyResolver =
@@ -852,6 +854,28 @@ export function inspectModel(
       : []),
   ];
 
+  const coverage = metadataOnly
+    ? {
+        validationCoverage: prefixOnly
+          ? ("prefix_only" as const)
+          : ("metadata_only" as const),
+        packageReady: false,
+      }
+    : modelCoverage(dependencies, parsed.extensionsRequired);
+  if (
+    coverage.validationCoverage === "structural" &&
+    typeof matchOrOptions === "object" &&
+    matchOrOptions.onThumbnailAdmission
+  ) {
+    let admission: RenderAdmission;
+    try {
+      admission = checkModelRenderAdmission(parsed, format, true);
+    } catch {
+      admission = { allowed: false, reason: "structure" };
+    }
+    matchOrOptions.onThumbnailAdmission(admission);
+  }
+
   return {
     version: "2.0",
     geometry: geometrySummary(parsed),
@@ -881,12 +905,7 @@ export function inspectModel(
     extensionsRequired: parsed.extensionsRequired,
     notes,
     references,
-    ...(metadataOnly
-      ? {
-          validationCoverage: prefixOnly ? "prefix_only" : "metadata_only",
-          packageReady: false,
-        }
-      : modelCoverage(dependencies, parsed.extensionsRequired)),
+    ...coverage,
     checksPerformed,
     dependencies,
     embeddedTextures,
@@ -934,6 +953,7 @@ export type RenderAdmission =
       draco?: Record<number, DracoPrimitive>;
       basis?: { maxPixels: number };
       geometryOnly?: true;
+      resizeRaster?: Record<number, { width: number; height: number }>;
     }
   | {
       allowed: false;
@@ -1072,7 +1092,20 @@ export function modelRenderAdmission(
   const container = parseContainer(bytes, format, bytes.length);
   if (container.jsonBytes.length > 2 * 1024 * 1024)
     return { allowed: false, reason: "budget" };
-  const parsed = validateModelStructure(bytes, format, container);
+  return checkModelRenderAdmission(
+    validateModelStructure(bytes, format, container),
+    format,
+    thumbnail,
+  );
+}
+
+function checkModelRenderAdmission(
+  parsed: ParsedModel,
+  format: ModelFormat,
+  thumbnail: boolean,
+): RenderAdmission {
+  if (parsed.jsonBytes > 2 * 1024 * 1024)
+    return { allowed: false, reason: "budget" };
   const { model } = parsed;
   if (
     [...parsed.extensionsUsed, ...parsed.extensionsRequired].some(
@@ -1209,6 +1242,7 @@ export function modelRenderAdmission(
   }
   let pixels = 0;
   let basis = false;
+  let resizeRaster: Extract<RenderAdmission, { allowed: true }>["resizeRaster"];
   // Explicit raster previews may use a larger bounded allocation. When
   // thumbnail textures exceed pixel/dimension budgets, fall back to a
   // geometry-only snapshot instead of rejecting the model thumbnail.
@@ -1300,11 +1334,27 @@ export function modelRenderAdmission(
           return { allowed: false, reason: "dependencies" };
         }
       } else if (pixels > (basis ? maxBasisPixels : maxTexturePixels)) {
-        if (thumbnail) {
+        if (!thumbnail) return { allowed: false, reason: "budget" };
+        // Downsample locally, in series, before handing raster textures to Three.
+        // Bound temporary RGBA to the existing texture byte ceiling per image
+        // and total source pixels to the existing full preview ceiling.
+        if (
+          !basis &&
+          pixels <= 24_000_000 &&
+          images.every(
+            ({ width, height }) =>
+              width !== undefined &&
+              height !== undefined &&
+              width * height * 4 <= MAX_TEXTURE_BUFFER_BYTES,
+          )
+        ) {
+          resizeRaster = {};
+          for (const { index, width, height } of images) {
+            if (width && height) resizeRaster[index] = { width, height };
+          }
+        } else {
           geometryOnly = true;
           basis = false;
-        } else {
-          return { allowed: false, reason: "budget" };
         }
       }
     }
@@ -1443,5 +1493,6 @@ export function modelRenderAdmission(
     ...(draco.jobs ? { draco: draco.plans } : {}),
     ...(basis && !geometryOnly ? { basis: { maxPixels: maxBasisPixels } } : {}),
     ...(geometryOnly ? { geometryOnly: true } : {}),
+    ...(resizeRaster ? { resizeRaster } : {}),
   };
 }

@@ -1,5 +1,5 @@
 import type { Asset, AssetCategory } from "../../types/asset";
-import { assetAllowedInMode } from "./batch";
+import { canShowAssetInSafeMode } from "./asset-trust";
 import { ALL_DISCOVERY_GROUPS, discoveryFlags } from "./discovery-scope";
 import { isSpecializedTextureFormat } from "./texture-classification";
 
@@ -53,7 +53,7 @@ export function availableAssetFilters(
   if (hasSequences) available.add("sequences");
   if (hasMaterials) available.add("materials");
   for (const asset of assets) {
-    if (!assetAllowedInMode(asset, safeMode)) continue;
+    if (safeMode && !canShowAssetInSafeMode(asset)) continue;
     available.add(asset.category);
     if (matchesAssetFilter(asset, "texture")) available.add("texture");
   }

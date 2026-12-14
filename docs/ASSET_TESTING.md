@@ -392,3 +392,13 @@ Test Google Fonts font kit/subset URLs and a controlled page that declares exten
 ### Sequential GLB validation without exposed Range headers
 
 For a large cross-origin GLB (such as ABeautifulGame), allow credentialless CORS but do not expose ETag/Content-Range. Verify that prefix metadata is followed by sequential reads of the complete response, at most 1 MiB per bridge chunk, with temporary OPFS staging and bounded per-image checks in the bulk Worker. Verify exact header/response byte count, invalid/truncated or changed responses, unsupported dependencies, cancellation and cleanup, and independent original download. Structural coverage does not imply decoded geometry or a safe later URL response. If compact geometry exceeds render budgets, retain the structure result. Reopen details and verify cached metadata is reused without a second full transfer.
+
+### Safe mode and model coverage
+
+Safe mode includes Verified assets and Structural GLB/glTF assets that pass local thumbnail admission. The Structural badge records a limited inspection. Safe mode still requires Verified trust for individual exports, batch selection, ZIP and export handoff. Outside Safe mode, existing export checks and original-download consent apply.
+
+Complete GLB inspection checks the Rust/WASM container layout, the glTF document and bounded accessor ranges, and scans supported embedded primitive POSITION and index values. Streamed GLB checks use operation-scoped staging. A Range or prefix result alone supplies metadata only. A streamed asset can enter Safe when the complete response is structurally checked and its derived local geometry passes render admission.
+
+The Structural check does not cover every accessor value, every animation or skinning payload, all texture pixels, or decompression of every compressed stream. Local render checks can admit supported compressed resources with their existing budgets. Unavailable or unrecognized dependencies and unsupported required extensions retain their specific coverage status. See [the payload-validation follow-up](https://github.com/FrilLab/frillens/issues/209).
+
+The static thumbnail lane can downsample admitted raster maps serially before GPU upload. It retains the existing 192×112 output and PNG cache limits. Models beyond the bounded decode path use the existing geometry fallback. Original GLB/glTF and texture bytes stay independent of thumbnail generation.

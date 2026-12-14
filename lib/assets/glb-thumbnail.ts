@@ -113,6 +113,7 @@ export function applyGlbMetadata(
   sourceBytes: number,
   details: import("../../types/model").ModelDetails,
   streamed = false,
+  previewAdmitted = false,
 ): Asset {
   // A bounded metadata sample does not prove the complete BIN payload safe.
   if (assetTrust(asset) === "unsafe") return asset;
@@ -160,6 +161,7 @@ export function applyGlbMetadata(
       meshes: details.meshes,
       triangles: details.geometry.triangles,
       coverage: details.validationCoverage,
+      ...(streamed && previewAdmitted ? { previewAdmitted: true } : {}),
     },
   };
 }
@@ -173,6 +175,7 @@ export async function acquireObservedGlbThumbnail(
     sourceBytes: number,
     details: import("../../types/model").ModelDetails,
     streamed?: boolean,
+    previewAdmitted?: boolean,
   ) => void,
 ): Promise<{
   blob: Blob;
@@ -206,7 +209,12 @@ export async function acquireObservedGlbThumbnail(
   await assertDocument();
   signal.throwIfAborted();
   if (complete) {
-    onMetadata?.(complete.sourceBytes, complete.details, true);
+    onMetadata?.(
+      complete.sourceBytes,
+      complete.details,
+      true,
+      complete.thumbnailAdmission?.allowed,
+    );
     if (!complete.preview)
       throw new ModelPreviewError(
         complete.previewFailure ?? "geometry_unavailable",
@@ -269,9 +277,15 @@ export async function renderObservedGlbThumbnail(options: {
     options.url,
     options.signal,
     options.assertDocument,
-    (sourceBytes, details, streamed) => {
+    (sourceBytes, details, streamed, previewAdmitted) => {
       options.publish((latest) =>
-        applyGlbMetadata(latest, sourceBytes, details, streamed),
+        applyGlbMetadata(
+          latest,
+          sourceBytes,
+          details,
+          streamed,
+          previewAdmitted,
+        ),
       );
       options.onInspected();
       if (streamed) options.onStreamInspected?.(sourceBytes, details);

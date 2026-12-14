@@ -25,7 +25,7 @@ const QA_ARTIFACTS_DIR = process.env.QA_ARTIFACTS_DIR
   : resolve(profile.outDir, "qa-artifacts");
 mkdirSync(ARTIFACT_DIR, { recursive: true });
 
-async function verifyQuickViews(primaryOrigin, manifest, directReport) {
+async function verifyQuickViews(primaryOrigin, manifest, directReport, recorder) {
   const scratch = mkdtempSync(resolve(tmpdir(), "frillens-quick-e2e-"));
   const extension = resolve(scratch, "extension");
   cpSync(EXTENSION_DIR, extension, { recursive: true });
@@ -36,6 +36,9 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
   testManifest.host_permissions = ["http://127.0.0.1/*"];
   writeFileSync(manifestPath, JSON.stringify(testManifest));
   let context;
+  const diagnosticViews = [];
+  let website;
+  const requests = [];
   try {
     context = await chromium.launchPersistentContext(resolve(scratch, "profile"), {
       headless: false,
@@ -47,7 +50,12 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
     const origin = new URL(worker.url()).origin === "null"
       ? `chrome-extension://${new URL(worker.url()).host}`
       : new URL(worker.url()).origin;
-    const website = context.pages()[0];
+    website = context.pages()[0];
+    website.on("response", (response) => {
+      const { origin, pathname } = new URL(response.url());
+      requests.push({ url: origin + pathname, status: response.status() });
+      if (requests.length > 100) requests.shift();
+    });
     await website.goto(`${primaryOrigin}/`);
     const bootstrap = await context.newPage();
     await bootstrap.goto(`${origin}/sidepanel.html`);
@@ -125,6 +133,16 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
     const popup = await detachedView("popup");
     const sidePanel = await detachedView("sidepanel");
     const errors = [popup, sidePanel].map(capture);
+    diagnosticViews.push(["popup", popup, errors[0]], ["sidepanel", sidePanel, errors[1]]);
+    for (const [, view, viewErrors] of diagnosticViews) {
+      view.on("console", (entry) => {
+        if (entry.type() === "error" && viewErrors.length < 30) {
+          // Record separately from JS exceptions used by the assertion.
+          requests.push({ consoleError: entry.text().slice(0, 400) });
+          if (requests.length > 100) requests.shift();
+        }
+      });
+    }
     await bootstrap.close();
     await website.bringToFront();
 
@@ -259,9 +277,31 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       await safe.waitFor();
       assert.equal(await safe.getAttribute("aria-pressed"), "true");
       await tile(view, "fixture.png").waitFor();
-      assert.equal(await tile(view, "fixture.glb").count(), 0, "Safe excludes structural models");
+      const model = tile(view, "fixture.glb");
+      await model.waitFor();
+      await model.locator("..").getByText("Structural", { exact: true }).waitFor();
+      assert.equal(await model.locator("..").getByRole("checkbox").isDisabled(), true, "Structural models cannot enter Safe batch export");
+      await model.evaluate((node) => node.click());
+      await view.getByRole("button", { name: "Open 3D View", exact: true }).waitFor();
+      assert.equal(await view.getByRole("button", { name: "Download", exact: true }).isDisabled(), true);
+      await view.getByRole("button", { name: "Close details", exact: true }).evaluate((node) => node.click());
       await setSafe(view, false);
-      await tile(view, "fixture.glb").waitFor();
+      await model.waitFor();
+    }
+    await website.evaluate(async () => {
+      for (const path of ["/text-model.gltf", "/invalid-text-model.gltf"]) {
+        const response = await fetch(path);
+        await response.arrayBuffer();
+      }
+    });
+    for (const view of [popup, sidePanel]) {
+      const valid = tile(view, "text-model.gltf");
+      const invalid = tile(view, "invalid-text-model.gltf");
+      await valid.locator("..").getByText(/GLTF · 1 tris/).waitFor();
+      await invalid.locator("..").getByText("Unsafe", { exact: true }).waitFor();
+      await setSafe(view, true);
+      await invalid.waitFor({ state: "detached" });
+      await setSafe(view, false);
     }
     const discoveryMs = performance.now() - beginDiscovery;
     assert.equal(await popup.getByRole("checkbox", { name: /rgb.png/i }).count(),
@@ -587,7 +627,9 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       const safe = popup.getByRole("button", { name: "Safe", exact: true });
       assert.equal(await safe.getAttribute("aria-pressed"), "false");
       await setSafe(popup, true);
-      await tile(popup, "fixture.glb").waitFor({ state: "detached" });
+      const excludedModel = tile(popup, "fixture.glb");
+      await excludedModel.locator("..").getByText("Structural", { exact: true }).waitFor();
+      assert.equal(await excludedModel.locator("..").getByRole("checkbox").isDisabled(), true);
       for (const name of ["fixture.png", "rgb.png"]) {
         const checkbox = popup.getByRole("checkbox", { name: new RegExp(name.replace(".", "\\."), "i") }).first();
         await checkbox.evaluate((node) => node.click());
@@ -598,6 +640,8 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
         popup.getByRole("button", { name: "Download (ZIP)", exact: true }).evaluate((node) => node.click()),
       ]);
       const archivePath = await archive.path();
+      assert.deepEqual(execFileSync("unzip", ["-Z1", archivePath], { encoding: "utf8" }).trim().split("\n").sort(),
+        ["fixture.png", "rgb.png"]);
       for (const name of ["fixture.png", "rgb.png"]) {
         assert.equal(sha256Bytes(execFileSync("unzip", ["-p", archivePath, name])), manifest.hashes[name]);
       }
@@ -1080,7 +1124,13 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
               const ctx = canvas.getContext("2d");
               ctx.drawImage(element, 0, 0);
               const values = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-              return { width: canvas.width, height: canvas.height, alpha: values.filter((v, i) => i % 4 === 3 && v > 0).length, url: element.src, bytes: (await (await fetch(element.src)).blob()).size };
+              let chromatic = 0;
+              for (let i = 0; i < values.length; i += 4) {
+                if (values[i + 3] < 240) continue;
+                const rgb = [values[i], values[i + 1], values[i + 2]];
+                if (Math.max(...rgb) - Math.min(...rgb) > 24) chromatic++;
+              }
+              return { width: canvas.width, height: canvas.height, alpha: values.filter((v, i) => i % 4 === 3 && v > 0).length, chromatic, url: element.src, bytes: (await (await fetch(element.src)).blob()).size };
             });
             assert.ok(image.bytes > 0 && image.bytes <= 128 * 1024);
             encodedThumbnailBytes += image.bytes;
@@ -1088,6 +1138,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
             assert.equal(image.height, 112);
             assert.ok(image.alpha > 0);
             if (category === "3D") assert.ok(image.alpha < 192 * 112, "model has transparent padding");
+            if (filename === "fixture.glb") assert.ok(image.chromatic > 40, "textured fixture preserves color in its static PNG");
             await card.scrollIntoViewIfNeeded();
             assert.equal(await thumbnail.getAttribute("src"), image.url, "scrolling reuses the cached URL");
             if (filename === largeName) {
@@ -1560,6 +1611,22 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
     return { startupMs, discoveryMs, viewers, details, sampleExports, localAssets, rasterExports, compressedAssets, advancedMilestone,
       bridgeMessages: bridgeMessages?.map(({ platformLookups, messages }) => ({ platformLookups, messages: [...new Set(messages)] })),
       loopbackGrant: true };
+  } catch (error) {
+    const surfaces = await Promise.all(diagnosticViews.map(async ([name, view, pageErrors]) => {
+      await view.screenshot({ path: recorder.screenshotPath(`quick-${name}-failure.png`), timeout: 2500 }).catch(() => {});
+      const state = await view.evaluate(() => ({
+        detection: document.querySelector("[role=switch]")?.getAttribute("aria-checked"),
+        filters: document.querySelector("[data-asset-filters]")?.textContent,
+        search: document.querySelector("input[type=search]")?.value,
+        assets: [...document.querySelectorAll("li > button[data-source-name]")].slice(0, 30).map((node) => node.parentElement.innerText),
+      })).catch(String);
+      return { name, pageErrors, state };
+    }));
+    const documentScope = await website?.evaluate(() => ({
+      origin: location.origin, path: location.pathname, timeOrigin: performance.timeOrigin,
+    })).catch(String);
+    recorder.writeDiagnostic("detached-browser-state.json", { documentScope, surfaces, requests });
+    throw error;
   } finally {
     await context?.close();
     rmSync(scratch, { recursive: true, force: true });
@@ -1602,7 +1669,7 @@ async function main() {
             name: "native-popup-and-sidepanel",
             expected: "Real toolbar Popup and docked Side Panel lifecycle, tab switch, and handoff pass.",
           },
-          () => verifyNativeQuickViews(EXTENSION_DIR, servers.primaryOrigin, servers.secondaryOrigin),
+          () => verifyNativeQuickViews(EXTENSION_DIR, servers.primaryOrigin, servers.secondaryOrigin, recorder),
         );
 
     const quickViews = await runScenario(
@@ -1612,7 +1679,7 @@ async function main() {
         name: "quick-mode-workflows",
         expected: "Discovery, previews, SVG edits, sequences, textures, 3D models, downloads, and ZIP export pass.",
       },
-      () => verifyQuickViews(servers.primaryOrigin, servers.manifest, directReport),
+      () => verifyQuickViews(servers.primaryOrigin, servers.manifest, directReport, recorder),
     );
 
     const evidence = {

@@ -66,9 +66,14 @@ export async function processAdvancedBody(input: {
       mime === "image/hdr" ||
       mime === "image/x-hdr" ||
       mime === "text/plain");
+  // Some static CDNs serve glTF JSON with a generic MIME. The observed
+  // format selects the parser, which must still accept the actual document.
+  const gltfCompatibleMime =
+    format === "gltf" && (mime === "text/plain" || mime === "application/json");
   if (
     known?.format !== format &&
     !hdrCompatibleMime &&
+    !gltfCompatibleMime &&
     !(
       !known &&
       (mime === "application/octet-stream" ||

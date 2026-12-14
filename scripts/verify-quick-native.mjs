@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -19,9 +19,26 @@ async function attachView(cdp, targetId) {
   const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: false });
   let id = 0;
 
-  // Native extension surfaces are browser-managed CDP targets, outside
-  // Playwright's ordinary tab/Page model.
-  return async (expression, userGesture = false, completedAfterClosure) => {
+  const consoleErrors = [];
+  const onEvent = (event) => {
+    if (event.sessionId !== sessionId) return;
+    const message = JSON.parse(event.message);
+    if (message.method === "Runtime.exceptionThrown") {
+      consoleErrors.push(message.params.exceptionDetails.exception?.description ??
+        message.params.exceptionDetails.text);
+    }
+    if (message.method === "Runtime.consoleAPICalled" && ["error", "warning"].includes(message.params.type)) {
+      consoleErrors.push(message.params.args.map((arg) => arg.value ?? arg.description).join(" "));
+    }
+    if (consoleErrors.length > 30) consoleErrors.shift();
+  };
+  cdp.on("Target.receivedMessageFromTarget", onEvent);
+  cdp.on("Target.detachedFromTarget", ({ sessionId: detached }) => {
+    if (detached === sessionId) cdp.off("Target.receivedMessageFromTarget", onEvent);
+  });
+
+  // Browser-managed extension surfaces are outside Playwright's Page model.
+  async function send(method, params, description, completedAfterClosure) {
     const requestId = ++id;
     let reply;
     const onReply = (event) => {
@@ -33,36 +50,51 @@ async function attachView(cdp, targetId) {
     try {
       await cdp.send("Target.sendMessageToTarget", {
         sessionId,
-        message: JSON.stringify({
-          id: requestId,
-          method: "Runtime.evaluate",
-          params: { expression, userGesture, returnByValue: true },
-        }),
+        message: JSON.stringify({ id: requestId, method, params }),
       });
-      // A real toolbar Popup can be destroyed by a successful action before
-      // Chromium delivers Runtime.evaluate's response. Only actions that
-      // explicitly expect closure may use an independently verified outcome.
+      // A successful close can destroy the target before it sends a reply.
       const result = await until(async () => {
         if (reply) return { reply };
         if (completedAfterClosure && await completedAfterClosure()) {
           return { completed: true };
         }
         return undefined;
-      }, expression);
+      }, description);
       if (result.completed) return undefined;
-      const response = result.reply;
-      assert.equal(response.error, undefined);
-      assert.equal(response.result.exceptionDetails, undefined, expression);
-      return response.result.result.value;
+      assert.equal(result.reply.error, undefined, description);
+      return result.reply.result;
     } finally {
       cdp.off("Target.receivedMessageFromTarget", onReply);
     }
+  }
+  await send("Runtime.enable", {}, "attach native console");
+  const evaluate = async (expression, userGesture = false, completedAfterClosure) => {
+    const result = await send(
+      "Runtime.evaluate",
+      { expression, userGesture, returnByValue: true },
+      expression,
+      completedAfterClosure,
+    );
+    assert.equal(result?.exceptionDetails, undefined, expression);
+    return result?.result.value;
   };
+  return Object.assign(evaluate, {
+    consoleErrors,
+    screenshot: async (path) => {
+      const { data } = await send("Page.captureScreenshot", { fromSurface: true }, "native screenshot");
+      writeFileSync(path, Buffer.from(data, "base64"));
+    },
+  });
 }
 
-export async function verifyNativeQuickViews(extension, primaryOrigin, secondaryOrigin) {
+export async function verifyNativeQuickViews(extension, primaryOrigin, secondaryOrigin, recorder) {
   const directory = mkdtempSync(join(tmpdir(), "frillens-native-"));
   let context;
+  let website;
+  let worker;
+  let browser;
+  const views = new Map();
+  const requests = [];
   try {
     context = await chromium.launchPersistentContext(directory, {
       headless: false,
@@ -75,14 +107,19 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
       ],
     });
     const port = readFileSync(join(directory, "DevToolsActivePort"), "utf8").split("\n")[0];
-    const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
     const cdp = await browser.newBrowserCDPSession();
-    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
     const manifest = await worker.evaluate(() => chrome.runtime.getManifest());
     assert.ok(!("devtools_page" in manifest));
     assert.ok(!("host_permissions" in manifest), "Native run uses the production manifest without test grants");
     const extensionId = new URL(worker.url()).hostname;
-    const website = context.pages()[0];
+    website = context.pages()[0];
+    website.on("response", (response) => {
+      const { origin, pathname } = new URL(response.url());
+      requests.push({ url: origin + pathname, status: response.status(), type: response.request().resourceType() });
+      if (requests.length > 100) requests.shift();
+    });
     await website.goto(`${primaryOrigin}/`);
     const { targetInfos: tabs } = await cdp.send("Target.getTargets", { filter: [{ type: "tab" }] });
     const tab = tabs.find(({ url }) => url === website.url());
@@ -96,6 +133,7 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
     await cdp.send("Extensions.triggerAction", { id: extensionId, targetId: tab.targetId });
     const popupTarget = await until(() => viewTarget("popup"), "native toolbar Popup");
     const popup = await attachView(cdp, popupTarget.targetId);
+    views.set("popup", popup);
     const switchButton = 'document.querySelector("[role=switch]")';
     await until(() => popup(`${switchButton}?.disabled === false`), "Popup detection control");
     const source = 'document.body?.innerText.includes("fixture.png") === true';
@@ -105,7 +143,7 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
     await until(() => popup(source), "Popup verified asset discovery using activeTab");
     const safeButton = '[...document.querySelectorAll("button")].find(button => button.textContent.trim() === "Safe")';
     assert.equal(await popup(`(${safeButton})?.getAttribute("aria-pressed")`), "true");
-    assert.equal(await popup('document.querySelector(\'li > button[data-source-name="fixture.glb"]\') === null'), true);
+    // The advanced fixture below observes a real model response and checks Safe admission.
     assert.equal(await popup('document.querySelector("[data-discovery-scope]") === null'), true);
 
     assert.ok(!(await viewTarget("sidepanel")), "Side Panel must not already be open");
@@ -116,7 +154,9 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
     );
     const panelTarget = await until(() => viewTarget("sidepanel"), "native docked Side Panel");
     const sidePanel = await attachView(cdp, panelTarget.targetId);
+    views.set("sidepanel", sidePanel);
     await until(async () => !(await viewTarget("popup")), "native Popup closure");
+    views.delete("popup");
     // CDP may expose the Side Panel target before its document and React UI
     // have mounted. Wait for readiness without treating an absent body as success.
     await until(() => sidePanel(`${switchButton}?.disabled === false`), "native Side Panel detection control");
@@ -143,17 +183,10 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
     await cdp.send("Extensions.triggerAction", { id: extensionId, targetId: tab.targetId });
     const advancedTarget = await until(() => viewTarget("popup"), "native advanced Popup");
     const advancedPopup = await attachView(cdp, advancedTarget.targetId);
+    views.set("popup", advancedPopup);
     await until(() => advancedPopup(`${switchButton}?.disabled === false`), "native advanced detection control");
     assert.equal(await advancedPopup(`${switchButton}.getAttribute("aria-checked")`), "false");
     await advancedPopup(`${switchButton}.click()`, true);
-    // Structural model/texture inspection intentionally requires Safe OFF.
-    for (const view of [advancedPopup, sidePanel]) {
-      await until(() => view(`Boolean(${safeButton})`), "native Safe control");
-      if (await view(`(${safeButton}).getAttribute("aria-pressed") === "true"`))
-        await view(`(${safeButton}).click()`);
-      await until(() => view(`(${safeButton}).getAttribute("aria-pressed") === "false"`), "native all-assets mode");
-    }
-
     // Only fixed, trusted expressions are sent to Runtime.evaluate.
     // Labels select an expression; they are never interpolated into code.
     const filters = new Map([
@@ -169,20 +202,42 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
       return expression;
     };
     async function verifyNativeThumbnails(view) {
+      await until(() => view('document.visibilityState === "visible"'), "native surface visibility");
+      await until(() => view(`Boolean(${safeButton})`), "native Safe control");
       for (const [category, file, format] of [
         ["3D", "fixture.glb", "glb"],
         ["Textures", "fixture.hdr", "hdr"],
         ["Textures", "fixture.ktx2", "ktx2"],
         ["Fonts", "fixture.woff2", "woff2"],
       ]) {
+        const safe = format === "glb";
+        if (await view(`(${safeButton}).getAttribute("aria-pressed") !== "${safe}"`))
+          await view(`(${safeButton}).click()`);
+        await until(() => view(`(${safeButton}).getAttribute("aria-pressed") === "${safe}"`), `native Safe state for ${format}`);
         const control = filter(category);
         await until(() => view(`(${control})?.disabled === false`), `native ${category} filter`);
         await view(`(${control}).click()`);
+        // Render only the fixture under assertion in the one-job thumbnail lane.
+        const search = 'document.querySelector("input[type=search]")';
+        await view(`(() => {
+          const input = ${search};
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "${file}");
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        })()`);
         const card = `document.querySelector('li > button[data-source-name="${file}"]')`;
         await until(() => view(`Boolean(${card})`), `native ${file} card`);
         await view(`(${card}).scrollIntoView({block:"nearest"})`);
+        if (safe) {
+          await until(() => view(`(${card}).parentElement.innerText.includes("Structural")`), "native Structural trust label");
+          assert.equal(await view(`(${card}).parentElement.querySelector('input[type=checkbox]')?.disabled`), true);
+        }
         await until(() => view(`(${card})?.querySelector('img[data-advanced-thumbnail="${format}"]')?.naturalWidth === 192`), `native ${file} static PNG`);
       }
+      await view(`(() => {
+        const input = document.querySelector('input[type="search"]');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      })()`);
       assert.equal(await view('document.querySelectorAll("canvas").length'), 0);
     }
     await verifyNativeThumbnails(advancedPopup);
@@ -192,6 +247,8 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
       async () => !(await viewTarget("popup")),
     );
     await until(async () => !(await viewTarget("popup")), "advanced native Popup closure");
+    views.delete("popup");
+    await website.bringToFront();
     await verifyNativeThumbnails(sidePanel);
 
     const images = filter("Images");
@@ -258,10 +315,40 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
     await until(() => sidePanel(`${picker}?.disabled === false`), "scope restored after stopping images-only inspection");
 
     const { product } = await cdp.send("Browser.getVersion");
-    await browser.close();
     return { product, productionManifest: true, toolbarPopup: true, dockedSidePanel: true,
       sharedDetection: true, popupClosed: true, tabSwitchCleared: true, crossOriginStopped: true, advancedThumbnails: true, sequenceNavigation: true };
+  } catch (error) {
+    const snapshot = await Promise.all([...views].map(async ([name, view]) => {
+      const state = await view(`({
+        visibility: document.visibilityState,
+        ready: document.readyState,
+        detection: document.querySelector("[role=switch]")?.getAttribute("aria-checked"),
+        filters: document.querySelector("[data-asset-filters]")?.innerText,
+        search: document.querySelector("input[type=search]")?.value,
+        assets: [...document.querySelectorAll("li > button[data-source-name]")].slice(0, 30).map(button => ({
+          name: button.dataset.sourceName, text: button.parentElement.innerText,
+          width: button.querySelector("img")?.naturalWidth,
+          bounds: button.getBoundingClientRect().toJSON(),
+        })),
+      })`).catch(String);
+      await view.screenshot(recorder.screenshotPath(`native-${name}-failure.png`)).catch(() => {});
+      return { name, state, consoleErrors: view.consoleErrors };
+    }));
+    const tabs = await worker?.evaluate(async () =>
+      (await chrome.tabs.query({ active: true })).map(({ id, windowId, url, status }) => ({
+        id, windowId, status, url: url ? new URL(url).origin + new URL(url).pathname : undefined,
+      })),
+    ).catch(String);
+    const document = await website?.evaluate(() => ({
+      origin: location.origin,
+      path: location.pathname,
+      timeOrigin: performance.timeOrigin,
+      visibility: document.visibilityState,
+    })).catch(String);
+    recorder.writeDiagnostic("native-browser-state.json", { tabs, document, surfaces: snapshot, requests });
+    throw error;
   } finally {
+    await browser?.close().catch(() => {});
     await context?.close();
     rmSync(directory, { recursive: true, force: true });
   }

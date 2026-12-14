@@ -3,12 +3,15 @@ import {
   DirectionalLight,
   DoubleSide,
   MeshBasicMaterial,
+  MeshStandardMaterial,
+  NeutralToneMapping,
   PerspectiveCamera,
   Scene,
   Vector3,
   WebGLRenderer,
 } from "three";
 import type { ModelFormat } from "../../types/asset";
+import { cachedModelThumbnailAdmission } from "../assets/advanced-inspection";
 import { ModelPreviewError } from "../assets/model-preview-failure";
 import { THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from "../assets/thumbnail-queue";
 import {
@@ -30,10 +33,12 @@ export async function renderModelThumbnail(
   format: ModelFormat,
   signal: AbortSignal,
 ): Promise<Blob> {
-  const admission = await assetWorker.run(
-    { operation: "model.render-admission", blob, format, thumbnail: true },
-    signal,
-  );
+  const admission =
+    cachedModelThumbnailAdmission(blob, format) ??
+    (await assetWorker.run(
+      { operation: "model.render-admission", blob, format, thumbnail: true },
+      signal,
+    ));
   signal.throwIfAborted();
   if (!admission.allowed) {
     throw new ModelPreviewError(`render_${admission.reason}`);
@@ -41,7 +46,7 @@ export async function renderModelThumbnail(
   let renderer: WebGLRenderer | undefined;
   let dispose: (() => void) | undefined;
   let lost = false;
-  let neutral: MeshBasicMaterial | undefined;
+  let neutral: MeshStandardMaterial | undefined;
   let wireframe: MeshBasicMaterial | undefined;
   const retiredImages = new Set<ImageBitmap>();
   const contextLost = () => {
@@ -55,6 +60,7 @@ export async function renderModelThumbnail(
         preserveDrawingBuffer: true,
       });
       renderer.setClearColor(0x000000, 0);
+      renderer.toneMapping = NeutralToneMapping;
     } catch {
       throw new ModelPreviewError("renderer_unavailable");
     }
@@ -106,9 +112,11 @@ export async function renderModelThumbnail(
     );
     const { size, center, bounds } = modelBounds(model.scene);
     const scene = new Scene();
-    const light = new DirectionalLight(0xffffff, 2);
+    const light = new DirectionalLight(0xffffff, 1.8);
     light.position.set(3, 5, 4);
-    scene.add(model.scene, new AmbientLight(0xffffff, 1.6), light);
+    const fill = new DirectionalLight(0xffffff, 0.6);
+    fill.position.set(-3, 1, -2);
+    scene.add(model.scene, new AmbientLight(0xffffff, 0.65), light, fill);
     const camera = new PerspectiveCamera(
       40,
       THUMBNAIL_WIDTH / THUMBNAIL_HEIGHT,
@@ -166,7 +174,11 @@ export async function renderModelThumbnail(
     });
     signal.throwIfAborted();
     if (!png && !lost && !renderer.getContext().isContextLost()) {
-      neutral = new MeshBasicMaterial({ color: 0x1186ce, side: DoubleSide });
+      neutral = new MeshStandardMaterial({
+        color: 0x8b929a,
+        side: DoubleSide,
+        roughness: 1,
+      });
       scene.overrideMaterial = neutral;
       png = await draw();
     }

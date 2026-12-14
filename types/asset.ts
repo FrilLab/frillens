@@ -209,6 +209,7 @@ export interface Asset extends AssetClassification {
         triangles: number | null;
         meshes: number;
         coverage: ModelValidationCoverage;
+        previewAdmitted?: true;
       }
     | {
         kind: "texture";

@@ -6,6 +6,7 @@ import {
   extractEmbeddedModelTextures,
   inspectModel,
   modelRenderAdmission,
+  type RenderAdmission,
 } from "../assets/model";
 import { geometryPreviewFailure } from "../assets/model-preview-failure";
 import { MAX_DISK_RASTER_BYTES } from "../assets/raster-preview-policy";
@@ -19,7 +20,7 @@ import { SvgStageError } from "../assets/svg/types";
 import { inspectTexture } from "../assets/texture";
 import { MAX_BATCH_BYTES, MAX_BATCH_FILES } from "../assets/zip";
 import { inspectFontCore } from "../wasm/font";
-import { glbHeaders, readGlbMetadata, verifySampledGlb } from "../wasm/glb";
+import { readGlbMetadata, verifySampledGlb } from "../wasm/glb";
 import {
   decodeHdrStream,
   inspectHdrStream,
@@ -151,7 +152,27 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
           const preview =
             job.preview && details.geometryPayload !== "invalid"
               ? await localGlbGeometry(file, controller.signal)
-                  .then((blob) => ({ preview: blob }))
+                  .then(async (blob) => {
+                    let thumbnailAdmission: RenderAdmission | undefined;
+                    if (details.validationCoverage === "structural") {
+                      try {
+                        thumbnailAdmission = modelRenderAdmission(
+                          new Uint8Array(await blob.arrayBuffer()),
+                          "glb",
+                          true,
+                        );
+                      } catch {
+                        thumbnailAdmission = {
+                          allowed: false,
+                          reason: "structure",
+                        };
+                      }
+                    }
+                    return {
+                      preview: blob,
+                      ...(thumbnailAdmission ? { thumbnailAdmission } : {}),
+                    };
+                  })
                   .catch((error) => ({
                     previewFailure: geometryPreviewFailure(error),
                   }))
@@ -626,20 +647,56 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
         send({ id, session, kind: "error", code: "limit" });
         return;
       }
-      if (job.format === "glb") await glbHeaders(blob, controller.signal);
+      let glb: Awaited<ReturnType<typeof readGlbMetadata>> | undefined;
+      if (job.format === "glb") {
+        if (blob.size < 20) {
+          send({ id, session, kind: "error", code: "invalid" });
+          return;
+        }
+        try {
+          glb = await readGlbMetadata(blob, controller.signal);
+        } catch (error) {
+          // These are the Rust layout validator's explicit input errors.
+          // Worker initialization, memory limits and cancellation stay distinct.
+          if (error !== "invalid GLB header" && error !== "invalid GLB chunk")
+            throw error;
+          send({ id, session, kind: "error", code: "invalid" });
+          return;
+        }
+      }
       const dependencies: DependencyResolutionRequest[] = [];
       const bytes = new Uint8Array(await blob.arrayBuffer());
-      const details = inspectModel(bytes, job.format, {
-        resolveDependency: (request) => {
-          dependencies.push(request);
-          return { status: "missing", matchedAsset: null };
-        },
-      });
-      if (job.format === "glb") {
-        const { jsonBytes, binOffset, binLength } = await readGlbMetadata(
-          blob,
-          controller.signal,
-        );
+      let thumbnailAdmission: RenderAdmission | undefined;
+      let details: ReturnType<typeof inspectModel>;
+      try {
+        details = inspectModel(bytes, job.format, {
+          ...("thumbnail" in job && job.thumbnail === true
+            ? {
+                onThumbnailAdmission: (admission: RenderAdmission) => {
+                  thumbnailAdmission = admission;
+                },
+              }
+            : {}),
+          resolveDependency: (request) => {
+            dependencies.push(request);
+            return { status: "missing", matchedAsset: null };
+          },
+        });
+      } catch (error) {
+        if (error instanceof RangeError) {
+          send({ id, session, kind: "error", code: "limit" });
+          return;
+        }
+        if (
+          error instanceof Error &&
+          error.message === "unsupported glTF version"
+        )
+          throw error;
+        send({ id, session, kind: "error", code: "invalid" });
+        return;
+      }
+      if (glb) {
+        const { jsonBytes, binOffset, binLength } = glb;
         const { inspectGlbGeometryPayload } = await import(
           "../assets/glb-payload"
         );
@@ -664,7 +721,16 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
           );
       }
       controller.signal.throwIfAborted();
-      send({ id, session, kind: "result", result: { details, dependencies } });
+      send({
+        id,
+        session,
+        kind: "result",
+        result: {
+          details,
+          dependencies,
+          ...(thumbnailAdmission ? { thumbnailAdmission } : {}),
+        },
+      });
       return;
     }
     if ("operation" in job && job.operation === "raster.inspect") {

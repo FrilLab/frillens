@@ -75,6 +75,36 @@ describe("processing performance and isolation", () => {
     await expect(gate(next, signal, 100)).resolves.toBe("next");
   });
 
+  it("lets the next thumbnail wait for a cancelled native decode without starting a second decode", async () => {
+    const gate = createNativePreviewGate(1, "test", true);
+    const first = new AbortController();
+    const next = new AbortController();
+    let complete = (_value: string) => {};
+    const late = new Promise<string>((resolve) => {
+      complete = resolve;
+    });
+    const dispose = vi.fn();
+    const abandoned = gate(() => late, first.signal, 1000, dispose);
+    await Promise.resolve();
+    first.abort();
+    await expect(abandoned).rejects.toMatchObject({ reason: "cancelled" });
+
+    const render = vi.fn(async () => "thumbnail");
+    const waiting = gate(render, next.signal, 1000);
+    const queued = new AbortController();
+    const cancelled = vi.fn(async () => "old filter");
+    const discarded = gate(cancelled, queued.signal, 1000);
+    queued.abort();
+    await expect(discarded).rejects.toMatchObject({ reason: "cancelled" });
+    expect(render).not.toHaveBeenCalled();
+
+    complete("late resource");
+    await expect(waiting).resolves.toBe("thumbnail");
+    expect(dispose).toHaveBeenCalledWith("late resource");
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(cancelled).not.toHaveBeenCalled();
+  });
+
   it("keeps normal verification moving while heavy work is stalled", async () => {
     vi.useFakeTimers();
     const scope = createOperationScope();

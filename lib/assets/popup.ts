@@ -2771,6 +2771,7 @@ export function createPopupSession(
           result.sourceBytes,
           result.details,
           result.streamed,
+          result.preview ? result.thumbnailAdmission?.allowed : false,
         ),
       );
       if (result.streamed)
@@ -2857,7 +2858,13 @@ export function createPopupSession(
       const { applyGlbMetadata } = await import("./glb-thumbnail");
       assets.set(
         asset.id,
-        applyGlbMetadata(latest, result.sourceBytes, result.details, true),
+        applyGlbMetadata(
+          latest,
+          result.sourceBytes,
+          result.details,
+          true,
+          result.preview ? result.thumbnailAdmission?.allowed : false,
+        ),
       );
       glbInspections.set(asset.id, {
         sourceBytes: result.sourceBytes,
