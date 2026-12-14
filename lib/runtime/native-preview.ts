@@ -21,8 +21,8 @@ export function createNativePreviewGate(
     const deadline = waitForCapacity ? performance.now() + timeoutMs : 0;
     while (active >= capacity) {
       if (!waitForCapacity) throw new Error("native_preview_busy");
-      // A filter change can cancel the caller while the native decoder
-      // continues. Wait for its actual settlement within the same deadline.
+      // Cancelling a view operation can leave native work running. Wait for
+      // actual settlement within the same deadline.
       const remaining = deadline - performance.now();
       if (remaining <= 0) throw new SessionOperationError("timeout");
       const slot = Promise.withResolvers<void>();
@@ -71,7 +71,11 @@ export function createNativePreviewGate(
 }
 
 export const decodeRasterPreview = createNativePreviewGate(2, "image.decode");
-export const encodeCanvasPreview = createNativePreviewGate(2, "canvas.encode");
+export const encodeCanvasPreview = createNativePreviewGate(
+  2,
+  "canvas.encode",
+  true,
+);
 export const loadModelPreview = createNativePreviewGate(1, "model.load", true);
 
 export const loadDetailModel = createNativePreviewGate(1, "detail.model.load");
