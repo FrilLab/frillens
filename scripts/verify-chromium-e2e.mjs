@@ -259,9 +259,16 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport) {
       await safe.waitFor();
       assert.equal(await safe.getAttribute("aria-pressed"), "true");
       await tile(view, "fixture.png").waitFor();
-      assert.equal(await tile(view, "fixture.glb").count(), 0, "Safe excludes structural models");
+      const model = tile(view, "fixture.glb");
+      await model.waitFor();
+      await model.locator("..").getByText("Structural", { exact: true }).waitFor();
+      assert.equal(await model.locator("..").getByRole("checkbox").isDisabled(), true, "Structural models cannot enter Safe batch export");
+      await model.evaluate((node) => node.click());
+      await view.getByRole("button", { name: "Open 3D View", exact: true }).waitFor();
+      assert.equal(await view.getByRole("button", { name: "Download", exact: true }).isDisabled(), true);
+      await view.getByRole("button", { name: "Close details", exact: true }).evaluate((node) => node.click());
       await setSafe(view, false);
-      await tile(view, "fixture.glb").waitFor();
+      await model.waitFor();
     }
     const discoveryMs = performance.now() - beginDiscovery;
     assert.equal(await popup.getByRole("checkbox", { name: /rgb.png/i }).count(),
@@ -1602,7 +1609,7 @@ async function main() {
             name: "native-popup-and-sidepanel",
             expected: "Real toolbar Popup and docked Side Panel lifecycle, tab switch, and handoff pass.",
           },
-          () => verifyNativeQuickViews(EXTENSION_DIR, servers.primaryOrigin, servers.secondaryOrigin),
+          () => verifyNativeQuickViews(EXTENSION_DIR, servers.primaryOrigin, servers.secondaryOrigin, recorder),
         );
 
     const quickViews = await runScenario(
