@@ -34,6 +34,7 @@ export type ArchivePart = ArchiveEntry;
 export interface ModelInspection {
   details: ModelDetails;
   dependencies: DependencyResolutionRequest[];
+  thumbnailAdmission?: RenderAdmission;
 }
 
 export interface ModelStreamInspection extends ModelInspection {
@@ -58,7 +59,12 @@ export type Job =
       preview: boolean;
     }
   | { operation: "model.metadata.ranges"; sample: GlbRangeSample }
-  | { operation: "model.inspect"; blob: Blob; format: ModelFormat }
+  | {
+      operation: "model.inspect";
+      blob: Blob;
+      format: ModelFormat;
+      thumbnail?: boolean;
+    }
   | {
       operation: "model.texture";
       blob: Blob;

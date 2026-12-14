@@ -23,7 +23,7 @@ export interface BatchFailure {
   reason: string;
 }
 
-/** Safe displays/selects only assets with an existing verified trust verdict. */
+/** Safe export selection requires verified trust. */
 export function assetAllowedInMode(asset: Asset, safeMode: boolean): boolean {
   return !safeMode || assetTrust(asset) === "verified";
 }

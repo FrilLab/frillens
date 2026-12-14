@@ -40,6 +40,7 @@ export function assetTrust(asset: Asset): AssetTrust {
   )
     return "unverified";
   if (extendedFormat(asset.format)) return "unverified";
+  if (asset.format === "glb" || asset.format === "gltf") return "unverified";
   const metadata = asset.advancedMetadata;
   if (
     (asset.format === "hdr" || asset.format === "ktx2") &&
@@ -59,6 +60,24 @@ export function assetTrust(asset: Asset): AssetTrust {
     return "verified";
   }
   return "unverified";
+}
+
+export function canShowAssetInSafeMode(asset: Asset): boolean {
+  const trust = assetTrust(asset);
+  return (
+    trust === "verified" ||
+    (trust === "unverified" &&
+      (asset.format === "glb" || asset.format === "gltf") &&
+      asset.category === "model" &&
+      asset.status === "ready" &&
+      asset.formatConfidence === "confirmed" &&
+      !asset.diagnostic &&
+      asset.originalDownloadState !== "restricted" &&
+      asset.validationStage !== "header_inspected" &&
+      asset.advancedMetadata?.kind === "model" &&
+      asset.advancedMetadata.coverage === "structural" &&
+      asset.advancedMetadata.previewAdmitted === true)
+  );
 }
 
 /** Presentation only: do not use progress labels as download trust decisions. */
