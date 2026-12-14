@@ -10,24 +10,29 @@ import {
   OPERATION_MESSAGE_TYPE,
 } from "../lib/runtime/operation-coordinator";
 import { cleanAbandonedGlbFiles } from "../lib/runtime/opfs-budget";
-import { setQuickActionIcon } from "../lib/runtime/quick-action-icon";
+import {
+  createQuickActionBadgeController,
+  QUICK_BADGE_MESSAGE,
+} from "../lib/runtime/quick-action-badge";
 import { createQuickHandoffController } from "../lib/runtime/quick-handoff";
 import { QUICK_HANDOFF } from "../lib/runtime/quick-operation";
 import { isQuickViewSender } from "../lib/runtime/tab-controls";
 
 export default defineBackground(() => {
-  const controller = createQuickDetectionController(setQuickActionIcon);
-  void setQuickActionIcon();
+  const badge = createQuickActionBadgeController();
+  const controller = createQuickDetectionController(badge.setEnabled);
+  void badge.hydrate().catch(() => {});
   const handoff = createQuickHandoffController();
   const operations = createOperationCoordinator();
   void operations.hydrateAndReconcile().catch(() => {});
   void cleanAbandonedGlbFiles().catch(() => {});
 
-  async function clearQuickRecords(tabId: number) {
+  async function clearQuickRecords(tabId: number, tabRemoved = false) {
     await Promise.all([
       handoff.clear(tabId),
       clearQuickBinaryDetails(tabId),
       clearQuickDownloads(tabId),
+      badge.clearCount(tabId, tabRemoved),
     ]);
   }
 
@@ -58,6 +63,12 @@ export default defineBackground(() => {
                       ? operations.clearCompleted()
                       : Promise.resolve(null);
       void response.then(sendResponse, () => sendResponse(null));
+      return true;
+    }
+    if (isQuickViewSender(sender) && message?.type === QUICK_BADGE_MESSAGE) {
+      void badge
+        .handleMessage(message)
+        .then(sendResponse, () => sendResponse(false));
       return true;
     }
     if (isQuickViewSender(sender) && message?.type === QUICK_HANDOFF) {
@@ -128,11 +139,11 @@ export default defineBackground(() => {
     void controller.updated(tabId, change).catch(() => {});
   });
   chrome.tabs.onRemoved.addListener((tabId) => {
-    void clearQuickRecords(tabId).catch(() => {});
+    void clearQuickRecords(tabId, true).catch(() => {});
     void controller.removed(tabId).catch(() => {});
   });
   chrome.tabs.onReplaced.addListener((_added, removed) => {
-    void clearQuickRecords(removed).catch(() => {});
+    void clearQuickRecords(removed, true).catch(() => {});
     void controller.removed(removed).catch(() => {});
   });
 });

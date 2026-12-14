@@ -1414,5 +1414,14 @@
   "assetFilterReset": { "message": "Reset" },
   "imageCandidatePending": { "message": "Declared image · click to inspect" },
   "imageCandidateHint": { "message": "Declared: $1" },
-  "assetSortDeclaredWidthDesc": { "message": "Declared width (largest first)" }
+  "assetSortDeclaredWidthDesc": { "message": "Declared width (largest first)" },
+  "actionTitleDetecting": {
+    "message": "FrilLens — Detection ON (open to inspect assets)"
+  },
+  "actionTitleDetectedCount": {
+    "message": "FrilLens — $1 detected assets (last confirmed)"
+  },
+  "actionTitleDetectedCountScanning": {
+    "message": "FrilLens — $1 detected assets (scanning)"
+  }
 }
