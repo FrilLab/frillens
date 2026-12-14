@@ -1410,5 +1410,14 @@
   "assetFilterReset": { "message": "초기화" },
   "imageCandidatePending": { "message": "선언된 이미지 · 클릭하여 검사" },
   "imageCandidateHint": { "message": "선언값: $1" },
-  "assetSortDeclaredWidthDesc": { "message": "선언 너비 큰 순" }
+  "assetSortDeclaredWidthDesc": { "message": "선언 너비 큰 순" },
+  "actionTitleDetecting": {
+    "message": "FrilLens — 감지 켜짐 (열어서 에셋 확인)"
+  },
+  "actionTitleDetectedCount": {
+    "message": "FrilLens — 감지된 에셋 $1개 (마지막 확인)"
+  },
+  "actionTitleDetectedCountScanning": {
+    "message": "FrilLens — 감지된 에셋 $1개 (스캔 중)"
+  }
 }

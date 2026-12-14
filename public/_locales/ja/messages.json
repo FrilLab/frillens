@@ -1412,5 +1412,14 @@
   "assetFilterReset": { "message": "リセット" },
   "imageCandidatePending": { "message": "宣言された画像 · クリックして検査" },
   "imageCandidateHint": { "message": "宣言値: $1" },
-  "assetSortDeclaredWidthDesc": { "message": "宣言幅が大きい順" }
+  "assetSortDeclaredWidthDesc": { "message": "宣言幅が大きい順" },
+  "actionTitleDetecting": {
+    "message": "FrilLens — 検出オン（開いてアセットを確認）"
+  },
+  "actionTitleDetectedCount": {
+    "message": "FrilLens — 検出されたアセット $1件（最終確認）"
+  },
+  "actionTitleDetectedCountScanning": {
+    "message": "FrilLens — 検出されたアセット $1件（スキャン中）"
+  }
 }
