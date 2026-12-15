@@ -4,6 +4,10 @@
 
 <h1 align="center">FrilLens – Image &amp; Asset Downloader</h1>
 
+<p align="center">
+  <a href="https://chromewebstore.google.com/detail/jhjcpojifknlphdkfehdmjlbejgfpdkn">Chrome 웹 스토어에서 설치</a>
+</p>
+
 <p align="center"><strong>Discover. Inspect. Export.</strong><br>See what the web is made of.</p>
 
 <p align="center">
@@ -18,7 +22,7 @@
 
 FrilLens는 웹페이지에서 사용되는 에셋을 발견하고, 검사하고, 내보낼 수 있도록 돕는 [FrilLab](https://github.com/FrilLab)의 로컬 중심 브라우저 확장 프로그램입니다. 공개 제품은 툴바 팝업과 Chrome 사이드 패널을 통해 시각 에셋과 프런트엔드 렌더링 리소스에 집중합니다.
 
-> **출시 방향:** 이미지, SVG, 애니메이션 이미지, 3D 모델, 텍스처·재질, 글꼴, 이미지 시퀀스를 공개 제품 범위로 정합니다. 동영상·오디오 다운로드, 스트리밍 엔진, DevTools 전용 검사 기능은 별도의 FrilLens Plus 제품 트랙으로 분리하고 개발을 보류합니다. 공개 빌드는 팝업과 사이드 패널로 제한하며, 동영상·오디오 전용 처리 경로와 DevTools 브리지는 분리 작업에서 제거합니다. 출시 검증은 아직 진행 중입니다. Chrome 웹 스토어에는 아직 출시되지 않았습니다.
+FrilLens v1.0.0은 이미지, SVG, 애니메이션 이미지, 3D 모델, 텍스처·재질, 글꼴, 이미지 시퀀스에 집중합니다. 동영상·오디오 다운로드, 스트리밍 엔진 및 DevTools 전용 검사 기능은 공개 제품 범위에 포함되지 않으며 별도의 FrilLens Plus 제품 트랙으로 분리합니다.
 
 ## 주요 기능
 
@@ -34,6 +38,8 @@ FrilLens는 웹페이지에서 사용되는 에셋을 발견하고, 검사하고
 지원 여부는 접근 권한, 검증 결과, 브라우저 지원 및 리소스 예산에 따라 달라집니다. 애니메이션 재인코딩, 임의의 외부 모델 의존성 복구, 무제한 네트워크 수집은 지원하지 않습니다.
 
 ## 사용 방법
+
+[Chrome 웹 스토어에서 FrilLens 설치](https://chromewebstore.google.com/detail/jhjcpojifknlphdkfehdmjlbejgfpdkn).
 
 1. HTTP(S) 탭에서 팝업 또는 사이드 패널을 열고 **ON**을 누릅니다.
 2. 필요한 에셋 유형을 선택하고 검색하거나 그룹을 확인합니다.
@@ -53,7 +59,7 @@ Node.js 22 (22.22.2 이상), pnpm 12.21.0 및 고정 Rust 도구를 사용합니
 
 [개인정보](PRIVACY.md) · [보안](SECURITY.md) · [기여](CONTRIBUTING.md) · [변경 이력](CHANGELOG.md)
 
-다음 목표는 검증된 에셋 전용 출시 후보를 만드는 것입니다. 공통 처리·보안 기능을 보존합니다. 정확한 출시 후보의 브라우저 검증 및 유지관리자 승인이 필요합니다. [로드맵](docs/ROADMAP.md) · [출시 준비](docs/RELEASE.md)
+첫 공개 버전인 **v1.0.0**을 [Chrome 웹 스토어](https://chromewebstore.google.com/detail/jhjcpojifknlphdkfehdmjlbejgfpdkn)에서 설치할 수 있습니다. 이후 업데이트 및 개발 계획은 [변경 이력](CHANGELOG.md), [로드맵](docs/ROADMAP.md), [출시 절차](docs/RELEASE.md)를 참고하세요.
 
 ## 라이선스
 

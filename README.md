@@ -4,6 +4,10 @@
 
 <h1 align="center">FrilLens – Image &amp; Asset Downloader</h1>
 
+<p align="center">
+  <a href="https://chromewebstore.google.com/detail/jhjcpojifknlphdkfehdmjlbejgfpdkn">Install from the Chrome Web Store</a>
+</p>
+
 <p align="center"><strong>Discover. Inspect. Export.</strong><br>See what the web is made of.</p>
 
 <p align="center">
@@ -18,7 +22,7 @@
 
 FrilLens by [FrilLab](https://github.com/FrilLab) is a local-first browser extension for discovering, inspecting, and exporting authorized web assets. The public product focuses on visual assets and frontend rendering resources through the toolbar Popup and Chrome Side Panel.
 
-> **Release direction:** Images, SVG, animated images, 3D models, textures, materials, fonts, and image sequences are the public scope. Video/audio downloading, streaming engines, and DevTools-specific inspectors are deferred to the separate FrilLens Plus product track. The public build is limited to Popup and Side Panel; the separation changes retire dedicated video/audio processing and the DevTools bridge. Release verification is still pending. FrilLens is not yet published on the Chrome Web Store.
+FrilLens v1.0.0 focuses on images, SVG, animated images, 3D models, textures, materials, fonts, and image sequences. Video/audio downloading, streaming engines, and DevTools-specific inspectors are outside the public product scope and are deferred to the separate FrilLens Plus product track.
 
 ## Asset Explorer
 
@@ -34,6 +38,8 @@ FrilLens by [FrilLab](https://github.com/FrilLab) is a local-first browser exten
 Compatibility depends on access, validation, browser support and resource budgets. Unsupported compression, unavailable bytes and unauthorized dependencies remain limited. Animated re-encoding, arbitrary external dependency recovery and unrestricted network capture are not supported.
 
 ## Getting started
+
+[Install FrilLens from the Chrome Web Store](https://chromewebstore.google.com/detail/jhjcpojifknlphdkfehdmjlbejgfpdkn).
 
 1. Open the toolbar Popup or Side Panel on an HTTP(S) tab and turn detection **ON**.
 2. Choose the relevant asset categories; search or group discovered assets.
@@ -63,7 +69,7 @@ Inspection is explicitly initiated and tab-scoped. Parsing, decoding, rendering 
 
 ## Release status
 
-The next milestone is a verified asset-only release candidate. Preserve shared security and processing capabilities, and verify the exact candidate in Chrome before submission. See [roadmap](docs/ROADMAP.md), [release preparation](docs/RELEASE.md) and [store worksheet](docs/STORE_SUBMISSION.md). No store approval is claimed.
+The first public version, **v1.0.0**, is available on the [Chrome Web Store](https://chromewebstore.google.com/detail/jhjcpojifknlphdkfehdmjlbejgfpdkn). See the [changelog](CHANGELOG.md), [roadmap](docs/ROADMAP.md) and [release process](docs/RELEASE.md) for ongoing development and future updates.
 
 ## License
 

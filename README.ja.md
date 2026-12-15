@@ -4,6 +4,10 @@
 
 <h1 align="center">FrilLens – Image &amp; Asset Downloader</h1>
 
+<p align="center">
+  <a href="https://chromewebstore.google.com/detail/jhjcpojifknlphdkfehdmjlbejgfpdkn">Chrome ウェブストアからインストール</a>
+</p>
+
 <p align="center"><strong>Discover. Inspect. Export.</strong><br>See what the web is made of.</p>
 
 <p align="center">
@@ -18,7 +22,7 @@
 
 FrilLens は、ウェブページで使用されるアセットを発見・検査・書き出すための [FrilLab](https://github.com/FrilLab) のローカル処理型ブラウザー拡張機能です。公開製品はツールバーのポップアップと Chrome サイドパネルで、ビジュアルアセットとフロントエンドの描画リソースに重点を置きます。
 
-> **リリース方針:** 画像、SVG、アニメーション画像、3D モデル、テクスチャ、マテリアル、フォント、画像シーケンスが公開製品の対象です。動画・音声ダウンロード、ストリーミング処理、DevTools 専用インスペクターは別の FrilLens Plus 製品トラックに分離し、開発を保留します。公開ビルドはポップアップとサイドパネルに限定し、動画・音声専用の処理経路と DevTools ブリッジは分離作業で廃止します。リリース検証は未完了です。Chrome ウェブストアには未公開です。
+FrilLens v1.0.0 は、画像、SVG、アニメーション画像、3D モデル、テクスチャ、マテリアル、フォント、画像シーケンスに重点を置いています。動画・音声ダウンロード、ストリーミング処理、DevTools 専用インスペクターは公開製品の対象外で、別の FrilLens Plus 製品トラックに分離しています。
 
 ## 主な機能
 
@@ -34,6 +38,8 @@ FrilLens は、ウェブページで使用されるアセットを発見・検�
 対応状況はアクセス権限、検証結果、ブラウザー対応、リソース上限によって異なります。アニメーションの再エンコード、任意の外部モデル依存関係の復元、無制限のネットワーク収集には対応しません。
 
 ## 使用方法
+
+[Chrome ウェブストアから FrilLens をインストール](https://chromewebstore.google.com/detail/jhjcpojifknlphdkfehdmjlbejgfpdkn).
 
 1. HTTP(S) タブでポップアップまたはサイドパネルを開き、検出を **ON** にします。
 2. 必要なアセット種別を選び、検索やグループの確認を行います。
@@ -53,7 +59,7 @@ Node.js 22 (22.22.2 以上)、pnpm 12.21.0、固定 Rust ツールチェーン�
 
 [プライバシー](PRIVACY.md) · [セキュリティ](SECURITY.md) · [コントリビューション](CONTRIBUTING.md) · [変更履歴](CHANGELOG.md)
 
-次の目標は検証済みのアセット専用リリース候補です。共通処理とセキュリティ機能を維持します。正確な候補コミットでのブラウザー検証とメンテナーの承認が必要です。[ロードマップ](docs/ROADMAP.md) · [リリース準備](docs/RELEASE.md)
+初の公開バージョン **v1.0.0** は [Chrome ウェブストア](https://chromewebstore.google.com/detail/jhjcpojifknlphdkfehdmjlbejgfpdkn)からインストールできます。今後の更新と開発計画については、[変更履歴](CHANGELOG.md)、[ロードマップ](docs/ROADMAP.md)、[リリース手順](docs/RELEASE.md) を参照してください。
 
 ## ライセンス
 
