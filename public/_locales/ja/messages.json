@@ -1421,5 +1421,104 @@
   },
   "actionTitleDetectedCountScanning": {
     "message": "FrilLens — 検出されたアセット $1件（スキャン中）"
+  },
+  "assetSummaryLabel": {
+    "message": "検出アセットの概要"
+  },
+  "counterDetected": {
+    "message": "$1件検出"
+  },
+  "counterVerified": {
+    "message": "$1件検証済み"
+  },
+  "counterAwaitingAccess": {
+    "message": "$1件アクセス待ち"
+  },
+  "hostAccessRequiredTitle": {
+    "message": "画像へのアクセス許可が必要"
+  },
+  "hostAccessTitle": {
+    "message": "ホストアクセス"
+  },
+  "hostAccessAwaitingSummary": {
+    "message": "$1件の画像が検証待ちです。"
+  },
+  "hostAccessAwaitingSummarySingle": {
+    "message": "1件の画像が検証待ちです。"
+  },
+  "hostAccessAwaitingAssets": {
+    "message": "$1件のアセットが検証待ちです。"
+  },
+  "hostAccessAwaitingAssetsSingle": {
+    "message": "1件のアセットが検証待ちです。"
+  },
+  "hostAccessAllow": {
+    "message": "アクセスを許可"
+  },
+  "hostAccessRetry": {
+    "message": "検証を再試行"
+  },
+  "hostAccessManage": {
+    "message": "ホストアクセス管理"
+  },
+  "hostAccessRevoke": {
+    "message": "取り消す"
+  },
+  "hostAccessRevoked": {
+    "message": "権限が取り消されました"
+  },
+  "hostAccessDenied": {
+    "message": "権限が拒否されました"
+  },
+  "hostAccessGranted": {
+    "message": "アクセスを許可しました"
+  },
+  "hostAccessPermissionRequired": {
+    "message": "権限が必要"
+  },
+  "hostAccessRetrying": {
+    "message": "再試行中…"
+  },
+  "hostAccessAwaitingVerification": {
+    "message": "検証待ち"
+  },
+  "hostAccessUnavailable": {
+    "message": "利用不可"
+  },
+  "hostAccessRestricted": {
+    "message": "制限あり"
+  },
+  "hostAccessImageCount": {
+    "message": "画像 $1件"
+  },
+  "hostAccessImageCountSingle": {
+    "message": "画像 1件"
+  },
+  "hostAccessAssetCount": {
+    "message": "アセット $1件"
+  },
+  "hostAccessAssetCountSingle": {
+    "message": "アセット 1件"
+  },
+  "hostAccessManageNote": {
+    "message": "許可されたホストアクセスは取り消すまでChromeに保持されます。FrilLensは検出がオンのときのみアセットを検査します。"
+  },
+  "hostAccessNoGrantedHosts": {
+    "message": "許可された追加ホスト権限はありません。"
+  },
+  "hostAccessCurrentPage": {
+    "message": "このページで使用中"
+  },
+  "trustPermissionRequiredReason": {
+    "message": "取得に失敗しました。サーバー制御を回避せずに検証を再試行するため、追加のホストアクセスを許可できます。"
+  },
+  "trustPermissionDeniedReason": {
+    "message": "追加のホストアクセスが拒否されました。検証を再試行するには後からアクセスを許可できます。"
+  },
+  "trustPermissionRevokedReason": {
+    "message": "ホストアクセスが取り消されました。このホストの未検証アセットを再確認するには再度アクセスを許可してください。"
+  },
+  "trustRestrictedReason": {
+    "message": "サーバーがこのリソースへのアクセスを制限しています。ホスト権限でサーバーのアクセス制御は回避できません。"
   }
 }

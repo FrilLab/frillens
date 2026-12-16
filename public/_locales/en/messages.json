@@ -1423,5 +1423,104 @@
   },
   "actionTitleDetectedCountScanning": {
     "message": "FrilLens — $1 detected assets (scanning)"
+  },
+  "assetSummaryLabel": {
+    "message": "Detected asset summary"
+  },
+  "counterDetected": {
+    "message": "$1 detected"
+  },
+  "counterVerified": {
+    "message": "$1 verified"
+  },
+  "counterAwaitingAccess": {
+    "message": "$1 awaiting access"
+  },
+  "hostAccessRequiredTitle": {
+    "message": "Image access required"
+  },
+  "hostAccessTitle": {
+    "message": "Host access"
+  },
+  "hostAccessAwaitingSummary": {
+    "message": "$1 images are awaiting verification."
+  },
+  "hostAccessAwaitingSummarySingle": {
+    "message": "1 image is awaiting verification."
+  },
+  "hostAccessAwaitingAssets": {
+    "message": "$1 assets are awaiting verification."
+  },
+  "hostAccessAwaitingAssetsSingle": {
+    "message": "1 asset is awaiting verification."
+  },
+  "hostAccessAllow": {
+    "message": "Allow access"
+  },
+  "hostAccessRetry": {
+    "message": "Retry verification"
+  },
+  "hostAccessManage": {
+    "message": "Manage host access"
+  },
+  "hostAccessRevoke": {
+    "message": "Revoke"
+  },
+  "hostAccessRevoked": {
+    "message": "Permission revoked"
+  },
+  "hostAccessDenied": {
+    "message": "Permission denied"
+  },
+  "hostAccessGranted": {
+    "message": "Access granted"
+  },
+  "hostAccessPermissionRequired": {
+    "message": "Permission required"
+  },
+  "hostAccessRetrying": {
+    "message": "Retrying…"
+  },
+  "hostAccessAwaitingVerification": {
+    "message": "Awaiting verification"
+  },
+  "hostAccessUnavailable": {
+    "message": "Unavailable"
+  },
+  "hostAccessRestricted": {
+    "message": "Restricted"
+  },
+  "hostAccessImageCount": {
+    "message": "$1 images"
+  },
+  "hostAccessImageCountSingle": {
+    "message": "1 image"
+  },
+  "hostAccessAssetCount": {
+    "message": "$1 assets"
+  },
+  "hostAccessAssetCountSingle": {
+    "message": "1 asset"
+  },
+  "hostAccessManageNote": {
+    "message": "Chrome keeps granted host access until you revoke it. FrilLens only inspects assets while detection is ON."
+  },
+  "hostAccessNoGrantedHosts": {
+    "message": "No optional host permissions granted."
+  },
+  "hostAccessCurrentPage": {
+    "message": "Used on this page"
+  },
+  "trustPermissionRequiredReason": {
+    "message": "Acquisition failed. Optional host access is available to retry verification without bypassing server controls."
+  },
+  "trustPermissionDeniedReason": {
+    "message": "Optional host access was denied. You can allow access later to retry verification."
+  },
+  "trustPermissionRevokedReason": {
+    "message": "Host access was revoked. Allow access again to retry unverified assets from this host."
+  },
+  "trustRestrictedReason": {
+    "message": "The server restricted access to this resource. Host permissions cannot override server access controls."
   }
 }

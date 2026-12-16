@@ -22,10 +22,9 @@ export const ARCHITECTURAL_EXCEPTIONS = {
   wasmLoaderNonWorker: new Set(["lib/assets/binary-inspection.ts"]),
 
   /**
-   * `components/assets/quick-popup.tsx` calls `chrome.permissions.request` directly
-   * for per-origin image retry; deferred until concurrent PR #141 merges.
+   * Privileged `chrome.permissions.request` must route through `lib/runtime/quick-access.ts`.
    */
-  uiDirectPermissionsRequest: new Set(["components/assets/quick-popup.tsx"]),
+  uiDirectPermissionsRequest: new Set(),
 };
 
 /**

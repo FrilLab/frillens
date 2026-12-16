@@ -1419,5 +1419,104 @@
   },
   "actionTitleDetectedCountScanning": {
     "message": "FrilLens — 감지된 에셋 $1개 (스캔 중)"
+  },
+  "assetSummaryLabel": {
+    "message": "감지된 에셋 요약"
+  },
+  "counterDetected": {
+    "message": "$1개 감지"
+  },
+  "counterVerified": {
+    "message": "$1개 검증됨"
+  },
+  "counterAwaitingAccess": {
+    "message": "$1개 접근 대기"
+  },
+  "hostAccessRequiredTitle": {
+    "message": "이미지 접근 권한 필요"
+  },
+  "hostAccessTitle": {
+    "message": "호스트 접근"
+  },
+  "hostAccessAwaitingSummary": {
+    "message": "이미지 $1개가 검증을 기다리고 있습니다."
+  },
+  "hostAccessAwaitingSummarySingle": {
+    "message": "이미지 1개가 검증을 기다리고 있습니다."
+  },
+  "hostAccessAwaitingAssets": {
+    "message": "에셋 $1개가 검증을 기다리고 있습니다."
+  },
+  "hostAccessAwaitingAssetsSingle": {
+    "message": "에셋 1개가 검증을 기다리고 있습니다."
+  },
+  "hostAccessAllow": {
+    "message": "접근 허용"
+  },
+  "hostAccessRetry": {
+    "message": "검증 다시 시도"
+  },
+  "hostAccessManage": {
+    "message": "호스트 접근 관리"
+  },
+  "hostAccessRevoke": {
+    "message": "해제"
+  },
+  "hostAccessRevoked": {
+    "message": "권한 해제됨"
+  },
+  "hostAccessDenied": {
+    "message": "권한 거부됨"
+  },
+  "hostAccessGranted": {
+    "message": "접근 허용됨"
+  },
+  "hostAccessPermissionRequired": {
+    "message": "권한 필요"
+  },
+  "hostAccessRetrying": {
+    "message": "다시 시도 중…"
+  },
+  "hostAccessAwaitingVerification": {
+    "message": "검증 대기 중"
+  },
+  "hostAccessUnavailable": {
+    "message": "사용 불가"
+  },
+  "hostAccessRestricted": {
+    "message": "제한됨"
+  },
+  "hostAccessImageCount": {
+    "message": "이미지 $1개"
+  },
+  "hostAccessImageCountSingle": {
+    "message": "이미지 1개"
+  },
+  "hostAccessAssetCount": {
+    "message": "에셋 $1개"
+  },
+  "hostAccessAssetCountSingle": {
+    "message": "에셋 1개"
+  },
+  "hostAccessManageNote": {
+    "message": "허용된 호스트 접근 권한은 해제할 때까지 Chrome에 유지됩니다. FrilLens는 감지가 켜져 있을 때만 에셋을 검사합니다."
+  },
+  "hostAccessNoGrantedHosts": {
+    "message": "허용된 선택 호스트 권한이 없습니다."
+  },
+  "hostAccessCurrentPage": {
+    "message": "현재 페이지에서 사용 중"
+  },
+  "trustPermissionRequiredReason": {
+    "message": "리소스를 가져오지 못했습니다. 서버 제어를 우회하지 않고 검증을 다시 시도하려면 선택적 호스트 접근을 허용할 수 있습니다."
+  },
+  "trustPermissionDeniedReason": {
+    "message": "선택적 호스트 접근이 거부되었습니다. 다시 검증하려면 나중에 접근을 허용할 수 있습니다."
+  },
+  "trustPermissionRevokedReason": {
+    "message": "호스트 접근 권한이 해제되었습니다. 이 호스트의 미검증 에셋을 다시 확인하려면 접근을 다시 허용하세요."
+  },
+  "trustRestrictedReason": {
+    "message": "서버가 이 리소스 접근을 제한했습니다. 호스트 권한으로 서버 접근 제어를 우회할 수 없습니다."
   }
 }

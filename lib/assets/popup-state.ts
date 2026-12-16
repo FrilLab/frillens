@@ -1,4 +1,4 @@
-import type { Asset } from "../../types/asset";
+import type { Asset, HostAccessGroup } from "../../types/asset";
 import type { SequenceSource } from "../../types/image-sequence";
 import type { AssetDomContext } from "../../types/semantic";
 import type { BudgetSnapshot } from "../runtime/budget";
@@ -19,6 +19,8 @@ export interface PopupInspectionState {
   discoveryScanning?: boolean;
   scanTruncated?: boolean;
   skippedCrossOriginFrames?: number;
+  hostGroups?: HostAccessGroup[];
+  grantedHostPatterns?: string[];
 }
 
 export interface PopupSession {
@@ -72,6 +74,21 @@ export interface PopupSession {
     expectedTabId?: number,
   ) => Promise<{ host: string; supported: boolean }>;
   permissionOrigin: (asset: Asset) => string | null;
+  reverifyHost: (
+    pattern: string,
+    priorityIds?: readonly number[],
+  ) => Promise<number>;
+  retryUnavailable: (
+    pattern?: string,
+    priorityIds?: readonly number[],
+  ) => Promise<number>;
+  recordHostDenied: (pattern: string) => void;
+  syncHostPermissionsAdded: (
+    origins: readonly string[],
+    priorityIds?: readonly number[],
+  ) => Promise<number>;
+  syncHostPermissionsRemoved: (origins: readonly string[]) => Promise<boolean>;
+  refreshHostPermissions: () => Promise<string[]>;
   previewSource: (asset: Asset) => string | null;
   sourceDetails: (asset: Asset) => AssetSourceDetails | null;
   observedUrls: () => ReadonlySet<string>;

@@ -129,6 +129,59 @@ export interface AcquisitionAttempt {
   bytes?: number;
 }
 
+export type AcquisitionState =
+  | "available"
+  | "permission_required"
+  | "permission_denied"
+  | "permission_revoked"
+  | "unavailable"
+  | "restricted";
+
+export type HostAccessStatus =
+  | "permission_required"
+  | "requesting"
+  | "granted"
+  | "retrying"
+  | "denied"
+  | "revoked"
+  | "unavailable";
+
+export interface HostAccessGroup {
+  /** Exact scheme + hostname match pattern, e.g. `https://i.namu.wiki/*`. */
+  pattern: string;
+  /** Exact scheme + hostname origin without path or query, e.g. `https://i.namu.wiki`. */
+  origin: string;
+  /** Safe readable hostname label without paths, query parameters, or credentials. */
+  displayHost: string;
+  /** Canonical current-document asset IDs associated with this host. */
+  assetIds: number[];
+  /** Number of assets currently awaiting host access or verification after grant. */
+  awaitingCount: number;
+  /** Number of assets already verified from this host. */
+  verifiedCount: number;
+  /** Number of assets currently verifying from this host. */
+  verifyingCount: number;
+  /** Number of already-authorized or retryable temporarily unavailable assets. */
+  unavailableCount: number;
+  /** True when all counted assets in this group are image/animation/vector assets. */
+  imagesOnly: boolean;
+  /** Current host-level permission and retry status. */
+  status: HostAccessStatus;
+  /** Whether Chrome currently holds an optional host grant for `pattern`. */
+  permissionGranted: boolean;
+}
+
+export interface AssetSummaryCounts {
+  detected: number;
+  verified: number;
+  verifying: number;
+  awaitingAccess: number;
+  unavailable: number;
+  restricted: number;
+  unsafe: number;
+  pending: number;
+}
+
 export type ValidationStage =
   | "not_checked"
   | "checking"
@@ -224,6 +277,8 @@ export interface Asset extends AssetClassification {
     | "unavailable"
     | "rendering_failed";
   modelPreviewFailure?: ModelPreviewFailure;
+  /** Orthogonal acquisition availability independent of payload verification trust. */
+  acquisitionState?: AcquisitionState;
   /** Orthogonal validation stage independent of preview and download state. */
   validationStage?: ValidationStage;
   /** Orthogonal preview availability and quality state. */

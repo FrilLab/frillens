@@ -230,13 +230,22 @@ export function createQuickDetectionController(
         const id = match ? Number(match[1]) : NaN;
         return Number.isSafeInteger(id) && id >= 0 ? [id] : [];
       });
+      const invalidated: number[] = [];
       await Promise.all(
         tabIds.map((tabId) =>
-          queue(tabId, () =>
-            reconcile(tabId, "status", undefined, undefined, false),
-          ),
+          queue(tabId, async () => {
+            const active = await reconcile(
+              tabId,
+              "status",
+              undefined,
+              undefined,
+              false,
+            );
+            if (!active) invalidated.push(tabId);
+          }),
         ),
       );
+      return invalidated;
     },
   };
 }
