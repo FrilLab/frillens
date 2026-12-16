@@ -207,6 +207,13 @@ export function trustReason(asset: Asset): string {
   if (asset.format === "unknown") return "trustUnknownReason";
   if (extendedFormat(asset.format) && !diagnostic) return "trustExtendedReason";
   if (asset.status === "size_limit_exceeded") return "trustLimitReason";
+  if (asset.acquisitionState === "permission_required")
+    return "trustPermissionRequiredReason";
+  if (asset.acquisitionState === "permission_denied")
+    return "trustPermissionDeniedReason";
+  if (asset.acquisitionState === "permission_revoked")
+    return "trustPermissionRevokedReason";
+  if (asset.acquisitionState === "restricted") return "trustRestrictedReason";
   if (
     diagnostic ||
     asset.status === "source_unavailable" ||

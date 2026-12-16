@@ -62,6 +62,7 @@ import { extendedFormat } from "../../lib/assets/extended-formats";
 import { supportsFileDestination } from "../../lib/assets/file-destination";
 import { fontFamilyCards } from "../../lib/assets/font-family";
 import { assetDisplayName } from "../../lib/assets/font-name";
+import { summarizeAssetCounts } from "../../lib/assets/host-access";
 import {
   isKnownLargeRaster,
   isRasterBufferLimitError,
@@ -171,12 +172,18 @@ import { BatchDownload } from "./batch-download";
 import { detectionHelpText } from "./detection-help";
 import { DetectionScopePicker } from "./detection-scope-picker";
 import { DownloadsPanel } from "./downloads-panel";
+import {
+  AssetSummaryStrip,
+  DetailHostAccessFallback,
+  HostAccessPanel,
+} from "./host-access-panel";
 import { MaterialGroupPanel } from "./material-group-panel";
 import { OperationHandoff } from "./operation-handoff";
 import { fontCount, QuickAssetGrid } from "./quick-asset-grid";
 import { RasterExport } from "./raster-export";
 import { SequencePanel } from "./sequence-panel";
 import { SvgSpritePreview } from "./svg-sprite-preview";
+import { useHostAccess } from "./use-host-access";
 import { useSvgDetailMotion } from "./use-svg-detail-motion";
 import { useSvgDraft } from "./use-svg-draft";
 
@@ -207,6 +214,8 @@ export function QuickAssetExplorer({
   });
   const [busy, setBusy] = useState(false);
   const [enabled, setEnabled] = useState(false);
+  const enabledRef = useRef(false);
+  enabledRef.current = enabled;
   const [discoveryMask, setDiscoveryMask] = useState(ALL_DISCOVERY_GROUPS);
   const [controlBusy, setControlBusy] = useState(true);
   const [tabAccess, setTabAccess] = useState<QuickTabAccess>("unsupported");
@@ -387,6 +396,20 @@ export function QuickAssetExplorer({
   const [permissionBusy, setPermissionBusy] = useState(false);
   const [permissionDenied, setPermissionDenied] = useState(false);
   const [exportRestricted, setExportRestricted] = useState(false);
+  const grantedOnPage = state.grantedHostPatterns ?? [];
+  const hostGroups = state.hostGroups ?? [];
+  const hostAccess = useHostAccess({
+    sessionRef: session,
+    enabledRef,
+    enabled,
+  });
+  const assetCounts = useMemo(
+    () => summarizeAssetCounts(state.assets),
+    [state.assets],
+  );
+  const selectedIdRef = useRef<number | null>(null);
+  selectedIdRef.current = selectedId;
+  const visiblePriorityIdsRef = useRef<number[]>([]);
 
   const [downloadsOpen, setDownloadsOpen] = useState(false);
   const [operationClient] = useState(() => new OperationClient());
@@ -650,16 +673,41 @@ export function QuickAssetExplorer({
       void sync();
     }
 
-    function permissionsRemoved() {
-      if (!disposed && tabIdRef.current !== null) void sync();
+    function permissionsRemoved(permissions?: chrome.permissions.Permissions) {
+      if (disposed || tabIdRef.current === null) return;
+      const origins = permissions?.origins ?? [];
+      if (origins.length > 0 && enabledRef.current) {
+        void instance
+          .syncHostPermissionsRemoved(origins)
+          .then((handled) => {
+            if (!handled && !disposed && tabIdRef.current !== null) void sync();
+            else if (!disposed) void hostAccess.refreshGrantedList();
+          })
+          .catch(() => {
+            if (!disposed && tabIdRef.current !== null) void sync();
+          });
+        return;
+      }
+      void sync();
     }
-    function permissionsAdded() {
-      if (
-        !disposed &&
-        !activationPending.current &&
-        tabOriginRef.current === null
-      ) {
+    function permissionsAdded(permissions?: chrome.permissions.Permissions) {
+      if (disposed) return;
+      if (!activationPending.current && tabOriginRef.current === null) {
         void sync();
+        return;
+      }
+      const origins = permissions?.origins ?? [];
+      if (origins.length > 0 && enabledRef.current) {
+        const priority = [
+          ...(selectedIdRef.current !== null ? [selectedIdRef.current] : []),
+          ...visiblePriorityIdsRef.current,
+        ];
+        void instance
+          .syncHostPermissionsAdded(origins, priority)
+          .then(() => {
+            if (!disposed) void hostAccess.refreshGrantedList();
+          })
+          .catch(() => {});
       }
     }
     chrome.permissions?.onAdded?.addListener(permissionsAdded);
@@ -706,6 +754,7 @@ export function QuickAssetExplorer({
       urls.dispose();
     };
   }, [
+    hostAccess.refreshGrantedList,
     operationClient,
     rasterExportSlot,
     resetSvgDraft,
@@ -1388,13 +1437,16 @@ export function QuickAssetExplorer({
     setPermissionBusy(true);
     setPermissionDenied(false);
     try {
-      // Called directly from a user gesture, before any asynchronous work.
-      const granted = await chrome.permissions.request({ origins: [origin] });
+      const priority = [selected.id, ...visiblePriorityIdsRef.current];
+      const granted = await hostAccess.allowHost(origin, priority, () => {
+        if (current === revision.current && session.current === instance) {
+          void selectAsset(selected);
+        }
+      });
       if (current !== revision.current || session.current !== instance) return;
-      if (granted) await selectAsset(selected);
-      else setPermissionDenied(true);
+      if (!granted) setPermissionDenied(true);
     } catch {
-      setPermissionDenied(true);
+      if (current === revision.current) setPermissionDenied(true);
     } finally {
       if (current === revision.current && session.current === instance)
         setPermissionBusy(false);
@@ -1603,6 +1655,17 @@ export function QuickAssetExplorer({
     ),
     handedOff,
   );
+  visiblePriorityIdsRef.current = visible.slice(0, 24).map((asset) => asset.id);
+  const priorityIds = () => [
+    ...(selectedIdRef.current !== null ? [selectedIdRef.current] : []),
+    ...visiblePriorityIdsRef.current,
+  ];
+  const hasGroupUnavailable = hostGroups.some(
+    (group) => group.status === "unavailable" && group.unavailableCount > 0,
+  );
+  const selectedHostPattern = selected
+    ? (session.current?.permissionOrigin(selected) ?? null)
+    : null;
 
   function changeRefinement(next: AssetRefinement) {
     if (
@@ -1861,6 +1924,38 @@ export function QuickAssetExplorer({
       {enabled && state.supported && state.scanned && !state.error && (
         <>
           <div className={showingDetail ? "hidden" : "space-y-2.5"}>
+            <AssetSummaryStrip
+              counts={assetCounts}
+              grantedCount={
+                grantedOnPage.length || hostAccess.allGrantedPatterns.length
+              }
+              manageOpen={hostAccess.manageOpen}
+              onToggleManage={hostAccess.toggleManage}
+              showRetryAll={assetCounts.unavailable > 0 && !hasGroupUnavailable}
+              onRetryAllUnavailable={() =>
+                void hostAccess.retryHost(undefined, priorityIds())
+              }
+              disabled={busy || batchActive}
+            />
+            <HostAccessPanel
+              groups={hostGroups}
+              requestingPatterns={hostAccess.requestingPatterns}
+              revokingPatterns={hostAccess.revokingPatterns}
+              grantedOnPage={grantedOnPage}
+              allGrantedPatterns={hostAccess.allGrantedPatterns}
+              manageOpen={hostAccess.manageOpen}
+              announcement={hostAccess.announcement}
+              expandedLayout={expanded}
+              disabled={busy}
+              onAllowHost={(pattern) =>
+                void hostAccess.allowHost(pattern, priorityIds())
+              }
+              onRetryHost={(pattern) =>
+                void hostAccess.retryHost(pattern, priorityIds())
+              }
+              onRevokeHost={(pattern) => void hostAccess.revokeHost(pattern)}
+              onToggleManage={hostAccess.toggleManage}
+            />
             <div className="flex items-center gap-1.5">
               <div className="relative flex-1">
                 <Search
@@ -2238,28 +2333,34 @@ export function QuickAssetExplorer({
                     </p>
                   )}
 
-                  {selected.diagnostic?.reason === "fetch_failed_or_blocked" &&
-                    session.current?.permissionOrigin(selected) && (
-                      <div className="space-y-1">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={permissionBusy || !enabled}
-                          onClick={() => void allowSelectedHost()}
-                        >
-                          {msg("popupAllowImageHost")}
-                        </Button>
-                        <p className="break-all text-[11px] text-muted">
-                          {session.current.permissionOrigin(selected)}
-                        </p>
-                        {permissionDenied && (
-                          <p role="status" className="text-xs text-muted">
-                            {msg("popupHostPermissionDenied")}
-                          </p>
-                        )}
-                      </div>
-                    )}
+                  <DetailHostAccessFallback
+                    hostPattern={selectedHostPattern}
+                    acquisitionState={selected.acquisitionState}
+                    busy={
+                      permissionBusy ||
+                      Boolean(
+                        selectedHostPattern &&
+                          hostAccess.requestingPatterns.has(
+                            selectedHostPattern,
+                          ),
+                      )
+                    }
+                    denied={permissionDenied}
+                    enabled={enabled}
+                    showRetry={
+                      selected.acquisitionState === "unavailable" &&
+                      !displayPreview &&
+                      !previewLoading
+                    }
+                    onAllowHost={() => void allowSelectedHost()}
+                    onRetry={() => {
+                      void hostAccess
+                        .retryHost(undefined, [selected.id])
+                        .then(() => {
+                          if (session.current) void selectAsset(selected);
+                        });
+                    }}
+                  />
 
                   {previewSprite && <SvgSpritePreview sprite={previewSprite} />}
                   {inspectingTexture && textureBlob && (

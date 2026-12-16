@@ -119,15 +119,10 @@ export default defineBackground(() => {
   });
 
   chrome.permissions.onRemoved.addListener(() => {
-    void controller.permissionsRemoved().catch(() => {});
-    void chrome.tabs
-      .query({})
-      .then((tabs) =>
-        Promise.all(
-          tabs.flatMap((tab) =>
-            tab.id === undefined ? [] : [clearQuickRecords(tab.id)],
-          ),
-        ),
+    void controller
+      .permissionsRemoved()
+      .then((invalidated) =>
+        Promise.all(invalidated.map((tabId) => clearQuickRecords(tabId))),
       )
       .catch(() => {});
   });

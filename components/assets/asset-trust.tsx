@@ -138,6 +138,18 @@ export function AssetTrustLabel({
       </span>
     );
   }
+  const acquisitionLabelKey =
+    state === "unverified"
+      ? asset.acquisitionState === "permission_required"
+        ? "hostAccessPermissionRequired"
+        : asset.acquisitionState === "permission_denied"
+          ? "hostAccessDenied"
+          : asset.acquisitionState === "permission_revoked"
+            ? "hostAccessRevoked"
+            : asset.acquisitionState === "restricted"
+              ? "hostAccessRestricted"
+              : undefined
+      : undefined;
   return (
     <TrustHint
       trust={state === "unsafe" ? "unsafe" : "unverified"}
@@ -148,7 +160,9 @@ export function AssetTrustLabel({
       state !== "unsafe" &&
       (state === "verified" || !asset.advancedMetadata)
         ? { labelKey: issue }
-        : {})}
+        : acquisitionLabelKey
+          ? { labelKey: acquisitionLabelKey }
+          : {})}
     />
   );
 }

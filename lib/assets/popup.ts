@@ -76,6 +76,12 @@ import {
 } from "./native-download";
 import { observedResourceChunk } from "./observed-stream";
 import { processAdvancedBody } from "./popup-advanced";
+import {
+  type ModelTextureEvidence,
+  refreshSemanticClassifications,
+  refreshTextureUsages,
+} from "./popup-enrichment";
+import { createPopupHostAccessController } from "./popup-host-access";
 import type { PopupInspectionState, PopupSession } from "./popup-state";
 import { completeBufferLimitForFormat } from "./processing-policy";
 import { detectionKey } from "./quick-detection";
@@ -106,10 +112,6 @@ import {
   readDataImage,
   readObservedResource,
 } from "./resource-reader";
-import {
-  classifyAssetsSemantically,
-  semanticClassificationKey,
-} from "./semantic-classify";
 import { isRasterFormat } from "./signatures";
 import { SVG_VISUAL_PROPERTIES } from "./svg/styles";
 import {
@@ -118,10 +120,7 @@ import {
   type SvgPipelineResult,
   SvgStageError,
 } from "./svg/types";
-import {
-  classifySemanticTextureRole,
-  roleFromModelUsage,
-} from "./texture-classification";
+import { classifySemanticTextureRole } from "./texture-classification";
 import { canAutoThumbnail } from "./thumbnail-policy";
 import { createVerificationProgressStore } from "./verification-progress";
 import { createVerificationScheduler } from "./verification-scheduler";
@@ -163,15 +162,7 @@ export function createPopupSession(
   const assets = new Map<number, Asset>();
   const readers = new Map<number, () => Promise<AssetReadResult>>();
   // Keep relationship metadata separate from the accounted source byte cache.
-  const modelTextures = new Map<
-    number,
-    {
-      source: WeakRef<Blob>;
-      usages: NonNullable<Asset["textureUsage"]>;
-      external: Map<number, string>;
-      children: Map<number, number>;
-    }
-  >();
+  const modelTextures = new Map<number, ModelTextureEvidence>();
   const thumbnailSources = new Map<number, WeakRef<Blob>>();
   const sequenceEvidence = new Map<number, Omit<SequenceSource, "asset">>();
   const domContexts = new Map<number, AssetDomContext>();
@@ -203,6 +194,8 @@ export function createPopupSession(
   const observedHttp = new Map<number, { url: string; dom: boolean }>();
   const previewVerificationAttempts = new Set<number>();
   const previewVerifications = new Map<number, Promise<Asset | undefined>>();
+  let activeScheduler: ReturnType<typeof createVerificationScheduler> | null =
+    null;
   let discoveryLimitReached = false;
   let linkObservedModelTextures: (() => boolean) | undefined;
 
@@ -213,119 +206,52 @@ export function createPopupSession(
     scanned: false,
     error: null,
     discoveryLimitReached: false,
+    hostGroups: [],
+    grantedHostPatterns: [],
   };
 
-  let previousSemanticKeys: string[] = [];
+  const hostAccess = createPopupHostAccessController({
+    scope,
+    assets,
+    permissionOrigins,
+    readCache,
+    previewVerifications,
+    previewVerificationAttempts,
+    getScanned: () => state.scanned,
+    getActiveOrigin: () => activeOrigin,
+    getDocumentScope: () => documentScope,
+    getScheduler: () => activeScheduler,
+    assertCurrentDocument,
+    emitAssets: () => emit({ assets: [...assets.values()] }),
+  });
 
-  function refreshSemanticClassifications() {
-    if (assets.size === 0) {
-      previousSemanticKeys = [];
-      return;
-    }
-    const inputs = [...assets.values()].map((asset) => {
-      const identity = sourceIdentities.get(asset.id);
-      const url = identity?.startsWith("resource:")
-        ? identity.slice("resource:".length)
-        : undefined;
-      const domContext = domContexts.get(asset.id);
-      return {
-        asset,
-        ...(url ? { url } : {}),
-        ...(domContext ? { domContext } : {}),
-      };
-    });
-    const keys = inputs.map(semanticClassificationKey);
-    if (
-      keys.length === previousSemanticKeys.length &&
-      keys.every((key, index) => key === previousSemanticKeys[index])
-    )
-      return;
-    const classified = classifyAssetsSemantically(inputs);
-    previousSemanticKeys = keys;
-    for (const [id, item] of assets) {
-      const semantic = classified.get(id);
-      const meaningful =
-        semantic &&
-        (semantic.isTexture ||
-          semantic.evidence.length > 0 ||
-          semantic.roles.some((r) => r !== "image"));
-      const nextSemantic = meaningful ? semantic : undefined;
-      const textureRole =
-        semantic?.isTexture || item.textureUsage?.length
-          ? item.textureRole
-          : undefined;
-      if (
-        JSON.stringify(item.semantic) === JSON.stringify(nextSemantic) &&
-        item.textureRole === textureRole
-      )
-        continue;
-      const { semantic: _old, textureRole: _role, ...rest } = item;
-      assets.set(id, {
-        ...rest,
-        ...(nextSemantic ? { semantic: nextSemantic } : {}),
-        ...(textureRole ? { textureRole } : {}),
-      });
-    }
-  }
+  let previousSemanticKeys: string[] = [];
 
   function emit(next: Partial<PopupInspectionState>) {
     const finish = processingMetrics.start("publish");
     if (next.assets) {
       if (modelTextures.size) {
         linkObservedModelTextures?.();
-        refreshTextureUsages();
+        refreshTextureUsages(assets, sourceIdentities, modelTextures);
       }
-      refreshSemanticClassifications();
-      next = { ...next, assets: [...assets.values()] };
+      previousSemanticKeys = refreshSemanticClassifications(
+        assets,
+        sourceIdentities,
+        domContexts,
+        previousSemanticKeys,
+      );
+      const { hostGroups, grantedHostPatterns } =
+        hostAccess.syncAcquisitionStates();
+      next = {
+        ...next,
+        assets: [...assets.values()],
+        hostGroups,
+        grantedHostPatterns,
+      };
     }
     state = { ...state, ...next, discoveryLimitReached };
     onChange(state);
     finish();
-  }
-
-  function refreshTextureUsages() {
-    const byAsset = new Map<number, NonNullable<Asset["textureUsage"]>>();
-    const byUrl = new Map<string, number>();
-    for (const [id, identity] of sourceIdentities) {
-      const item = assets.get(id);
-      if (
-        item?.category === "image" &&
-        ["png", "jpeg", "webp", "ktx2"].includes(item.format) &&
-        identity.startsWith("resource:")
-      ) {
-        const url = httpUrl(identity.slice("resource:".length));
-        if (url) byUrl.set(url.href, id);
-      }
-    }
-    for (const [modelId, evidence] of modelTextures) {
-      if (!assets.has(modelId)) continue;
-      for (const usage of evidence.usages) {
-        const external = evidence.external.get(usage.imageIndex);
-        const id =
-          evidence.children.get(usage.imageIndex) ??
-          (external ? byUrl.get(external) : undefined);
-        if (id === undefined || !assets.has(id)) continue;
-        const list = byAsset.get(id) ?? [];
-        if (list.length < 128) list.push(usage);
-        byAsset.set(id, list);
-      }
-    }
-    for (const [id, item] of assets) {
-      const usage = byAsset.get(id);
-      const modelRole = roleFromModelUsage(usage);
-      const nextRole = modelRole ?? item.textureRole;
-      if (
-        JSON.stringify(item.textureUsage) === JSON.stringify(usage) &&
-        item.textureRole === nextRole
-      )
-        continue;
-      const { textureUsage: _old, ...rest } = item;
-      assets.set(id, {
-        ...rest,
-        ...(usage ? { textureUsage: usage } : {}),
-        ...(nextRole ? { textureRole: nextRole } : {}),
-      });
-    }
   }
 
   function embeddedReader(
@@ -535,6 +461,8 @@ export function createPopupSession(
     glbPreviewGeometry.clear();
     previewVerificationAttempts.clear();
     previewVerifications.clear();
+    hostAccess.clear();
+    activeScheduler = null;
     discoveryLimitReached = false;
     emit({
       assets: [],
@@ -543,6 +471,8 @@ export function createPopupSession(
       skippedCrossOriginFrames: 0,
       scanTruncated: false,
       discoveryScanning: false,
+      hostGroups: [],
+      grantedHostPatterns: [],
     });
   }
 
@@ -721,11 +651,7 @@ export function createPopupSession(
           (sameOrigin || external)
         )
           glbSources.set(id, url);
-        const readAdvanced = async (
-          limit: number,
-          signal: AbortSignal,
-          automatic = false,
-        ) => {
+        const readAdvanced = async (limit: number, signal: AbortSignal) => {
           if (
             !op.isCurrent() ||
             activeTabId !== tabId ||
@@ -750,11 +676,8 @@ export function createPopupSession(
               throw new Error("unavailable");
             signal.throwIfAborted();
             const permission = permissionOrigins.get(id);
-            if (
-              permission &&
-              !automatic &&
-              (await hasHostPermission(permission))
-            ) {
+            if (permission && (await hasHostPermission(permission))) {
+              hostAccess.markGranted(permission);
               const [currentTab] = await chrome.tabs.query({
                 active: true,
                 currentWindow: true,
@@ -766,13 +689,29 @@ export function createPopupSession(
               ) {
                 throw new Error("unavailable");
               }
+              const hostSignal = hostAccess.signalForHost(permission, signal);
               body = await readObservedResource(
                 url,
                 limit,
                 location.origin,
                 true,
-                signal,
+                hostSignal,
               );
+              if (
+                hostSignal.aborted ||
+                !(await hasHostPermission(permission))
+              ) {
+                recordAttempt(
+                  id,
+                  describeRead(
+                    "extension_host",
+                    "rejected",
+                    undefined,
+                    "revoked",
+                  ),
+                );
+                return processFetchedResult({ reason: "permission_revoked" });
+              }
               readStrategy = "extension_host";
               readPermission = "granted";
             } else {
@@ -842,9 +781,7 @@ export function createPopupSession(
         );
         if (observed.has(url)) {
           const autoLimit = completeBufferLimitForFormat(asset.format);
-          automaticReaders.set(id, (signal) =>
-            readAdvanced(autoLimit, signal, true),
-          );
+          automaticReaders.set(id, (signal) => readAdvanced(autoLimit, signal));
         }
       }
 
@@ -1040,6 +977,7 @@ export function createPopupSession(
               !extendedFormat(assets.get(id)?.format ?? asset.format) &&
               (await hasHostPermission(permission))
             ) {
+              hostAccess.markGranted(permission);
               const [currentTab] = await chrome.tabs.query({
                 active: true,
                 currentWindow: true,
@@ -1051,10 +989,14 @@ export function createPopupSession(
               ) {
                 throw new Error("unavailable");
               }
+              const hostSignal = hostAccess.signalForHost(
+                permission,
+                op.signal,
+              );
               const fetched = await readAuthorizedImage(
                 targetUrl,
                 permission,
-                op.signal,
+                hostSignal,
                 (attempt) => {
                   if (op.isCurrent()) recordAttempt(id, attempt);
                 },
@@ -1243,8 +1185,8 @@ export function createPopupSession(
       // neither path creates a rendering context.
       const verificationScheduler = createVerificationScheduler(
         op,
-        (lane, attempted) =>
-          [...assets.values()].find((item) => {
+        (lane, attempted, prioritized) => {
+          const eligible = (item: Asset) => {
             if (
               attempted.has(item.id) ||
               thumbnailClaims.has(item.id) ||
@@ -1283,7 +1225,16 @@ export function createPopupSession(
               canPreviewNative(item) &&
               needsPreviewVerification(item)
             );
-          }),
+          };
+          for (const id of prioritized) {
+            const candidate = assets.get(id);
+            if (candidate && eligible(candidate)) return candidate;
+          }
+          for (const item of assets.values()) {
+            if (eligible(item)) return item;
+          }
+          return undefined;
+        },
         async (lane, candidate) => {
           if (!op.isCurrent() || !documentScope || !external) return;
           if (candidate.embeddedTexture) {
@@ -1635,6 +1586,7 @@ export function createPopupSession(
         );
       }
 
+      activeScheduler = verificationScheduler;
       if (!op.isCurrent()) return;
       emit({
         assets: [...assets.values()],
@@ -1646,6 +1598,11 @@ export function createPopupSession(
           snapshot.coverage?.skippedCrossOriginFrames ?? 0,
         scanTruncated: snapshot.coverage?.truncated === true,
       });
+      if (external && permissionOrigins.size > 0) {
+        void hostAccess.syncObservedGrants(op.isCurrent).then(() => {
+          if (op.isCurrent()) emit({ assets: [...assets.values()] });
+        });
+      }
       if (external && documentScope) verificationScheduler.wake(500);
     } catch {
       if (op.isCurrent()) {
@@ -2377,7 +2334,10 @@ export function createPopupSession(
           if (
             error instanceof SvgStageError &&
             !limit &&
-            assetTrust({ ...item, diagnostic: error.diagnostic }) === "unsafe"
+            (assetTrust({ ...item, diagnostic: error.diagnostic }) ===
+              "unsafe" ||
+              error.diagnostic.reason === "fetch_failed_or_blocked" ||
+              error.diagnostic.reason === "permission_revoked")
           )
             return {
               ...item,
@@ -3061,10 +3021,13 @@ export function createPopupSession(
     hasCachedSvg,
     inspectSvg,
     getTabHost,
-    permissionOrigin: (asset) =>
-      assets.get(asset.id)?.diagnostic?.reason === "fetch_failed_or_blocked"
-        ? (permissionOrigins.get(asset.id) ?? null)
-        : null,
+    permissionOrigin: hostAccess.permissionOrigin,
+    reverifyHost: hostAccess.reverifyHost,
+    retryUnavailable: hostAccess.retryUnavailable,
+    recordHostDenied: hostAccess.recordHostDenied,
+    syncHostPermissionsAdded: hostAccess.syncHostPermissionsAdded,
+    syncHostPermissionsRemoved: hostAccess.syncHostPermissionsRemoved,
+    refreshHostPermissions: hostAccess.refreshHostPermissions,
     previewSource,
     sourceDetails: (asset) => {
       const current = assets.get(asset.id);
