@@ -1515,5 +1515,20 @@
   },
   "trustRestrictedReason": {
     "message": "서버가 이 리소스 접근을 제한했습니다. 호스트 권한으로 서버 접근 제어를 우회할 수 없습니다."
+  },
+  "trustSvgAwaitingDependencyReason": {
+    "message": "이 에셋을 재구성하기 전에 참조된 외부 SVG 스프라이트를 가져와 검증하는 중입니다."
+  },
+  "trustSvgMissingSymbolReason": {
+    "message": "관찰된 SVG 스프라이트에서 참조된 심볼 ID를 찾을 수 없습니다."
+  },
+  "trustSvgSpriteUnavailableReason": {
+    "message": "참조된 외부 SVG 스프라이트 소스를 가져올 수 없습니다."
+  },
+  "trustSvgUnsupportedDependencyReason": {
+    "message": "이 SVG는 지원되지 않는 외부 참조에 의존하므로 안전하게 미리 보거나 내보낼 수 없습니다."
+  },
+  "trustInvalidSvgReason": {
+    "message": "SVG 마크업이 올바르지 않거나 안전하게 구문 분석할 수 없습니다."
   }
 }

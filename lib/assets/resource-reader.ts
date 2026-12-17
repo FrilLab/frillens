@@ -12,6 +12,7 @@ import {
   sniffImageFormat,
   validatedImageBlob,
 } from "./content";
+import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
 import { extendedFormat } from "./extended-formats";
 import { decodeDataImage, imageFormat } from "./local";
 import { isMediaFormat } from "./media";
@@ -307,9 +308,18 @@ export function processFetchedResult(
   return validateImageBytes(bytes, fmt);
 }
 
-export function readDataImage(url: string) {
+export function readDataImage(url: string): {
+  blob: Blob;
+  svg?: SvgPipelineResult;
+  rasterInfo?: RasterHeaderInfo | null;
+} {
   const { bytes, format } = decodeDataImage(url);
-  return validateImageBytes(bytes, format);
+  const result = validateImageBytes(bytes, format);
+  if (format === "svg") return result;
+  return {
+    ...result,
+    rasterInfo: parseRasterDimensions(bytes, format),
+  };
 }
 
 function validateImageBytes(

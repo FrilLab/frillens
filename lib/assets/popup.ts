@@ -22,7 +22,6 @@ import { assetTrust, needsPreviewVerification } from "./asset-trust";
 import { base64Bytes } from "./base64";
 import { BINARY_CHUNK_BYTES } from "./binary-source";
 import { classifyAssetMimeType } from "./classify";
-import { createSvgPipelineFromBytes } from "./content";
 import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
 import {
   DiscoveryIdentityBudget,
@@ -41,7 +40,6 @@ import {
   hasHttpAssetEvidence,
   htmlDocumentUrl,
   isExternalSinglePixel,
-  MAX_INLINE_TOTAL,
   parseDomSnapshot,
   parseSuppressedImageUrls,
   parseTextureCandidates,
@@ -61,10 +59,10 @@ import {
 } from "./isolated-raster-preview";
 import {
   isKnownLargeRaster,
+  isTransientVerificationError,
   streamRasterFormat,
   verifyObservedAssetPreview,
 } from "./large-raster";
-import { isLocalBlobUrl, MAX_LOCAL_TOTAL } from "./local";
 import { isMediaCategory, isMediaUrl } from "./media";
 import { assetSourceDetails } from "./metadata";
 import { ModelPreviewError } from "./model-preview-failure";
@@ -76,13 +74,16 @@ import {
 } from "./native-download";
 import { observedResourceChunk } from "./observed-stream";
 import { processAdvancedBody } from "./popup-advanced";
+import { buildVerificationDiagnostics } from "./popup-diagnostics";
 import {
   type ModelTextureEvidence,
   refreshSemanticClassifications,
   refreshTextureUsages,
 } from "./popup-enrichment";
 import { createPopupHostAccessController } from "./popup-host-access";
+import { createLocalAssetRegistrar } from "./popup-local-assets";
 import type { PopupInspectionState, PopupSession } from "./popup-state";
+import { createPopupSvgSpriteController } from "./popup-svg-sprites";
 import { completeBufferLimitForFormat } from "./processing-policy";
 import { detectionKey } from "./quick-detection";
 import { quickDownloadKey } from "./quick-download-state";
@@ -106,17 +107,14 @@ import {
   describeRead,
   hasHostPermission,
   processFetchedResult,
-  processObservedBlobModel,
   processObservedResult,
   readAuthorizedImage,
-  readDataImage,
   readObservedResource,
 } from "./resource-reader";
 import { isRasterFormat } from "./signatures";
 import { SVG_VISUAL_PROPERTIES } from "./svg/styles";
 import {
   SVG_BUDGETS,
-  type SvgDiagnostic,
   type SvgPipelineResult,
   SvgStageError,
 } from "./svg/types";
@@ -192,10 +190,18 @@ export function createPopupSession(
     { blob: Blob; revision: Asset["revision"] }
   >();
   const observedHttp = new Map<number, { url: string; dom: boolean }>();
+  const observedBlobs = new Map<number, { url: string; model: boolean }>();
   const previewVerificationAttempts = new Set<number>();
   const previewVerifications = new Map<number, Promise<Asset | undefined>>();
   let activeScheduler: ReturnType<typeof createVerificationScheduler> | null =
     null;
+  let activeSvgSprites: ReturnType<
+    typeof createPopupSvgSpriteController
+  > | null = null;
+  let scanStartedAt = 0;
+  let spriteSourceRequests = 0;
+  let duplicateAcquisitions = 0;
+  const acquiredAssetKeys = new Set<string>();
   let discoveryLimitReached = false;
   let linkObservedModelTextures: (() => boolean) | undefined;
 
@@ -402,6 +408,7 @@ export function createPopupSession(
         ),
       );
     }
+    if (children.size > 0) activeScheduler?.wake(0);
   }
 
   function recordAttempt(id: number, attempt: AcquisitionAttempt) {
@@ -454,6 +461,7 @@ export function createPopupSession(
     svgPipelines.clear();
     permissionOrigins.clear();
     observedHttp.clear();
+    observedBlobs.clear();
     glbSources.clear();
     glbInspections.clear();
     automaticAdvancedInspections.clear();
@@ -462,7 +470,13 @@ export function createPopupSession(
     previewVerificationAttempts.clear();
     previewVerifications.clear();
     hostAccess.clear();
+    activeSvgSprites?.clear();
+    activeSvgSprites = null;
     activeScheduler = null;
+    scanStartedAt = 0;
+    spriteSourceRequests = 0;
+    duplicateAcquisitions = 0;
+    acquiredAssetKeys.clear();
     discoveryLimitReached = false;
     emit({
       assets: [],
@@ -490,6 +504,7 @@ export function createPopupSession(
     svgPipelines.delete(id);
     permissionOrigins.delete(id);
     observedHttp.delete(id);
+    observedBlobs.delete(id);
     glbSources.delete(id);
     glbInspections.delete(id);
     automaticAdvancedInspections.delete(id);
@@ -634,8 +649,7 @@ export function createPopupSession(
         if (discoveryIdentities.admit(item.url)) observed.add(item.url);
       }
       const urls = new Map<string, number>();
-      let inlineBytes = 0;
-      let localBytes = 0;
+      scanStartedAt = performance.now();
 
       const mergeSources = (asset: Asset, sources: AssetSource[]) => [
         ...new Set([...asset.sources, ...sources]),
@@ -1167,6 +1181,16 @@ export function createPopupSession(
           }
           retainTextureCandidates(result.textureCandidates);
           if (linkObservedModelTextures?.()) changed = true;
+          for (const item of live.locals) {
+            if (registerLocal(item)) changed = true;
+          }
+          if (
+            selected.images &&
+            live.svgs.length > 0 &&
+            svgSprites.registerInlineSvgs(live.svgs, live.svgHints)
+          ) {
+            changed = true;
+          }
           if (changed)
             emit({ assets: [...assets.values()], discoveryScanning });
           if (documentScope) verificationScheduler.wake();
@@ -1177,6 +1201,59 @@ export function createPopupSession(
           op.setTimeout(() => void pollObservedAssets(), 2000);
       }
       if (external) op.setTimeout(() => void pollObservedAssets(), 2000);
+
+      const svgBaseUri =
+        typeof rawResult?.href === "string"
+          ? rawResult.href
+          : (tab?.url ?? origin);
+
+      const svgSprites = createPopupSvgSpriteController({
+        assets,
+        sourceIdentities,
+        readers,
+        svgPipelines,
+        permissionOrigins,
+        urls,
+        observed,
+        origin,
+        external,
+        documentUrl,
+        baseUri: svgBaseUri,
+        allocateId: () => ++nextId,
+        setDiscoveryLimitReached: () => {
+          discoveryLimitReached = true;
+        },
+        emitAssets: () => emit({ assets: [...assets.values()] }),
+        wakeScheduler: (ids) => {
+          if (ids?.length) verificationScheduler.requeue(ids);
+          else verificationScheduler.wake(0);
+        },
+      });
+      activeSvgSprites = svgSprites;
+
+      async function acquireSpriteSource(spriteAsset: Asset) {
+        const latest = assets.get(spriteAsset.id);
+        if (!latest) throw new Error("unavailable");
+        // Reuse settled sprite failures without issuing duplicate network requests.
+        if (
+          !readCache.has(latest.id) &&
+          latest.status !== undefined &&
+          latest.status !== "loading" &&
+          latest.status !== "ready"
+        ) {
+          throw new SvgStageError(
+            "unavailable",
+            latest.diagnostic?.stage ?? "network_acquisition",
+            latest.status,
+            latest.diagnostic?.reason ?? "sprite_source_unavailable",
+          );
+        }
+        const cachedSvg = svgPipelines.get(latest.id);
+        if (cachedSvg && readCache.has(latest.id)) {
+          return { blob: cachedSvg.previewBlob, svg: cachedSvg };
+        }
+        return readEntry(latest, undefined, "automatic");
+      }
 
       // Verification is independent of mounted cards and Safe/category filters.
       // The heavy lane uses existing bounded complete reads or GLB staging;
@@ -1189,19 +1266,36 @@ export function createPopupSession(
               attempted.has(item.id) ||
               thumbnailClaims.has(item.id) ||
               assetTrust(item) !== "unverified" ||
-              item.status !== undefined ||
-              (!item.embeddedTexture && !observedHttp.get(item.id)?.dom) ||
-              !readers.has(item.id) ||
               readCache.has(item.id)
             )
               return false;
+            if (svgSprites.isPendingConsumer(item.id)) {
+              return lane === "raster";
+            }
+            const streamRetryOversize =
+              item.status === "size_limit_exceeded" &&
+              !item.declaredImage &&
+              streamRasterFormat(item.format) !== null;
+            if (item.status !== undefined && !streamRetryOversize) return false;
             if (item.embeddedTexture)
               return (
                 lane === "heavy" &&
+                readers.has(item.id) &&
                 canReadAsset(item) &&
                 !isDownloadBlockedByPolicy(item) &&
                 readCache.has(item.embeddedTexture.modelAssetId)
               );
+            const blobInfo = observedBlobs.get(item.id);
+            if (blobInfo) {
+              return (
+                readers.has(item.id) &&
+                canReadAsset(item) &&
+                !isDownloadBlockedByPolicy(item) &&
+                (blobInfo.model ? lane === "heavy" : lane === "raster")
+              );
+            }
+            if (!observedHttp.get(item.id)?.dom || !readers.has(item.id))
+              return false;
             if (lane === "font")
               return (
                 item.category === "font" &&
@@ -1221,7 +1315,7 @@ export function createPopupSession(
               !previewVerificationAttempts.has(item.id) &&
               canReadAsset(item) &&
               canPreviewNative(item) &&
-              needsPreviewVerification(item)
+              (needsPreviewVerification(item) || streamRetryOversize)
             );
           };
           for (const id of prioritized) {
@@ -1235,13 +1329,54 @@ export function createPopupSession(
         },
         async (lane, candidate) => {
           if (!op.isCurrent() || !documentScope || !external) return;
+          if (thumbnailClaims.has(candidate.id)) return "defer";
+          if (svgSprites.isPendingConsumer(candidate.id)) {
+            try {
+              await assertCurrentDocument(documentScope, op.signal);
+            } catch (error) {
+              if (
+                error instanceof SessionOperationError &&
+                error.reason === "timeout"
+              )
+                return "retry";
+              throw error;
+            }
+            await svgSprites.resolveConsumer(
+              candidate.id,
+              acquireSpriteSource,
+              op.isCurrent,
+            );
+            return;
+          }
+          if (observedBlobs.has(candidate.id)) {
+            try {
+              await assertCurrentDocument(documentScope, op.signal);
+            } catch (error) {
+              if (
+                error instanceof SessionOperationError &&
+                error.reason === "timeout"
+              )
+                return "retry";
+              throw error;
+            }
+            try {
+              await readEntry(candidate, undefined, "automatic");
+            } catch (error) {
+              if (isTransientVerificationError(error)) return "retry";
+              throw error;
+            }
+            return;
+          }
           if (candidate.embeddedTexture) {
             await readEntry(candidate, undefined, "automatic");
             return;
           }
           if (lane === "raster" || !isAdvancedAsset(candidate)) {
-            await verifyPreview(candidate, "automatic");
-            return;
+            let transient = false;
+            await verifyPreview(candidate, "automatic", () => {
+              transient = true;
+            });
+            return transient ? "retry" : undefined;
           }
           const automatic = automaticReaders.get(candidate.id);
           if (!automatic) return;
@@ -1263,12 +1398,12 @@ export function createPopupSession(
             }
             throw error;
           }
+          if (thumbnailClaims.has(candidate.id)) return "defer";
           const latest = assets.get(candidate.id);
           if (
             !latest ||
             latest.status !== undefined ||
             latest.advancedThumbnailStatus ||
-            thumbnailClaims.has(candidate.id) ||
             readCache.has(candidate.id)
           )
             return;
@@ -1278,7 +1413,12 @@ export function createPopupSession(
           );
           // Fonts keep their existing bounded lane.
           if (lane === "font") {
-            await readEntry(latest, automatic, "automatic");
+            try {
+              await readEntry(latest, automatic, "automatic");
+            } catch (error) {
+              if (isTransientVerificationError(error)) return "retry";
+              throw error;
+            }
             return;
           }
           if (!strategy) return;
@@ -1294,6 +1434,7 @@ export function createPopupSession(
               }
               return;
             } catch (error) {
+              if (isTransientVerificationError(error)) return "retry";
               // Only an acquisition-size failure can select streaming, not a
               // payload/permission denial or a session admission failure.
               if (
@@ -1339,250 +1480,36 @@ export function createPopupSession(
         },
       );
 
-      for (const item of snapshot.locals) {
-        if (item.modelReference ? !selected.models : !selected.images) continue;
-        const existingId = urls.get(item.url);
-        const existing =
-          existingId === undefined ? undefined : assets.get(existingId);
-        if (existing) {
-          if (item.domContext && !domContexts.has(existing.id)) {
-            domContexts.set(existing.id, item.domContext);
-          }
-          assets.set(existing.id, {
-            ...existing,
-            ...(item.dimensions && !existing.dimensions
-              ? { dimensions: item.dimensions }
-              : {}),
-            sources: mergeSources(existing, item.sources ?? [item.source]),
-          });
-          continue;
-        }
-        if (assets.size >= MAX_DISCOVERY_ASSETS) {
+      const registerLocal = createLocalAssetRegistrar({
+        op,
+        tabId,
+        documentId,
+        origin,
+        target,
+        selected,
+        assets,
+        urls,
+        sourceIdentities,
+        domContexts,
+        svgPipelines,
+        observedBlobs,
+        readers,
+        getActiveTabId: () => activeTabId,
+        getActiveDocumentId: () => activeDocumentId,
+        getDocumentScope: () => documentScope,
+        assertCurrentDocument,
+        allocateId: () => ++nextId,
+        setDiscoveryLimitReached: () => {
           discoveryLimitReached = true;
-          continue;
-        }
-        if (localBytes + item.url.length > MAX_LOCAL_TOTAL) {
-          continue;
-        }
-        const id = ++nextId;
-        if (item.url.startsWith("data:")) {
-          try {
-            const { blob, svg } = readDataImage(item.url);
-            const classification = classifyAssetMimeType(blob.type);
-            if (!classification) continue;
-            if (!op.isCurrent()) return;
-            if (svg) svgPipelines.set(id, svg);
-            assets.set(id, {
-              ...classification,
-              id,
-              name: `data-${id}.${classification.format}`,
-              size: blob.size,
-              ...(item.dimensions ? { dimensions: item.dimensions } : {}),
-              readable: true,
-              ...(svg ? { status: svg.status } : {}),
-              ...(svg?.diagnostic ? { diagnostic: svg.diagnostic } : {}),
-              sources: ["data", ...(item.sources ?? [item.source])],
-            });
-            if (item.domContext) domContexts.set(id, item.domContext);
-            readers.set(id, () =>
-              Promise.resolve(svg ? { blob, svg } : { blob }),
-            );
-          } catch {
-            continue;
-          }
-        } else if (isLocalBlobUrl(item.url)) {
-          let sameOrigin = false;
-          try {
-            sameOrigin = new URL(item.url).origin === check.origin;
-          } catch {
-            sameOrigin = false;
-          }
-          const model = item.modelReference === true;
-          if (model && (!sameOrigin || !documentId)) continue;
-          assets.set(id, {
-            id,
-            name: `blob-${id}`,
-            format: "unknown",
-            category: model ? "model" : "image",
-            size: null,
-            ...(item.dimensions ? { dimensions: item.dimensions } : {}),
-            readable: sameOrigin,
-            sources: ["blob", ...(item.sources ?? [item.source])],
-          });
-          if (sameOrigin) {
-            const targetTabId = tabId;
-            const targetDocId = documentId;
-            const targetUrl = item.url;
-            readers.set(id, async () => {
-              if (
-                !op.isCurrent() ||
-                activeTabId !== targetTabId ||
-                activeDocumentId !== targetDocId
-              ) {
-                throw new Error("unavailable");
-              }
-              const selectedDocument = documentScope;
-              if (model) {
-                if (!selectedDocument) throw new Error("unavailable");
-                await assertCurrentDocument(selectedDocument, op.signal);
-              }
-              const res = await withOperationTimeout(
-                chrome.scripting.executeScript({
-                  target,
-                  func: readObservedResource,
-                  args: [
-                    targetUrl,
-                    model ? maxBytesForFormat("glb") : MAX_ASSET_BYTES,
-                    origin,
-                    false,
-                    null,
-                    model,
-                  ],
-                }),
-                10000,
-                op.signal,
-              );
-              if (!op.isCurrent()) throw new Error("unavailable");
-              if (model && selectedDocument)
-                await assertCurrentDocument(selectedDocument, op.signal);
-              const data = res[0]?.result as
-                | { mime?: unknown; body?: unknown; reason?: unknown }
-                | undefined;
-              return model
-                ? processObservedBlobModel(
-                    data ?? {},
-                    maxBytesForFormat("glb"),
-                    op.signal,
-                  )
-                : processFetchedResult(data ?? {});
-            });
-          }
-        }
-        urls.set(item.url, id);
-        sourceIdentities.set(id, `resource:${item.url}`);
-        localBytes += item.url.length;
-      }
+        },
+      });
 
-      const inlineSeen = new Set<string>();
-      const resolvedSvgs =
-        selected.images && snapshot.svgs.length
-          ? (await import("./svg/resolver")).resolveInlineSvgs(
-              snapshot.svgs,
-              snapshot.svgHints,
-            )
-          : [];
+      for (const item of snapshot.locals) registerLocal(item);
+
+      if (selected.images && snapshot.svgs.length) {
+        svgSprites.registerInlineSvgs(snapshot.svgs, snapshot.svgHints);
+      }
       if (!op.isCurrent()) return;
-      for (const resolved of resolvedSvgs) {
-        const {
-          code,
-          original,
-          name,
-          reconstructed,
-          hasReconstructedAnimation,
-          diagnostic: resolveDiagnostic,
-        } = resolved;
-        if (inlineSeen.has(code)) continue;
-        if (assets.size >= MAX_DISCOVERY_ASSETS) {
-          discoveryLimitReached = true;
-          continue;
-        }
-        const size = new TextEncoder().encode(code).length;
-        const retained =
-          size + (original ? new TextEncoder().encode(original).length : 0);
-        if (inlineBytes + retained > MAX_INLINE_TOTAL) break;
-
-        if (resolveDiagnostic) {
-          inlineSeen.add(code);
-          inlineBytes += retained;
-          const id = ++nextId;
-          sourceIdentities.set(id, `inline:${code}`);
-          assets.set(id, {
-            id,
-            format: "svg",
-            category: "vector",
-            name: name ?? `inline-${id}.svg`,
-            ...(original ? { svgOriginal: original } : {}),
-            size,
-            readable: false,
-            status: resolveDiagnostic.status,
-            diagnostic: resolveDiagnostic,
-            sources: ["inline"],
-          });
-          continue;
-        }
-
-        let pipeline: SvgPipelineResult | undefined;
-        let failureDiag: SvgDiagnostic | undefined;
-        try {
-          pipeline = createSvgPipelineFromBytes(
-            new TextEncoder().encode(code),
-            MAX_ASSET_BYTES,
-          );
-          if (original) {
-            pipeline = {
-              ...pipeline,
-              originalSource: original,
-              reconstructedSource: code,
-              hasReconstructedAnimation: Boolean(hasReconstructedAnimation),
-            };
-          }
-        } catch (error) {
-          if (error instanceof SvgStageError) {
-            failureDiag = error.diagnostic;
-          } else {
-            failureDiag = {
-              stage: "security_validation",
-              status: "export_restricted",
-              reason: "svg_pipeline_failed",
-            };
-          }
-        }
-
-        inlineSeen.add(code);
-        inlineBytes += retained;
-        const id = ++nextId;
-        sourceIdentities.set(id, `inline:${code}`);
-        if (!pipeline) {
-          assets.set(id, {
-            id,
-            format: "svg",
-            category: "vector",
-            name: name ?? `inline-${id}.svg`,
-            ...(original ? { svgOriginal: original } : {}),
-            size,
-            readable: false,
-            status: failureDiag?.status ?? "invalid_svg",
-            ...(failureDiag ? { diagnostic: failureDiag } : {}),
-            sources: ["inline"],
-          });
-          continue;
-        }
-
-        svgPipelines.set(id, pipeline);
-        assets.set(id, {
-          id,
-          format: "svg",
-          category: "vector",
-          name: name ?? `inline-${id}.svg`,
-          ...(original ? { svgOriginal: original } : {}),
-          ...(reconstructed ? { svgReconstructed: code } : {}),
-          ...(hasReconstructedAnimation
-            ? { svgAnimationReconstructed: true }
-            : {}),
-          size,
-          readable: true,
-          status: pipeline.status,
-          ...(pipeline.diagnostic ? { diagnostic: pipeline.diagnostic } : {}),
-          sources: ["inline"],
-        });
-        const capturedPipeline = pipeline;
-        readers.set(id, () =>
-          Promise.resolve({
-            blob: capturedPipeline.previewBlob,
-            svg: capturedPipeline,
-          }),
-        );
-      }
 
       activeScheduler = verificationScheduler;
       if (!op.isCurrent()) return;
@@ -1598,7 +1525,10 @@ export function createPopupSession(
       });
       if (external && permissionOrigins.size > 0) {
         void hostAccess.syncObservedGrants(op.isCurrent).then(() => {
-          if (op.isCurrent()) emit({ assets: [...assets.values()] });
+          if (op.isCurrent()) {
+            emit({ assets: [...assets.values()] });
+            if (documentScope) verificationScheduler.wake(0);
+          }
         });
       }
       if (external && documentScope) verificationScheduler.wake(500);
@@ -1670,6 +1600,16 @@ export function createPopupSession(
           emit({ assets: [...assets.values()] });
         }
         throw error;
+      }
+      const spriteUrl = observedHttp.get(asset.id)?.url;
+      if (spriteUrl && activeSvgSprites?.isSpriteUrl(spriteUrl)) {
+        spriteSourceRequests += 1;
+      }
+      const acqKey = `${asset.id}:${assets.get(asset.id)?.revision ?? 0}`;
+      if (acquiredAssetKeys.has(acqKey)) {
+        duplicateAcquisitions += 1;
+      } else {
+        acquiredAssetKeys.add(acqKey);
       }
       pending = (readBoundedFont ? readBoundedFont(op.signal) : reader())
         .then((result) => {
@@ -1805,6 +1745,14 @@ export function createPopupSession(
       const changedThumbnail =
         previousThumbnail && previousThumbnail.deref() !== blob;
       if (changedThumbnail) thumbnailSources.set(asset.id, new WeakRef(blob));
+      const isPayloadValidated =
+        !svg?.diagnostic &&
+        !extendedFormat(classification.format) &&
+        classification.format !== "glb" &&
+        classification.format !== "gltf" &&
+        (!result.advancedMetadata ||
+          (result.advancedMetadata.kind === "texture" &&
+            result.advancedMetadata.coverage === "validated_payload"));
       const updated: Asset = {
         ...base,
         ...(changedThumbnail ? { revision: (current.revision ?? 0) + 1 } : {}),
@@ -1840,6 +1788,9 @@ export function createPopupSession(
           ? { dimensions }
           : {}),
         formatConfidence: "confirmed",
+        ...(isPayloadValidated
+          ? { validationStage: "payload_validated" as const }
+          : {}),
         // Preserve the source filename for family grouping and source identity.
         name: exportName(current, blob, false),
         size: blob.size,
@@ -1850,10 +1801,13 @@ export function createPopupSession(
         changedThumbnail ||
         current.declaredImage ||
         current.formatConfidence !== "confirmed" ||
+        current.validationStage !== updated.validationStage ||
         current.format !== updated.format ||
         current.category !== updated.category ||
         current.size !== updated.size ||
         current.status !== updated.status ||
+        JSON.stringify(current.diagnostic) !==
+          JSON.stringify(updated.diagnostic) ||
         JSON.stringify(current.fontFace) !== JSON.stringify(updated.fontFace) ||
         JSON.stringify(current.advancedMetadata) !==
           JSON.stringify(updated.advancedMetadata) ||
@@ -1866,6 +1820,9 @@ export function createPopupSession(
         assets.set(asset.id, updated);
         registerModelTextures(updated, result);
         emit({ assets: [...assets.values()] });
+        if (source && activeSvgSprites?.isSpriteUrl(source)) {
+          activeSvgSprites.onSpriteSettled(source, asset.id);
+        }
       } else if (result.modelPreview) {
         registerModelTextures(updated, result);
         emit({ assets: [...assets.values()] });
@@ -1931,7 +1888,11 @@ export function createPopupSession(
     const current = assets.get(asset.id);
     if (!current || !activeOrigin || current.declaredImage)
       throw new Error("unavailable");
-    if (current.sources.includes("blob") && !readCache.has(current.id))
+    if (
+      current.sources.includes("blob") &&
+      !readCache.has(current.id) &&
+      current.status !== "ready"
+    )
       throw new Error("unavailable");
     // Prefer validated bytes from the thumbnail verification or detail read.
     // A previously verified, evicted preview may be reacquired when needed.
@@ -2364,6 +2325,15 @@ export function createPopupSession(
             true,
           );
       }
+      const afterClaim = assets.get(asset.id);
+      if (
+        op.isCurrent() &&
+        afterClaim &&
+        assetTrust(afterClaim) === "unverified" &&
+        afterClaim.status === undefined
+      ) {
+        activeScheduler?.wake(0);
+      }
       op.cancel();
     }
   }
@@ -2510,6 +2480,7 @@ export function createPopupSession(
   function verifyPreview(
     asset: Asset,
     priority: TaskPriority = "visible",
+    onTransientError?: () => void,
   ): Promise<Asset | undefined> {
     const existing = previewVerifications.get(asset.id);
     if (existing) return existing;
@@ -2531,6 +2502,7 @@ export function createPopupSession(
       readComplete: async (item) =>
         (await readEntry(item, undefined, priority)).blob,
       getLatestAsset: (id) => assets.get(id),
+      ...(onTransientError ? { onTransientError } : {}),
       applyUpdate: (updated, expectedRevision) => {
         const latest = assets.get(asset.id);
         if (
@@ -3051,5 +3023,14 @@ export function createPopupSession(
     canDownloadOriginal,
     downloadOriginal,
     budgetSnapshot: () => budget.snapshot(),
+    setPriorityIds: (ids) => activeScheduler?.setPriority(ids),
+    verificationDiagnostics: () =>
+      buildVerificationDiagnostics({
+        assets: assets.values(),
+        schedulerStats: activeScheduler?.getStats() ?? null,
+        scanStartedAt,
+        spriteSourceRequests,
+        duplicateAcquisitions,
+      }),
   };
 }

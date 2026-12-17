@@ -1,4 +1,5 @@
 import type { Asset } from "../../types/asset";
+import { SessionOperationError } from "../runtime/session";
 import { markTaskPriority, taskPriority } from "../runtime/task-priority";
 import type { StreamRasterFormat, StreamRasterResult } from "../wasm/raster";
 import { assetWorker } from "../workers/client";
@@ -180,6 +181,19 @@ export async function runLargeRasterVerification(
   return applyLargeRasterResult(asset, result);
 }
 
+export function isTransientVerificationError(error: unknown): boolean {
+  if (error instanceof SessionOperationError) {
+    return error.reason === "timeout";
+  }
+  if (error instanceof SvgStageError) {
+    return (
+      error.diagnostic.reason === "request_timeout" ||
+      error.diagnostic.reason === "session_budget_exceeded"
+    );
+  }
+  return false;
+}
+
 export async function verifyObservedAssetPreview(params: {
   asset: Asset | undefined;
   scanned: boolean;
@@ -193,6 +207,7 @@ export async function verifyObservedAssetPreview(params: {
   readComplete: (asset: Asset) => Promise<unknown>;
   getLatestAsset?: (id: number) => Asset | undefined;
   applyUpdate: (updated: Asset, expectedRevision: number | undefined) => void;
+  onTransientError?: () => void;
 }): Promise<Asset | undefined> {
   const { asset, scanned, activeOrigin, observed, attempts, signal } = params;
   if (
@@ -213,7 +228,6 @@ export async function verifyObservedAssetPreview(params: {
   ) {
     return params.isCurrent() && !signal.aborted ? asset : undefined;
   }
-  attempts.add(asset.id);
   const knownBytes = asset.size ?? asset.observedSize ?? null;
   const isKnownLargeStream =
     knownBytes !== null &&
@@ -223,10 +237,13 @@ export async function verifyObservedAssetPreview(params: {
 
   const finishVerification = params.beginVerification?.();
   let streamStarted = false;
+  let acquisitionStarted = false;
   try {
     if (isKnownLargeStream) {
       await params.verifyDocumentScope?.();
       if (!params.isCurrent() || signal.aborted) return;
+      attempts.add(asset.id);
+      acquisitionStarted = true;
       streamStarted = true;
       const updated = await runLargeRasterVerification(
         asset,
@@ -240,11 +257,22 @@ export async function verifyObservedAssetPreview(params: {
       return params.getLatestAsset?.(asset.id);
     }
 
+    attempts.add(asset.id);
+    acquisitionStarted = true;
     await params.readComplete(asset);
-  } catch {
+  } catch (error) {
+    // Do not permanently blacklist an asset on abort or transient timeout/budget contention.
+    if (!params.isCurrent() || signal.aborted) {
+      if (acquisitionStarted) attempts.delete(asset.id);
+      return;
+    }
+    if (isTransientVerificationError(error)) {
+      attempts.delete(asset.id);
+      params.onTransientError?.();
+      return params.getLatestAsset?.(asset.id);
+    }
     // If an unknown-size streamable raster hit the 5 MiB complete-buffer limit,
     // fall back to bounded Rust/WASM streaming validation instead of leaving it unverified.
-    if (!params.isCurrent() || signal.aborted) return;
     const latest = params.getLatestAsset?.(asset.id);
     if (
       streamStarted &&

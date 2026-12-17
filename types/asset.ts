@@ -1,4 +1,8 @@
-import type { SvgDiagnostic, SvgStatus } from "../lib/assets/svg/types";
+import type {
+  SvgDependencyStatus,
+  SvgDiagnostic,
+  SvgStatus,
+} from "../lib/assets/svg/types";
 import type { FontDetails } from "./font";
 import type {
   ModelTextureUsage,
@@ -299,6 +303,12 @@ export interface Asset extends AssetClassification {
   svgOriginal?: string;
   svgReconstructed?: string;
   svgAnimationReconstructed?: boolean;
+  /** External SVG sprite dependency state, orthogonal from original safety. */
+  svgDependencyStatus?: SvgDependencyStatus;
+  /** Original externally dependent SVG is never marked independently safe. */
+  svgOriginalSafe?: false;
+  /** Canonical observed sprite source asset IDs referenced by this SVG consumer. */
+  svgSpriteSourceIds?: number[];
   status?: SvgStatus;
   diagnostic?: SvgDiagnostic;
   acquisition?: AcquisitionAttempt[];
