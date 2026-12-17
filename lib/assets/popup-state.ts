@@ -74,6 +74,7 @@ export interface PopupSession {
     expectedTabId?: number,
   ) => Promise<{ host: string; supported: boolean }>;
   permissionOrigin: (asset: Asset) => string | null;
+  markHostGranted: (pattern: string) => void;
   reverifyHost: (
     pattern: string,
     priorityIds?: readonly number[],

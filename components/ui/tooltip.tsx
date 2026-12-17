@@ -6,12 +6,14 @@ export function Tooltip({
   text,
   wide = false,
   danger = false,
+  className = "inline-flex shrink-0",
   children,
 }: {
   id: string;
   text: string;
   wide?: boolean;
   danger?: boolean;
+  className?: string;
   children: ReactNode;
 }) {
   const anchor = useRef<HTMLSpanElement>(null);
@@ -41,7 +43,7 @@ export function Tooltip({
     const element = popover.current;
     const target = anchor.current;
     if (!open || !element || !target) return;
-    element.showPopover();
+    if (typeof element.showPopover === "function") element.showPopover();
     const rect = target.getBoundingClientRect();
     const { width, height } = element.getBoundingClientRect();
     const left = Math.max(
@@ -67,7 +69,7 @@ export function Tooltip({
     window.addEventListener("resize", close);
     window.addEventListener("keydown", handleEscape);
     return () => {
-      element.hidePopover();
+      if (typeof element.hidePopover === "function") element.hidePopover();
       window.removeEventListener("scroll", close, true);
       window.removeEventListener("resize", close);
       window.removeEventListener("keydown", handleEscape);
@@ -75,7 +77,7 @@ export function Tooltip({
   }, [open]);
 
   return (
-    <span ref={anchor} className="inline-flex shrink-0">
+    <span ref={anchor} className={className}>
       {children}
       <span
         ref={popover}

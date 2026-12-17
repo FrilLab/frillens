@@ -1434,23 +1434,23 @@
   "counterAwaitingAccess": {
     "message": "$1件アクセス待ち"
   },
-  "hostAccessRequiredTitle": {
-    "message": "画像へのアクセス許可が必要"
-  },
   "hostAccessTitle": {
     "message": "ホストアクセス"
   },
-  "hostAccessAwaitingSummary": {
-    "message": "$1件の画像が検証待ちです。"
+  "hostAccessAllowShort": {
+    "message": "許可"
   },
-  "hostAccessAwaitingSummarySingle": {
-    "message": "1件の画像が検証待ちです。"
+  "hostAccessAllowHost": {
+    "message": "$1 へのアクセスを許可"
   },
-  "hostAccessAwaitingAssets": {
-    "message": "$1件のアセットが検証待ちです。"
+  "hostAccessToggleLabel": {
+    "message": "$2件のホストで$1件がアクセス待ち"
   },
-  "hostAccessAwaitingAssetsSingle": {
-    "message": "1件のアセットが検証待ちです。"
+  "hostAccessToggleLabelSingle": {
+    "message": "1件のホストで$1件がアクセス待ち"
+  },
+  "hostAccessMoreActions": {
+    "message": "その他のオプション"
   },
   "hostAccessAllow": {
     "message": "アクセスを許可"
@@ -1478,9 +1478,6 @@
   },
   "hostAccessRetrying": {
     "message": "再試行中…"
-  },
-  "hostAccessAwaitingVerification": {
-    "message": "検証待ち"
   },
   "hostAccessUnavailable": {
     "message": "利用不可"

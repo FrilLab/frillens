@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AssetSummaryStrip } from "../components/assets/host-access-panel";
 import { QuickAssetExplorer } from "../components/assets/quick-popup";
 import { assetTrust, canShowAssetInSafeMode } from "../lib/assets/asset-trust";
 import { summarizeAssetCounts } from "../lib/assets/host-access";
@@ -218,10 +219,12 @@ function setupMultiOriginChrome(entries: Map<string, MockServerEntry>) {
           searchAssets: "Search assets",
           filterAll: "All",
           filterImage: "Images",
-          hostAccessRequiredTitle: "Image access required",
           hostAccessTitle: "Host access",
-          hostAccessAwaitingSummary: `${value} images are awaiting verification.`,
-          hostAccessAwaitingSummarySingle: "1 image is awaiting verification.",
+          hostAccessAllowShort: "Allow",
+          hostAccessAllowHost: `Allow access for ${value}`,
+          hostAccessToggleLabel: `${Array.isArray(sub) ? sub[0] : value} awaiting access across ${Array.isArray(sub) ? sub[1] : ""} hosts`,
+          hostAccessToggleLabelSingle: `${value} awaiting access on 1 host`,
+          hostAccessMoreActions: "More options",
           hostAccessAllow: "Allow access",
           hostAccessRetry: "Retry verification",
           hostAccessManage: "Manage host access",
@@ -231,7 +234,6 @@ function setupMultiOriginChrome(entries: Map<string, MockServerEntry>) {
           hostAccessGranted: "Access granted",
           hostAccessPermissionRequired: "Permission required",
           hostAccessRetrying: "Retrying…",
-          hostAccessAwaitingVerification: "Awaiting verification",
           hostAccessUnavailable: "Unavailable",
           hostAccessRestricted: "Restricted",
           hostAccessImageCount: `${value} images`,
@@ -726,7 +728,7 @@ describe("cross-origin host access, reverification, and security regression suit
     }
   });
 
-  it("renders Host Access UI under Safe mode, handles allow/deny/revoke, and synchronizes Popup and Side Panel", async () => {
+  it("renders compact collapsed Host Access UI under Safe mode, handles allow/deny/revoke via overflow menu, and synchronizes Popup and Side Panel", async () => {
     const entries = new Map<string, MockServerEntry>([
       ["https://i.cdn-ui.test/pic-1.png", { cors: false }],
       ["https://i.cdn-ui.test/pic-2.png", { cors: false }],
@@ -752,41 +754,73 @@ describe("cross-origin host access, reverification, and security regression suit
         await vi.advanceTimersByTimeAsync(2500);
       });
 
-      // Both Popup and Side Panel keep Safe mode ON and show the prominent Host Access banner.
+      // Both Popup and Side Panel keep Safe mode ON, start collapsed by default,
+      // omit redundant verbose headings/labels, and do not prompt automatically.
+      expect(env.permissionsRequest).not.toHaveBeenCalled();
       for (const el of [popupEl, panelEl]) {
-        expect(el.textContent).toContain("Image access required");
-        expect(el.textContent).toContain("i.cdn-ui.test");
-        expect(el.textContent).toContain("2 images");
-        expect(el.textContent).toContain("2 awaiting access");
         expect(el.textContent).toContain("2 detected");
+        expect(el.textContent).toContain("2 awaiting access");
+        expect(el.textContent).not.toContain("Image access required");
+        expect(el.textContent).not.toContain("awaiting verification");
+        expect(el.textContent).not.toContain("Awaiting verification");
+        expect(el.textContent).not.toContain("Manage host access");
+        const toggle = findButton(el, /2 awaiting access/);
+        expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+        // Collapsed by default: host row is not rendered yet.
+        expect(el.textContent).not.toContain("i.cdn-ui.test");
       }
 
-      // 1. Deny permission -> shows Permission denied feedback without looping prompts.
+      // Open the compact host popover explicitly in Popup.
+      await act(async () => {
+        findButton(popupEl, /2 awaiting access/)?.click();
+      });
+      expect(
+        findButton(popupEl, /2 awaiting access/)?.getAttribute("aria-expanded"),
+      ).toBe("true");
+      expect(popupEl.textContent).toContain("i.cdn-ui.test");
+      expect(popupEl.textContent).not.toContain("2 images");
+      // Side panel remains independently collapsed.
+      expect(
+        findButton(panelEl, /2 awaiting access/)?.getAttribute("aria-expanded"),
+      ).toBe("false");
+
+      // 1. Deny permission -> announces Permission denied without looping prompts.
       env.setRequestOutcome("deny");
       await act(async () => {
-        findButton(popupEl, "Allow access")?.click();
+        findButton(popupEl, "Allow")?.click();
         await vi.advanceTimersByTimeAsync(200);
       });
-      expect(popupEl.textContent).toContain("Permission denied");
+      expect(popupEl.querySelector('[role="status"]')?.textContent).toContain(
+        "Permission denied",
+      );
       expect(env.permissionsRequest).toHaveBeenCalledTimes(1);
 
-      // 2. Explicit Allow access -> grants and synchronizes BOTH Popup and Side Panel under Safe mode!
+      // 2. Explicit Allow -> grants, removes host immediately, and synchronizes BOTH views under Safe mode!
       env.setRequestOutcome("grant");
       await act(async () => {
-        findButton(popupEl, "Allow access")?.click();
+        findButton(popupEl, "Allow")?.click();
         await vi.advanceTimersByTimeAsync(2500);
       });
 
       for (const el of [popupEl, panelEl]) {
         expect(el.textContent).toContain("2 verified");
-        expect(el.textContent).not.toContain("Image access required");
+        expect(findButton(el, /awaiting access/)).toBeUndefined();
+        expect(el.querySelectorAll("li[data-host-pattern]")).toHaveLength(0);
       }
 
-      // 3. Manage host access reveals granted host and allows explicit Revoke without breaking verified assets.
+      // 3. Overflow menu -> Manage host access reveals granted host and allows explicit Revoke.
       await act(async () => {
-        findButton(popupEl, /Manage host access/)?.click();
+        popupEl
+          .querySelector<HTMLButtonElement>('button[aria-label="More options"]')
+          ?.click();
+      });
+      await act(async () => {
+        popupEl
+          .querySelector<HTMLButtonElement>('button[role="menuitem"]')
+          ?.click();
         await vi.advanceTimersByTimeAsync(200);
       });
+      expect(popupEl.textContent).toContain("Manage host access");
       expect(popupEl.textContent).toContain("i.cdn-ui.test");
       expect(findButton(popupEl, "Revoke")).toBeTruthy();
 
@@ -807,6 +841,306 @@ describe("cross-origin host access, reverification, and security regression suit
       });
       popupEl.remove();
       panelEl.remove();
+    }
+  });
+
+  it("removes granted hosts immediately while reverification continues in flight and supports multiple host grants", async () => {
+    const entries = new Map<string, MockServerEntry>([
+      ["https://cdn-first.test/a1.png", { cors: false }],
+      ["https://cdn-first.test/a2.png", { cors: false }],
+      ["https://cdn-second.test/b1.png", { cors: false }],
+    ]);
+    const env = setupMultiOriginChrome(entries);
+
+    // Defer authorized fetches to prove the granted host disappears from the
+    // pending-access list BEFORE verification completes, and verification continues independently.
+    const deferredFetches: Array<{
+      url: string;
+      resolve: (res: Response) => void;
+    }> = [];
+    const baseFetch = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.startsWith("https://cdn-first.test/")) {
+          return new Promise<Response>((resolve, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(new DOMException("Aborted", "AbortError")),
+            );
+            deferredFetches.push({ url, resolve });
+          });
+        }
+        return baseFetch(input, init);
+      }),
+    );
+
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(<QuickAssetExplorer layout="compact" surface="popup" />);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2500);
+      });
+
+      // Collapsed by default with 3 awaiting access across 2 hosts.
+      const toggle = findButton(container, /3 awaiting access/);
+      expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+
+      await act(async () => {
+        toggle?.click();
+      });
+      const rowsBefore = [
+        ...container.querySelectorAll("li[data-host-pattern]"),
+      ];
+      expect(
+        rowsBefore.map((r) => r.getAttribute("data-host-pattern")),
+      ).toEqual(["https://cdn-first.test/*", "https://cdn-second.test/*"]);
+
+      // Grant host 1 -> must disappear IMMEDIATELY even while its fetches are still pending!
+      await act(async () => {
+        rowsBefore[0]?.querySelector<HTMLButtonElement>("button")?.click();
+        await vi.advanceTimersByTimeAsync(250);
+      });
+
+      // Host 1 is gone immediately; never shown with Retrying / Granted / Awaiting verification.
+      const rowsAfterFirstGrant = [
+        ...container.querySelectorAll("li[data-host-pattern]"),
+      ];
+      expect(
+        rowsAfterFirstGrant.map((r) => r.getAttribute("data-host-pattern")),
+      ).toEqual(["https://cdn-second.test/*"]);
+      expect(container.textContent).toContain("1 awaiting access");
+      expect(
+        container.querySelector('section[aria-label="Host access"]')
+          ?.textContent,
+      ).not.toContain("cdn-first.test");
+      expect(container.textContent).not.toContain("Retrying");
+
+      // Advance so bounded queue starts fetching host 1's assets in flight.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(600);
+      });
+      expect(deferredFetches.length).toBeGreaterThan(0);
+      // Host 1 still does not reappear while verification is in progress.
+      expect(
+        container.querySelector('section[aria-label="Host access"]')
+          ?.textContent,
+      ).not.toContain("cdn-first.test");
+
+      // Complete deferred fetches -> host 1 assets verify and become export-selectable in Safe mode.
+      await act(async () => {
+        while (deferredFetches.length > 0) {
+          const next = deferredFetches.shift();
+          next?.resolve(
+            new Response(PNG_BYTES, {
+              status: 200,
+              headers: { "content-type": "image/png" },
+            }),
+          );
+          await vi.advanceTimersByTimeAsync(300);
+        }
+        await vi.advanceTimersByTimeAsync(1500);
+      });
+      expect(container.textContent).toContain("2 verified");
+      expect(container.textContent).toContain("1 awaiting access");
+
+      // Grant host 2 -> popover closes cleanly and all 3 assets verify.
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>(
+            'li[data-host-pattern="https://cdn-second.test/*"] button',
+          )
+          ?.click();
+        await vi.advanceTimersByTimeAsync(2500);
+      });
+      expect(container.textContent).toContain("3 verified");
+      expect(findButton(container, /awaiting access/)).toBeUndefined();
+      expect(env.permissionsRequest).toHaveBeenCalledTimes(2);
+      // Select-all checkbox is enabled for verified assets in Safe mode.
+      const selectAll = container.querySelector<HTMLInputElement>(
+        'input[type="checkbox"]',
+      );
+      expect(selectAll?.disabled).toBe(false);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      container.remove();
+    }
+  });
+
+  it("never auto-expands on fluctuating counts, preserves user open/closed preference, deduplicates host rows, and handles Escape focus", async () => {
+    setupMultiOriginChrome(new Map());
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+
+    const makeGroup = (pattern: string, host: string, count: number) => ({
+      pattern,
+      origin: pattern.slice(0, -2),
+      displayHost: host,
+      assetIds: Array.from({ length: count }, (_, i) => i + 1),
+      awaitingCount: count,
+      verifiedCount: 0,
+      verifyingCount: 0,
+      unavailableCount: 0,
+      imagesOnly: true,
+      status: "permission_required" as const,
+      permissionGranted: false,
+    });
+
+    const baseCounts = {
+      detected: 10,
+      verified: 2,
+      verifying: 0,
+      awaitingAccess: 3,
+      unavailable: 0,
+      restricted: 0,
+      unsafe: 0,
+      pending: 0,
+    };
+
+    try {
+      // 1. Starts collapsed even when pending hosts arrive and fluctuate.
+      await act(async () => {
+        root.render(
+          <AssetSummaryStrip
+            counts={{ ...baseCounts, awaitingAccess: 0 }}
+            groups={[]}
+            requestingPatterns={new Set()}
+            announcement=""
+            sessionKey="tab-1:origin-a:gen-1"
+            onAllowHost={() => {}}
+          />,
+        );
+      });
+      expect(findButton(container, /awaiting access/)).toBeUndefined();
+
+      await act(async () => {
+        root.render(
+          <AssetSummaryStrip
+            counts={baseCounts}
+            groups={[
+              makeGroup("https://www.google.com/*", "www.google.com", 3),
+              // Duplicate row input must never render twice.
+              makeGroup("https://www.google.com/*", "www.google.com", 3),
+            ]}
+            requestingPatterns={new Set()}
+            announcement=""
+            sessionKey="tab-1:origin-a:gen-1"
+            onAllowHost={() => {}}
+          />,
+        );
+      });
+      const trigger = findButton(container, /3 awaiting access/);
+      expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+      expect(container.querySelectorAll("li[data-host-pattern]")).toHaveLength(
+        0,
+      );
+
+      // More discovery updates arrive -> MUST remain collapsed.
+      await act(async () => {
+        root.render(
+          <AssetSummaryStrip
+            counts={{ ...baseCounts, detected: 40, awaitingAccess: 33 }}
+            groups={[
+              makeGroup("https://www.google.com/*", "www.google.com", 20),
+              makeGroup("https://images.openai.com/*", "images.openai.com", 12),
+              makeGroup("https://cdn.auth0.com/*", "cdn.auth0.com", 1),
+            ]}
+            requestingPatterns={new Set()}
+            announcement=""
+            sessionKey="tab-1:origin-a:gen-1"
+            onAllowHost={() => {}}
+          />,
+        );
+      });
+      expect(
+        findButton(container, /33 awaiting access/)?.getAttribute(
+          "aria-expanded",
+        ),
+      ).toBe("false");
+
+      // 2. User opens popover -> stays open as counts continue to fluctuate.
+      await act(async () => {
+        findButton(container, /33 awaiting access/)?.click();
+      });
+      expect(container.querySelectorAll("li[data-host-pattern]")).toHaveLength(
+        3,
+      );
+
+      await act(async () => {
+        root.render(
+          <AssetSummaryStrip
+            counts={{ ...baseCounts, detected: 45, awaitingAccess: 35 }}
+            groups={[
+              makeGroup("https://www.google.com/*", "www.google.com", 22),
+              makeGroup("https://images.openai.com/*", "images.openai.com", 12),
+              makeGroup("https://cdn.auth0.com/*", "cdn.auth0.com", 1),
+              makeGroup("https://www.google.com/*", "www.google.com", 22),
+            ]}
+            requestingPatterns={new Set()}
+            announcement=""
+            sessionKey="tab-1:origin-a:gen-1"
+            onAllowHost={() => {}}
+          />,
+        );
+      });
+      expect(
+        findButton(container, /35 awaiting access/)?.getAttribute(
+          "aria-expanded",
+        ),
+      ).toBe("true");
+      expect(container.querySelectorAll("li[data-host-pattern]")).toHaveLength(
+        3,
+      );
+
+      // 3. Pressing Escape closes popover and restores focus to the summary toggle.
+      await act(async () => {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      });
+      const updatedTrigger = findButton(container, /35 awaiting access/);
+      expect(updatedTrigger?.getAttribute("aria-expanded")).toBe("false");
+      expect(document.activeElement).toBe(updatedTrigger);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      container.remove();
+    }
+  });
+
+  it("never classifies failures on an already-authorized host as missing permission", async () => {
+    const entries = new Map<string, MockServerEntry>([
+      [
+        "https://i.authorized-fail.test/broken.png",
+        { cors: false, networkError: true },
+      ],
+    ]);
+    const env = setupMultiOriginChrome(entries);
+    env.grantedOrigins.add("https://i.authorized-fail.test/*");
+
+    let state: PopupInspectionState | undefined;
+    const session = createPopupSession((next) => {
+      state = next;
+    });
+    try {
+      await session.inspect(true, 42);
+      await vi.advanceTimersByTimeAsync(2000);
+      const asset = state?.assets[0];
+      expect(asset).toBeDefined();
+      expect(asset?.acquisitionState).toBe("unavailable");
+      expect(session.permissionOrigin(asset!)).toBeNull();
+      const counts = summarizeAssetCounts(state?.assets ?? []);
+      expect(counts.awaitingAccess).toBe(0);
+      expect(counts.unavailable).toBe(1);
+    } finally {
+      session.dispose();
     }
   });
 });

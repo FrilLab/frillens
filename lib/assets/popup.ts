@@ -697,10 +697,7 @@ export function createPopupSession(
                 true,
                 hostSignal,
               );
-              if (
-                hostSignal.aborted ||
-                !(await hasHostPermission(permission))
-              ) {
+              if (!(await hasHostPermission(permission))) {
                 recordAttempt(
                   id,
                   describeRead(
@@ -712,6 +709,7 @@ export function createPopupSession(
                 );
                 return processFetchedResult({ reason: "permission_revoked" });
               }
+              hostSignal.throwIfAborted();
               readStrategy = "extension_host";
               readPermission = "granted";
             } else {
@@ -3022,6 +3020,7 @@ export function createPopupSession(
     inspectSvg,
     getTabHost,
     permissionOrigin: hostAccess.permissionOrigin,
+    markHostGranted: hostAccess.markHostGranted,
     reverifyHost: hostAccess.reverifyHost,
     retryUnavailable: hostAccess.retryUnavailable,
     recordHostDenied: hostAccess.recordHostDenied,

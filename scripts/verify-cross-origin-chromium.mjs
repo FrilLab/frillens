@@ -312,26 +312,66 @@ async function run() {
         .getByRole("switch")
         .evaluate((node) => node.click());
       for (const { view, errors } of [ungranted.popup, ungranted.sidepanel]) {
-        await view.getByText("Image access required", { exact: true }).waitFor({
+        await view.getByText("12 detected", { exact: true }).waitFor({
           timeout: 15_000,
         });
+        await view.getByText("2 verified", { exact: true }).waitFor();
+        const awaitingBtn = view.getByRole("button", {
+          name: /8 awaiting access/,
+        });
+        await awaitingBtn.waitFor({ timeout: 15_000 });
+
         // Safe mode stays ON by default.
         const safeBtn = view.getByRole("button", { name: "Safe", exact: true });
         assert.equal(await safeBtn.getAttribute("aria-pressed"), "true");
 
-        // Wait for both CDN hosts to appear with exact counts and sanitized host labels.
-        await view.getByText("http://cdn1.localhost", { exact: true }).waitFor();
-        await view.getByText("http://cdn2.localhost", { exact: true }).waitFor();
-        await view.getByText("12 detected", { exact: true }).waitFor();
-        await view.getByText("2 verified", { exact: true }).waitFor();
-        await view.getByText("8 awaiting access", { exact: true }).waitFor();
+        // Compact summary starts collapsed by default with no verbose headings.
+        assert.equal(await awaitingBtn.getAttribute("aria-expanded"), "false");
+        const bodyTextCollapsed = await view.locator("main").innerText();
+        assert.ok(
+          !bodyTextCollapsed.includes("Image access required"),
+          "Removed verbose heading must not appear",
+        );
+        assert.ok(
+          !bodyTextCollapsed.includes("awaiting verification"),
+          "Removed verbose awaiting summary must not appear",
+        );
+        assert.ok(
+          !bodyTextCollapsed.includes("Manage host access"),
+          "Manage host access must live in overflow menu",
+        );
 
-        // Ensure signed query parameters are never displayed in the Host Access panel.
-        const panelText = await view
-          .locator('section[aria-label="Image access required"]')
-          .innerText();
+        // Measure search input position before expanding popover to assert zero layout shift.
+        const searchBoxBefore = await view
+          .getByRole("searchbox")
+          .boundingBox();
+        assert.ok(searchBoxBefore, "Search input should be visible");
+
+        await awaitingBtn.click();
+        assert.equal(await awaitingBtn.getAttribute("aria-expanded"), "true");
+
+        const searchBoxAfter = await view
+          .getByRole("searchbox")
+          .boundingBox();
+        assert.equal(
+          searchBoxAfter?.y,
+          searchBoxBefore.y,
+          "Expanding host list must not shift search bar",
+        );
+
+        // Wait for both CDN hosts to appear with compact sanitized labels and counts.
+        const hostPopover = view.getByRole("region", { name: "Host access" });
+        await hostPopover.getByTitle("http://cdn1.localhost").waitFor();
+        await hostPopover.getByTitle("http://cdn2.localhost").waitFor();
+
+        // Ensure signed query parameters and verbose status strings never appear.
+        const panelText = await hostPopover.innerText();
         assert.ok(!panelText.includes("secret-1"), "Must not expose query params");
         assert.ok(!panelText.includes("token=abc"), "Must not expose tokens");
+        assert.ok(
+          !panelText.includes("Awaiting verification"),
+          "Must not show repeated Awaiting verification labels",
+        );
 
         // Same-origin and CORS-enabled cross-origin images are visible in Safe mode.
         await view
@@ -343,7 +383,7 @@ async function run() {
         assert.deepEqual(errors, []);
       }
 
-      // Verify clicking Allow access invokes chrome.permissions.request with exact origin pattern.
+      // Verify clicking Allow invokes chrome.permissions.request with exact origin pattern.
       const requestedOrigins = [];
       await ungranted.popup.view.evaluate(() => {
         window.__requestedHostOrigins = [];
@@ -353,14 +393,16 @@ async function run() {
         };
       });
       await ungranted.popup.view
-        .locator('section[aria-label="Image access required"] li')
+        .getByRole("region", { name: "Host access" })
+        .locator("li")
         .filter({ hasText: "http://cdn1.localhost" })
-        .getByRole("button", { name: "Allow access" })
+        .getByRole("button", { name: /Allow/ })
         .evaluate((node) => node.click());
       await ungranted.popup.view
-        .getByText("Permission denied", { exact: false })
+        .locator('[role="status"]')
+        .filter({ hasText: "Permission denied" })
         .first()
-        .waitFor();
+        .waitFor({ state: "attached" });
       requestedOrigins.push(
         ...(await ungranted.popup.view.evaluate(
           () => window.__requestedHostOrigins,
@@ -370,7 +412,7 @@ async function run() {
       evidence.scenarios.ungrantedMultiCdnSafeMode = {
         passed: true,
         requestedOrigins,
-        note: "Real Chromium CORS read failures detected; exact-origin request verified with mocked denial (real Chrome native permission dialog requires interactive desktop click).",
+        note: "Real Chromium CORS read failures detected; compact collapsed summary, zero layout shift on expand, and exact-origin request verified with mocked denial.",
       };
     } finally {
       await ungranted.close();
@@ -399,17 +441,35 @@ async function run() {
         await view.getByText("5 verified", { exact: true }).waitFor({
           timeout: 15_000,
         });
-        await view.getByText("2 awaiting access", { exact: true }).waitFor();
+        const awaitingBtn = view.getByRole("button", {
+          name: /2 awaiting access/,
+        });
+        await awaitingBtn.waitFor();
+        assert.equal(await awaitingBtn.getAttribute("aria-expanded"), "false");
 
-        // Only cdn2.localhost still awaits access; cdn1.localhost was automatically verified!
-        await view.getByText("http://cdn2.localhost", { exact: true }).waitFor();
-        const panelText = await view
-          .locator('section[aria-label="Image access required"]')
-          .innerText();
+        // Expand popover: only cdn2.localhost still awaits access; cdn1.localhost was automatically verified!
+        await awaitingBtn.click();
+        const hostPopover = view.getByRole("region", { name: "Host access" });
+        await hostPopover.getByTitle("http://cdn2.localhost").waitFor();
+        const panelText = await hostPopover.innerText();
         assert.ok(
           !panelText.includes("http://cdn1.localhost"),
           "Granted CDN 1 should not remain in awaiting access list",
         );
+        // Close popover via Escape.
+        await view.keyboard.press("Escape");
+        assert.equal(await awaitingBtn.getAttribute("aria-expanded"), "false");
+
+        // Verify overflow menu exposes Manage host access with granted host.
+        await view.getByRole("button", { name: "More options" }).click();
+        await view
+          .getByRole("menuitem", { name: /Manage host access/ })
+          .click();
+        const manageSection = view.getByRole("region", {
+          name: "Manage host access",
+        });
+        await manageSection.getByTitle("http://cdn1.localhost/*").waitFor();
+        await manageSection.getByRole("button", { name: "Close" }).click();
 
         // Valid CDN 1 images + safe SVG appear automatically in Safe mode!
         for (const name of [

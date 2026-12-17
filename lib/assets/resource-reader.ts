@@ -376,14 +376,13 @@ export async function readAuthorizedImage(
   report?: (attempt: AcquisitionAttempt) => void,
 ) {
   if (
-    signal.aborted ||
     hostPermissionPattern(url) !== pattern ||
-    !(await hasHostPermission(pattern)) ||
-    signal.aborted
+    !(await hasHostPermission(pattern))
   ) {
     report?.(describeRead("extension_host", "rejected", undefined, "revoked"));
     return processFetchedResult({ reason: "permission_revoked" });
   }
+  signal.throwIfAborted();
   const data = await readObservedResource(
     url,
     MAX_ASSET_BYTES,
@@ -391,10 +390,11 @@ export async function readAuthorizedImage(
     true,
     signal,
   );
-  if (signal.aborted || !(await hasHostPermission(pattern))) {
+  if (!(await hasHostPermission(pattern))) {
     report?.(describeRead("extension_host", "rejected", undefined, "revoked"));
     return processFetchedResult({ reason: "permission_revoked" });
   }
+  signal.throwIfAborted();
   try {
     const result = processFetchedResult(data);
     report?.(describeRead("extension_host", "available", data, "granted"));
