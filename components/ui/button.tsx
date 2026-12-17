@@ -1,6 +1,6 @@
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
-import { type ButtonHTMLAttributes, useId } from "react";
+import { type ButtonHTMLAttributes, type Ref, useId } from "react";
 import { cn } from "../../lib/utils";
 import { Tooltip } from "./tooltip";
 
@@ -28,6 +28,7 @@ const buttonVariants = cva(
 export interface ButtonProps
   extends ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {
+  ref?: Ref<HTMLButtonElement> | undefined;
   asChild?: boolean;
   tooltip?: string;
   wideTooltip?: boolean;

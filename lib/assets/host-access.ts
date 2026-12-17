@@ -124,7 +124,9 @@ export function deriveAcquisitionState(
   if (trust === "unsafe") return "available";
 
   if (reason === "permission_revoked") {
-    return "permission_revoked";
+    return !permissionPattern || permissionGranted
+      ? "unavailable"
+      : "permission_revoked";
   }
 
   if (isPermissionEligibleFailure(asset, permissionPattern)) {
@@ -250,8 +252,11 @@ export function buildHostAccessGroups({
   requestingPatterns = new Set(),
   retryingPatterns = new Set(),
 }: BuildHostGroupsInput): HostAccessGroup[] {
+  const seenIds = new Set<number>();
   const byPattern = new Map<string, Asset[]>();
   for (const asset of assets) {
+    if (seenIds.has(asset.id)) continue;
+    seenIds.add(asset.id);
     if (isMediaCategory(asset.category)) continue;
     const pattern = assetHostPattern(asset.id);
     if (!pattern || !isExactHostPermissionPattern(pattern)) continue;
@@ -292,25 +297,32 @@ export function buildHostAccessGroups({
 
     for (const asset of items) {
       const verification = assetVerificationState(asset);
+      const cachedAcquisition = asset.acquisitionState;
       const acquisition =
-        asset.acquisitionState ??
-        deriveAcquisitionState(asset, {
-          permissionPattern: pattern,
-          permissionGranted,
-          permissionDenied,
-          permissionRevoked,
-        });
+        cachedAcquisition &&
+        !(
+          permissionGranted &&
+          (cachedAcquisition === "permission_required" ||
+            cachedAcquisition === "permission_denied" ||
+            cachedAcquisition === "permission_revoked")
+        )
+          ? cachedAcquisition
+          : deriveAcquisitionState(asset, {
+              permissionPattern: pattern,
+              permissionGranted,
+              permissionDenied,
+              permissionRevoked,
+            });
       if (verification === "verified") {
         verifiedCount++;
       } else if (verification === "verifying") {
         verifyingCount++;
-        if (retryingPatterns.has(pattern) || permissionGranted) {
-          awaitingCount++;
-        }
       } else if (
-        acquisition === "permission_required" ||
-        acquisition === "permission_denied" ||
-        acquisition === "permission_revoked"
+        !permissionGranted &&
+        verification !== "unsafe" &&
+        (acquisition === "permission_required" ||
+          acquisition === "permission_denied" ||
+          acquisition === "permission_revoked")
       ) {
         awaitingCount++;
       } else if (isRetryableUnavailable(asset, pattern, permissionGranted)) {
@@ -318,9 +330,10 @@ export function buildHostAccessGroups({
       }
       if (
         !["image", "animation", "vector"].includes(asset.category) &&
-        (acquisition === "permission_required" ||
-          acquisition === "permission_denied" ||
-          acquisition === "permission_revoked" ||
+        ((!permissionGranted &&
+          (acquisition === "permission_required" ||
+            acquisition === "permission_denied" ||
+            acquisition === "permission_revoked")) ||
           isRetryableUnavailable(asset, pattern, permissionGranted))
       ) {
         imagesOnly = false;
@@ -395,11 +408,31 @@ export function buildHostAccessGroups({
 }
 
 /**
+ * True when a host group currently requires an actionable optional host permission grant.
+ * Already-authorized hosts, retrying/verifying hosts, and ordinary network failures are excluded.
+ */
+export function isPendingHostAccessGroup(group: HostAccessGroup): boolean {
+  if (group.permissionGranted || group.awaitingCount <= 0) return false;
+  return (
+    group.status === "permission_required" ||
+    group.status === "denied" ||
+    group.status === "revoked" ||
+    group.status === "requesting"
+  );
+}
+
+export interface SummarizeAssetCountsOptions {
+  assetHostPattern?: (assetId: number) => string | null;
+  grantedPatterns?: ReadonlySet<string>;
+}
+
+/**
  * Derive canonical current-document asset counters without double-counting
  * duplicate URLs or overlapping acquisition/verification states.
  */
 export function summarizeAssetCounts(
   assets: readonly Asset[],
+  options?: SummarizeAssetCountsOptions,
 ): AssetSummaryCounts {
   let detected = 0;
   let verified = 0;
@@ -409,8 +442,11 @@ export function summarizeAssetCounts(
   let restricted = 0;
   let unsafe = 0;
   let pending = 0;
+  const seenIds = new Set<number>();
 
   for (const asset of assets) {
+    if (seenIds.has(asset.id)) continue;
+    seenIds.add(asset.id);
     if (isMediaCategory(asset.category)) continue;
     detected++;
     const verification = assetVerificationState(asset);
@@ -432,7 +468,12 @@ export function summarizeAssetCounts(
       acquisition === "permission_denied" ||
       acquisition === "permission_revoked"
     ) {
-      awaitingAccess++;
+      const pattern = options?.assetHostPattern?.(asset.id);
+      if (pattern && options?.grantedPatterns?.has(pattern)) {
+        unavailable++;
+      } else {
+        awaitingAccess++;
+      }
       continue;
     }
     if (acquisition === "restricted") {

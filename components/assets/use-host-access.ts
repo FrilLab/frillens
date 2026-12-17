@@ -36,10 +36,13 @@ export function useHostAccess({
   }, []);
 
   useEffect(() => {
+    void refreshGrantedList();
+  }, [refreshGrantedList]);
+
+  useEffect(() => {
     if (!enabled) {
       setRequestingPatterns(new Set());
       setRevokingPatterns(new Set());
-      setManageOpen(false);
       setAnnouncement("");
     } else {
       void refreshGrantedList();
@@ -75,6 +78,17 @@ export function useHostAccess({
         }
         const hostLabel = formatHostPatternLabel(pattern) || pattern;
         if (outcome === "granted") {
+          setRequestingPatterns((prev) => {
+            if (!prev.has(pattern)) return prev;
+            const next = new Set(prev);
+            next.delete(pattern);
+            return next;
+          });
+          // Immediately remove the newly granted host from pending access while
+          // bounded reverification revalidates document scope and runs asynchronously.
+          instance.markHostGranted(pattern);
+          setAnnouncement(`${hostLabel}: ${msg("hostAccessGranted")}`);
+          void refreshGrantedList();
           await instance.reverifyHost(pattern, priorityIds);
           if (
             !enabledRef.current ||
@@ -84,8 +98,6 @@ export function useHostAccess({
             return false;
           }
           onGranted?.();
-          setAnnouncement(`${hostLabel}: ${msg("hostAccessGranted")}`);
-          void refreshGrantedList();
           return true;
         }
         if (outcome === "denied") {

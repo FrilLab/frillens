@@ -1432,23 +1432,23 @@
   "counterAwaitingAccess": {
     "message": "$1개 접근 대기"
   },
-  "hostAccessRequiredTitle": {
-    "message": "이미지 접근 권한 필요"
-  },
   "hostAccessTitle": {
     "message": "호스트 접근"
   },
-  "hostAccessAwaitingSummary": {
-    "message": "이미지 $1개가 검증을 기다리고 있습니다."
+  "hostAccessAllowShort": {
+    "message": "허용"
   },
-  "hostAccessAwaitingSummarySingle": {
-    "message": "이미지 1개가 검증을 기다리고 있습니다."
+  "hostAccessAllowHost": {
+    "message": "$1 접근 허용"
   },
-  "hostAccessAwaitingAssets": {
-    "message": "에셋 $1개가 검증을 기다리고 있습니다."
+  "hostAccessToggleLabel": {
+    "message": "$2개 호스트에서 $1개 접근 대기 중"
   },
-  "hostAccessAwaitingAssetsSingle": {
-    "message": "에셋 1개가 검증을 기다리고 있습니다."
+  "hostAccessToggleLabelSingle": {
+    "message": "1개 호스트에서 $1개 접근 대기 중"
+  },
+  "hostAccessMoreActions": {
+    "message": "추가 옵션"
   },
   "hostAccessAllow": {
     "message": "접근 허용"
@@ -1476,9 +1476,6 @@
   },
   "hostAccessRetrying": {
     "message": "다시 시도 중…"
-  },
-  "hostAccessAwaitingVerification": {
-    "message": "검증 대기 중"
   },
   "hostAccessUnavailable": {
     "message": "사용 불가"

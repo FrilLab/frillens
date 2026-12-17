@@ -175,7 +175,8 @@ import { DownloadsPanel } from "./downloads-panel";
 import {
   AssetSummaryStrip,
   DetailHostAccessFallback,
-  HostAccessPanel,
+  HeaderOverflowMenu,
+  ManageHostAccessPanel,
 } from "./host-access-panel";
 import { MaterialGroupPanel } from "./material-group-panel";
 import { OperationHandoff } from "./operation-handoff";
@@ -1660,9 +1661,13 @@ export function QuickAssetExplorer({
     ...(selectedIdRef.current !== null ? [selectedIdRef.current] : []),
     ...visiblePriorityIdsRef.current,
   ];
-  const hasGroupUnavailable = hostGroups.some(
-    (group) => group.status === "unavailable" && group.unavailableCount > 0,
-  );
+  const grantedCount = new Set([
+    ...grantedOnPage,
+    ...hostAccess.allGrantedPatterns,
+  ]).size;
+  const hostSessionKey = document
+    ? `${document.tabId}:${document.origin}:${document.generation}`
+    : state.host;
   const selectedHostPattern = selected
     ? (session.current?.permissionOrigin(selected) ?? null)
     : null;
@@ -1781,7 +1786,7 @@ export function QuickAssetExplorer({
             {state.host || msg("popupQuickSubtitle")}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <Button
             type="button"
             size="icon"
@@ -1791,6 +1796,7 @@ export function QuickAssetExplorer({
             aria-expanded={downloadsOpen}
             title={msg("downloadsTitle")}
             onClick={() => {
+              hostAccess.setManageOpen(false);
               setDownloadsOpen((open) => {
                 if (!open) void operationClient.sync();
                 return !open;
@@ -1845,6 +1851,13 @@ export function QuickAssetExplorer({
           >
             <CircleHelp size={15} aria-hidden="true" />
           </Button>
+          <HeaderOverflowMenu
+            grantedCount={grantedCount}
+            onToggleManage={() => {
+              setDownloadsOpen(false);
+              hostAccess.toggleManage();
+            }}
+          />
           <span className="text-xs text-muted">
             {msg(enabled ? "popupOn" : "popupOff")}
           </span>
@@ -1876,6 +1889,16 @@ export function QuickAssetExplorer({
             surface === "popup" ? continueOperationInSidePanel : undefined
           }
           onClose={() => setDownloadsOpen(false)}
+        />
+      )}
+      {hostAccess.manageOpen && (
+        <ManageHostAccessPanel
+          grantedOnPage={grantedOnPage}
+          allGrantedPatterns={hostAccess.allGrantedPatterns}
+          revokingPatterns={hostAccess.revokingPatterns}
+          disabled={busy}
+          onRevokeHost={(pattern) => void hostAccess.revokeHost(pattern)}
+          onClose={() => hostAccess.setManageOpen(false)}
         />
       )}
       {handoffMessage && (
@@ -1926,35 +1949,19 @@ export function QuickAssetExplorer({
           <div className={showingDetail ? "hidden" : "space-y-2.5"}>
             <AssetSummaryStrip
               counts={assetCounts}
-              grantedCount={
-                grantedOnPage.length || hostAccess.allGrantedPatterns.length
+              groups={hostGroups}
+              requestingPatterns={hostAccess.requestingPatterns}
+              announcement={hostAccess.announcement}
+              sessionKey={hostSessionKey}
+              expandedLayout={expanded}
+              showRetryAll={assetCounts.unavailable > 0}
+              onAllowHost={(pattern) =>
+                void hostAccess.allowHost(pattern, priorityIds())
               }
-              manageOpen={hostAccess.manageOpen}
-              onToggleManage={hostAccess.toggleManage}
-              showRetryAll={assetCounts.unavailable > 0 && !hasGroupUnavailable}
               onRetryAllUnavailable={() =>
                 void hostAccess.retryHost(undefined, priorityIds())
               }
               disabled={busy || batchActive}
-            />
-            <HostAccessPanel
-              groups={hostGroups}
-              requestingPatterns={hostAccess.requestingPatterns}
-              revokingPatterns={hostAccess.revokingPatterns}
-              grantedOnPage={grantedOnPage}
-              allGrantedPatterns={hostAccess.allGrantedPatterns}
-              manageOpen={hostAccess.manageOpen}
-              announcement={hostAccess.announcement}
-              expandedLayout={expanded}
-              disabled={busy}
-              onAllowHost={(pattern) =>
-                void hostAccess.allowHost(pattern, priorityIds())
-              }
-              onRetryHost={(pattern) =>
-                void hostAccess.retryHost(pattern, priorityIds())
-              }
-              onRevokeHost={(pattern) => void hostAccess.revokeHost(pattern)}
-              onToggleManage={hostAccess.toggleManage}
             />
             <div className="flex items-center gap-1.5">
               <div className="relative flex-1">

@@ -8,6 +8,7 @@ import {
 import {
   buildHostAccessGroups,
   deriveAcquisitionState,
+  isPendingHostAccessGroup,
   isPermissionEligibleFailure,
   isRetryableAfterHostGrant,
   isRetryableUnavailable,
@@ -327,5 +328,101 @@ describe("orthogonal acquisition and verification states", () => {
       unsafe: 1,
       pending: 0,
     });
+  });
+
+  it("excludes granted, verifying, failed-after-grant, restricted, unsafe, and duplicate assets from pending host access", () => {
+    const grantedCdn = "https://granted.example.test/*";
+    const pendingCdn = "https://pending.example.test/*";
+    const origins = new Map<number, string>([
+      [1, grantedCdn],
+      [2, grantedCdn],
+      [3, grantedCdn],
+      [4, pendingCdn],
+      [5, pendingCdn],
+    ]);
+    const failedDiag = {
+      stage: "network_acquisition" as const,
+      status: "source_unavailable" as const,
+      reason: "fetch_failed_or_blocked",
+    };
+    const assets: Asset[] = [
+      // Verifying on already-authorized host -> must NOT count as awaiting access.
+      makeAsset(1, { status: "loading", validationStage: "checking" }),
+      // Network failure on already-authorized host -> must stay unavailable, never permission_required.
+      makeAsset(2, {
+        status: "source_unavailable",
+        diagnostic: failedDiag,
+        acquisitionState: "permission_required",
+      }),
+      // Stale permission_revoked diagnostic on a re-granted host -> must NOT be missing permission.
+      makeAsset(3, {
+        status: "source_unavailable",
+        diagnostic: {
+          stage: "network_acquisition",
+          status: "source_unavailable",
+          reason: "permission_revoked",
+        },
+        acquisitionState: "permission_revoked",
+      }),
+      // Genuine pending asset on ungranted host.
+      makeAsset(4, {
+        status: "source_unavailable",
+        diagnostic: failedDiag,
+        acquisitionState: "permission_required",
+      }),
+      // Duplicate record of asset 4 -> must not double count.
+      makeAsset(4, {
+        status: "source_unavailable",
+        diagnostic: failedDiag,
+        acquisitionState: "permission_required",
+      }),
+      // Ordinary timeout on ungranted host -> not actionable via host permission.
+      makeAsset(5, {
+        status: "source_unavailable",
+        diagnostic: {
+          stage: "network_acquisition",
+          status: "source_unavailable",
+          reason: "request_timeout",
+        },
+        acquisitionState: "unavailable",
+      }),
+    ];
+
+    expect(
+      deriveAcquisitionState(assets[2]!, {
+        permissionPattern: grantedCdn,
+        permissionGranted: true,
+      }),
+    ).toBe("unavailable");
+
+    const grantedPatterns = new Set([grantedCdn]);
+    const groups = buildHostAccessGroups({
+      assets,
+      assetHostPattern: (id) => origins.get(id) ?? null,
+      grantedPatterns,
+      deniedPatterns: new Set(),
+      revokedPatterns: new Set(),
+      retryingPatterns: new Set([grantedCdn]),
+    });
+
+    const grantedGroup = groups.find((g) => g.pattern === grantedCdn);
+    expect(grantedGroup?.awaitingCount).toBe(0);
+    expect(grantedGroup ? isPendingHostAccessGroup(grantedGroup) : false).toBe(
+      false,
+    );
+
+    const pending = groups.filter(isPendingHostAccessGroup);
+    expect(pending.map((g) => [g.displayHost, g.awaitingCount])).toEqual([
+      ["pending.example.test", 1],
+    ]);
+
+    const counts = summarizeAssetCounts(assets, {
+      assetHostPattern: (id) => origins.get(id) ?? null,
+      grantedPatterns,
+    });
+    expect(counts.detected).toBe(5);
+    expect(counts.verifying).toBe(1);
+    expect(counts.awaitingAccess).toBe(1);
+    expect(counts.unavailable).toBe(3);
   });
 });

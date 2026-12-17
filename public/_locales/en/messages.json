@@ -1436,23 +1436,23 @@
   "counterAwaitingAccess": {
     "message": "$1 awaiting access"
   },
-  "hostAccessRequiredTitle": {
-    "message": "Image access required"
-  },
   "hostAccessTitle": {
     "message": "Host access"
   },
-  "hostAccessAwaitingSummary": {
-    "message": "$1 images are awaiting verification."
+  "hostAccessAllowShort": {
+    "message": "Allow"
   },
-  "hostAccessAwaitingSummarySingle": {
-    "message": "1 image is awaiting verification."
+  "hostAccessAllowHost": {
+    "message": "Allow access for $1"
   },
-  "hostAccessAwaitingAssets": {
-    "message": "$1 assets are awaiting verification."
+  "hostAccessToggleLabel": {
+    "message": "$1 awaiting access across $2 hosts"
   },
-  "hostAccessAwaitingAssetsSingle": {
-    "message": "1 asset is awaiting verification."
+  "hostAccessToggleLabelSingle": {
+    "message": "$1 awaiting access on 1 host"
+  },
+  "hostAccessMoreActions": {
+    "message": "More options"
   },
   "hostAccessAllow": {
     "message": "Allow access"
@@ -1480,9 +1480,6 @@
   },
   "hostAccessRetrying": {
     "message": "Retrying…"
-  },
-  "hostAccessAwaitingVerification": {
-    "message": "Awaiting verification"
   },
   "hostAccessUnavailable": {
     "message": "Unavailable"

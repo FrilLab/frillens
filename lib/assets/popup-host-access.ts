@@ -43,6 +43,7 @@ export function createPopupHostAccessController(ctx: PopupHostAccessContext) {
   const retryingHosts = new Set<string>();
   const hostControllers = new Map<string, AbortController>();
   const retryCounts = new Map<number, number>();
+  const activeReverifications = new Set<string>();
 
   function clear() {
     for (const controller of hostControllers.values()) controller.abort();
@@ -52,6 +53,7 @@ export function createPopupHostAccessController(ctx: PopupHostAccessContext) {
     revokedHosts.clear();
     retryingHosts.clear();
     retryCounts.clear();
+    activeReverifications.clear();
   }
 
   function signalForHost(
@@ -76,6 +78,12 @@ export function createPopupHostAccessController(ctx: PopupHostAccessContext) {
     if (existing?.signal.aborted) {
       hostControllers.set(pattern, new AbortController());
     }
+  }
+
+  function markHostGranted(pattern: string) {
+    if (!ctx.getScanned() || !isExactHostPermissionPattern(pattern)) return;
+    markGranted(pattern);
+    ctx.emitAssets();
   }
 
   function syncAcquisitionStates(): {
@@ -179,6 +187,8 @@ export function createPopupHostAccessController(ctx: PopupHostAccessContext) {
     priorityIds?: readonly number[],
   ): Promise<number> {
     if (!ctx.getScanned() || !isExactHostPermissionPattern(pattern)) return 0;
+    if (activeReverifications.has(pattern)) return 0;
+    activeReverifications.add(pattern);
     const op = ctx.scope.begin();
     const currentScope = ctx.getDocumentScope();
     try {
@@ -209,6 +219,7 @@ export function createPopupHostAccessController(ctx: PopupHostAccessContext) {
     } catch {
       return 0;
     } finally {
+      activeReverifications.delete(pattern);
       op.cancel();
     }
   }
@@ -314,7 +325,14 @@ export function createPopupHostAccessController(ctx: PopupHostAccessContext) {
         ctx.assets.set(id, {
           ...item,
           ...(item.status === "loading"
-            ? { status: "source_unavailable" }
+            ? {
+                status: "source_unavailable",
+                diagnostic: item.diagnostic ?? {
+                  stage: "network_acquisition",
+                  status: "source_unavailable",
+                  reason: "permission_revoked",
+                },
+              }
             : {}),
           acquisitionState: "permission_revoked",
         });
@@ -338,14 +356,15 @@ export function createPopupHostAccessController(ctx: PopupHostAccessContext) {
   function permissionOrigin(asset: Asset): string | null {
     const current = ctx.assets.get(asset.id);
     if (!current) return null;
+    const pattern = ctx.permissionOrigins.get(asset.id) ?? null;
+    if (!pattern || grantedHosts.has(pattern)) return null;
     const state = current.acquisitionState;
     if (
       state === "permission_required" ||
       state === "permission_denied" ||
-      state === "permission_revoked" ||
-      current.diagnostic?.reason === "fetch_failed_or_blocked"
+      state === "permission_revoked"
     ) {
-      return ctx.permissionOrigins.get(asset.id) ?? null;
+      return pattern;
     }
     return null;
   }
@@ -354,6 +373,7 @@ export function createPopupHostAccessController(ctx: PopupHostAccessContext) {
     clear,
     signalForHost,
     markGranted,
+    markHostGranted,
     syncAcquisitionStates,
     syncObservedGrants,
     reverifyHost,
