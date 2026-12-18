@@ -11,7 +11,6 @@ export function detectionHelpText(
     message("exportNotice"),
   ];
   if (enabled) {
-    help.push(message("detectionScopePausedHint"));
     if (state.supported && state.scanned && !state.error) {
       if ((state.skippedCrossOriginFrames ?? 0) > 0) {
         help.push(

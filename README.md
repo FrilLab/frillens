@@ -42,7 +42,7 @@ Compatibility depends on access, validation, browser support and resource budget
 [Install FrilLens from the Chrome Web Store](https://chromewebstore.google.com/detail/jhjcpojifknlphdkfehdmjlbejgfpdkn).
 
 1. Open the toolbar Popup or Side Panel on an HTTP(S) tab and turn detection **ON**.
-2. Choose the relevant asset categories; search or group discovered assets.
+2. ON discovers all supported asset categories. Filter, search or group the discovered assets.
 3. Select an asset to inspect its preview, metadata and available export actions.
 4. Download verified originals or use a clearly labeled, eligible unverified original download after consent. Use **Export** for supported derived images.
 5. Turn detection **OFF** to clear inspection. Cross-origin navigation stops detection; Popup and Side Panel share tab-scoped intent, not unrestricted browsing access.

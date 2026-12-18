@@ -169,8 +169,8 @@ import { AssetFilterBar } from "./asset-filter-bar";
 import { AssetRefinementControls } from "./asset-refinement-controls";
 import { previewErrorKey, statusMessageKey } from "./asset-thumbnail";
 import { BatchDownload } from "./batch-download";
+import { DetectionEmptyState } from "./detection-empty-state";
 import { detectionHelpText } from "./detection-help";
-import { DetectionScopePicker } from "./detection-scope-picker";
 import { DownloadsPanel } from "./downloads-panel";
 import {
   AssetSummaryStrip,
@@ -603,7 +603,10 @@ export function QuickAssetExplorer({
           host.supported && tab?.id !== undefined
             ? await requestQuickDetection(tab.id, "status")
             : false;
-        const mask = await readDiscoveryMask(active ? tab?.id : undefined);
+        const mask =
+          active && tab?.id !== undefined
+            ? await readDiscoveryMask(tab.id)
+            : ALL_DISCOVERY_GROUPS;
         if (disposed || current !== controlRevision.current) return;
         setDiscoveryMask(mask);
         setEnabled(active);
@@ -1150,13 +1153,14 @@ export function QuickAssetExplorer({
           return;
         }
       }
-      const active = await requestQuickDetection(
-        tabId,
-        next ? "start" : "stop",
-        origin,
-        next ? discoveryMask : undefined,
-      );
+      const action = next ? "start" : "stop";
+      const active = await requestQuickDetection(tabId, action, origin);
       if (control !== controlRevision.current) return;
+      const mask = active
+        ? await readDiscoveryMask(tabId)
+        : ALL_DISCOVERY_GROUPS;
+      if (control !== controlRevision.current) return;
+      setDiscoveryMask(mask);
       setEnabled(active);
       setControlBusy(false);
       if (active) await instance.inspect(true, tabId);
@@ -1933,13 +1937,13 @@ export function QuickAssetExplorer({
         </p>
       )}
 
-      {!enabled && !showingDetail && tabAccess !== "unsupported" && (
-        <DetectionScopePicker
-          value={discoveryMask}
-          onChange={setDiscoveryMask}
-          disabled={controlBusy || busy}
-        />
-      )}
+      {!enabled &&
+        !showingDetail &&
+        !controlBusy &&
+        !busy &&
+        tabAccess === "available" &&
+        !activationError &&
+        !state.error && <DetectionEmptyState />}
       {enabled && busy && (
         <p role="status" className="py-4 text-center text-xs text-muted">
           {msg("popupScanning")}

@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { discoveryScopeKey } from "../lib/assets/discovery-scope";
+import {
+  ALL_DISCOVERY_GROUPS,
+  DISCOVERY_PREFERENCE_KEY,
+  discoveryFlags,
+  discoveryScopeKey,
+} from "../lib/assets/discovery-scope";
 import {
   createQuickDetectionController,
   detectionKey,
@@ -74,6 +79,38 @@ describe("tab-scoped detection intent", () => {
     await controller.request(1, "stop");
     expect(storage.has(discoveryScopeKey(1))).toBe(false);
     expect(await controller.request(1, "start", undefined, 0)).toBe(false);
+  });
+
+  it("uses every public discovery group on the next ON despite a legacy preference", async () => {
+    const controller = createQuickDetectionController();
+    storage.set(DISCOVERY_PREFERENCE_KEY, 1);
+    expect(await controller.request(1, "status")).toBe(false);
+    expect(inject).not.toHaveBeenCalled();
+    expect(await controller.request(1, "start")).toBe(true);
+    expect(storage.get(discoveryScopeKey(1))).toBe(ALL_DISCOVERY_GROUPS);
+    expect(storage.has(DISCOVERY_PREFERENCE_KEY)).toBe(false);
+    expect(discoveryFlags(ALL_DISCOVERY_GROUPS)).toEqual({
+      images: true,
+      media: false,
+      models: true,
+      fonts: true,
+    });
+    expect(inject).toHaveBeenLastCalledWith(
+      expect.objectContaining({ args: ["start", "https://example.test"] }),
+    );
+    await controller.request(1, "stop");
+    expect(storage.has(discoveryScopeKey(1))).toBe(false);
+  });
+
+  it("does not widen an active legacy session until the user stops and starts", async () => {
+    const controller = createQuickDetectionController();
+    storage.set(detectionKey(1), "https://example.test");
+    storage.set(discoveryScopeKey(1), 4);
+    expect(await controller.request(1, "status")).toBe(true);
+    expect(storage.get(discoveryScopeKey(1))).toBe(4);
+    await controller.request(1, "stop");
+    expect(await controller.request(1, "start")).toBe(true);
+    expect(storage.get(discoveryScopeKey(1))).toBe(ALL_DISCOVERY_GROUPS);
   });
 
   it("reports committed detection state per tab without changing other tabs", async () => {
