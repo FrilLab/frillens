@@ -2,12 +2,8 @@ import type { AssetClassification } from "../../types/asset";
 import { isSpecializedTextureFormat } from "./texture-classification";
 
 /** Bit flags passed as plain data to the self-contained isolated scanners. */
-export const DISCOVERY_GROUPS = [
-  { bit: 1, label: "detectionScopeImages" },
-  { bit: 4, label: "detectionScopeModels" },
-  { bit: 8, label: "detectionScopeFonts" },
-] as const;
 export const ALL_DISCOVERY_GROUPS = 13;
+// Legacy preference key, cleared when a new inspection starts.
 export const DISCOVERY_PREFERENCE_KEY = "quick-discovery-preference";
 
 export function validDiscoveryMask(value: unknown): value is number {
@@ -33,14 +29,13 @@ export function discoveryFlags(mask: number) {
   };
 }
 
-export async function readDiscoveryMask(tabId?: number): Promise<number> {
-  const key =
-    tabId === undefined ? DISCOVERY_PREFERENCE_KEY : discoveryScopeKey(tabId);
+export async function readDiscoveryMask(tabId: number): Promise<number> {
+  const key = discoveryScopeKey(tabId);
   const values = await chrome.storage?.session?.get(key);
   const value = values?.[key];
   if (value === undefined) return ALL_DISCOVERY_GROUPS;
-  // Preserve previously stored image/model/font selections across the split.
-  // A legacy media-only preference falls back to all supported categories.
+  // Preserve a previously authorized active tab scope until OFF.
+  // A legacy media-only scope falls back to all supported categories.
   if (
     typeof value === "number" &&
     Number.isInteger(value) &&

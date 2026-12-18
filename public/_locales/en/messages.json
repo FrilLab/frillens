@@ -1,10 +1,12 @@
 {
-  "detectionScopeLabel": { "message": "Detection scope" },
-  "detectionScopeImages": { "message": "Images / SVG" },
-  "detectionScopeModels": { "message": "Models / Textures" },
-  "detectionScopeFonts": { "message": "Fonts" },
-  "detectionScopePausedHint": {
-    "message": "Turn detection OFF to change scope."
+  "popupIdleTitle": {
+    "message": "Discover web assets."
+  },
+  "popupIdleHint": {
+    "message": "Turn ON to find images, SVGs, 3D models, textures and fonts on this page."
+  },
+  "popupIdleNext": {
+    "message": "Select an asset to inspect, copy or download it."
   },
   "embeddedFramesNotInspected": {
     "message": "Embedded frames skipped in last scan: $1. Some assets may be missing."

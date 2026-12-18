@@ -138,13 +138,18 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
     await until(() => popup(`${switchButton}?.disabled === false`), "Popup detection control");
     const source = 'document.body?.innerText.includes("fixture.png") === true';
     assert.equal(await popup(`${switchButton}.getAttribute("aria-checked")`), "false");
-    await until(() => popup('document.querySelectorAll("[data-discovery-scope] input").length === 3'), "OFF scope picker");
+    const idleGuide = 'Boolean(document.querySelector("[data-detection-empty]"))';
+    const scopePicker = 'document.querySelector("[data-discovery-scope]")';
+    await until(() => popup(idleGuide), "OFF guide");
+    assert.equal(await popup(`${scopePicker} === null`), true);
+    await popup.screenshot(recorder.screenshotPath("native-popup-off.png")).catch(() => {});
     await popup(`${switchButton}.click()`, true);
     await until(() => popup(source), "Popup verified asset discovery using activeTab");
     const safeButton = '[...document.querySelectorAll("button")].find(button => button.textContent.trim() === "Safe")';
     assert.equal(await popup(`(${safeButton})?.getAttribute("aria-pressed")`), "true");
     // The advanced fixture below observes a real model response and checks Safe admission.
-    assert.equal(await popup('document.querySelector("[data-discovery-scope]") === null'), true);
+    assert.equal(await popup(idleGuide), false);
+    assert.equal(await popup(`${scopePicker} === null`), true);
 
     assert.ok(!(await viewTarget("sidepanel")), "Side Panel must not already be open");
     await popup(
@@ -161,7 +166,8 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
     // have mounted. Wait for readiness without treating an absent body as success.
     await until(() => sidePanel(`${switchButton}?.disabled === false`), "native Side Panel detection control");
     await until(() => sidePanel(source), "shared detection and Side Panel assets");
-    assert.equal(await sidePanel('document.querySelector("[data-discovery-scope]") === null'), true);
+    assert.equal(await sidePanel(idleGuide), false);
+    assert.equal(await sidePanel(`${scopePicker} === null`), true);
     assert.ok(!context.pages().some((page) => page.url().startsWith(`chrome-extension://${extensionId}/`)),
       "Native check must use browser-managed surfaces");
 
@@ -290,29 +296,31 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
     await sidePanel(`${switchButton}.click()`, true);
     await until(() => sidePanel(`${switchButton}?.getAttribute("aria-checked") === "false" && !document.querySelector("img[data-advanced-thumbnail], input[type=range]")`), "native OFF clears the sequence");
 
-    // A new images-only inspection must not expose model/texture/font controls,
-    // including through the expanded list. The OFF picker remains editable.
-    const picker = 'document.querySelector("[data-discovery-scope]")';
-    await until(() => sidePanel(`${picker}?.disabled === false`), "OFF scope picker restored");
-    for (const [index, checked] of [[0, true], [1, false], [2, false]]) {
-      const input = `${picker}.querySelectorAll("input")[${index}]`;
-      if (await sidePanel(`${input}.checked !== ${checked}`))
-        await sidePanel(`${input}.click()`);
-      await until(() => sidePanel(`${input}.checked === ${checked}`), "scope checkbox updated");
-    }
-    await until(() => sidePanel(`[...${picker}.querySelectorAll("input")].map(input => input.checked).join(",") === "true,false,false"`), "images-only scope");
+    // A legacy saved category preference must not narrow a new activation.
+    await until(() => sidePanel(idleGuide), "Side Panel OFF guide restored");
+    assert.equal(await sidePanel(`${scopePicker} === null`), true);
+    await sidePanel.screenshot(recorder.screenshotPath("native-sidepanel-off.png")).catch(() => {});
+    await worker.evaluate(() => chrome.storage.session.set({ "quick-discovery-preference": 1 }));
     await sidePanel(`${switchButton}.click()`, true);
-    await until(() => sidePanel('Boolean(document.querySelector("[data-asset-filters]"))'), "images-only filters");
-    assert.equal(await sidePanel(`${picker} === null`), true);
+    await until(() => sidePanel('Boolean(document.querySelector("[data-asset-filters]"))'), "all-category filters");
+    assert.equal(await sidePanel(idleGuide), false);
+    assert.equal(await sidePanel(`${scopePicker} === null`), true);
+    const activeScope = await worker.evaluate(async () => {
+      const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+      const key = `quick-discovery-scope:${active.id}`;
+      const values = await chrome.storage.session.get(key);
+      return values[key];
+    });
+    assert.equal(activeScope, 13, "New ON includes images, models/textures and fonts");
     const expand = 'document.querySelector("[data-asset-filters] button[aria-expanded=false]")';
     if (await sidePanel(`Boolean(${expand})`)) {
       await sidePanel(`${expand}.click()`);
-      await until(() => sidePanel('Boolean(document.querySelector("[data-asset-filters] button[aria-expanded=true]"))'), "expanded scope categories");
+      await until(() => sidePanel('Boolean(document.querySelector("[data-asset-filters] button[aria-expanded=true]"))'), "expanded categories");
     }
     const categories = await sidePanel('[...document.querySelectorAll("[data-asset-filters] button")].map(button => button.textContent.trim()).filter(Boolean)');
-    assert.deepEqual(categories, ["All", "Images", "GIFs", "SVG", "Frames"]);
+    assert.deepEqual(categories, ["All", "Images", "GIFs", "SVG", "3D", "Textures", "Materials", "Fonts", "Frames"]);
     await sidePanel(`${switchButton}.click()`, true);
-    await until(() => sidePanel(`${picker}?.disabled === false`), "scope restored after stopping images-only inspection");
+    await until(() => sidePanel(idleGuide), "OFF guide restored after all-category inspection");
 
     const { product } = await cdp.send("Browser.getVersion");
     return { product, productionManifest: true, toolbarPopup: true, dockedSidePanel: true,

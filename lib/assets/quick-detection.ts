@@ -182,8 +182,12 @@ export function createQuickDetectionController(
     await chrome.storage.session.set({
       [discoveryScopeKey(tabId)]: mask,
       [detectionKey(tabId)]: origin,
-      ...(action === "start" ? { [DISCOVERY_PREFERENCE_KEY]: mask } : {}),
     });
+    if (action === "start") {
+      await chrome.storage.session
+        .remove(DISCOVERY_PREFERENCE_KEY)
+        .catch(() => {});
+    }
     await onState(tabId, true).catch(() => {});
     return true;
   }
