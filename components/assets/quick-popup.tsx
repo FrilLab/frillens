@@ -1156,7 +1156,9 @@ export function QuickAssetExplorer({
       const action = next ? "start" : "stop";
       const active = await requestQuickDetection(tabId, action, origin);
       if (control !== controlRevision.current) return;
-      const mask = active ? await readDiscoveryMask(tabId) : ALL_DISCOVERY_GROUPS;
+      const mask = active
+        ? await readDiscoveryMask(tabId)
+        : ALL_DISCOVERY_GROUPS;
       if (control !== controlRevision.current) return;
       setDiscoveryMask(mask);
       setEnabled(active);
