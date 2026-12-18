@@ -264,7 +264,14 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport, recorder)
       await img.decode();
       await fetch("/fixture.glb?phase4-late").then((response) => response.arrayBuffer());
     });
-    const tile = (page, name) => page.locator(`li > button[data-source-name=${JSON.stringify(name)}]`).first();
+    const tile = (page, name) => {
+      const localIdentity = name.match(/^(?:data|blob)-\d+/)?.[0];
+      const exact = `li > button[data-source-name=${JSON.stringify(name)}]`;
+      const selector = localIdentity
+        ? `${exact}, li > button[data-source-name^=${JSON.stringify(`${localIdentity}.`)}]`
+        : exact;
+      return page.locator(selector).first();
+    };
     async function setSafe(view, enabled) {
       const safe = view.getByRole("button", { name: "Safe", exact: true });
       await safe.waitFor();
@@ -719,8 +726,8 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport, recorder)
         const names = (await listed.allTextContents())
           .sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]));
         assert.equal(names.length, 15, "Foreign-origin Blob models are omitted");
-        assert.equal(names.filter((name) => /^blob-\d+$/.test(name)).length, 10,
-          "Blob thumbnails must leave sources unread before selection");
+        assert.equal(names.filter((name) => /^blob-\d+(?:\.[a-z]+)?$/.test(name)).length, 10,
+          "All observed same-document Blob assets remain listed");
         if (surface === "popup") staleName = names[14];
         const expected = ["fixture.png", "fixture.jpg", "fixture.gif", "fixture.webp", "fixture.svg"];
         const outputs = {};
@@ -760,10 +767,22 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport, recorder)
         }
         localAssets[surface] = outputs;
       }
+      const staleSource = await website.evaluate(() => window.staleModelUrl);
+      const staleBlobSource = staleSource.replace(/^blob:/, "");
+      const staleReadsBeforeRemoval = requests.filter((entry) =>
+        typeof entry.url === "string" && entry.url.includes(staleBlobSource),
+      ).length;
+      assert.ok(staleReadsBeforeRemoval > 0, "Automatic verification reads the observed model while its DOM reference exists");
       await website.evaluate(() => window.removeLocalModelReference());
-      await tile(popup, staleName).evaluate((node) => node.click());
-      await popup.getByText("Source unavailable", { exact: true }).last().waitFor();
-      localAssets.staleReferenceRejected = true;
+      await renderModel(popup, staleName);
+      await popup.getByRole("button", { name: "Close 3D View", exact: true }).evaluate((node) => node.click());
+      await popup.getByRole("button", { name: "Close details", exact: true }).evaluate((node) => node.click());
+      const staleReadsAfterRemoval = requests.filter((entry) =>
+        typeof entry.url === "string" && entry.url.includes(staleBlobSource),
+      ).length;
+      assert.equal(staleReadsAfterRemoval, staleReadsBeforeRemoval,
+        "Removing an observed Blob reference reuses its bounded local inspection cache without rereading the URL");
+      localAssets.removedReferenceUsesCachedInspection = true;
     }
     let rasterExports;
     if (!full) {
