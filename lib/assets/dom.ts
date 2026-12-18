@@ -53,6 +53,7 @@ type RawSvgHint = {
   fill: string;
   stroke: string;
   reducedMotion: boolean;
+  baseUri?: string;
   bounds?: number[];
   nodes?: unknown[];
 };
@@ -114,6 +115,7 @@ export function collectDocumentAssets(
   const media: RawDocumentMedia[] = [];
   const svgs: string[] = [];
   const svgHints: RawSvgHint[] = [];
+  const seenSvgs = new Set<string>();
   const urlIndex = new Map<string, number>();
   const documentUrls = new Set<string>();
   const pixelUrls = new Set<string>();
@@ -638,7 +640,8 @@ export function collectDocumentAssets(
       ) {
         const href =
           node.getAttribute("href") ??
-          node.getAttributeNS("http://www.w3.org/1999/xlink", "href");
+          node.getAttributeNS("http://www.w3.org/1999/xlink", "href") ??
+          node.getAttribute("xlink:href");
         if (href && !href.startsWith("#")) add(href, "dom", baseUri);
       }
       if (
@@ -652,177 +655,185 @@ export function collectDocumentAssets(
         const element = node as SVGSVGElement;
         const code = new XMLSerializer().serializeToString(element);
         if (code.length <= limits.maxInlineBytes) {
-          const size = new TextEncoder().encode(code).length;
-          if (
-            size <= limits.maxInlineBytes &&
-            bytes + size <= limits.maxInlineTotalBytes
-          ) {
-            svgs.push(code);
-            const style = getComputedStyle(element);
-            let bounds: number[] | undefined;
-            try {
-              const box = element.getBBox();
-              bounds = [box.x, box.y, box.width, box.height];
-            } catch {}
-            const nodes: {
-              index: number;
-              tag: string;
-              values: Record<string, string>;
-              motion: {
-                property: string;
-                values: unknown[];
-                times: number[];
-                duration: number;
-                repeat: number;
-              }[];
-            }[] = [];
-            const elements =
-              svgNodeBudget > 0
-                ? [
-                    element,
-                    ...Array.from(element.querySelectorAll("*")).slice(
-                      0,
-                      Math.min(
-                        limits.maxNodeStylesPerSvg - 1,
-                        svgNodeBudget - 1,
+          const style = getComputedStyle(element);
+          const svgDedupKey = `${code}\0${baseUri}\0${style.color}\0${style.fill}\0${style.stroke}`;
+          if (!seenSvgs.has(svgDedupKey)) {
+            const size = new TextEncoder().encode(code).length;
+            if (
+              size <= limits.maxInlineBytes &&
+              bytes + size <= limits.maxInlineTotalBytes
+            ) {
+              seenSvgs.add(svgDedupKey);
+              svgs.push(code);
+              let bounds: number[] | undefined;
+              try {
+                const box = element.getBBox();
+                bounds = [box.x, box.y, box.width, box.height];
+              } catch {}
+              const nodes: {
+                index: number;
+                tag: string;
+                values: Record<string, string>;
+                motion: {
+                  property: string;
+                  values: unknown[];
+                  times: number[];
+                  duration: number;
+                  repeat: number;
+                }[];
+              }[] = [];
+              const elements =
+                svgNodeBudget > 0
+                  ? [
+                      element,
+                      ...Array.from(element.querySelectorAll("*")).slice(
+                        0,
+                        Math.min(
+                          limits.maxNodeStylesPerSvg - 1,
+                          svgNodeBudget - 1,
+                        ),
                       ),
-                    ),
-                  ]
-                : [];
-            svgNodeBudget -= elements.length;
-            const index = new Map(elements.map((node, idx) => [node, idx]));
-            for (const [idx, node] of elements.entries()) {
-              if (
-                node.localName === "animate" ||
-                node.localName === "animateTransform" ||
-                node.localName === "animateMotion" ||
-                node.localName === "set" ||
-                node.localName === "mpath"
-              ) {
-                continue;
-              }
-              if (
-                node.closest(
-                  "defs, symbol, filter, mask, clipPath, pattern, marker",
-                ) &&
-                node.localName !== "stop"
-              ) {
-                continue;
-              }
-              const values: Record<string, string> = {};
-              const computed = getComputedStyle(node);
-              for (const key of svgProperties) {
-                let value = computed.getPropertyValue(key).trim();
-                const match = /^url\(["']?([^"')]+)["']?\)$/.exec(value);
-                if (match) {
-                  try {
-                    const url = new URL(match[1] ?? "", baseUri);
-                    const here = new URL(doc.URL);
-                    here.hash = "";
-                    const hash = url.hash;
-                    url.hash = "";
-                    if (url.href === here.href && /^#[\w.-]+$/.test(hash)) {
-                      value = `url(${hash})`;
-                    }
-                  } catch {}
-                }
-                if (value && value.length <= 256) values[key] = value;
-              }
-              nodes.push({
-                index: idx,
-                tag: node.localName,
-                values,
-                motion: [],
-              });
-            }
-            if (!reducedMotion) {
-              let count = 0;
-              for (const animation of element
-                .getAnimations({ subtree: true })
-                .slice(0, 24)) {
-                if (count >= 12 || animation.playState !== "running") continue;
-                const effect = animation.effect as KeyframeEffect | null;
+                    ]
+                  : [];
+              svgNodeBudget -= elements.length;
+              const index = new Map(elements.map((node, idx) => [node, idx]));
+              for (const [idx, node] of elements.entries()) {
                 if (
-                  !effect ||
-                  !("getKeyframes" in effect) ||
-                  !effect.target ||
-                  effect.pseudoElement
+                  node.localName === "animate" ||
+                  node.localName === "animateTransform" ||
+                  node.localName === "animateMotion" ||
+                  node.localName === "set" ||
+                  node.localName === "mpath"
                 ) {
                   continue;
                 }
-                const targetIndex = index.get(effect.target as Element);
-                const target = nodes.find((node) => node.index === targetIndex);
-                if (!target || target.motion.length >= 3) continue;
-                const timing = effect.getTiming();
                 if (
-                  timing.direction !== "normal" ||
-                  timing.easing !== "linear" ||
-                  timing.delay !== 0 ||
-                  timing.iterationStart !== 0 ||
-                  animation.playbackRate !== 1 ||
-                  typeof timing.duration !== "number" ||
-                  timing.duration < 100 ||
-                  timing.duration > 60000
+                  node.closest(
+                    "defs, symbol, filter, mask, clipPath, pattern, marker",
+                  ) &&
+                  node.localName !== "stop"
                 ) {
                   continue;
                 }
-                const frames = effect.getKeyframes();
-                if (
-                  frames.length < 2 ||
-                  frames.length > 12 ||
-                  frames.some(
-                    (frame) =>
-                      frame.easing !== "linear" ||
-                      (frame.composite !== "auto" &&
-                        frame.composite !== "replace"),
-                  )
-                ) {
-                  continue;
+                const values: Record<string, string> = {};
+                const computed = getComputedStyle(node);
+                for (const key of svgProperties) {
+                  let value = computed.getPropertyValue(key).trim();
+                  const match = /^url\(["']?([^"')]+)["']?\)$/.exec(value);
+                  if (match) {
+                    try {
+                      const url = new URL(match[1] ?? "", baseUri);
+                      const here = new URL(doc.URL);
+                      here.hash = "";
+                      const hash = url.hash;
+                      url.hash = "";
+                      if (url.href === here.href && /^#[\w.-]+$/.test(hash)) {
+                        value = `url(${hash})`;
+                      }
+                    } catch {}
+                  }
+                  if (value && value.length <= 256) values[key] = value;
                 }
-                for (const [property, key] of [
-                  ["opacity", "opacity"],
-                  ["stroke-opacity", "strokeOpacity"],
-                  ["fill-opacity", "fillOpacity"],
-                  ["stroke-width", "strokeWidth"],
-                  ["stroke-dashoffset", "strokeDashoffset"],
-                ] as const) {
-                  if (count >= 12 || target.motion.length >= 3) break;
-                  if (target.motion.some((m) => m.property === property))
+                nodes.push({
+                  index: idx,
+                  tag: node.localName,
+                  values,
+                  motion: [],
+                });
+              }
+              if (!reducedMotion) {
+                let count = 0;
+                for (const animation of element
+                  .getAnimations({ subtree: true })
+                  .slice(0, 24)) {
+                  if (count >= 12 || animation.playState !== "running")
                     continue;
-                  const values = frames.map(
-                    (frame) =>
-                      (frame as unknown as Record<string, unknown>)[key],
-                  );
+                  const effect = animation.effect as KeyframeEffect | null;
                   if (
-                    !values.every(
-                      (v) => typeof v === "string" && v.length <= 24,
+                    !effect ||
+                    !("getKeyframes" in effect) ||
+                    !effect.target ||
+                    effect.pseudoElement
+                  ) {
+                    continue;
+                  }
+                  const targetIndex = index.get(effect.target as Element);
+                  const target = nodes.find(
+                    (node) => node.index === targetIndex,
+                  );
+                  if (!target || target.motion.length >= 3) continue;
+                  const timing = effect.getTiming();
+                  if (
+                    timing.direction !== "normal" ||
+                    timing.easing !== "linear" ||
+                    timing.delay !== 0 ||
+                    timing.iterationStart !== 0 ||
+                    animation.playbackRate !== 1 ||
+                    typeof timing.duration !== "number" ||
+                    timing.duration < 100 ||
+                    timing.duration > 60000
+                  ) {
+                    continue;
+                  }
+                  const frames = effect.getKeyframes();
+                  if (
+                    frames.length < 2 ||
+                    frames.length > 12 ||
+                    frames.some(
+                      (frame) =>
+                        frame.easing !== "linear" ||
+                        (frame.composite !== "auto" &&
+                          frame.composite !== "replace"),
                     )
                   ) {
                     continue;
                   }
-                  target.motion.push({
-                    property,
-                    values,
-                    times: frames.map((frame) => frame.computedOffset ?? -1),
-                    duration: timing.duration,
-                    repeat: Math.min(
-                      20,
-                      Math.max(1, Math.floor(timing.iterations ?? 1)),
-                    ),
-                  });
-                  count++;
+                  for (const [property, key] of [
+                    ["opacity", "opacity"],
+                    ["stroke-opacity", "strokeOpacity"],
+                    ["fill-opacity", "fillOpacity"],
+                    ["stroke-width", "strokeWidth"],
+                    ["stroke-dashoffset", "strokeDashoffset"],
+                  ] as const) {
+                    if (count >= 12 || target.motion.length >= 3) break;
+                    if (target.motion.some((m) => m.property === property))
+                      continue;
+                    const values = frames.map(
+                      (frame) =>
+                        (frame as unknown as Record<string, unknown>)[key],
+                    );
+                    if (
+                      !values.every(
+                        (v) => typeof v === "string" && v.length <= 24,
+                      )
+                    ) {
+                      continue;
+                    }
+                    target.motion.push({
+                      property,
+                      values,
+                      times: frames.map((frame) => frame.computedOffset ?? -1),
+                      duration: timing.duration,
+                      repeat: Math.min(
+                        20,
+                        Math.max(1, Math.floor(timing.iterations ?? 1)),
+                      ),
+                    });
+                    count++;
+                  }
                 }
               }
+              svgHints.push({
+                color: style.color,
+                fill: style.fill,
+                stroke: style.stroke,
+                reducedMotion,
+                baseUri,
+                ...(bounds ? { bounds } : {}),
+                nodes,
+              });
+              bytes += size;
             }
-            svgHints.push({
-              color: style.color,
-              fill: style.fill,
-              stroke: style.stroke,
-              reducedMotion,
-              ...(bounds ? { bounds } : {}),
-              nodes,
-            });
-            bytes += size;
           }
         }
       }

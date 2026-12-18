@@ -61,6 +61,7 @@ export function isPermissionEligibleFailure(
   if (reason === "redirect_requires_observed_destination") return false;
   if (reason === "permission_revoked") return true;
   if (reason === "fetch_failed_or_blocked") return true;
+  if (reason === "sprite_permission_required") return true;
   // Large-raster cross-origin streaming fetch failure before host permission is granted.
   if (
     reason === "stream_unavailable" &&
@@ -138,6 +139,14 @@ export function deriveAcquisitionState(
   }
 
   if (
+    asset.svgDependencyStatus === "awaiting_dependency" &&
+    asset.status === undefined &&
+    !asset.diagnostic
+  ) {
+    return "available";
+  }
+
+  if (
     asset.status === "source_unavailable" ||
     asset.advancedThumbnailStatus === "unavailable" ||
     asset.readable === false
@@ -185,6 +194,8 @@ export function isRetryableAfterHostGrant(
     asset.acquisitionState === "permission_required" ||
     asset.acquisitionState === "permission_denied" ||
     asset.acquisitionState === "permission_revoked" ||
+    asset.svgDependencyStatus === "permission_required" ||
+    asset.svgDependencyStatus === "awaiting_dependency" ||
     isPermissionEligibleFailure(asset, assetPattern) ||
     (asset.status === undefined && !asset.diagnostic)
   );

@@ -77,6 +77,23 @@ export interface SvgNodeStyle {
   motion?: SvgMotion[];
 }
 
+export type SvgDependencyStatus =
+  | "resolved"
+  | "awaiting_dependency"
+  | "missing_symbol"
+  | "source_unavailable"
+  | "permission_required"
+  | "unsupported_external_dependency"
+  | "resource_budget_exceeded"
+  | "invalid_svg"
+  | "unsafe_payload";
+
+export interface SvgExternalDependencyRef {
+  canonicalUrl: string;
+  fragmentId: string;
+  rawHref: string;
+}
+
 export interface SvgHint {
   color?: string;
   fill?: string;
@@ -84,6 +101,7 @@ export interface SvgHint {
   bounds?: [number, number, number, number];
   nodes?: SvgNodeStyle[];
   reducedMotion?: boolean;
+  baseUri?: string;
 }
 
 export interface ResolvedSvg {
@@ -93,6 +111,9 @@ export interface ResolvedSvg {
   reconstructed?: boolean;
   hasReconstructedAnimation?: boolean;
   diagnostic?: SvgDiagnostic;
+  dependencyStatus?: SvgDependencyStatus;
+  externalRefs?: SvgExternalDependencyRef[];
+  hint?: SvgHint;
 }
 
 export interface SvgParsedStats {

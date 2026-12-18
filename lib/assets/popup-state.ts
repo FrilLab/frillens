@@ -23,6 +23,19 @@ export interface PopupInspectionState {
   grantedHostPatterns?: string[];
 }
 
+export interface PopupVerificationDiagnostics {
+  discoveredAssets: number;
+  autoVerificationCandidates: number;
+  completedVerifications: number;
+  pendingVerifications: number;
+  unavailableAssets: number;
+  unsafeAssets: number;
+  verificationDurationMs: number;
+  spriteSourceRequests: number;
+  duplicateAcquisitions: number;
+  settled: boolean;
+}
+
 export interface PopupSession {
   verificationProgress?: VerificationProgressStore;
   documentScope: () => QuickDocumentScope | null;
@@ -108,4 +121,6 @@ export interface PopupSession {
     import("../workers/protocol").ModelInspection & { sourceBytes: number }
   >;
   budgetSnapshot?: () => BudgetSnapshot;
+  setPriorityIds?: (ids: readonly number[]) => void;
+  verificationDiagnostics?: () => PopupVerificationDiagnostics;
 }

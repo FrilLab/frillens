@@ -5,7 +5,20 @@ import type { OperationHandle } from "../runtime/session";
 export type VerificationLane = "font" | "raster" | "heavy";
 type Lane = VerificationLane;
 
+export type VerificationOutcome = "retry" | "defer" | undefined;
+
+export interface VerificationSchedulerStats {
+  activeSlots: number;
+  scheduledSlots: number;
+  startedCount: number;
+  completedCount: number;
+  retryCount: number;
+  deferredCount: number;
+  settled: boolean;
+}
+
 const MAX_REQUEUE_ATTEMPTS = 4;
+const MAX_TRANSIENT_RETRIES = 1;
 
 /** Keep verification independent of mounted previews. The session's resource
  * budget remains authoritative; slots only limit the number of admitted jobs.
@@ -17,13 +30,19 @@ export function createVerificationScheduler(
     attempted: ReadonlySet<number>,
     prioritized: ReadonlySet<number>,
   ) => Asset | undefined,
-  verify: (lane: Lane, asset: Asset) => Promise<"retry" | undefined>,
+  verify: (lane: Lane, asset: Asset) => Promise<VerificationOutcome>,
   onExhausted?: (asset: Asset) => void,
 ) {
   const attempted = new Set<number>();
-  const retries = new Set<number>();
+  const retryCounts = new Map<number, number>();
   const prioritized = new Set<number>();
   const requeueCounts = new Map<number, number>();
+  let pendingRetryTimers = 0;
+  let startedCount = 0;
+  let completedCount = 0;
+  let retryCount = 0;
+  let deferredCount = 0;
+
   const slots: { lane: Lane; busy: boolean; scheduled: boolean }[] = [
     { lane: "font", busy: false, scheduled: false },
     { lane: "raster", busy: false, scheduled: false },
@@ -42,10 +61,12 @@ export function createVerificationScheduler(
       prioritized.delete(asset.id);
       attempted.add(asset.id);
       slot.busy = true;
+      startedCount += 1;
       const finish = processingMetrics.start("verify", slot.lane);
       void Promise.resolve()
         .then(() => {
           if (scope.isCurrent()) return verify(slot.lane, asset);
+          return undefined;
         })
         .then((outcome) => {
           finish(
@@ -55,19 +76,35 @@ export function createVerificationScheduler(
                 ? "error"
                 : "ok",
           );
-          if (!scope.isCurrent() || outcome !== "retry") return;
-          if (retries.has(asset.id)) {
+          if (!scope.isCurrent()) return;
+          if (outcome === "defer") {
+            deferredCount += 1;
+            attempted.delete(asset.id);
+            return;
+          }
+          if (outcome !== "retry") {
+            completedCount += 1;
+            return;
+          }
+          const retries = retryCounts.get(asset.id) ?? 0;
+          if (retries >= MAX_TRANSIENT_RETRIES) {
+            completedCount += 1;
             onExhausted?.(asset);
             return;
           }
-          retries.add(asset.id);
+          retryCount += 1;
+          retryCounts.set(asset.id, retries + 1);
+          pendingRetryTimers += 1;
           scope.setTimeout(() => {
+            pendingRetryTimers = Math.max(0, pendingRetryTimers - 1);
+            if (!scope.isCurrent()) return;
             attempted.delete(asset.id);
             wake();
           }, 500);
         })
         .catch(() => {
           // A failed candidate must never stop the other slots.
+          completedCount += 1;
           finish(scope.isCurrent() ? "error" : "cancelled");
         })
         .finally(() => {
@@ -81,7 +118,7 @@ export function createVerificationScheduler(
     for (const slot of slots) schedule(slot, delay);
   }
 
-  /** Re-admit bounded eligible asset IDs (e.g. after host permission approval or explicit retry). */
+  /** Re-admit bounded eligible asset IDs (e.g. after host permission approval or sprite completion). */
   function requeue(
     ids: Iterable<number>,
     priorityIds?: Iterable<number>,
@@ -94,7 +131,7 @@ export function createVerificationScheduler(
       if (count >= MAX_REQUEUE_ATTEMPTS) continue;
       requeueCounts.set(id, count + 1);
       attempted.delete(id);
-      retries.delete(id);
+      retryCounts.delete(id);
       if (prioritySet.has(id)) prioritized.add(id);
       admitted.push(id);
     }
@@ -102,5 +139,29 @@ export function createVerificationScheduler(
     return admitted;
   }
 
-  return { wake, requeue };
+  /** Update visible/selected priority hints without affecting verification eligibility. */
+  function setPriority(ids: Iterable<number>) {
+    if (!scope.isCurrent()) return;
+    prioritized.clear();
+    for (const id of ids) {
+      prioritized.add(id);
+    }
+  }
+
+  function getStats(): VerificationSchedulerStats {
+    const activeSlots = slots.filter((slot) => slot.busy).length;
+    const scheduledSlots = slots.filter((slot) => slot.scheduled).length;
+    return {
+      activeSlots,
+      scheduledSlots,
+      startedCount,
+      completedCount,
+      retryCount,
+      deferredCount,
+      settled:
+        activeSlots === 0 && scheduledSlots === 0 && pendingRetryTimers === 0,
+    };
+  }
+
+  return { wake, requeue, setPriority, getStats };
 }

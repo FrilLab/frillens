@@ -83,6 +83,9 @@ export function isDownloadBlockedByPolicy(asset: Asset): boolean {
   ) {
     return true;
   }
+  if (asset.svgDependencyStatus && asset.svgDependencyStatus !== "resolved") {
+    return true;
+  }
   if (BLOCKED_DOWNLOAD_REASON.test(asset.diagnostic?.reason ?? "")) {
     return true;
   }

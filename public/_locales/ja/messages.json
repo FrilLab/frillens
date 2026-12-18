@@ -1517,5 +1517,20 @@
   },
   "trustRestrictedReason": {
     "message": "サーバーがこのリソースへのアクセスを制限しています。ホスト権限でサーバーのアクセス制御は回避できません。"
+  },
+  "trustSvgAwaitingDependencyReason": {
+    "message": "このアセットを再構成するため、参照先の外部SVGスプライトの取得と検証を待機しています。"
+  },
+  "trustSvgMissingSymbolReason": {
+    "message": "観測されたSVGスプライト内に参照先のシンボルIDが見つかりませんでした。"
+  },
+  "trustSvgSpriteUnavailableReason": {
+    "message": "参照先の外部SVGスプライトソースを取得できませんでした。"
+  },
+  "trustSvgUnsupportedDependencyReason": {
+    "message": "このSVGは未対応の外部参照に依存しているため、安全にプレビューまたはエクスポートできません。"
+  },
+  "trustInvalidSvgReason": {
+    "message": "SVGマークアップが不正であるか、安全に解析できませんでした。"
   }
 }

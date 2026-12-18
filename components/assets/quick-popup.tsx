@@ -1661,6 +1661,14 @@ export function QuickAssetExplorer({
     ...(selectedIdRef.current !== null ? [selectedIdRef.current] : []),
     ...visiblePriorityIdsRef.current,
   ];
+  const syncPriority = useEffectEvent(() => {
+    session.current?.setPriorityIds?.(priorityIds());
+  });
+  const visiblePriorityKey = `${selectedId ?? ""}:${visiblePriorityIdsRef.current.join(",")}`;
+  useEffect(() => {
+    void visiblePriorityKey;
+    syncPriority();
+  }, [visiblePriorityKey]);
   const grantedCount = new Set([
     ...grantedOnPage,
     ...hostAccess.allGrantedPatterns,

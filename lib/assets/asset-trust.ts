@@ -92,6 +92,13 @@ export function assetVerificationState(asset: Asset): AssetVerificationState {
     return "verifying";
   }
   if (
+    asset.svgDependencyStatus === "awaiting_dependency" &&
+    asset.status === undefined &&
+    !asset.diagnostic
+  ) {
+    return "pending";
+  }
+  if (
     asset.status ||
     asset.diagnostic ||
     asset.advancedThumbnailStatus ||
@@ -204,6 +211,24 @@ export function trustReason(asset: Asset): string {
     return "trustUnknownReason";
   if (assetTrust(asset) === "unsafe") return "trustUnsafeReason";
   if (asset.mediaStatus) return `media_${asset.mediaStatus}`;
+  if (diagnostic?.reason === "missing_symbol")
+    return "trustSvgMissingSymbolReason";
+  if (diagnostic?.reason === "unsupported_external_dependency")
+    return "trustSvgUnsupportedDependencyReason";
+  if (diagnostic?.reason === "sprite_source_unavailable")
+    return "trustSvgSpriteUnavailableReason";
+  if (
+    diagnostic?.status === "invalid_svg" ||
+    asset.status === "invalid_svg" ||
+    asset.svgDependencyStatus === "invalid_svg"
+  )
+    return "trustInvalidSvgReason";
+  if (
+    asset.svgDependencyStatus === "awaiting_dependency" &&
+    !diagnostic &&
+    asset.status !== "source_unavailable"
+  )
+    return "trustSvgAwaitingDependencyReason";
   if (asset.format === "unknown") return "trustUnknownReason";
   if (extendedFormat(asset.format) && !diagnostic) return "trustExtendedReason";
   if (asset.status === "size_limit_exceeded") return "trustLimitReason";

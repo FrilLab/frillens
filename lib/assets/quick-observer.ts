@@ -10,6 +10,19 @@ export function quickObserver(
     generation: string;
     selectionKey?: string;
     urls: Set<string>;
+    locals: Set<string>;
+    svgs: Map<
+      string,
+      {
+        code: string;
+        hint: {
+          color?: string;
+          fill?: string;
+          stroke?: string;
+          baseUri?: string;
+        };
+      }
+    >;
     sizes: Map<string, number>;
     textureCandidates: Map<string, number | undefined>;
     pixelUrls: Set<string>;
@@ -34,6 +47,21 @@ export function quickObserver(
   existing?.stop();
 
   const urls = new Set<string>();
+  const locals = new Set<string>();
+  let localBytes = 0;
+  const svgs = new Map<
+    string,
+    {
+      code: string;
+      hint: {
+        color?: string;
+        fill?: string;
+        stroke?: string;
+        baseUri?: string;
+      };
+    }
+  >();
+  let svgBytes = 0;
   const sizes = new Map<string, number>();
   const textureCandidates = new Map<string, number | undefined>();
   let textureCandidateChars = 0;
@@ -213,9 +241,75 @@ export function quickObserver(
     });
   }
 
+  function addLocal(value: string) {
+    if (stopped || !value) return;
+    if (locals.has(value)) return;
+    if (value.startsWith("data:")) {
+      if (value.length > 131072 || localBytes + value.length > 1048576) return;
+      locals.add(value);
+      localBytes += value.length;
+      return;
+    }
+    if (value.startsWith("blob:") && value.length <= 512) {
+      try {
+        const parsed = new URL(value);
+        if (
+          parsed.protocol === "blob:" &&
+          parsed.origin === location.origin &&
+          /^blob:https?:\/\/[^/?#]+\/[0-9a-f-]{36}$/i.test(value) &&
+          localBytes + value.length <= 1048576
+        ) {
+          locals.add(value);
+          localBytes += value.length;
+        }
+      } catch {}
+    }
+  }
+
+  function addInlineSvg(node: Element) {
+    if (
+      stopped ||
+      typeof XMLSerializer === "undefined" ||
+      svgs.size >= 60 ||
+      svgBytes >= 2 * 1024 * 1024
+    ) {
+      return;
+    }
+    if ((node as { ownerSVGElement?: Element | null }).ownerSVGElement) return;
+    try {
+      const code = new XMLSerializer().serializeToString(node);
+      if (code.length > 256 * 1024) return;
+      const baseUri = node.ownerDocument?.baseURI || document.baseURI;
+      const computed =
+        typeof getComputedStyle === "function" ? getComputedStyle(node) : null;
+      const color = computed?.color || undefined;
+      const fill = computed?.fill || undefined;
+      const stroke = computed?.stroke || undefined;
+      const key = `${code}\0${baseUri}\0${color ?? ""}\0${fill ?? ""}\0${stroke ?? ""}`;
+      if (svgs.has(key)) return;
+      if (svgBytes + code.length > 2 * 1024 * 1024) return;
+      svgBytes += code.length;
+      svgs.set(key, {
+        code,
+        hint: {
+          ...(color ? { color } : {}),
+          ...(fill ? { fill } : {}),
+          ...(stroke ? { stroke } : {}),
+          ...(baseUri ? { baseUri } : {}),
+        },
+      });
+    } catch {}
+  }
+
   function addImage(node: HTMLImageElement) {
-    const fallback = node.getAttribute("src")?.trim() ? node.src : "";
-    const current = http(node.currentSrc || fallback);
+    const rawAttr = node.getAttribute("src")?.trim() ?? "";
+    const fallback = rawAttr ? node.src : "";
+    const rawCurrent = node.currentSrc || fallback || rawAttr;
+    if (rawCurrent.startsWith("data:") || rawCurrent.startsWith("blob:")) {
+      addLocal(rawCurrent);
+      return;
+    }
+    const current = http(rawCurrent);
     const width = node.naturalWidth;
     const height = node.naturalHeight;
     if (current && node.complete && width > 0 && height > 0) {
@@ -291,6 +385,27 @@ export function quickObserver(
         }
       }
       if (node instanceof HTMLVideoElement) add(node.poster);
+      if (
+        node instanceof Element &&
+        node.namespaceURI === "http://www.w3.org/2000/svg"
+      ) {
+        const tag = node.localName;
+        if (tag === "use" || tag === "image" || tag === "feImage") {
+          const href =
+            node.getAttribute("href") ??
+            node.getAttributeNS("http://www.w3.org/1999/xlink", "href") ??
+            node.getAttribute("xlink:href");
+          if (href && !href.startsWith("#")) {
+            if (href.startsWith("data:") || href.startsWith("blob:")) {
+              addLocal(href);
+            } else {
+              add(href);
+            }
+          }
+        } else if (tag === "svg") {
+          addInlineSvg(node);
+        }
+      }
       if (node instanceof Element && node.shadowRoot) {
         pushRoot(node.shadowRoot, frame.depth + 1);
       }
@@ -483,6 +598,8 @@ export function quickObserver(
     document.removeEventListener("load", loaded, true);
     window.removeEventListener("pagehide", stop);
     urls.clear();
+    locals.clear();
+    svgs.clear();
     sizes.clear();
     textureCandidates.clear();
     pixelUrls.clear();
@@ -503,6 +620,8 @@ export function quickObserver(
     generation,
     selectionKey,
     urls,
+    locals,
+    svgs,
     sizes,
     textureCandidates,
     pixelUrls,
@@ -528,6 +647,8 @@ export function quickObserver(
         attributeFilter: [
           "src",
           "srcset",
+          "href",
+          "xlink:href",
           "poster",
           "loading",
           "sizes",
@@ -574,6 +695,19 @@ export function quickMediaSnapshot(
     __frillensQuickObservationV1?: {
       generation?: string;
       urls?: Set<string>;
+      locals?: Set<string>;
+      svgs?: Map<
+        string,
+        {
+          code: string;
+          hint: {
+            color?: string;
+            fill?: string;
+            stroke?: string;
+            baseUri?: string;
+          };
+        }
+      >;
       sizes?: Map<string, number>;
       textureCandidates?: Map<string, number | undefined>;
       pixelUrls?: Set<string>;
@@ -653,8 +787,18 @@ export function quickMediaSnapshot(
           ? { dimensions: observation.imageDimensions.get(url) }
           : {}),
       })),
+      ...[...(observation.locals ?? [])].map((url) => ({
+        url,
+        source: "dom",
+      })),
       ...declared,
     ],
+    ...(observation.svgs?.size
+      ? {
+          svgs: [...observation.svgs.values()].map((entry) => entry.code),
+          svgHints: [...observation.svgs.values()].map((entry) => entry.hint),
+        }
+      : {}),
     ...(observation.pixelUrls?.size
       ? {
           suppressedImageUrls: [...observation.pixelUrls].slice(0, 1000),

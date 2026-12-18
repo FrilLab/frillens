@@ -1519,5 +1519,20 @@
   },
   "trustRestrictedReason": {
     "message": "The server restricted access to this resource. Host permissions cannot override server access controls."
+  },
+  "trustSvgAwaitingDependencyReason": {
+    "message": "Waiting to acquire and verify the referenced external SVG sprite before reconstructing this asset."
+  },
+  "trustSvgMissingSymbolReason": {
+    "message": "The referenced symbol ID was not found in the observed SVG sprite."
+  },
+  "trustSvgSpriteUnavailableReason": {
+    "message": "The referenced external SVG sprite source could not be acquired."
+  },
+  "trustSvgUnsupportedDependencyReason": {
+    "message": "This SVG depends on an unsupported external reference and cannot be safely previewed or exported."
+  },
+  "trustInvalidSvgReason": {
+    "message": "The SVG markup is malformed or could not be parsed safely."
   }
 }

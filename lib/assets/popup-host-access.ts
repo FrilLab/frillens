@@ -162,6 +162,9 @@ export function createPopupHostAccessController(ctx: PopupHostAccessContext) {
     } = asset;
     return {
       ...rest,
+      ...(asset.svgDependencyStatus && asset.svgDependencyStatus !== "resolved"
+        ? { svgDependencyStatus: "awaiting_dependency" as const }
+        : {}),
       revision: (asset.revision ?? 0) + 1,
     };
   }
