@@ -290,6 +290,7 @@ URL.revokeObjectURL(revoked);
 attach("model-viewer", blob("model/gltf-binary", "${localModels["embedded-fixture.gltf"][1].toString("base64")}"));
 attach("model-viewer", "blob:http://127.0.0.1:${secondaryPort}/12345678-1234-1234-1234-123456789abc");
 const stale = attach("model-viewer", blob("model/gltf-binary", "${localModels["fixture.glb"][1].toString("base64")}"));
+window.staleModelUrl = stale.getAttribute("src");
 window.removeLocalModelReference = () => stale.remove();
 </script>`;
   const mediaFiles = {
