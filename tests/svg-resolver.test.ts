@@ -115,6 +115,23 @@ describe("SVG resolver and reconstruction", () => {
     expect(consumerResolved?.original).toBe(consumer);
   });
 
+  it("does not resolve a same-document dependency through an ambiguous ID", () => {
+    const definitions =
+      '<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="page-gradient"><stop stop-color="#1186ce"/></linearGradient></defs></svg>';
+    const consumer =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="url(#page-gradient)"/></svg>';
+
+    const resolved = resolveInlineSvgs([definitions, consumer], [], {
+      ambiguousIds: ["page-gradient"],
+    });
+
+    expect(resolved.find((item) => item.original === consumer)).toMatchObject({
+      original: consumer,
+      dependencyStatus: "missing_symbol",
+      diagnostic: { reason: "missing_symbol" },
+    });
+  });
+
   it("reconstructs CSS-dependent progress ring without overwriting valid fill=none and retains cyclic diagnostic", () => {
     const ring =
       '<svg xmlns="http://www.w3.org/2000/svg" class="progress-fixture" viewBox="0 0 56 56"><path class="progress-ring" fill="none" d="M28 8 A20 20 0 1 0 28.01 8"/></svg>';

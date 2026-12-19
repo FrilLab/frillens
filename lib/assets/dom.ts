@@ -63,6 +63,7 @@ type DocumentScanSnapshot = {
   media: RawDocumentMedia[];
   svgs: string[];
   svgHints: RawSvgHint[];
+  svgAmbiguousIds: string[];
   origin: string;
   timeOrigin: number;
   href?: string;
@@ -116,6 +117,7 @@ export function collectDocumentAssets(
   const svgs: string[] = [];
   const svgHints: RawSvgHint[] = [];
   const seenSvgs = new Set<string>();
+  const svgIdCounts = new Map<string, number>();
   const urlIndex = new Map<string, number>();
   const documentUrls = new Set<string>();
   const pixelUrls = new Set<string>();
@@ -636,6 +638,23 @@ export function collectDocumentAssets(
       if (
         selected.images &&
         node.namespaceURI === "http://www.w3.org/2000/svg" &&
+        tag === "svg" &&
+        !(node as SVGSVGElement).ownerSVGElement
+      ) {
+        const element = node as SVGSVGElement;
+        for (const candidate of [
+          element,
+          ...element.querySelectorAll("[id]"),
+        ].slice(0, 4096)) {
+          const id = candidate.getAttribute("id");
+          if (!id || !/^[\w.-]{1,128}$/.test(id)) continue;
+          if (!svgIdCounts.has(id) && svgIdCounts.size >= 4096) continue;
+          svgIdCounts.set(id, Math.min(2, (svgIdCounts.get(id) ?? 0) + 1));
+        }
+      }
+      if (
+        selected.images &&
+        node.namespaceURI === "http://www.w3.org/2000/svg" &&
         (tag === "image" || tag === "use" || tag === "feImage")
       ) {
         const href =
@@ -958,6 +977,9 @@ export function collectDocumentAssets(
       media,
       svgs,
       svgHints,
+      svgAmbiguousIds: [...svgIdCounts]
+        .filter(([, count]) => count > 1)
+        .map(([id]) => id),
       origin: location.origin,
       timeOrigin: performance.timeOrigin,
       coverage: {
@@ -1295,6 +1317,9 @@ export function collectDocumentAssets(
       media,
       svgs,
       svgHints,
+      svgAmbiguousIds: [...svgIdCounts]
+        .filter(([, count]) => count > 1)
+        .map(([id]) => id),
       origin: location.origin,
       timeOrigin: performance.timeOrigin,
       generation,

@@ -145,7 +145,7 @@ export interface PopupSvgSpriteContext {
   allocateId: () => number;
   setDiscoveryLimitReached: () => void;
   emitAssets: () => void;
-  wakeScheduler: (ids?: number[]) => void;
+  wakeScheduler: (ids?: number[]) => number[];
 }
 
 function consumerAssetName(
@@ -189,17 +189,25 @@ export function createPopupSvgSpriteController(ctx: PopupSvgSpriteContext) {
   function registerInlineSvgs(
     svgs: readonly string[],
     hints: readonly SvgHint[] = [],
+    ambiguousIds: readonly string[] = [],
   ): boolean {
+    // This index describes the current observed document snapshot. Rebuild it
+    // before source deduplication so repeated polls are idempotent while real
+    // duplicate IDs within the same snapshot remain ambiguous.
+    sameDocGlobalIds.clear();
+    for (const [id, el] of collectInlineSvgGlobalIds(svgs)) {
+      sameDocGlobalIds.set(id, el);
+    }
+    for (const id of ambiguousIds) {
+      if (/^[\w.-]{1,128}$/.test(id)) sameDocGlobalIds.set(id, null);
+    }
     if (!svgs.length) return false;
     let changed = false;
-
-    for (const [id, el] of collectInlineSvgGlobalIds(svgs)) {
-      sameDocGlobalIds.set(id, sameDocGlobalIds.has(id) ? null : el);
-    }
 
     const resolvedSvgs = resolveInlineSvgs([...svgs], [...hints], {
       baseUri: ctx.baseUri,
       documentUrl: ctx.documentUrl,
+      ambiguousIds,
     });
 
     for (const resolved of resolvedSvgs) {
@@ -777,7 +785,6 @@ export function createPopupSvgSpriteController(ctx: PopupSvgSpriteContext) {
     const dependents = bySpriteUrl.get(spriteUrl);
     if (!dependents || dependents.size === 0) return;
     const toRequeue: number[] = [];
-    let changed = false;
     for (const consumerId of dependents) {
       if (inFlightResolutions.has(consumerId)) continue;
       const asset = ctx.assets.get(consumerId);
@@ -787,23 +794,29 @@ export function createPopupSvgSpriteController(ctx: PopupSvgSpriteContext) {
         asset.svgDependencyStatus === "source_unavailable" ||
         asset.svgDependencyStatus === "awaiting_dependency"
       ) {
-        const {
-          status: _status,
-          diagnostic: _diag,
-          acquisitionState: _acq,
-          ...rest
-        } = asset;
-        ctx.assets.set(consumerId, {
-          ...rest,
-          svgDependencyStatus: "awaiting_dependency",
-          revision: (asset.revision ?? 0) + 1,
-        });
-        changed = true;
         toRequeue.push(consumerId);
       }
     }
+    if (toRequeue.length === 0) return;
+    const admitted = new Set(ctx.wakeScheduler(toRequeue));
+    let changed = false;
+    for (const consumerId of admitted) {
+      const asset = ctx.assets.get(consumerId);
+      if (!asset || assetTrust(asset) === "verified") continue;
+      const {
+        status: _status,
+        diagnostic: _diag,
+        acquisitionState: _acq,
+        ...rest
+      } = asset;
+      ctx.assets.set(consumerId, {
+        ...rest,
+        svgDependencyStatus: "awaiting_dependency",
+        revision: (asset.revision ?? 0) + 1,
+      });
+      changed = true;
+    }
     if (changed) ctx.emitAssets();
-    if (toRequeue.length > 0) ctx.wakeScheduler(toRequeue);
   }
 
   function isSpriteUrl(url: string): boolean {

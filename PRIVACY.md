@@ -1,6 +1,6 @@
 # Privacy — FrilLens
 
-FrilLens is a visual web asset inspection and export tool for images, SVG, animated images, models, textures/materials, fonts and image sequences. It does not require an account and has no analytics or application backend. Video/audio downloading, streaming media engines and DevTools-only inspection are outside the public product scope.
+FrilLens is a visual web asset inspection and export tool for raster images, SVG, animated images, models, textures/materials, fonts and image sequences. It does not require an account and has no analytics or application backend.
 
 FrilLens uses and transfers user data only for its disclosed inspection and user-requested export functions, in accordance with the Chrome Web Store User Data Policy, including the Limited Use requirements. It does not sell data, use it for advertising or creditworthiness, or send inspection data to a FrilLens server.
 
@@ -42,4 +42,4 @@ Only after a user chooses reverse image search and confirms the exact displayed 
 
 ## Retention and release review
 
-Processing data and previews are held in local memory or temporary staging files; session coordination data is bounded and stored locally. User-selected downloads remain under the user's control. No data is sold or transferred to a FrilLens backend. This disclosure describes the asset-only release candidate and must remain synchronized with its actual behavior and store disclosures before submission.
+Processing data and previews are held in local memory or temporary staging files; session coordination data is bounded and stored locally. User-selected downloads remain under the user's control. No data is sold or transferred to a FrilLens backend. This disclosure must remain synchronized with the public product's actual behavior and store disclosures.

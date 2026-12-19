@@ -22,7 +22,7 @@
 
 FrilLens は、ウェブページで使用されるアセットを発見・検査・書き出すための [FrilLab](https://github.com/FrilLab) のローカル処理型ブラウザー拡張機能です。公開製品はツールバーのポップアップと Chrome サイドパネルで、ビジュアルアセットとフロントエンドの描画リソースに重点を置きます。
 
-FrilLens v1.0.0 は、画像、SVG、アニメーション画像、3D モデル、テクスチャ、マテリアル、フォント、画像シーケンスに重点を置いています。動画・音声ダウンロード、ストリーミング処理、DevTools 専用インスペクターは公開製品の対象外で、別の FrilLens Plus 製品トラックに分離しています。
+FrilLens v1.0.1 は、ラスター画像、SVG、アニメーション画像、画像シーケンス、GLB/glTF モデル、HDR/KTX2 テクスチャ、マテリアル、フォントの安定化アップデートとして準備中です。利用可否は、観測できるアクセス、形式検証、ブラウザー対応、既存のリソース上限によって異なります。
 
 ## 主な機能
 
@@ -59,7 +59,7 @@ Node.js 22 (22.22.2 以上)、pnpm 12.21.0、固定 Rust ツールチェーン�
 
 [プライバシー](PRIVACY.md) · [セキュリティ](SECURITY.md) · [コントリビューション](CONTRIBUTING.md) · [変更履歴](CHANGELOG.md)
 
-初の公開バージョン **v1.0.0** は [Chrome ウェブストア](https://chromewebstore.google.com/detail/jhjcpojifknlphdkfehdmjlbejgfpdkn)からインストールできます。今後の更新と開発計画については、[変更履歴](CHANGELOG.md)、[ロードマップ](docs/ROADMAP.md)、[リリース手順](docs/RELEASE.md) を参照してください。
+現在、[Chrome ウェブストア](https://chromewebstore.google.com/detail/jhjcpojifknlphdkfehdmjlbejgfpdkn)では公開版 **v1.0.0** を提供しています。**v1.0.1** は審査中の候補で、まだ提出していません。状況は[変更履歴](CHANGELOG.md)、[ロードマップ](docs/ROADMAP.md)、[リリース手順](docs/RELEASE.md)を参照してください。
 
 ## ライセンス
 

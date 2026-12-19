@@ -12,6 +12,7 @@ import {
   createPopupSession,
   type PopupInspectionState,
 } from "../lib/assets/popup";
+import { createPopupSvgSpriteController } from "../lib/assets/popup-svg-sprites";
 import { detectionKey } from "../lib/assets/quick-detection";
 import {
   quickMediaSnapshot,
@@ -22,7 +23,10 @@ import {
   prepareSpriteDocument,
   reconstructExternalSpriteConsumer,
 } from "../lib/assets/svg/external-sprite";
-import { resolveInlineSvgs } from "../lib/assets/svg/resolver";
+import {
+  collectInlineSvgGlobalIds,
+  resolveInlineSvgs,
+} from "../lib/assets/svg/resolver";
 import { auditSvgTree } from "../lib/assets/svg/security";
 import { SVG_VISUAL_PROPERTIES } from "../lib/assets/svg/styles";
 import type { Asset } from "../types/asset";
@@ -111,6 +115,109 @@ describe("Safe external SVG sprite resolution and diagnostics", () => {
     vi.useRealTimers();
     dom.window.close();
     vi.unstubAllGlobals();
+  });
+
+  it("keeps repeated cumulative SVG observations idempotent before resolving a dynamic ChatGPT-style sprite consumer", async () => {
+    const externalSpriteConsumer = (
+      name: string,
+      includePageGradient = false,
+    ) =>
+      `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" aria-label="${name}">${includePageGradient ? '<rect width="16" height="16" fill="url(#page-gradient)"/>' : ""}<use href="${SPRITE_PATH}#codex-icon-sidebar-hidden-light-16" fill="currentColor"/></svg>`;
+    const pageGradient =
+      '<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="page-gradient"><stop offset="0%" stop-color="#1186ce"/><stop offset="100%" stop-color="#0a4f7a"/></linearGradient></defs></svg>';
+    const initialConsumer = externalSpriteConsumer("initial");
+    const dynamicConsumer = externalSpriteConsumer("dynamic", true);
+    const spriteId = 1;
+    const assets = new Map<number, Asset>([
+      [
+        spriteId,
+        {
+          id: spriteId,
+          format: "svg",
+          category: "vector",
+          name: "icons.svg",
+          size: SPRITE_XML.length,
+          readable: true,
+          status: "ready",
+          sources: ["network"],
+        },
+      ],
+    ]);
+    const wakeScheduler = vi.fn(() => []);
+    const controller = createPopupSvgSpriteController({
+      assets,
+      sourceIdentities: new Map(),
+      readers: new Map(),
+      svgPipelines: new Map(),
+      permissionOrigins: new Map(),
+      urls: new Map([[SPRITE_URL, spriteId]]),
+      observed: new Set([SPRITE_URL]),
+      origin: ORIGIN,
+      external: true,
+      documentUrl: PAGE_URL,
+      baseUri: PAGE_URL,
+      allocateId: (() => {
+        let nextId = 1;
+        return () => ++nextId;
+      })(),
+      setDiscoveryLimitReached: () => {},
+      emitAssets: () => {},
+      wakeScheduler,
+    });
+
+    const firstSnapshot = [pageGradient, initialConsumer];
+    expect(controller.registerInlineSvgs(firstSnapshot)).toBe(true);
+    const initialAsset = [...assets.values()].find((asset) =>
+      asset.svgOriginal?.includes('aria-label="initial"'),
+    );
+    expect(initialAsset).toBeDefined();
+    assets.set(initialAsset!.id, {
+      ...initialAsset!,
+      status: "source_unavailable",
+      svgDependencyStatus: "source_unavailable",
+      diagnostic: {
+        stage: "reconstruction",
+        status: "source_unavailable",
+        reason: "sprite_source_unavailable",
+      },
+    });
+    controller.onSpriteSettled(SPRITE_URL, spriteId);
+    expect(assets.get(initialAsset!.id)).toMatchObject({
+      status: "source_unavailable",
+      svgDependencyStatus: "source_unavailable",
+    });
+    expect(wakeScheduler).toHaveBeenCalledWith([initialAsset!.id]);
+    // The live observer returns the current cumulative DOM snapshot, including
+    // sources registered on its previous poll.
+    expect(
+      controller.registerInlineSvgs([...firstSnapshot, dynamicConsumer]),
+    ).toBe(true);
+    expect(
+      [...assets.values()].filter((asset) =>
+        asset.svgOriginal?.includes('aria-label="initial"'),
+      ),
+    ).toHaveLength(1);
+
+    const dynamicAsset = [...assets.values()].find((asset) =>
+      asset.svgOriginal?.includes('aria-label="dynamic"'),
+    );
+    expect(dynamicAsset).toBeDefined();
+    await controller.resolveConsumer(
+      dynamicAsset!.id,
+      async () => ({
+        blob: new Blob([SPRITE_XML], { type: "image/svg+xml" }),
+      }),
+      () => true,
+    );
+
+    expect(assets.get(dynamicAsset!.id)).toMatchObject({
+      status: "ready",
+      svgDependencyStatus: "resolved",
+      validationStage: "payload_validated",
+    });
+    expect(assets.get(dynamicAsset!.id)?.svgReconstructed).toContain(
+      "linearGradient",
+    );
   });
 
   it("reconstructs root-relative, relative, absolute, and xlink:href sprite consumers into verified self-contained SVGs", () => {
@@ -373,6 +480,41 @@ describe("Safe external SVG sprite resolution and diagnostics", () => {
     expect(snap2?.svgs?.some((s) => s.includes("icons-v2.svg#star"))).toBe(
       true,
     );
+
+    quickObserver("stop", ORIGIN);
+  });
+
+  it("deduplicates identical live SVG sources while preserving genuine duplicate-ID ambiguity", async () => {
+    vi.useFakeTimers();
+    expect(quickObserver("start", ORIGIN)).toBe(true);
+
+    const first = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    first.innerHTML =
+      '<defs><linearGradient id="shared"><stop stop-color="#111"/></linearGradient></defs>';
+    document.body.append(first);
+    await vi.advanceTimersByTimeAsync(1100);
+    const firstSnapshot = quickMediaSnapshot(ORIGIN);
+    expect(firstSnapshot?.svgs).toHaveLength(1);
+    expect(firstSnapshot?.svgs?.[0]).toContain('id="shared"');
+
+    const duplicate = first.cloneNode(true) as SVGSVGElement;
+    document.body.append(duplicate);
+    await vi.advanceTimersByTimeAsync(1100);
+    const duplicateSnapshot = quickMediaSnapshot(ORIGIN);
+    expect(duplicateSnapshot?.svgs).toHaveLength(1);
+    expect(duplicateSnapshot?.svgAmbiguousIds).toContain("shared");
+    expect(
+      collectInlineSvgGlobalIds(duplicateSnapshot?.svgs ?? []).get("shared"),
+    ).toBeDefined();
+
+    first.querySelector("linearGradient")?.setAttribute("id", "updated");
+    duplicate.remove();
+    await vi.advanceTimersByTimeAsync(1100);
+    const modifiedSnapshot = quickMediaSnapshot(ORIGIN);
+    expect(modifiedSnapshot?.svgs).toHaveLength(1);
+    expect(modifiedSnapshot?.svgs?.[0]).toContain('id="updated"');
+    expect(modifiedSnapshot?.svgs?.[0]).not.toContain('id="shared"');
+    expect(modifiedSnapshot?.svgAmbiguousIds).not.toContain("shared");
 
     quickObserver("stop", ORIGIN);
   });

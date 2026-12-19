@@ -1,6 +1,6 @@
 # Security policy
 
-FrilLens is an unpublished visual asset inspector. Report issues against the latest main commit.
+FrilLens is a public visual asset inspector. Report issues against the latest main commit.
 
 Use [private vulnerability reporting](https://github.com/FrilLab/frillens/security/advisories/new) when enabled. Otherwise, request a private contact route in a public issue. Share the affected revision, browser version, impact and a bounded synthetic reproduction privately. Keep credentials, signed URLs and private page data out of reports.
 
@@ -25,6 +25,6 @@ Ordinary programmatic reads omit credentials and referrers, reject redirects, an
 
 ## Public package security
 
-The public build ships the background service worker, Popup and Side Panel. The package verifier checks manifest permissions and CSP, listed browser entrypoints, executable inventory, local WASM and decoder hashes, and ZIP file hashes. Public code excludes dedicated Video/Audio processing and DevTools-only inspectors. Legacy format recognition protects current admission paths against retired media. Runtime verification tests abort, discard and export boundaries with synthetic fixtures.
+The public build ships the background service worker, Popup and Side Panel. The package verifier checks manifest permissions and CSP, listed browser entrypoints, executable inventory, local WASM and decoder hashes, and ZIP file hashes. Treat these checks as evidence about the generated package only; the repository also retains historical implementation and tests pending separately reviewed migration work. Runtime verification tests abort, discard and export boundaries with synthetic fixtures.
 
 See [release preparation](docs/RELEASE.md) and the [release security audit](docs/RELEASE_SECURITY_AUDIT.md).

@@ -1,12 +1,12 @@
 # Changelog
 
-## [Unreleased]
+## [1.0.1] — Release candidate (unpublished)
 
-- Document the asset-focused public product direction and freeze Video/DevTools feature development in favor of the separate FrilLens Plus track. Refresh the three README headers with the existing FrilLens SVG. The code and package behavior are unchanged; the dedicated separation PR and exact-candidate QA remain pending.
+- Prepare the v1.0.1 stabilization candidate: fix idempotent inline SVG discovery while retaining genuine duplicate-ID ambiguity, and keep host/sprite retries in a terminal state when the bounded scheduler rejects admission. Add deterministic regressions and synchronize public and release documentation. Exact-candidate verification and native Chrome acceptance remain release gates.
 
-Historical release-candidate entries below describe the pre-separation implementation, not the final public feature list.
+The v1.0.0 candidate notes below are a historical record of the pre-separation codebase, not a description of the current public product.
 
-## [1.0.0] — Release candidate
+## [1.0.0] — Historical pre-separation release candidate
 
 - Harden media discovery and source resolution: establish `classifyMediaSourceEvidence()` as the single source of truth across `Asset` → `VideoAsset`, register dynamic progressive acquisition on late Resource Timing MIME promotion without duplicating cards, keep 64 KiB prefix checks explicitly partial (`protectionStatus: "unknown"`), block queued/retried downloads when late EME protection arrives, assign stable `WeakMap` identities to simultaneous `srcObject` elements, enforce timeouts and strict `Content-Range` checks on bounded range reads, and preserve accurate container extensions (never mislabeling WebM or audio as `.mp4`).
 - Display viewport-gated, cached material sphere snapshots or actual texture fallbacks; hide empty asset categories by default with an accessible expand/collapse control.
@@ -50,6 +50,6 @@ Historical release-candidate entries below describe the pre-separation implement
 - Enhance Element Inspector with bounding coordinates, box summary, CSS custom properties, inherited styles, HTML/CSS reconstruction, and copy/save controls.
 - Add Motion Inspector, Shader Inspector, and GPU Inspector DevTools views, extend synthetic loopback fixtures, and record real Chrome browser verification.
 
-No release has been published.
+The pre-separation candidate described above was not the asset-only v1.0.0 build now listed publicly. The current v1.0.1 candidate remains unpublished.
 
 - Improve Quick Mode with a visual thumbnail grid, extensionless image candidates, verified type/size updates, and opt-in ordinary-CORS external preview reads.

@@ -282,7 +282,7 @@ function parseDomMedia(value: unknown): DomMedia[] {
 
 export function parseDomSnapshot(value: unknown) {
   if (typeof value !== "object" || value === null) {
-    return { urls: [], svgs: [], locals: [] };
+    return { urls: [], svgs: [], locals: [], svgAmbiguousIds: [] };
   }
   const item = value as Record<string, unknown>;
   const urls: DomImage[] = [];
@@ -351,6 +351,18 @@ export function parseDomSnapshot(value: unknown) {
   }
   let total = 0;
   const svgHints: SvgHint[] = [];
+  const svgAmbiguousIds = Array.isArray(item.svgAmbiguousIds)
+    ? [
+        ...new Set(
+          item.svgAmbiguousIds
+            .slice(0, 4096)
+            .filter(
+              (id): id is string =>
+                typeof id === "string" && /^[\w.-]{1,128}$/.test(id),
+            ),
+        ),
+      ]
+    : [];
   let remainingNodes = SVG_BUDGETS.maxNodeStylesPerScan;
   if (Array.isArray(item.svgs)) {
     for (const [index, raw] of item.svgs
@@ -376,6 +388,7 @@ export function parseDomSnapshot(value: unknown) {
     urls,
     svgs,
     locals,
+    svgAmbiguousIds,
     ...(Array.isArray(item.media) ? { media: parseDomMedia(item.media) } : {}),
     ...(Array.isArray(item.svgHints) ? { svgHints } : {}),
     ...(coverage ? { coverage } : {}),

@@ -1,6 +1,6 @@
-# Chrome Web Store — FrilLens v1.0.0 submission worksheet
+# Chrome Web Store — FrilLens v1.0.1 submission worksheet
 
-Status: asset-only target candidate preparation, not submitted or approved. Video/Audio and DevTools-exclusive functionality have been removed from the public build; verify the exact release package before submission. Legacy classification remains for rejection. Review the actual manifest, locales, package inventory and updated privacy policy before certifying dashboard fields.
+Status: v1.0.1 stabilization candidate preparation, not submitted or approved. Verify the exact release package before submission. Review the actual manifest, locales, package inventory and privacy policy before certifying dashboard fields.
 
 ## Store listing
 
@@ -27,7 +27,7 @@ FrilLens helps you find and save assets used by the active webpage. Turn detecti
 
 Processing stays on your device. FrilLens has no account or analytics server. It inspects the active tab only when you enable detection. Optional host access is requested through Chrome; user-initiated external image search can share an eligible HTTPS image URL with Google Lens after you confirm the displayed URL. FrilLens uses the active page URL, observed resource URLs and limited page content to discover, identify and group assets.
 
-Only save assets you own or have permission to download. Video and audio, protected media, and unsupported visual formats are outside the public product scope. Availability depends on the site's access rules, browser compatibility and local processing budgets.
+Only save assets you own or have permission to download. Availability depends on the site's access rules, browser compatibility, format support and local processing budgets.
 
 ## Privacy practices — dashboard text
 
@@ -57,7 +57,7 @@ Brand guidance: #1186CE and #FFCD49, consistent title and minimal copy. Check ac
 
 ## Candidate ZIP and acceptance
 
-Run required CI and Browser QA on the exact candidate SHA. After exact-commit CI and Browser QA verification, the release workflow is expected to upload `frillens-quick-store-candidate`, containing `frillens-1.0.0-chrome.zip`, package inventory, commit.txt and SHA256SUMS. Extract the artifact wrapper and upload only the inner Quick ZIP. Verify checksum and commit; do not upload historical Full packages or test fixtures. No automatic store submission or release publication.
+Run required CI and Browser QA on the exact candidate SHA. After exact-commit CI and Browser QA verification, the release workflow is expected to upload `frillens-quick-store-candidate`, containing `frillens-1.0.1-chrome.zip`, package inventory, commit.txt and SHA256SUMS. Extract the artifact wrapper and upload only the inner Quick ZIP. Verify checksum and commit; do not upload any other package or test fixtures. No automatic store submission or release publication.
 
 Native gate: use desktop Chrome to load the built Quick directory, confirm toolbar/Side Panel access and permission denial/revocation, native picker cancel and commit, image/SVG/3D originals, compact filters, material previews, ON/OFF/navigation cleanup, keyboard navigation, light/dark and three locales. Record browser/OS, SHA, results and screenshot paths in issue #5.
 

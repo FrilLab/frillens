@@ -1,6 +1,6 @@
 # FrilLens release preparation
 
-Target: v1.0.0, asset-focused public Chrome extension. Not submitted, published or approved. Video/audio and DevTools development is deferred to the separate FrilLens Plus track. Dedicated media/DevTools processing has been removed from the public build; legacy recognition remains for exclusion and migration. The listing drafts describe the visual asset-only candidate and must not be submitted until exact-commit verification and owner review.
+Target: v1.0.1, stabilization candidate for the public asset-focused Chrome extension. The current public listing is v1.0.0. This candidate has not been submitted, published or approved. Verify the exact Quick package and obtain owner review before submission.
 
 ## Store listing drafts
 
@@ -53,7 +53,7 @@ Public support uses the [FrilLab issue tracker](https://github.com/FrilLab/frill
 
 ## Release checklist
 
-- Verify the completed separation and the retained shared capabilities. No Video/Audio or DevTools-exclusive UI, entrypoints or executable modules in the intended public package.
+- Verify that the generated Quick package contains only its expected background, Popup and Side Panel entrypoints, locally bundled code and required assets.
 - Synchronize README, en/ko/ja manifest metadata, privacy/security disclosures, package inventory, CI and browser fixtures with the actual asset-only implementation.
 - Build and verify the versioned Quick ZIP using frozen lockfiles, pinned Rust/WASM, packaged third-party notices and existing security checks. Do not submit an earlier combined candidate.
 - Run exact-commit Browser QA covering retained visual asset workflows, real native Popup and Side Panel, large-file processing, permissions, cancellation and cleanup. Record actual results; do not skip failing checks.
@@ -70,12 +70,12 @@ Require fresh required CI, asset-only Browser QA and native desktop acceptance o
 
 ## Historical release evidence (pre-separation)
 
-- P0 hardening: [CI](https://github.com/FrilLab/frillens/actions/runs/47755361659) and [Browser QA](https://github.com/FrilLab/frillens/actions/runs/47755815434) passed at `4c17e2c1c476c25b4ff32ffd47f30d7243f0159be1b37602a9f18f275aa82a55`, whose tree is identical to merged main `810af1567773f67539f43ea61d1a2c5839f212d7ba1f7be64cb430754e43f863`. Evidence covers FFmpeg/ffprobe, large-file processing, Quick/Full Chromium, and video E2E. It does not satisfy the final changed/versioned release SHA or native Chrome manual gate.
+- P0 hardening: [CI](https://github.com/FrilLab/frillens/actions/runs/47755361659) and [Browser QA](https://github.com/FrilLab/frillens/actions/runs/47755815434) passed at `4c17e2c1c476c25b4ff32ffd47f30d7243f0159be1b37602a9f18f275aa82a55`, whose tree is identical to merged main `810af1567773f67539f43ea61d1a2c5839f212d7ba1f7be64cb430754e43f863`. This is historical pre-separation evidence and does not satisfy the current versioned candidate SHA or native Chrome manual gate.
 - Last merged pre-candidate tree: [#155 CI](https://github.com/FrilLab/frillens/actions/runs/47763234771) (519 passed, 11 FFmpeg tests skipped; 218 architecture modules, no cycles or boundary violations), [main CodeQL](https://github.com/FrilLab/frillens/actions/runs/47763692281), [main lockfile audit](https://github.com/FrilLab/frillens/actions/runs/47763692230), [main secret scan](https://github.com/FrilLab/frillens/actions/runs/47763692233). The #155 CI tree matches main `af43b0e6c09c9a730a82ad58b2cae222272921b42a8c0c94dd99846cd8a00e88`. Latest Material/filter browser QA was not verified at preparation time.
 - Record fresh CI and Browser QA evidence for the final candidate; capture actual native toolbar Popup and docked Side Panel screenshots (light/dark and en/ko/ja). Do not substitute generated mockups or claim manual QA from detached test pages.
 
 ## Post-release scope
 
-Focus on asset reliability, 3D/texture compatibility, metadata, SVG editing and real user feedback. Advanced Video/Audio and DevTools belong to the deferred Plus track; do not resume them here. Follow [ROADMAP.md](ROADMAP.md) and [AGENTS.md](../AGENTS.md).
+Focus on asset reliability, 3D/texture compatibility, metadata, SVG behavior and real user feedback. Follow [ROADMAP.md](ROADMAP.md) and [AGENTS.md](../AGENTS.md).
 
 Official references: [Chrome Web Store policies](https://developer.chrome.com/docs/webstore/program-policies/policies) · [Manifest V3](https://developer.chrome.com/docs/webstore/program-policies/mv3-requirements) · [User data guidance](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq). See the [store submission worksheet](STORE_SUBMISSION.md).
