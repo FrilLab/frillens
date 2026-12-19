@@ -34,6 +34,7 @@ export function createVerificationScheduler(
   onExhausted?: (asset: Asset) => void,
 ) {
   const attempted = new Set<number>();
+  const activeIds = new Set<number>();
   const retryCounts = new Map<number, number>();
   const prioritized = new Set<number>();
   const requeueCounts = new Map<number, number>();
@@ -60,6 +61,7 @@ export function createVerificationScheduler(
       if (!asset) return;
       prioritized.delete(asset.id);
       attempted.add(asset.id);
+      activeIds.add(asset.id);
       slot.busy = true;
       startedCount += 1;
       const finish = processingMetrics.start("verify", slot.lane);
@@ -108,6 +110,7 @@ export function createVerificationScheduler(
           finish(scope.isCurrent() ? "error" : "cancelled");
         })
         .finally(() => {
+          activeIds.delete(asset.id);
           slot.busy = false;
           schedule(slot, 25);
         });
@@ -125,8 +128,11 @@ export function createVerificationScheduler(
   ): number[] {
     if (!scope.isCurrent()) return [];
     const prioritySet = new Set(priorityIds ?? []);
+    const requested = new Set<number>();
     const admitted: number[] = [];
     for (const id of ids) {
+      if (requested.has(id) || activeIds.has(id)) continue;
+      requested.add(id);
       const count = requeueCounts.get(id) ?? 0;
       if (count >= MAX_REQUEUE_ATTEMPTS) continue;
       requeueCounts.set(id, count + 1);
@@ -163,5 +169,9 @@ export function createVerificationScheduler(
     };
   }
 
-  return { wake, requeue, setPriority, getStats };
+  function isActive(id: number): boolean {
+    return activeIds.has(id);
+  }
+
+  return { wake, requeue, setPriority, getStats, isActive };
 }

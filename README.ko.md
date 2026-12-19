@@ -22,7 +22,7 @@
 
 FrilLens는 웹페이지에서 사용되는 에셋을 발견하고, 검사하고, 내보낼 수 있도록 돕는 [FrilLab](https://github.com/FrilLab)의 로컬 중심 브라우저 확장 프로그램입니다. 공개 제품은 툴바 팝업과 Chrome 사이드 패널을 통해 시각 에셋과 프런트엔드 렌더링 리소스에 집중합니다.
 
-FrilLens v1.0.0은 이미지, SVG, 애니메이션 이미지, 3D 모델, 텍스처·재질, 글꼴, 이미지 시퀀스에 집중합니다. 동영상·오디오 다운로드, 스트리밍 엔진 및 DevTools 전용 검사 기능은 공개 제품 범위에 포함되지 않으며 별도의 FrilLens Plus 제품 트랙으로 분리합니다.
+FrilLens v1.0.1은 래스터 이미지, SVG, 애니메이션 이미지, 이미지 시퀀스, GLB/glTF 모델, HDR/KTX2 텍스처, 재질 및 글꼴의 안정화 업데이트로 준비 중입니다. 지원 여부는 관찰된 접근 가능성, 형식 검증, 브라우저 지원 및 기존 리소스 한도에 따라 달라집니다.
 
 ## 주요 기능
 
@@ -59,7 +59,7 @@ Node.js 22 (22.22.2 이상), pnpm 12.21.0 및 고정 Rust 도구를 사용합니
 
 [개인정보](PRIVACY.md) · [보안](SECURITY.md) · [기여](CONTRIBUTING.md) · [변경 이력](CHANGELOG.md)
 
-첫 공개 버전인 **v1.0.0**을 [Chrome 웹 스토어](https://chromewebstore.google.com/detail/jhjcpojifknlphdkfehdmjlbejgfpdkn)에서 설치할 수 있습니다. 이후 업데이트 및 개발 계획은 [변경 이력](CHANGELOG.md), [로드맵](docs/ROADMAP.md), [출시 절차](docs/RELEASE.md)를 참고하세요.
+현재 [Chrome 웹 스토어](https://chromewebstore.google.com/detail/jhjcpojifknlphdkfehdmjlbejgfpdkn)에는 공개 버전 **v1.0.0**이 제공됩니다. **v1.0.1**은 검토 중이며 아직 제출하지 않았습니다. 진행 상황은 [변경 이력](CHANGELOG.md), [로드맵](docs/ROADMAP.md), [출시 절차](docs/RELEASE.md)를 참고하세요.
 
 ## 라이선스
 

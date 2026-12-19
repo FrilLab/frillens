@@ -194,6 +194,7 @@ function externalConsumerDedupKey(code: string, hint: SvgHint): string {
 export interface ResolveInlineSvgsOptions {
   baseUri?: string;
   documentUrl?: string | null;
+  ambiguousIds?: readonly string[];
 }
 
 // Preserve original source separately. Use reconstruction only when the original
@@ -249,6 +250,9 @@ export function resolveInlineSvgs(
     }
 
     parsed.push({ code, root, local, hint });
+  }
+  for (const id of options.ambiguousIds ?? []) {
+    if (/^[\w.-]{1,128}$/.test(id)) global.set(id, null);
   }
 
   for (const { code, root, local, hint } of parsed) {

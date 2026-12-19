@@ -1,6 +1,6 @@
-# FrilLens v1.0.0 release readiness
+# FrilLens v1.0.1 release readiness
 
-Candidate and exact test results, artifact checksums and workflow links are tracked in [draft PR #205](https://github.com/FrilLab/frillens/pull/205) and [#204](https://github.com/FrilLab/frillens/issues/204). The issues remain open until their evidence and implementation are reviewed and merged.
+This v1.0.1 candidate is being prepared from latest main, including PRs #220–#224. The existing workstreams are [#5](https://github.com/FrilLab/frillens/issues/5), [#199](https://github.com/FrilLab/frillens/issues/199), [#200](https://github.com/FrilLab/frillens/issues/200), [#201](https://github.com/FrilLab/frillens/issues/201), [#202](https://github.com/FrilLab/frillens/issues/202), [#203](https://github.com/FrilLab/frillens/issues/203) and [#204](https://github.com/FrilLab/frillens/issues/204). PR #205 is merged; it is not the current candidate. Record exact candidate checks, package checksum and workflow links in the reviewable release PR and update #204 after review.
 
 | Issue | Implementation and acceptance evidence |
 | --- | --- |
@@ -9,6 +9,20 @@ Candidate and exact test results, artifact checksums and workflow links are trac
 | [#199](https://github.com/FrilLab/frillens/issues/199) | Fixed CSS image-set option discovery. See the [competitor comparison](RELEASE_COMPETITIVE_AUDIT.md) and [fixture](../tests/dom-assets.test.ts). |
 | [#200](https://github.com/FrilLab/frillens/issues/200) | Corrected JPEG conversion completeness checks for inputs beyond the header sample. [Unit tests](../tests/raster-export.test.ts) also reject truncated input; [Chromium QA](../scripts/verify-chromium-e2e.mjs) converts a >256 KiB EXIF-rotated JPEG to an 8 × 12 PNG in both views and checks the output bytes. |
 | [#203](https://github.com/FrilLab/frillens/issues/203) | Reconciled scope and access disclosures and included [third-party notices](../public/third-party-notices.txt) in the actual ZIP. [Package verification](../scripts/verify-manifest.mjs) checks shipped npm versions against the notices. See the [policy review](RELEASE_SECURITY_AUDIT.md). |
+
+## v1.0.1 confirmed regressions
+
+| Area | Finding and evidence |
+| --- | --- |
+| SVG discovery and dependencies | Repeated cumulative observer snapshots counted the same page SVG IDs as duplicate definitions. The observer now emits a deduplicated source snapshot plus explicit ambiguous IDs; genuine collisions remain unresolved. [Regression coverage](../tests/external-svg-sprite.test.ts) and [resolver coverage](../tests/svg-resolver.test.ts) exercise repeated ChatGPT-style sprite references, dynamic changes, mixed same-document dependencies and reconstruction. |
+| Verification retry admission | Host-access and external-sprite callers reset failed assets before knowing whether the bounded scheduler accepted retry IDs, which could strand assets in a pending state. They now reset only admitted IDs. [Host access regression](../tests/host-access.test.ts), [scheduler concurrency regression](../tests/processing-performance.test.ts) and sprite controller coverage exercise rejected and duplicate admission. |
+
+## v1.0.1 confirmed regressions
+
+| Area | Finding and evidence |
+| --- | --- |
+| SVG discovery and dependencies | Repeated cumulative observer snapshots counted the same page SVG IDs as duplicate definitions. The observer now emits a deduplicated source snapshot plus explicit ambiguous IDs; genuine collisions remain unresolved. [Regression coverage](../tests/external-svg-sprite.test.ts) and [resolver coverage](../tests/svg-resolver.test.ts) exercise repeated ChatGPT-style sprite references, dynamic changes, mixed same-document dependencies and reconstruction. |
+| Verification retry admission | Host-access and external-sprite callers reset failed assets before knowing whether the bounded scheduler accepted retry IDs, which could strand assets in a pending state. They now reset only admitted IDs. [Host access regression](../tests/host-access.test.ts), [scheduler concurrency regression](../tests/processing-performance.test.ts) and sprite controller coverage exercise rejected and duplicate admission. |
 
 ## Browser evidence and limits
 

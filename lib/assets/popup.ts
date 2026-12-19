@@ -1186,8 +1186,11 @@ export function createPopupSession(
           }
           if (
             selected.images &&
-            live.svgs.length > 0 &&
-            svgSprites.registerInlineSvgs(live.svgs, live.svgHints)
+            svgSprites.registerInlineSvgs(
+              live.svgs,
+              live.svgHints,
+              live.svgAmbiguousIds,
+            )
           ) {
             changed = true;
           }
@@ -1225,8 +1228,9 @@ export function createPopupSession(
         },
         emitAssets: () => emit({ assets: [...assets.values()] }),
         wakeScheduler: (ids) => {
-          if (ids?.length) verificationScheduler.requeue(ids);
-          else verificationScheduler.wake(0);
+          if (ids?.length) return verificationScheduler.requeue(ids);
+          verificationScheduler.wake(0);
+          return [];
         },
       });
       activeSvgSprites = svgSprites;
@@ -1506,8 +1510,12 @@ export function createPopupSession(
 
       for (const item of snapshot.locals) registerLocal(item);
 
-      if (selected.images && snapshot.svgs.length) {
-        svgSprites.registerInlineSvgs(snapshot.svgs, snapshot.svgHints);
+      if (selected.images) {
+        svgSprites.registerInlineSvgs(
+          snapshot.svgs,
+          snapshot.svgHints,
+          snapshot.svgAmbiguousIds,
+        );
       }
       if (!op.isCurrent()) return;
 

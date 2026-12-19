@@ -14,6 +14,7 @@ import {
   isRetryableUnavailable,
   summarizeAssetCounts,
 } from "../lib/assets/host-access";
+import { createPopupHostAccessController } from "../lib/assets/popup-host-access";
 import {
   formatHostPatternLabel,
   hostPermissionPattern,
@@ -24,6 +25,7 @@ import {
   requestHostPermission,
   revokeHostPermission,
 } from "../lib/runtime/quick-access";
+import { createOperationScope } from "../lib/runtime/session";
 import type { Asset } from "../types/asset";
 
 function makeAsset(id: number, overrides: Partial<Asset> = {}): Asset {
@@ -42,6 +44,58 @@ function makeAsset(id: number, overrides: Partial<Asset> = {}): Asset {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("exact host permission patterns and safe host display", () => {
+  it("does not reset a host retry to pending when the verification scheduler rejects admission", async () => {
+    const pattern = "https://cdn.example.test/*";
+    const asset = makeAsset(1, {
+      status: "source_unavailable",
+      diagnostic: {
+        stage: "permission_check",
+        status: "source_unavailable",
+        reason: "permission_required",
+      },
+      acquisitionState: "permission_required",
+    });
+    const assets = new Map([[asset.id, asset]]);
+    const scheduler = { requeue: vi.fn(() => []) };
+    const scope = createOperationScope();
+    vi.stubGlobal("chrome", {
+      permissions: {
+        contains: vi.fn(async () => true),
+        getAll: vi.fn(async () => ({ origins: [pattern] })),
+      },
+    });
+
+    const controller = createPopupHostAccessController({
+      scope,
+      assets,
+      permissionOrigins: new Map([[asset.id, pattern]]),
+      readCache: new Map(),
+      previewVerifications: new Map(),
+      previewVerificationAttempts: new Set(),
+      getScanned: () => true,
+      getActiveOrigin: () => "https://page.example.test",
+      getDocumentScope: () => null,
+      getScheduler: () =>
+        scheduler as unknown as ReturnType<
+          typeof import("../lib/assets/verification-scheduler").createVerificationScheduler
+        >,
+      assertCurrentDocument: async () => {},
+      emitAssets: () => {},
+    });
+
+    try {
+      expect(await controller.reverifyHost(pattern)).toBe(0);
+      expect(scheduler.requeue).toHaveBeenCalledWith([asset.id], undefined);
+      expect(assets.get(asset.id)).toMatchObject({
+        status: "source_unavailable",
+        acquisitionState: "permission_required",
+      });
+    } finally {
+      controller.clear();
+      scope.dispose();
+    }
+  });
+
   it("accepts exact http/https host patterns and rejects wildcards, paths, queries, or credentials", () => {
     expect(
       hostPermissionPattern(

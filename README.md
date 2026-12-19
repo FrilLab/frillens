@@ -22,7 +22,7 @@
 
 FrilLens by [FrilLab](https://github.com/FrilLab) is a local-first browser extension for discovering, inspecting, and exporting authorized web assets. The public product focuses on visual assets and frontend rendering resources through the toolbar Popup and Chrome Side Panel.
 
-FrilLens v1.0.0 focuses on images, SVG, animated images, 3D models, textures, materials, fonts, and image sequences. Video/audio downloading, streaming engines, and DevTools-specific inspectors are outside the public product scope and are deferred to the separate FrilLens Plus product track.
+FrilLens v1.0.1 is being prepared as a stabilization update for raster images, SVG, animated images, image sequences, GLB/glTF models, HDR/KTX2 textures, materials, and fonts. Availability depends on observed access, format validation, browser support, and existing resource budgets.
 
 ## Asset Explorer
 
@@ -59,7 +59,7 @@ pnpm dev
 
 Build with `pnpm build` or `pnpm zip`, then run `pnpm verify:manifest`. Load `.output/chrome-mv3/` via **Load unpacked** in `chrome://extensions`.
 
-Run `pnpm lint`, `pnpm typecheck`, `pnpm verify:architecture`, `pnpm test`, `pnpm rust:fmt`, `pnpm rust:clippy` and `pnpm rust:test`. Dev, build and ZIP run `pnpm wasm:build` automatically. Package verification uses Info-ZIP unzip. Run the visual asset Browser QA and negative tests for retired media/DevTools paths on the exact candidate. See [asset testing](docs/ASSET_TESTING.md) and [CI maintenance](docs/CI_MAINTENANCE.md).
+Run `pnpm lint`, `pnpm typecheck`, `pnpm verify:architecture`, `pnpm test`, `pnpm rust:fmt`, `pnpm rust:clippy` and `pnpm rust:test`. Dev, build and ZIP run `pnpm wasm:build` automatically. Package verification uses Info-ZIP unzip. Run visual asset Browser QA and security regression checks on the exact candidate. See [asset testing](docs/ASSET_TESTING.md) and [CI maintenance](docs/CI_MAINTENANCE.md).
 
 ## Safety and privacy
 
@@ -69,7 +69,7 @@ Inspection is explicitly initiated and tab-scoped. Parsing, decoding, rendering 
 
 ## Release status
 
-The first public version, **v1.0.0**, is available on the [Chrome Web Store](https://chromewebstore.google.com/detail/jhjcpojifknlphdkfehdmjlbejgfpdkn). See the [changelog](CHANGELOG.md), [roadmap](docs/ROADMAP.md) and [release process](docs/RELEASE.md) for ongoing development and future updates.
+The public Chrome Web Store listing currently serves **v1.0.0**. Version **v1.0.1** is a release candidate under review and has not been submitted. See the [changelog](CHANGELOG.md), [roadmap](docs/ROADMAP.md) and [release process](docs/RELEASE.md) for status.
 
 ## License
 

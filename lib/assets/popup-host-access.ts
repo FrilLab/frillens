@@ -174,15 +174,16 @@ export function createPopupHostAccessController(ctx: PopupHostAccessContext) {
     pattern: string | undefined,
     priorityIds?: readonly number[],
   ): number {
-    for (const id of ids) {
+    const admitted = ctx.getScheduler()?.requeue(ids, priorityIds) ?? [];
+    for (const id of admitted) {
       ctx.previewVerificationAttempts.delete(id);
       const asset = ctx.assets.get(id);
       if (asset) ctx.assets.set(id, prepareAssetForRetry(asset));
+      retryCounts.set(id, (retryCounts.get(id) ?? 0) + 1);
     }
-    if (pattern && ids.length > 0) retryingHosts.add(pattern);
-    ctx.emitAssets();
-    if (ids.length > 0) ctx.getScheduler()?.requeue(ids, priorityIds);
-    return ids.length;
+    if (pattern && admitted.length > 0) retryingHosts.add(pattern);
+    if (admitted.length > 0) ctx.emitAssets();
+    return admitted.length;
   }
 
   async function reverifyHost(
@@ -201,6 +202,7 @@ export function createPopupHostAccessController(ctx: PopupHostAccessContext) {
       }
       if (!op.isCurrent() || currentScope !== ctx.getDocumentScope()) return 0;
       markGranted(pattern);
+      ctx.emitAssets();
       const eligible: number[] = [];
       for (const [id, asset] of ctx.assets) {
         if (ctx.readCache.has(id) || ctx.previewVerifications.has(id)) continue;
@@ -215,7 +217,6 @@ export function createPopupHostAccessController(ctx: PopupHostAccessContext) {
         ) {
           continue;
         }
-        retryCounts.set(id, count + 1);
         eligible.push(id);
       }
       return queueEligible(eligible, pattern, priorityIds);
@@ -251,7 +252,6 @@ export function createPopupHostAccessController(ctx: PopupHostAccessContext) {
         if (count >= MAX_HOST_RETRIES_PER_ASSET) continue;
         const granted = Boolean(assetPattern && grantedHosts.has(assetPattern));
         if (!isRetryableUnavailable(asset, assetPattern, granted)) continue;
-        retryCounts.set(id, count + 1);
         eligible.push(id);
       }
       return eligible.length > 0

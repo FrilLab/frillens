@@ -164,6 +164,37 @@ describe("processing performance and isolation", () => {
     scope.dispose();
   });
 
+  it("does not admit a concurrent duplicate requeue and deduplicates requested IDs", async () => {
+    vi.useFakeTimers();
+    const scope = createOperationScope();
+    let release = () => {};
+    const verify = vi.fn(async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return undefined;
+    });
+    const scheduler = createVerificationScheduler(
+      scope.begin(),
+      (lane, attempted) =>
+        lane === "font" && !attempted.has(asset.id) ? asset : undefined,
+      verify,
+    );
+
+    scheduler.wake();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(scheduler.isActive(asset.id)).toBe(true);
+    expect(scheduler.requeue([asset.id, asset.id])).toEqual([]);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(verify).toHaveBeenCalledOnce();
+
+    release();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(scheduler.isActive(asset.id)).toBe(false);
+    expect(scheduler.requeue([asset.id, asset.id])).toEqual([asset.id]);
+    scope.dispose();
+  });
+
   it("keeps semantic inputs stable across status-only updates", () => {
     const original = semanticClassificationKey({ asset });
     expect(

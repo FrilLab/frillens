@@ -15,6 +15,8 @@ export function quickObserver(
       string,
       {
         code: string;
+        count: number;
+        ids: string[];
         hint: {
           color?: string;
           fill?: string;
@@ -23,6 +25,7 @@ export function quickObserver(
         };
       }
     >;
+    svgAmbiguousIds: string[];
     sizes: Map<string, number>;
     textureCandidates: Map<string, number | undefined>;
     pixelUrls: Set<string>;
@@ -53,6 +56,8 @@ export function quickObserver(
     string,
     {
       code: string;
+      count: number;
+      ids: string[];
       hint: {
         color?: string;
         fill?: string;
@@ -61,7 +66,9 @@ export function quickObserver(
       };
     }
   >();
-  let svgBytes = 0;
+  let scanSvgBytes = 0;
+  let scanSvgs: typeof svgs | undefined;
+  const svgAmbiguousIds: string[] = [];
   const sizes = new Map<string, number>();
   const textureCandidates = new Map<string, number | undefined>();
   let textureCandidateChars = 0;
@@ -267,15 +274,9 @@ export function quickObserver(
   }
 
   function addInlineSvg(node: Element) {
-    if (
-      stopped ||
-      typeof XMLSerializer === "undefined" ||
-      svgs.size >= 60 ||
-      svgBytes >= 2 * 1024 * 1024
-    ) {
-      return;
-    }
+    if (stopped || typeof XMLSerializer === "undefined") return;
     if ((node as { ownerSVGElement?: Element | null }).ownerSVGElement) return;
+    if (!scanSvgs) return;
     try {
       const code = new XMLSerializer().serializeToString(node);
       if (code.length > 256 * 1024) return;
@@ -286,17 +287,33 @@ export function quickObserver(
       const fill = computed?.fill || undefined;
       const stroke = computed?.stroke || undefined;
       const key = `${code}\0${baseUri}\0${color ?? ""}\0${fill ?? ""}\0${stroke ?? ""}`;
-      if (svgs.has(key)) return;
-      if (svgBytes + code.length > 2 * 1024 * 1024) return;
-      svgBytes += code.length;
-      svgs.set(key, {
+      const previous = scanSvgs.get(key);
+      if (previous) {
+        previous.count += 1;
+        return;
+      }
+      if (scanSvgs.size >= 60 || scanSvgBytes + code.length > 2 * 1024 * 1024)
+        return;
+      const hint = {
+        ...(color ? { color } : {}),
+        ...(fill ? { fill } : {}),
+        ...(stroke ? { stroke } : {}),
+        ...(baseUri ? { baseUri } : {}),
+      };
+      const ids: string[] = [];
+      for (const element of [node, ...node.querySelectorAll("[id]")].slice(
+        0,
+        4096,
+      )) {
+        const id = element.getAttribute("id");
+        if (id && /^[\w.-]{1,128}$/.test(id)) ids.push(id);
+      }
+      scanSvgBytes += code.length;
+      scanSvgs.set(key, {
         code,
-        hint: {
-          ...(color ? { color } : {}),
-          ...(fill ? { fill } : {}),
-          ...(stroke ? { stroke } : {}),
-          ...(baseUri ? { baseUri } : {}),
-        },
+        count: 1,
+        ids,
+        hint,
       });
     } catch {}
   }
@@ -361,6 +378,8 @@ export function quickObserver(
     if (stopped || !document.documentElement || !selected.images) return;
     if (!walk.length) {
       rescanRequested = false;
+      scanSvgs = new Map();
+      scanSvgBytes = 0;
       pushRoot(document.documentElement, 0);
     }
     let scanned = 0;
@@ -412,11 +431,84 @@ export function quickObserver(
     }
     observation.scanning = walk.length > 0;
     if (observation.scanning) timer = setTimeout(scan, 25);
-    else if (rescanRequested) timer = setTimeout(scan, 1000);
+    else {
+      if (scanSvgs) {
+        svgs.clear();
+        const idCounts = new Map<string, number>();
+        for (const [key, entry] of scanSvgs) {
+          svgs.set(key, entry);
+          for (const id of entry.ids) {
+            idCounts.set(id, (idCounts.get(id) ?? 0) + entry.count);
+          }
+        }
+        svgAmbiguousIds.splice(
+          0,
+          svgAmbiguousIds.length,
+          ...[...idCounts]
+            .filter(([, count]) => count > 1)
+            .map(([id]) => id)
+            .slice(0, 4096),
+        );
+        scanSvgs = undefined;
+      }
+      if (rescanRequested) timer = setTimeout(scan, 1000);
+    }
   }
 
-  function schedule() {
+  function schedule(records?: MutationRecord[]) {
     if (stopped) return;
+    if (
+      records &&
+      !records.some((record) => {
+        if (record.type === "childList") return true;
+        const target =
+          record.target instanceof Element
+            ? record.target
+            : record.target.parentElement;
+        if (!target) return false;
+        if (record.type === "characterData") {
+          return (
+            target.localName === "style" ||
+            target.namespaceURI === "http://www.w3.org/2000/svg" ||
+            target.closest("svg") !== null
+          );
+        }
+        const attribute = record.attributeName?.toLowerCase() ?? "";
+        if (
+          [
+            "src",
+            "srcset",
+            "href",
+            "xlink:href",
+            "poster",
+            "loading",
+            "sizes",
+            "media",
+            "type",
+            "data-src",
+            "data-lazy-src",
+            "data-original",
+            "data-original-src",
+            "data-full-src",
+            "data-large-src",
+            "data-srcset",
+            "data-lazy-srcset",
+            "data-original-srcset",
+          ].includes(attribute)
+        ) {
+          return true;
+        }
+        return (
+          attribute === "class" ||
+          attribute === "style" ||
+          target.namespaceURI === "http://www.w3.org/2000/svg" ||
+          target.closest("svg") !== null ||
+          target.querySelector("svg") !== null
+        );
+      })
+    ) {
+      return;
+    }
     if (walk.length) rescanRequested = true;
     if (timer === undefined) timer = setTimeout(scan, 1000);
   }
@@ -600,6 +692,7 @@ export function quickObserver(
     urls.clear();
     locals.clear();
     svgs.clear();
+    scanSvgs?.clear();
     sizes.clear();
     textureCandidates.clear();
     pixelUrls.clear();
@@ -622,6 +715,7 @@ export function quickObserver(
     urls,
     locals,
     svgs,
+    svgAmbiguousIds,
     sizes,
     textureCandidates,
     pixelUrls,
@@ -644,26 +738,7 @@ export function quickObserver(
         subtree: true,
         childList: true,
         attributes: true,
-        attributeFilter: [
-          "src",
-          "srcset",
-          "href",
-          "xlink:href",
-          "poster",
-          "loading",
-          "sizes",
-          "media",
-          "type",
-          "data-src",
-          "data-lazy-src",
-          "data-original",
-          "data-original-src",
-          "data-full-src",
-          "data-large-src",
-          "data-srcset",
-          "data-lazy-srcset",
-          "data-original-srcset",
-        ],
+        characterData: true,
       });
     }
     try {
@@ -700,6 +775,8 @@ export function quickMediaSnapshot(
         string,
         {
           code: string;
+          count: number;
+          ids: string[];
           hint: {
             color?: string;
             fill?: string;
@@ -708,6 +785,7 @@ export function quickMediaSnapshot(
           };
         }
       >;
+      svgAmbiguousIds?: string[];
       sizes?: Map<string, number>;
       textureCandidates?: Map<string, number | undefined>;
       pixelUrls?: Set<string>;
@@ -797,6 +875,7 @@ export function quickMediaSnapshot(
       ? {
           svgs: [...observation.svgs.values()].map((entry) => entry.code),
           svgHints: [...observation.svgs.values()].map((entry) => entry.hint),
+          svgAmbiguousIds: observation.svgAmbiguousIds ?? [],
         }
       : {}),
     ...(observation.pixelUrls?.size

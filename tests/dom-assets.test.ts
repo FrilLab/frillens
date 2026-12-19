@@ -71,6 +71,7 @@ describe("DOM asset metadata", () => {
       urls: [],
       svgs: [],
       locals: [{ url, source: "dom" }],
+      svgAmbiguousIds: [],
     });
   });
 
@@ -374,6 +375,11 @@ describe("DOM asset metadata", () => {
         urls: [{ url: "bad", source: "dom" }],
         svgs: ["<svg/>", "x".repeat(MAX_INLINE_BYTES + 1), 42],
       }),
-    ).toEqual({ urls: [], svgs: ["<svg/>"], locals: [] });
+    ).toEqual({
+      urls: [],
+      svgs: ["<svg/>"],
+      locals: [],
+      svgAmbiguousIds: [],
+    });
   });
 });
