@@ -69,3 +69,10 @@ body {
 .asset-preview-background {
   background: var(--asset-preview-background, #a3a3a3);
 }
+
+/* Reveals translucency beneath palette swatches, whatever the preview setting. */
+.color-checkerboard {
+  background:
+    conic-gradient(#e5e7eb 25%, #a3a3a3 0 50%, #e5e7eb 0 75%, #a3a3a3 0) 0 0 /
+    10px 10px;
+}

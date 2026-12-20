@@ -85,6 +85,49 @@ const complexRegressionSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="128
 
 const animatedStandaloneSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40"><circle cx="20" cy="20" r="14" fill="none" stroke="#1186ce" stroke-width="4"><animate attributeName="opacity" values="1;0.3;1" dur="1200ms" repeatCount="indefinite"/></circle></svg>`;
 
+// Every color rendered here is listed in scripts/e2e/scenarios/color-palette.mjs.
+const colorPalettePage = `<!doctype html><html lang="en" data-theme="light"><meta charset="utf-8"><title>Synthetic color palette</title>
+<style>
+:root{--brand:#1186ce;--unused:#ff69b4;--channels:210 40% 98%;--surface:#fdfdfd;--ink:#18181b}
+[data-theme=dark]{--surface:#101014;--ink:#f4f4f5}
+@media (prefers-color-scheme:dark){#scheme{background:#2b2b55}}
+body{margin:12px;background:var(--surface);color:var(--ink);font:14px system-ui}
+.never-matched{color:#123456}
+iframe{border:0}
+#hidden{display:none;background:#abcdef;color:#abcdef}
+@layer utilities{.brand{background:var(--brand)}}
+#hsl{background:hsl(203 85% 44%)}
+#gradient{height:20px;background-image:linear-gradient(90deg,var(--brand),rgb(255 205 73 / 50%),transparent)}
+#conic{height:20px;background-image:conic-gradient(#7a1fa2,#00695c)}
+#radial{height:20px;background-image:radial-gradient(circle,#7a1fa2,#ad1457)}
+#wide{height:20px;background:color(display-p3 1 0 0)}
+#oklch{height:20px;background:oklch(70% 0.3 150)}
+#box{border:2px solid #5d4037;outline:1px solid #455a64;box-shadow:0 1px 3px rgb(0 0 0 / 12%),inset 0 0 0 1px #c0ca33}
+#shadow-text{text-shadow:1px 1px 2px #e65100;text-decoration:underline #283593}
+#pseudo::before{content:"generated";color:#33691e}
+#pseudo::after{content:"";display:block;height:4px;background:#004d40}
+</style>
+<h1>Synthetic color palette</h1>
+<div class="brand">CSS variable</div><div class="brand">CSS variable</div><div id="hsl">Nearly equivalent HSL</div>
+<div id="gradient"></div><div id="conic"></div><div id="radial"></div><div id="wide"></div><div id="oklch"></div>
+<div id="box">Box</div><p id="shadow-text">Effects</p><p id="pseudo"></p><div id="scheme">Scheme</div>
+<div id="hidden">Hidden</div>
+<svg width="40" height="20" viewBox="0 0 40 20"><defs><linearGradient id="paint"><stop stop-color="#bf360c"/><stop offset="1" stop-color="#1b5e20"/></linearGradient><path id="definition" fill="#fedcba" d="M0 0h1v1z"/></defs>
+<rect width="10" height="10" fill="#0d47a1" stroke="#880e4f"/><circle cx="20" cy="8" r="5" fill="url(#paint)"/></svg>
+<div id="host"></div><iframe src="/color-palette-frame.html" width="120" height="40"></iframe>
+<main id="dynamic"></main>
+<script>
+document.getElementById("host").attachShadow({mode:"open"}).innerHTML='<style>p{color:#006064}</style><p>Shadow</p>';
+</script></html>`;
+
+const largeColorPalettePage = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Synthetic large palette</title>
+<style>:root{--row:#1186ce}body{font:12px system-ui;color:#222222}.row{display:flex;gap:4px;border-bottom:1px solid #e5e5e5}.tag{background:var(--row);color:#ffffff}
+${Array.from({ length: 120 }, (_, index) => `.c${index}{color:hsl(${index * 3} 70% 35%)}`).join("")}</style>
+<main id="rows"></main><script>
+const rows=document.getElementById("rows");
+rows.innerHTML=Array.from({length:2500},(_,i)=>'<div class="row"><span class="c'+i%120+'">Row '+i+'</span><b class="tag">Tag</b><i></i></div>').join("");
+</script></html>`;
+
 export function startFixtureServers(options = {}) {
   const primaryPort = options.primaryPort ?? 4178;
   const secondaryPort = options.secondaryPort ?? 4179;
@@ -540,6 +583,16 @@ Promise.all(${JSON.stringify(Object.keys(compressedFixtures))}.map(async (name) 
     if (/^\/badge-missing\/[a-z0-9-]+\.png$/.test(path)) {
       response.writeHead(404);
       response.end();
+      return;
+    }
+    const colorPages = {
+      "/color-palette.html": colorPalettePage,
+      "/color-palette-large.html": largeColorPalettePage,
+      "/color-palette-frame.html": '<!doctype html><style>body{margin:0;background:#fff8e1;color:#4e342e}</style><p>Frame</p>',
+    };
+    if (Object.hasOwn(colorPages, path)) {
+      response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      response.end(colorPages[path]);
       return;
     }
     if (path === "/badge-count.html") {

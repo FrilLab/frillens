@@ -8,6 +8,8 @@ export type AssetFilter =
   | "texture"
   | "materials"
   | "sequences"
+  // A design resource with its own pipeline; it never matches a binary asset.
+  | "colors"
   | AssetCategory;
 
 export function matchesAssetFilter(asset: Asset, filter: AssetFilter): boolean {
@@ -23,7 +25,10 @@ export function matchesAssetFilter(asset: Asset, filter: AssetFilter): boolean {
 }
 
 /** Scope controls which category controls can exist, independently of results. */
-export function allowedAssetFilters(mask: number): ReadonlySet<AssetFilter> {
+export function allowedAssetFilters(
+  mask: number,
+  hasColors = false,
+): ReadonlySet<AssetFilter> {
   const flags = discoveryFlags(mask);
   const allowed = new Set<AssetFilter>(["all"]);
   if (flags.images) {
@@ -38,6 +43,8 @@ export function allowedAssetFilters(mask: number): ReadonlySet<AssetFilter> {
     allowed.add("materials");
   }
   if (flags.fonts) allowed.add("font");
+  // Colors follow detection itself, not the binary asset scope.
+  if (hasColors) allowed.add("colors");
   return allowed;
 }
 
@@ -48,8 +55,10 @@ export function availableAssetFilters(
   hasSequences = false,
   hasMaterials = false,
   mask = ALL_DISCOVERY_GROUPS,
+  hasColors = false,
 ): ReadonlySet<AssetFilter> {
   const available = new Set<AssetFilter>(["all"]);
+  if (hasColors) available.add("colors");
   if (hasSequences) available.add("sequences");
   if (hasMaterials) available.add("materials");
   for (const asset of assets) {
@@ -57,7 +66,7 @@ export function availableAssetFilters(
     available.add(asset.category);
     if (matchesAssetFilter(asset, "texture")) available.add("texture");
   }
-  const allowed = allowedAssetFilters(mask);
+  const allowed = allowedAssetFilters(mask, hasColors);
   return new Set([...available].filter((key) => allowed.has(key)));
 }
 

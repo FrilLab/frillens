@@ -11,6 +11,7 @@ import { buildProfile } from "../config/build-profile.ts";
 import { startFixtureServers } from "./asset-fixture.mjs";
 import { QaEvidenceRecorder } from "./e2e/evidence.mjs";
 import { assertDownloadName, runScenario, sha256Bytes, verifyMeshVisibility } from "./e2e/harness.mjs";
+import { verifyColorPalette } from "./e2e/scenarios/color-palette.mjs";
 import { verifyDirectBrowserFixtures } from "./e2e/scenarios/direct-fixtures.mjs";
 import { verifyNativeQuickViews } from "./verify-quick-native.mjs";
 import { createFixtureAssets, createSequenceArchiveFixture, createSequenceFixture, makeLargeFixtureGlb, makeMeshoptFixtureGlb } from "./fixtures/assets.mjs";
@@ -1909,6 +1910,17 @@ async function main() {
           () => verifyNativeQuickViews(EXTENSION_DIR, servers.primaryOrigin, servers.secondaryOrigin, recorder),
         );
 
+    const colorPalette = await runScenario(
+      recorder,
+      {
+        group: "color-palette",
+        name: "color-palette-workflows",
+        expected: "Applied colors match in both views through DOM, theme, SPA and OFF changes; copy, export and large-DOM budgets pass.",
+        summarize: (r) => `${r.colors} colors, ${r.large.elements} elements in ${r.large.workMs} ms of work (longest page task ${r.large.longestTaskMs} ms)`,
+      },
+      () => verifyColorPalette(EXTENSION_DIR, servers.primaryOrigin, recorder),
+    );
+
     const quickViews = await runScenario(
       recorder,
       {
@@ -1925,6 +1937,7 @@ async function main() {
       os: `${process.platform} (${process.arch})`,
       directBrowser: directReport,
       nativeQuick,
+      colorPalette,
       quickViews,
       note: "Detailed asset tests use detached extension pages. Native surface checks use a real toolbar Popup and docked Side Panel. OS prompts and pickers require manual acceptance.",
     };

@@ -7,8 +7,6 @@ import {
   PanelRight,
   RefreshCw,
   ScanEye,
-  Search,
-  SlidersHorizontal,
   Undo2,
 } from "lucide-react";
 import {
@@ -158,8 +156,9 @@ import {
   isActiveOperationStage,
   type OperationProgress,
 } from "../../types/operation";
+import { ColorPaletteView } from "../colors/color-palette";
+import { useColorPalette } from "../colors/use-color-palette";
 import { Button } from "../ui/button";
-import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
 import { AdvancedAssetPreview } from "./advanced-asset-preview";
 import { AssetDetailHeader } from "./asset-detail-header";
@@ -167,6 +166,7 @@ import { AssetDetailInfo } from "./asset-detail-info";
 import { AssetDiagnostics } from "./asset-diagnostics";
 import { AssetFilterBar } from "./asset-filter-bar";
 import { AssetRefinementControls } from "./asset-refinement-controls";
+import { AssetSearchBar } from "./asset-search-bar";
 import { previewErrorKey, statusMessageKey } from "./asset-thumbnail";
 import { BatchDownload } from "./batch-download";
 import { DetectionEmptyState } from "./detection-empty-state";
@@ -282,8 +282,8 @@ export function QuickAssetExplorer({
     if (materialGroupId && !materialGroup) setMaterialGroupId(null);
   }, [materialGroupId, materialGroup]);
   const allowedFilters = useMemo(
-    () => allowedAssetFilters(discoveryMask),
-    [discoveryMask],
+    () => allowedAssetFilters(discoveryMask, enabled),
+    [discoveryMask, enabled],
   );
   const availableFilters = useMemo(
     () =>
@@ -293,6 +293,7 @@ export function QuickAssetExplorer({
         sequences.length > 0,
         materialGroups.length > 0,
         discoveryMask,
+        enabled,
       ),
     [
       state.assets,
@@ -300,9 +301,12 @@ export function QuickAssetExplorer({
       sequences.length,
       materialGroups.length,
       discoveryMask,
+      enabled,
     ],
   );
   const activeFilter = availableFilters.has(filter) ? filter : "all";
+  const showingColors = activeFilter === "colors";
+  const colors = useColorPalette(document, enabled);
   useEffect(() => {
     if (filter !== activeFilter) {
       setFilter(activeFilter);
@@ -1648,7 +1652,9 @@ export function QuickAssetExplorer({
       matchesAssetFilter(asset, activeFilter),
   );
   const showRefinement =
-    activeFilter !== "materials" && activeFilter !== "sequences";
+    !showingColors &&
+    activeFilter !== "materials" &&
+    activeFilter !== "sequences";
   const visible = orderBatchAssets(
     refineAssets(
       categoryAssets.filter((asset) =>
@@ -1959,60 +1965,44 @@ export function QuickAssetExplorer({
       {enabled && state.supported && state.scanned && !state.error && (
         <>
           <div className={showingDetail ? "hidden" : "space-y-2.5"}>
-            <AssetSummaryStrip
-              counts={assetCounts}
-              groups={hostGroups}
-              requestingPatterns={hostAccess.requestingPatterns}
-              announcement={hostAccess.announcement}
-              sessionKey={hostSessionKey}
-              expandedLayout={expanded}
-              showRetryAll={assetCounts.unavailable > 0}
-              onAllowHost={(pattern) =>
-                void hostAccess.allowHost(pattern, priorityIds())
+            {!showingColors && (
+              <AssetSummaryStrip
+                counts={assetCounts}
+                groups={hostGroups}
+                requestingPatterns={hostAccess.requestingPatterns}
+                announcement={hostAccess.announcement}
+                sessionKey={hostSessionKey}
+                expandedLayout={expanded}
+                showRetryAll={assetCounts.unavailable > 0}
+                onAllowHost={(pattern) =>
+                  void hostAccess.allowHost(pattern, priorityIds())
+                }
+                onRetryAllUnavailable={() =>
+                  void hostAccess.retryHost(undefined, priorityIds())
+                }
+                disabled={busy || batchActive}
+              />
+            )}
+            <AssetSearchBar
+              query={query}
+              label={msg(showingColors ? "searchColors" : "searchAssets")}
+              onQueryChange={(value) => {
+                resetPreview();
+                setBatchIds([]);
+                setQuery(value);
+              }}
+              refinement={
+                showRefinement
+                  ? {
+                      open: refinementOpen,
+                      active:
+                        hasAssetFilters(refinement) ||
+                        refinement.sort !== "discovered",
+                      onToggle: () => setRefinementOpen((open) => !open),
+                    }
+                  : undefined
               }
-              onRetryAllUnavailable={() =>
-                void hostAccess.retryHost(undefined, priorityIds())
-              }
-              disabled={busy || batchActive}
             />
-            <div className="flex items-center gap-1.5">
-              <div className="relative flex-1">
-                <Search
-                  className="pointer-events-none absolute top-2 left-2 text-muted"
-                  size={13}
-                  aria-hidden="true"
-                />
-                <Input
-                  className="h-7 w-full pl-7 text-xs"
-                  type="search"
-                  value={query}
-                  onChange={(event) => {
-                    resetPreview();
-                    setBatchIds([]);
-                    setQuery(event.target.value);
-                  }}
-                  aria-label={msg("searchAssets")}
-                  placeholder={msg("searchAssets")}
-                />
-              </div>
-              {showRefinement && (
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="filter"
-                  className="size-7 shrink-0"
-                  aria-label={msg("assetFilterAndSort")}
-                  aria-expanded={refinementOpen}
-                  aria-pressed={
-                    hasAssetFilters(refinement) ||
-                    refinement.sort !== "discovered"
-                  }
-                  onClick={() => setRefinementOpen((open) => !open)}
-                >
-                  <SlidersHorizontal size={14} aria-hidden="true" />
-                </Button>
-              )}
-            </div>
             {showRefinement && refinementOpen && (
               <AssetRefinementControls
                 value={refinement}
@@ -2034,7 +2024,7 @@ export function QuickAssetExplorer({
               }}
             />
 
-            {state.assets.length > 0 && (
+            {!showingColors && state.assets.length > 0 && (
               <BatchDownload
                 onRoute={routeOperation}
                 onActivityChange={setBatchActive}
@@ -2079,58 +2069,66 @@ export function QuickAssetExplorer({
               />
             )}
 
-            <QuickAssetGrid
-              activeFilter={activeFilter}
-              sessionRef={session}
-              scope={document}
-              expanded={expanded}
-              enabled={enabled}
-              surface={surface}
-              tabId={tabIdRef.current ?? undefined}
-              materialGroupOpen={Boolean(materialGroup)}
-              sequenceOpen={Boolean(sequence)}
-              visibleMaterials={visibleMaterials}
-              visibleSequences={visibleSequences}
-              visibleCards={visibleCards}
-              selectedId={selected?.id}
-              batchActive={batchActive}
-              batchIds={batchIds}
-              selectableIds={selectableIds}
-              thumbnails={thumbnails}
-              sequenceQueue={sequenceQueue}
-              quickActionLock={quickActionLock}
-              operationClient={operationClient}
-              readAsset={readAsset}
-              inspectSvg={inspectSvg}
-              reportDimensions={reportDimensions}
-              setBatchIds={setBatchIds}
-              openAsset={(asset) => {
-                setFamilyBatchIds([]);
-                void selectAsset(asset);
-              }}
-              openMaterial={(id) => {
-                thumbnails.cancelJobs();
-                setSelectedId(null);
-                setSequenceId(null);
-                setMaterialGroupId(id);
-              }}
-              openSequence={(id) => {
-                thumbnails.cancelJobs();
-                setSequenceId(id);
-              }}
-              downloadFontFamily={(asset, memberIds) => {
-                if (batchActive || quickActionLock.current) return;
-                // Mount the archive controller during the initiating gesture so the file picker can open.
-                flushSync(() => {
-                  setFamilyBatchIds(memberIds);
+            {showingColors ? (
+              <ColorPaletteView
+                state={colors}
+                query={query}
+                expanded={expanded}
+              />
+            ) : (
+              <QuickAssetGrid
+                activeFilter={activeFilter}
+                sessionRef={session}
+                scope={document}
+                expanded={expanded}
+                enabled={enabled}
+                surface={surface}
+                tabId={tabIdRef.current ?? undefined}
+                materialGroupOpen={Boolean(materialGroup)}
+                sequenceOpen={Boolean(sequence)}
+                visibleMaterials={visibleMaterials}
+                visibleSequences={visibleSequences}
+                visibleCards={visibleCards}
+                selectedId={selected?.id}
+                batchActive={batchActive}
+                batchIds={batchIds}
+                selectableIds={selectableIds}
+                thumbnails={thumbnails}
+                sequenceQueue={sequenceQueue}
+                quickActionLock={quickActionLock}
+                operationClient={operationClient}
+                readAsset={readAsset}
+                inspectSvg={inspectSvg}
+                reportDimensions={reportDimensions}
+                setBatchIds={setBatchIds}
+                openAsset={(asset) => {
+                  setFamilyBatchIds([]);
                   void selectAsset(asset);
-                });
-                familyDownload.current?.();
-              }}
-              onDownloaded={(id) =>
-                setHandedOff((previous) => new Set([...previous, id]))
-              }
-            />
+                }}
+                openMaterial={(id) => {
+                  thumbnails.cancelJobs();
+                  setSelectedId(null);
+                  setSequenceId(null);
+                  setMaterialGroupId(id);
+                }}
+                openSequence={(id) => {
+                  thumbnails.cancelJobs();
+                  setSequenceId(id);
+                }}
+                downloadFontFamily={(asset, memberIds) => {
+                  if (batchActive || quickActionLock.current) return;
+                  // Mount the archive controller during the initiating gesture so the file picker can open.
+                  flushSync(() => {
+                    setFamilyBatchIds(memberIds);
+                    void selectAsset(asset);
+                  });
+                  familyDownload.current?.();
+                }}
+                onDownloaded={(id) =>
+                  setHandedOff((previous) => new Set([...previous, id]))
+                }
+              />
+            )}
           </div>
 
           {materialGroup && session.current && (

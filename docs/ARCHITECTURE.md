@@ -72,6 +72,28 @@ A MIME allowlist is metadata, not validation or authorization. Complete bodies a
 
 Popup and DevTools share `collectDocumentAssets` (`lib/assets/dom.ts`). Start performs a bounded snapshot after the network log is inspected. Quick Mode Refresh reads a fresh bounded snapshot in the existing document. The DevTools cache-bypassing Reload control starts a fresh document and resumes same-origin recording within its deadline. Internal scans remain available for the bounded navigation and discovery lifecycle. The bundled expression scans up to 3,000 shared elements across the top document, accessible open Shadow DOM roots, and accessible same-origin `<iframe>` documents (`img` `currentSrc`/`src`, `<picture>`/`<source>` fallbacks without forcing lazy loads, `video` `poster`, computed `backgroundImage`/`image-set()`/`maskImage`/`-webkit-mask-image`/`listStyleImage`/`borderImageSource`/`::marker`, pseudo-elements, SVG element references, image Resource Timing, and serialized top-level inline SVG). Cross-origin frames and closed shadow roots are skipped. It returns up to 200 deduplicated URL references and 60 inline candidates. Untrusted result fields are checked again in the extension (`256 KiB` per inline SVG, `2 MiB` per session, `256` node styles per SVG / `2048` per scan). No external resource requests or source execution.
 
+## Color palette
+
+Colors are a design resource with a separate pipeline. They are never an `Asset`, so acquisition, verification, Safe, ZIP, host access and the toolbar count do not apply.
+
+```text
+quickObserver (authorized observation: generation, OFF, pagehide, 30-minute expiry)
+  └─ colorCollector      lib/colors/color-collector.ts   isolated world, one per document
+       ↑ polled by each view (500 ms while scanning, then 2 s; payload only for a new revision)
+createColorSession       lib/colors/color-session.ts     document scope, untrusted-result checks
+  → extractColors        lib/colors/color-value.ts       css-tree parsing, CSS Color 4 normalization
+  → buildPalette         lib/colors/palette.ts           merge, count, filter, sort, search
+  → ColorPaletteView     components/colors/              shared by Popup and Side Panel
+```
+
+- **Lifecycle:** The collector requires the current `quickObserver` generation and registers in its `cleanups`. A URL change within the document starts a new collector. Views run collection whenever detection is ON, whichever category is open; 15 seconds without a reading view releases all page state. Both views read the same collector, so they show the same colors.
+- **What is counted:** One observation is one rendered box (element, `::before` or `::after`) using a color in one property. Repeats within one value, such as two equal gradient stops, count once, and a uniform border counts once. Inherited `color` and `text-shadow` count only on boxes with their own text or form controls; SVG `fill` and `stroke` only on shapes, with referenced gradients counted by stop color. Elements under `display: none`, `visibility: hidden`, closed `details`, unslotted content and SVG definitions are excluded. Counts are not pixel coverage.
+- **Incremental updates:** The first pass walks the document in 8 ms slices. Afterwards a `MutationObserver` re-reads only changed subtrees, replacing each element's earlier observations, and sweeps detached elements. Root class/attribute, stylesheet and `prefers-color-scheme` changes request a full pass, at most every 2 seconds. Idle time is at least ten times the previous run's work. CSSOM changes without a DOM mutation are noticed by rule count when a view polls.
+- **Normalization:** Chrome resolves the cascade, `currentColor` and `var()`. Parsed values convert through XYZ to sRGB; a color within half an 8-bit step of sRGB is merged by its 8-bit channels and alpha (three decimals). Other colors keep their original color space in every format. `unresolved` (needs page context), `unsupported` and `invalid` values stay distinct. Fully transparent colors are omitted.
+- **Variables:** Declared color variables come from the computed styles of `html`, `body` and open shadow hosts and appear only under **CSS variables** unless applied. A variable is named as a color's source only if a readable, matching rule or inline style uses `var(--name)`, and the variable's value on that element is part of the computed result.
+- **Limits:** See [AGENTS.md](../AGENTS.md). Reaching one shows a notice and keeps the colors already found.
+- **Not covered:** cross-origin frames, closed shadow roots, `<use>` instances, `border-image`, `filter: drop-shadow()`, `::marker` and other pseudo-elements, canvas and image pixels, hover-only states, and channel-only variables such as `210 40% 98%`. Style effects outside a changed subtree (for example sibling or `:has()` selectors) appear at the next full pass or **Refresh**. Variables used only in cross-origin stylesheets, nested rules, `@container` or `@scope` have no usage evidence.
+
 ## Shared runtime & inspector modules
 
 - `lib/runtime/session.ts`, `object-url.ts`, `budget.ts`, `instrumentation.ts`: operation-owned cancellation scopes & timers, deterministic temporary object URL tracking, session-wide LRU memory/concurrency budget (`SessionResourceBudget`: asset sessions: 64 MiB accounted cache plus pending / 32 MiB pending reserve / 4 concurrent reads; other sessions: 32 MiB cache plus pending / 16 MiB pending reserve / 4 concurrent reads), and transactional token-owned runtime instrumentation with descriptor-preserving uninstallation and rollback.

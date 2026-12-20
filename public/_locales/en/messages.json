@@ -3,7 +3,7 @@
     "message": "Discover web assets."
   },
   "popupIdleHint": {
-    "message": "Turn ON to find images, SVGs, 3D models, textures and fonts on this page."
+    "message": "Turn ON to find images, SVGs, 3D models, textures, fonts and colors on this page."
   },
   "popupIdleNext": {
     "message": "Select an asset to inspect, copy or download it."
@@ -1536,5 +1536,35 @@
   },
   "trustInvalidSvgReason": {
     "message": "The SVG markup is malformed or could not be parsed safely."
-  }
+  },
+  "filterColors": { "message": "Colors" },
+  "searchColors": { "message": "Search colors" },
+  "colorCount": { "message": "$1 colors" },
+  "colorFilterLabel": { "message": "Color usage" },
+  "colorFilterAll": { "message": "All colors" },
+  "colorFilterText": { "message": "Text" },
+  "colorFilterBackground": { "message": "Background" },
+  "colorFilterBorder": { "message": "Border" },
+  "colorFilterEffects": { "message": "Effects" },
+  "colorFilterVariables": { "message": "CSS variables" },
+  "colorSortUsage": { "message": "Most used" },
+  "colorSortHue": { "message": "Hue" },
+  "colorSortLightness": { "message": "Lightness" },
+  "colorFormatLabel": { "message": "Color format" },
+  "colorCopyAll": { "message": "Copy all" },
+  "colorCopySelected": { "message": "Copy $1 selected" },
+  "colorCopyValue": { "message": "Copy $1" },
+  "colorSelect": { "message": "Select $1" },
+  "colorCopied": { "message": "Copied" },
+  "colorCopyFailed": { "message": "Could not copy." },
+  "colorExport": { "message": "Export" },
+  "colorExportFailed": { "message": "Could not export colors." },
+  "colorUsage": { "message": "Uses: $1" },
+  "colorNotApplied": { "message": "Declared, not applied" },
+  "colorEmpty": { "message": "No colors found." },
+  "colorScanning": { "message": "Finding colors…" },
+  "colorLimited": {
+    "message": "Scan limit reached. Some colors may be missing."
+  },
+  "colorSkipped": { "message": "Some color values could not be converted." }
 }

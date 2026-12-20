@@ -3,7 +3,7 @@
     "message": "ウェブのアセットを見つけよう。"
   },
   "popupIdleHint": {
-    "message": "ON にすると、このページの画像、SVG、3D モデル、テクスチャ、フォントを検出します。"
+    "message": "ON にすると、このページの画像、SVG、3D モデル、テクスチャ、フォント、カラーを検出します。"
   },
   "popupIdleNext": {
     "message": "アセットを選んで検査、コピー、ダウンロードできます。"
@@ -1534,5 +1534,35 @@
   },
   "trustInvalidSvgReason": {
     "message": "SVGマークアップが不正であるか、安全に解析できませんでした。"
-  }
+  },
+  "filterColors": { "message": "カラー" },
+  "searchColors": { "message": "カラーを検索" },
+  "colorCount": { "message": "$1色" },
+  "colorFilterLabel": { "message": "カラーの用途" },
+  "colorFilterAll": { "message": "すべてのカラー" },
+  "colorFilterText": { "message": "テキスト" },
+  "colorFilterBackground": { "message": "背景" },
+  "colorFilterBorder": { "message": "境界線" },
+  "colorFilterEffects": { "message": "効果" },
+  "colorFilterVariables": { "message": "CSS変数" },
+  "colorSortUsage": { "message": "使用回数順" },
+  "colorSortHue": { "message": "色相順" },
+  "colorSortLightness": { "message": "明度順" },
+  "colorFormatLabel": { "message": "カラー形式" },
+  "colorCopyAll": { "message": "すべてコピー" },
+  "colorCopySelected": { "message": "選択した$1色をコピー" },
+  "colorCopyValue": { "message": "$1をコピー" },
+  "colorSelect": { "message": "$1を選択" },
+  "colorCopied": { "message": "コピーしました" },
+  "colorCopyFailed": { "message": "コピーできませんでした。" },
+  "colorExport": { "message": "エクスポート" },
+  "colorExportFailed": { "message": "カラーをエクスポートできませんでした。" },
+  "colorUsage": { "message": "使用: $1回" },
+  "colorNotApplied": { "message": "宣言のみ、未適用" },
+  "colorEmpty": { "message": "カラーが見つかりません。" },
+  "colorScanning": { "message": "カラーを検索中…" },
+  "colorLimited": {
+    "message": "スキャン上限に達しました。一部のカラーが含まれない場合があります。"
+  },
+  "colorSkipped": { "message": "一部のカラー値を変換できませんでした。" }
 }

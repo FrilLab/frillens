@@ -24,6 +24,7 @@ const filters: { key: AssetFilter; label: string; tooltip?: string }[] = [
     label: "filterSequences",
     tooltip: "filterSequencesTooltip",
   },
+  { key: "colors", label: "filterColors" },
 ];
 
 const msg = (key: string) => chrome.i18n.getMessage(key);
