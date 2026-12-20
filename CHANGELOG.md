@@ -1,12 +1,18 @@
 # Changelog
 
-## [Unreleased] — Planned for v1.1.0
+## [1.1.0] — Release candidate
 
-- Add a read-only **Colors** category to Popup and Side Panel. It collects colors applied to rendered elements (text, backgrounds, gradients, borders, outlines, shadows, SVG paint, pseudo-elements, open shadow roots and same-origin frames), merges equivalent notations, preserves alpha and wide-gamut colors, and follows DOM, theme and SPA changes incrementally. Filter, sort, search, copy as HEX/RGB/HSL, and export TXT, JSON or CSS custom properties. No new permission, request or dependency.
+- Add a read-only **Colors** category to Popup and Side Panel. It collects colors applied to rendered elements (text, backgrounds, gradients, borders, outlines, shadows, SVG paint, pseudo-elements, open shadow roots and same-origin frames), merges equivalent notations, preserves alpha and wide-gamut colors, and follows DOM, theme and SPA changes incrementally. Filter, sort, search, copy as HEX/RGB/HSL, and export TXT, JSON or CSS custom properties. No new permission, request or dependency. See [#226](https://github.com/FrilLab/frillens/issues/226) and [#227](https://github.com/FrilLab/frillens/pull/227).
+- Keep declared but unapplied CSS variables separate from the applied-color palette and preserve read-only, local, document-scoped processing. Wide-gamut values retain their native notation when conversion would lose information.
+- Exact v1.1.0 package verification and native clipboard/save acceptance remain release gates.
 
-## [1.0.1] — Release candidate (unpublished)
+## [1.0.1] — Published
 
-- Prepare the v1.0.1 stabilization candidate: fix idempotent inline SVG discovery while retaining genuine duplicate-ID ambiguity, and keep host/sprite retries in a terminal state when the bounded scheduler rejects admission. Add deterministic regressions and synchronize public and release documentation. Exact-candidate verification and native Chrome acceptance remain release gates.
+- Simplify activation and the inactive guide; automatically discover all supported asset categories.
+- Improve cross-origin host permission management, automatic reverification and compact host-access UI.
+- Resolve safe observed external SVG sprites and fix duplicate-ID handling across repeated observations.
+- Make verification independent of Safe mode and filters, and keep rejected retries in a terminal state.
+- Improve dynamic SVG and Blob discovery. See the [v1.0.1 release](https://github.com/FrilLab/frillens/releases/tag/v1.0.1).
 
 The v1.0.0 candidate notes below are a historical record of the pre-separation codebase, not a description of the current public product.
 
