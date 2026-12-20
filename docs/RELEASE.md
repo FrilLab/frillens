@@ -8,11 +8,11 @@ Target: v1.1.0 — Color Palette Update for the public asset-focused Chrome exte
 
 **Title:** FrilLens – Image & Asset Downloader
 
-**Short description:** Discover images, SVG, animated images, 3D models, textures, fonts, sequences and colors. Inspect and export web assets.
+**Short description:** Find and preview the visual assets on a webpage, then save the files you have permission to use.
 
 Discover. Inspect. Export.
 
-FrilLens helps developers, designers and creators inspect visual web assets. Turn detection on in the toolbar Popup or Side Panel, browse observed resources, preview supported files and export authorized assets. FrilLens uses the active page URL, observed resource URLs and limited page content for this inspection. For optional image search, Google Lens receives only an eligible source URL that you confirm. Inspect raster channels and SVG source, browse supported animation frames and image sequences, preview eligible GLB/glTF models, HDR/KTX2 textures and materials, and group supported font families. Save validated originals, supported static image exports or reviewed ZIP collections. In Colors, browse, search and filter applied page colors, copy color values, or export TXT, JSON and CSS variables. Color discovery is read-only and local; it adds no permissions or resource requests.
+FrilLens helps developers, designers and creators inspect visual web assets. Turn detection on in the toolbar Popup or Side Panel, browse observed resources, preview supported files and export authorized assets. FrilLens uses the active page URL, observed resource URLs and limited page content for this inspection. For optional image search, Google Lens receives only an eligible source URL that you confirm. Open an asset to see its details and a preview suited to its format, then save the original or collect several files in a ZIP. The Colors view shows the colors applied to the page and lets you copy or export them as a palette. Color discovery is read-only and local; it adds no permissions or resource requests.
 
 Compatibility depends on browser support, access, resource budgets and validation. Processing is local, detection is opt-in, and host permissions are optional.
 
@@ -20,17 +20,17 @@ Compatibility depends on browser support, access, resource budgets and validatio
 
 **제목:** FrilLens – Image & Asset Downloader
 
-**짧은 설명:** 현재 웹페이지의 이미지, SVG, 애니메이션 이미지, 3D 모델, 텍스처, 글꼴, 시퀀스 및 색상을 탐색하고 검사하며 내보냅니다.
+**짧은 설명:** 현재 웹페이지에 사용된 시각 에셋을 찾아 미리 보고, 사용 권한이 있는 파일을 저장합니다.
 
-FrilLens는 개발자와 디자이너, 제작자를 위한 웹 에셋 검사 도구입니다. 팝업이나 사이드 패널에서 탐지를 켜고 관찰된 리소스의 미리보기와 정보를 확인합니다. SVG 소스, 애니메이션 이미지, 시퀀스, 지원 GLB/glTF, HDR/KTX2, 재질 및 글꼴을 검사하고 권한이 있는 원본과 지원되는 이미지 변환 결과, ZIP을 저장합니다. 지원 여부는 브라우저, 접근 권한과 검증 결과에 따라 달라집니다. 현재 페이지 URL, 관찰된 리소스 URL과 일부 페이지 콘텐츠를 로컬에서 검사합니다. 선택 기능인 이미지 검색에서 승인한 지원 URL만 Google Lens로 전달합니다. 색상 카테고리에서는 페이지에 적용된 색상을 탐색하고 복사하거나 TXT, JSON, CSS 변수로 내보낼 수 있습니다. 읽기 전용 로컬 처리이며 추가 권한이나 리소스 요청이 없습니다.
+FrilLens는 개발자와 디자이너, 제작자를 위한 웹 에셋 검사 도구입니다. 팝업이나 사이드 패널에서 탐지를 켜고 관찰된 리소스의 미리보기와 정보를 확인합니다. 에셋을 열면 형식에 맞는 미리보기와 세부 정보를 볼 수 있으며, 권한이 있는 원본을 저장하거나 여러 파일을 ZIP으로 모을 수 있습니다. 지원 여부는 브라우저, 접근 권한과 검증 결과에 따라 달라집니다. 현재 페이지 URL, 관찰된 리소스 URL과 일부 페이지 콘텐츠를 로컬에서 검사합니다. 선택 기능인 이미지 검색에서 승인한 지원 URL만 Google Lens로 전달합니다. 색상 카테고리에서는 페이지에 적용된 색상을 확인하고 복사하거나 팔레트로 내보낼 수 있습니다. 읽기 전용 로컬 처리이며 추가 권한이나 리소스 요청이 없습니다.
 
 ### 日本語
 
 **タイトル:** FrilLens – Image & Asset Downloader
 
-**短い説明:** ウェブページの画像、SVG、アニメーション画像、3D モデル、テクスチャ、フォント、画像シーケンス、カラーを検出・検査・エクスポートできます。
+**短い説明:** ウェブページで使われているビジュアルアセットを見つけてプレビューし、利用を許可されたファイルを保存できます。
 
-FrilLens は開発者、デザイナー、クリエイター向けのウェブアセット検査ツールです。ポップアップまたはサイドパネルで検出を有効にし、観測されたリソースのプレビューと情報を確認できます。SVG ソース、アニメーション画像、シーケンス、対応 GLB/glTF、HDR/KTX2、マテリアル、フォントを検査し、許可された原本や対応する画像変換結果、ZIP を保存します。対応状況はブラウザー、アクセス権限、検証結果によって異なります。現在のページと観測されたリソースの URL、およびページの一部の内容を端末上で調査します。任意の画像検索機能では、確認した対象 URL だけを Google Lens に送信します。カラーではページに適用された色を検索・絞り込み、コピーするか、TXT、JSON、CSS 変数としてエクスポートできます。読み取り専用の端末内処理で、追加権限やリソース要求はありません。
+FrilLens は開発者、デザイナー、クリエイター向けのウェブアセット検査ツールです。ポップアップまたはサイドパネルで検出を有効にし、観測されたリソースのプレビューと情報を確認できます。アセットを開くと形式に応じたプレビューと詳細を確認でき、許可された原本を保存したり、複数のファイルを ZIP にまとめたりできます。対応状況はブラウザー、アクセス権限、検証結果によって異なります。現在のページと観測されたリソースの URL、およびページの一部の内容を端末上で調査します。任意の画像検索機能では、確認した対象 URL だけを Google Lens に送信します。カラーではページに適用された色を確認し、コピーしたりパレットとしてエクスポートしたりできます。読み取り専用の端末内処理で、追加権限やリソース要求はありません。
 
 ## Permissions and privacy
 

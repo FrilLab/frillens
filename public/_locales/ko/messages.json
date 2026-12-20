@@ -36,7 +36,7 @@
     "message": "FrilLens – Image & Asset Downloader"
   },
   "extensionDescription": {
-    "message": "현재 웹페이지의 이미지, SVG, 애니메이션 이미지, 3D 모델, 텍스처, 글꼴, 시퀀스 및 색상을 탐색하고 검사하며 내보냅니다."
+    "message": "현재 웹페이지에 사용된 시각 에셋을 찾아 미리 보고, 사용 권한이 있는 파일을 저장합니다."
   },
   "panelDescription": {
     "message": "프론트엔드 렌더링 개발자 도구"
