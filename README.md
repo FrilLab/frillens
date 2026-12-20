@@ -32,6 +32,7 @@ FrilLens v1.0.1 is being prepared as a stabilization update for raster images, S
 - **3D models:** Inspect GLB/glTF metadata and render eligible models locally, including admitted Meshopt, Draco and embedded Basis textures. Resolve supported observed same-origin dependencies within explicit budgets.
 - **Textures and materials:** Inspect Radiance HDR and supported KTX2 variants, raster channels, mip levels and HDR exposure; preview eligible material groups.
 - **Fonts:** Group verified TTF, OTF, WOFF and supported WOFF2 families; preview isolated samples and available variable axes.
+- **Colors (planned for v1.1.0):** Browse colors applied on the page, including gradients, shadows, SVG and wide-gamut values; filter, sort and search them, copy HEX, RGB or HSL, and export TXT, JSON or CSS variables. Read-only: no CSS editing or stylesheet export.
 - **Sequences and 360°:** Group validated static image frames, navigate the sequence, save Current or export selected original frames as ZIP. Only complete regular angular coverage is labeled 360°.
 - **Export:** Save validated originals, explicitly consented eligible original URLs, reviewed ZIP archives, Inspector PNG snapshots and static PNG/JPEG/WebP conversions with size and quality controls.
 

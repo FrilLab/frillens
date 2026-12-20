@@ -402,3 +402,12 @@ Complete GLB inspection checks the Rust/WASM container layout, the glTF document
 The Structural check does not cover every accessor value, every animation or skinning payload, all texture pixels, or decompression of every compressed stream. Local render checks can admit supported compressed resources with their existing budgets. Unavailable or unrecognized dependencies and unsupported required extensions retain their specific coverage status. See [the payload-validation follow-up](https://github.com/FrilLab/frillens/issues/209).
 
 The static thumbnail lane can downsample admitted raster maps serially before GPU upload. It retains the existing 192×112 output and PNG cache limits. Models beyond the bounded decode path use the existing geometry fallback. Original GLB/glTF and texture bytes stay independent of thumbnail generation.
+
+## Color palette
+
+`tests/color-value.test.ts`, `color-palette.test.ts`, `color-collector.test.ts` and `color-palette-view.test.tsx` cover normalization, merging, export, the collector lifecycle and the shared view. The `color-palette` scenario in `pnpm test:e2e` drives Popup and Side Panel documents against two fixture pages:
+
+- `/color-palette.html` renders a fixed list of colors in gradients, shadows, pseudo-elements, SVG, a shadow root and a same-origin frame, plus unused, hidden and definition-only colors that must not appear. The scenario compares the exact palette in both views after insertion, modification, removal, script-inserted rules, theme attribute and color-scheme changes, SPA navigation and OFF, and checks copied and exported text.
+- `/color-palette-large.html` has 10,000+ elements. The scenario records `colorPaletteLargeDom` metrics, requires a 50-element update to cost less than half of the first pass, and fails if a page task reaches 200 ms.
+
+Screenshots are saved as `color-palette-{popup,sidepanel}-{light,dark}.png`. Before release, also check clipboard copying and saving in the native Popup and docked Side Panel, and wide-gamut swatches on a P3 display.

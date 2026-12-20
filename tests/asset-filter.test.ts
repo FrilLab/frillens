@@ -77,6 +77,23 @@ describe("asset category filters", () => {
     );
   });
 
+  it("offers Colors separately without matching binary assets", () => {
+    const filters = availableAssetFilters(
+      [image],
+      true,
+      false,
+      false,
+      13,
+      true,
+    );
+    expect(filters.has("colors")).toBe(true);
+    expect(allowedAssetFilters(8, true)).toEqual(
+      new Set(["all", "font", "colors"]),
+    );
+    expect(matchesAssetFilter(image, "colors")).toBe(false);
+    expect(availableAssetFilters([image], true).has("colors")).toBe(false);
+  });
+
   it("uses the same Safe policy as the displayed asset list", () => {
     const unsafe: Asset = {
       ...image,

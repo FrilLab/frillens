@@ -318,7 +318,7 @@ export async function verifyNativeQuickViews(extension, primaryOrigin, secondary
       await until(() => sidePanel('Boolean(document.querySelector("[data-asset-filters] button[aria-expanded=true]"))'), "expanded categories");
     }
     const categories = await sidePanel('[...document.querySelectorAll("[data-asset-filters] button")].map(button => button.textContent.trim()).filter(Boolean)');
-    assert.deepEqual(categories, ["All", "Images", "GIFs", "SVG", "3D", "Textures", "Materials", "Fonts", "Frames"]);
+    assert.deepEqual(categories, ["All", "Images", "GIFs", "SVG", "3D", "Textures", "Materials", "Fonts", "Frames", "Colors"]);
     await sidePanel(`${switchButton}.click()`, true);
     await until(() => sidePanel(idleGuide), "OFF guide restored after all-category inspection");
 

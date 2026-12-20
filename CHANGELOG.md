@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased] — Planned for v1.1.0
+
+- Add a read-only **Colors** category to Popup and Side Panel. It collects colors applied to rendered elements (text, backgrounds, gradients, borders, outlines, shadows, SVG paint, pseudo-elements, open shadow roots and same-origin frames), merges equivalent notations, preserves alpha and wide-gamut colors, and follows DOM, theme and SPA changes incrementally. Filter, sort, search, copy as HEX/RGB/HSL, and export TXT, JSON or CSS custom properties. No new permission, request or dependency.
+
 ## [1.0.1] — Release candidate (unpublished)
 
 - Prepare the v1.0.1 stabilization candidate: fix idempotent inline SVG discovery while retaining genuine duplicate-ID ambiguity, and keep host/sprite retries in a terminal state when the bounded scheduler rejects admission. Add deterministic regressions and synchronize public and release documentation. Exact-candidate verification and native Chrome acceptance remain release gates.

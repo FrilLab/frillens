@@ -4,7 +4,7 @@ Tracking issue: [#2 — Frontend Rendering Inspector](https://github.com/FrilLab
 
 ## Product direction
 
-FrilLens is the public visual web asset inspector. Focus on images, SVG, animated images, 3D models, textures/materials, fonts and image sequences in the toolbar Popup and Chrome Side Panel. The advanced Video/Audio and DevTools code has been preserved in the separate FrilLens Plus track by the maintainer. Plus development is deferred; pricing, licensing and distribution are not decided.
+FrilLens is the public visual web asset inspector. Focus on images, SVG, animated images, 3D models, textures/materials, fonts, image sequences and page colors in the toolbar Popup and Chrome Side Panel. The advanced Video/Audio and DevTools code has been preserved in the separate FrilLens Plus track by the maintainer. Plus development is deferred; pricing, licensing and distribution are not decided.
 
 This is a scope decision, not a claim that the existing code has already been removed. [AGENTS.md](../AGENTS.md) governs the transition.
 
@@ -20,6 +20,8 @@ This is a scope decision, not a claim that the existing code has already been re
 - Complete exact-candidate CI, Browser QA, native permission/save-dialog acceptance, en/ko/ja metadata, privacy review and store screenshots. Release only with maintainer approval.
 
 ## P1 — Strengthen the asset product
+
+- Color palette (v1.1.0, [#226](https://github.com/FrilLab/frillens/issues/226)): discover, organize and export colors applied on the current page as a read-only design resource. CSS editing, complete stylesheet export, eyedropper or image-based extraction, generated palettes, contrast analysis and broader design tokens are out of scope and need a separate decision. Element/CSS inspection remains in FrilLens Plus.
 
 - Responsive images: collect bounded declared `srcset`, `picture` and common lazy-image references without forcing page loads or inventing URLs. Keep declared width/density distinct from decoded dimensions; preserve explicit acquisition and verify native behavior before release.
 

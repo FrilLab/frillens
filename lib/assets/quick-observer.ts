@@ -34,6 +34,8 @@ export function quickObserver(
     fontUrls: Set<string>;
     limitReached: boolean;
     scanning: boolean;
+    // Logically separate collectors share this observation's lifetime.
+    cleanups: Set<() => void>;
     stop: () => void;
   };
   const scope = globalThis as typeof globalThis & {
@@ -90,6 +92,7 @@ export function quickObserver(
     );
   }
   const fontUrls = new Set<string>();
+  const cleanups = new Set<() => void>();
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let expiry: ReturnType<typeof setTimeout> | undefined;
@@ -700,6 +703,8 @@ export function quickObserver(
     declaredImages.clear();
     fontUrls.clear();
     walk.length = 0;
+    for (const cleanup of [...cleanups]) cleanup();
+    cleanups.clear();
     if (scope.__frillensQuickObservationV1 === observation) {
       delete scope.__frillensQuickObservationV1;
     }
@@ -724,6 +729,7 @@ export function quickObserver(
     fontUrls,
     limitReached: false,
     scanning: false,
+    cleanups,
     stop,
   };
   scope.__frillensQuickObservationV1 = observation;
