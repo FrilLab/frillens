@@ -1,6 +1,14 @@
-# FrilLens v1.0.1 release readiness
+# FrilLens v1.1.0 release readiness
 
-This v1.0.1 candidate is being prepared from latest main, including PRs #220–#224. The existing workstreams are [#5](https://github.com/FrilLab/frillens/issues/5), [#199](https://github.com/FrilLab/frillens/issues/199), [#200](https://github.com/FrilLab/frillens/issues/200), [#201](https://github.com/FrilLab/frillens/issues/201), [#202](https://github.com/FrilLab/frillens/issues/202), [#203](https://github.com/FrilLab/frillens/issues/203) and [#204](https://github.com/FrilLab/frillens/issues/204). PR #205 is merged; it is not the current candidate. Record exact candidate checks, package checksum and workflow links in the reviewable release PR and update #204 after review.
+The v1.1.0 Color Palette candidate builds on the published v1.0.1 release and [#227](https://github.com/FrilLab/frillens/pull/227) (issue [#226](https://github.com/FrilLab/frillens/issues/226)). Existing workstreams [#5](https://github.com/FrilLab/frillens/issues/5) and [#199](https://github.com/FrilLab/frillens/issues/199), [#200](https://github.com/FrilLab/frillens/issues/200), [#201](https://github.com/FrilLab/frillens/issues/201), [#202](https://github.com/FrilLab/frillens/issues/202), [#203](https://github.com/FrilLab/frillens/issues/203), [#204](https://github.com/FrilLab/frillens/issues/204) remain tracked; record exact candidate checks, package checksum and workflow links in the release PR.
+
+## v1.1.0 implementation evidence
+
+- Merged color source: `e8679de3bad2088875815930543e67e3064ca62dc182822a5b8dd94b42b8ba6c`. Required [CI](https://github.com/FrilLab/frillens/actions/runs/50594281790), [CodeQL](https://github.com/FrilLab/frillens/actions/runs/50594570337), [dependency review](https://github.com/FrilLab/frillens/actions/runs/50594281721), [lockfile audit](https://github.com/FrilLab/frillens/actions/runs/50594570310) and [secret scan](https://github.com/FrilLab/frillens/actions/runs/50594570298) passed. The [manual Browser QA workflow](https://github.com/FrilLab/frillens/actions/runs/50592362507) passed on the PR head with the same source tree.
+- PR #227 reports 682 unit tests, full processing and Chromium E2E passing locally, with 90–105 ms of sliced scan work for a synthetic 10,005-element page and 1–4 ms for updates to 50 elements. These are prior implementation measurements, not a release artifact or a cross-platform performance guarantee.
+- Verify the newly versioned package on its exact commit. Native clipboard/save actions, wide-gamut display on suitable hardware, locale/theme review and owner checks remain to be recorded. The color feature does not cover cross-origin frames, closed shadow roots, image/canvas pixels or complete stylesheet inspection.
+
+## Historical v1.0.1 evidence
 
 | Issue | Implementation and acceptance evidence |
 | --- | --- |
@@ -9,13 +17,6 @@ This v1.0.1 candidate is being prepared from latest main, including PRs #220–#
 | [#199](https://github.com/FrilLab/frillens/issues/199) | Fixed CSS image-set option discovery. See the [competitor comparison](RELEASE_COMPETITIVE_AUDIT.md) and [fixture](../tests/dom-assets.test.ts). |
 | [#200](https://github.com/FrilLab/frillens/issues/200) | Corrected JPEG conversion completeness checks for inputs beyond the header sample. [Unit tests](../tests/raster-export.test.ts) also reject truncated input; [Chromium QA](../scripts/verify-chromium-e2e.mjs) converts a >256 KiB EXIF-rotated JPEG to an 8 × 12 PNG in both views and checks the output bytes. |
 | [#203](https://github.com/FrilLab/frillens/issues/203) | Reconciled scope and access disclosures and included [third-party notices](../public/third-party-notices.txt) in the actual ZIP. [Package verification](../scripts/verify-manifest.mjs) checks shipped npm versions against the notices. See the [policy review](RELEASE_SECURITY_AUDIT.md). |
-
-## v1.0.1 confirmed regressions
-
-| Area | Finding and evidence |
-| --- | --- |
-| SVG discovery and dependencies | Repeated cumulative observer snapshots counted the same page SVG IDs as duplicate definitions. The observer now emits a deduplicated source snapshot plus explicit ambiguous IDs; genuine collisions remain unresolved. [Regression coverage](../tests/external-svg-sprite.test.ts) and [resolver coverage](../tests/svg-resolver.test.ts) exercise repeated ChatGPT-style sprite references, dynamic changes, mixed same-document dependencies and reconstruction. |
-| Verification retry admission | Host-access and external-sprite callers reset failed assets before knowing whether the bounded scheduler accepted retry IDs, which could strand assets in a pending state. They now reset only admitted IDs. [Host access regression](../tests/host-access.test.ts), [scheduler concurrency regression](../tests/processing-performance.test.ts) and sprite controller coverage exercise rejected and duplicate admission. |
 
 ## v1.0.1 confirmed regressions
 
@@ -34,4 +35,4 @@ Benchmark timings are single runs on the recorded browser and host. Main-page he
 
 ## Release decision
 
-NO-GO until all mandatory checks pass on the updated exact candidate and native permission and save-dialog acceptance is recorded. The maintainer-approved OPFS policy reconciliation now explicitly permits only the existing bounded raster/GLB staging paths; it does not change runtime storage limits. The follow-up native download correction distinguishes session read exhaustion from payload inspection limits, keeps native preview disabled for session exhaustion, and preserves unverified-only consent and known denials. Re-run the full gate after these changes. The owner also needs to verify the dashboard disclosures, confirmed publisher and privacy URL, listing screenshots in both themes and all locales, and the checksum of the selected upload. The [submission worksheet](STORE_SUBMISSION.md) records owner actions.
+NO-GO until mandatory checks pass on the exact v1.1.0 candidate and native permission, clipboard, and save-dialog acceptance are recorded. The maintainer-approved OPFS policy reconciliation now explicitly permits only the existing bounded raster/GLB staging paths; it does not change runtime storage limits. The follow-up native download correction distinguishes session read exhaustion from payload inspection limits, keeps native preview disabled for session exhaustion, and preserves unverified-only consent and known denials. Re-run the full gate after these changes. The owner also needs to verify the dashboard disclosures, confirmed publisher and privacy URL, listing screenshots in both themes and all locales, and the checksum of the selected upload. The [submission worksheet](STORE_SUBMISSION.md) records owner actions.

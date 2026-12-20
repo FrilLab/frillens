@@ -1,6 +1,6 @@
 # FrilLens release preparation
 
-Target: v1.0.1, stabilization candidate for the public asset-focused Chrome extension. The current public listing is v1.0.0. This candidate has not been submitted, published or approved. Verify the exact Quick package and obtain owner review before submission.
+Target: v1.1.0 — Color Palette Update for the public asset-focused Chrome extension, following the published [v1.0.1 GitHub release](https://github.com/FrilLab/frillens/releases/tag/v1.0.1). The color implementation is merged in [#227](https://github.com/FrilLab/frillens/pull/227). Verify the exact versioned Quick package and obtain owner review before submission. No v1.1.0 tag, publication or store approval is implied.
 
 ## Store listing drafts
 
@@ -8,11 +8,11 @@ Target: v1.0.1, stabilization candidate for the public asset-focused Chrome exte
 
 **Title:** FrilLens – Image & Asset Downloader
 
-**Short description:** Discover, inspect, and download images, SVG, animated images, 3D models, textures, fonts, and sequences from the active webpage.
+**Short description:** Discover images, SVG, animated images, 3D models, textures, fonts, sequences and colors. Inspect and export web assets.
 
 Discover. Inspect. Export.
 
-FrilLens helps developers, designers and creators inspect visual web assets. Turn detection on in the toolbar Popup or Side Panel, browse observed resources, preview supported files and export authorized assets. FrilLens uses the active page URL, observed resource URLs and limited page content for this inspection. For optional image search, Google Lens receives only an eligible source URL that you confirm. Inspect raster channels and SVG source, browse supported animation frames and image sequences, preview eligible GLB/glTF models, HDR/KTX2 textures and materials, and group supported font families. Save validated originals, supported static image exports or reviewed ZIP collections.
+FrilLens helps developers, designers and creators inspect visual web assets. Turn detection on in the toolbar Popup or Side Panel, browse observed resources, preview supported files and export authorized assets. FrilLens uses the active page URL, observed resource URLs and limited page content for this inspection. For optional image search, Google Lens receives only an eligible source URL that you confirm. Inspect raster channels and SVG source, browse supported animation frames and image sequences, preview eligible GLB/glTF models, HDR/KTX2 textures and materials, and group supported font families. Save validated originals, supported static image exports or reviewed ZIP collections. In Colors, browse, search and filter applied page colors, copy color values, or export TXT, JSON and CSS variables. Color discovery is read-only and local; it adds no permissions or resource requests.
 
 Compatibility depends on browser support, access, resource budgets and validation. Processing is local, detection is opt-in, and host permissions are optional.
 
@@ -20,17 +20,17 @@ Compatibility depends on browser support, access, resource budgets and validatio
 
 **제목:** FrilLens – Image & Asset Downloader
 
-**짧은 설명:** 현재 웹페이지의 이미지, SVG, 애니메이션 이미지, 3D 모델, 텍스처, 글꼴 및 이미지 시퀀스를 탐지하고 검사하며 다운로드합니다.
+**짧은 설명:** 현재 웹페이지의 이미지, SVG, 애니메이션 이미지, 3D 모델, 텍스처, 글꼴, 시퀀스 및 색상을 탐색하고 검사하며 내보냅니다.
 
-FrilLens는 개발자와 디자이너, 제작자를 위한 웹 에셋 검사 도구입니다. 팝업이나 사이드 패널에서 탐지를 켜고 관찰된 리소스의 미리보기와 정보를 확인합니다. SVG 소스, 애니메이션 이미지, 시퀀스, 지원 GLB/glTF, HDR/KTX2, 재질 및 글꼴을 검사하고 권한이 있는 원본과 지원되는 이미지 변환 결과, ZIP을 저장합니다. 지원 여부는 브라우저, 접근 권한과 검증 결과에 따라 달라집니다. 현재 페이지 URL, 관찰된 리소스 URL과 일부 페이지 콘텐츠를 로컬에서 검사합니다. 선택 기능인 이미지 검색에서 승인한 지원 URL만 Google Lens로 전달합니다.
+FrilLens는 개발자와 디자이너, 제작자를 위한 웹 에셋 검사 도구입니다. 팝업이나 사이드 패널에서 탐지를 켜고 관찰된 리소스의 미리보기와 정보를 확인합니다. SVG 소스, 애니메이션 이미지, 시퀀스, 지원 GLB/glTF, HDR/KTX2, 재질 및 글꼴을 검사하고 권한이 있는 원본과 지원되는 이미지 변환 결과, ZIP을 저장합니다. 지원 여부는 브라우저, 접근 권한과 검증 결과에 따라 달라집니다. 현재 페이지 URL, 관찰된 리소스 URL과 일부 페이지 콘텐츠를 로컬에서 검사합니다. 선택 기능인 이미지 검색에서 승인한 지원 URL만 Google Lens로 전달합니다. 색상 카테고리에서는 페이지에 적용된 색상을 탐색하고 복사하거나 TXT, JSON, CSS 변수로 내보낼 수 있습니다. 읽기 전용 로컬 처리이며 추가 권한이나 리소스 요청이 없습니다.
 
 ### 日本語
 
 **タイトル:** FrilLens – Image & Asset Downloader
 
-**短い説明:** 現在のウェブページの画像、SVG、アニメーション画像、3D モデル、テクスチャ、フォント、画像シーケンスを検出・検査・ダウンロードできます。
+**短い説明:** ウェブページの画像、SVG、アニメーション画像、3D モデル、テクスチャ、フォント、画像シーケンス、カラーを検出・検査・エクスポートできます。
 
-FrilLens は開発者、デザイナー、クリエイター向けのウェブアセット検査ツールです。ポップアップまたはサイドパネルで検出を有効にし、観測されたリソースのプレビューと情報を確認できます。SVG ソース、アニメーション画像、シーケンス、対応 GLB/glTF、HDR/KTX2、マテリアル、フォントを検査し、許可された原本や対応する画像変換結果、ZIP を保存します。対応状況はブラウザー、アクセス権限、検証結果によって異なります。現在のページと観測されたリソースの URL、およびページの一部の内容を端末上で調査します。任意の画像検索機能では、確認した対象 URL だけを Google Lens に送信します。
+FrilLens は開発者、デザイナー、クリエイター向けのウェブアセット検査ツールです。ポップアップまたはサイドパネルで検出を有効にし、観測されたリソースのプレビューと情報を確認できます。SVG ソース、アニメーション画像、シーケンス、対応 GLB/glTF、HDR/KTX2、マテリアル、フォントを検査し、許可された原本や対応する画像変換結果、ZIP を保存します。対応状況はブラウザー、アクセス権限、検証結果によって異なります。現在のページと観測されたリソースの URL、およびページの一部の内容を端末上で調査します。任意の画像検索機能では、確認した対象 URL だけを Google Lens に送信します。カラーではページに適用された色を検索・絞り込み、コピーするか、TXT、JSON、CSS 変数としてエクスポートできます。読み取り専用の端末内処理で、追加権限やリソース要求はありません。
 
 ## Permissions and privacy
 
@@ -57,16 +57,33 @@ Public support uses the [FrilLab issue tracker](https://github.com/FrilLab/frill
 - Synchronize README, en/ko/ja manifest metadata, privacy/security disclosures, package inventory, CI and browser fixtures with the actual asset-only implementation.
 - Build and verify the versioned Quick ZIP using frozen lockfiles, pinned Rust/WASM, packaged third-party notices and existing security checks. Do not submit an earlier combined candidate.
 - Run exact-commit Browser QA covering retained visual asset workflows, real native Popup and Side Panel, large-file processing, permissions, cancellation and cleanup. Record actual results; do not skip failing checks.
-- Perform native permission and save-dialog acceptance, light/dark and en/ko/ja checks, and capture actual product screenshots from owned synthetic fixtures.
+- Perform native permission and save-dialog acceptance, color clipboard and palette export checks, light/dark and en/ko/ja checks, and capture actual product screenshots from owned synthetic fixtures.
 - Confirm privacy URL, publisher contact, store metadata and owner approval. No automated publication.
 
 ## Release notes draft
 
-Asset discovery and inspection across the toolbar Popup and Side Panel; image/SVG preview and export, supported animated frame navigation, 3D model and texture/material inspection, font grouping, image sequences, reviewed original/derived/ZIP exports, bounded local validation and operation handoff. Verify each retained capability on the exact release candidate before claiming it.
+### What's Changed
+
+### Color Palette
+
+- Discover colors applied to the current webpage in the Popup and Side Panel, including text, backgrounds, borders, gradients, shadows and SVG paint.
+- Browse, search, filter and sort unique colors by usage and color properties.
+- Copy individual colors or the complete palette as HEX, RGB or HSL, preserving transparency and wide-gamut values.
+- Export palettes as TXT, JSON or CSS custom properties.
+- Distinguish declared CSS variables from colors actually applied to the page.
+
+### Reliability & Privacy
+
+- Incremental color collection follows page edits, theme changes and SPA navigation within the authorized detection session.
+- All color processing stays local, with no additional browser permissions, network requests or dependencies.
+
+### Full Changelog
+
+https://github.com/FrilLab/frillens/compare/v1.0.1...v1.1.0
 
 ## Release browser gate
 
-Require fresh required CI, asset-only Browser QA and native desktop acceptance on the exact candidate SHA. The revised processing suite covers large PNG, GLB, HDR and ZIP paths and rejects retired Worker commands. Historical successes are not evidence for the current package.
+Require fresh required CI, asset-only Browser QA and native desktop acceptance on the exact candidate SHA. The processing suite covers large PNG, GLB, HDR and ZIP paths and rejects retired Worker commands. Color QA covers incremental discovery, theme changes, navigation and OFF on the Popup and Side Panel. Historical successes are not evidence for the current package.
 
 ## Historical release evidence (pre-separation)
 

@@ -22,7 +22,7 @@
 
 FrilLens by [FrilLab](https://github.com/FrilLab) is a local-first browser extension for discovering, inspecting, and exporting authorized web assets. The public product focuses on visual assets and frontend rendering resources through the toolbar Popup and Chrome Side Panel.
 
-FrilLens v1.0.1 is being prepared as a stabilization update for raster images, SVG, animated images, image sequences, GLB/glTF models, HDR/KTX2 textures, materials, and fonts. Availability depends on observed access, format validation, browser support, and existing resource budgets.
+FrilLens v1.1.0 adds a read-only page color palette alongside raster images, SVG, animated images, image sequences, GLB/glTF models, HDR/KTX2 textures, materials, and fonts. Availability depends on observed access, format validation, browser support, and existing resource budgets.
 
 ## Asset Explorer
 
@@ -32,7 +32,7 @@ FrilLens v1.0.1 is being prepared as a stabilization update for raster images, S
 - **3D models:** Inspect GLB/glTF metadata and render eligible models locally, including admitted Meshopt, Draco and embedded Basis textures. Resolve supported observed same-origin dependencies within explicit budgets.
 - **Textures and materials:** Inspect Radiance HDR and supported KTX2 variants, raster channels, mip levels and HDR exposure; preview eligible material groups.
 - **Fonts:** Group verified TTF, OTF, WOFF and supported WOFF2 families; preview isolated samples and available variable axes.
-- **Colors (planned for v1.1.0):** Browse colors applied on the page, including gradients, shadows, SVG and wide-gamut values; filter, sort and search them, copy HEX, RGB or HSL, and export TXT, JSON or CSS variables. Read-only: no CSS editing or stylesheet export.
+- **Colors (v1.1.0):** Browse colors applied on the page, including gradients, shadows, SVG and wide-gamut values; filter, sort and search them, copy HEX, RGB or HSL, and export TXT, JSON or CSS variables. Read-only: no CSS editing or stylesheet export.
 - **Sequences and 360°:** Group validated static image frames, navigate the sequence, save Current or export selected original frames as ZIP. Only complete regular angular coverage is labeled 360°.
 - **Export:** Save validated originals, explicitly consented eligible original URLs, reviewed ZIP archives, Inspector PNG snapshots and static PNG/JPEG/WebP conversions with size and quality controls.
 
@@ -70,7 +70,7 @@ Inspection is explicitly initiated and tab-scoped. Parsing, decoding, rendering 
 
 ## Release status
 
-The public Chrome Web Store listing currently serves **v1.0.0**. Version **v1.0.1** is a release candidate under review and has not been submitted. See the [changelog](CHANGELOG.md), [roadmap](docs/ROADMAP.md) and [release process](docs/RELEASE.md) for status.
+This source targets **v1.1.0**. See [GitHub Releases](https://github.com/FrilLab/frillens/releases) for published versions and the Chrome Web Store listing for the currently available extension. See the [changelog](CHANGELOG.md), [roadmap](docs/ROADMAP.md) and [release process](docs/RELEASE.md) for status.
 
 ## License
 

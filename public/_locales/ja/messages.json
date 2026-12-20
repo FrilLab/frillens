@@ -36,7 +36,7 @@
     "message": "FrilLens – Image & Asset Downloader"
   },
   "extensionDescription": {
-    "message": "現在のウェブページの画像、SVG、アニメーション画像、3D モデル、テクスチャ、フォント、画像シーケンスを検出・検査・ダウンロードできます。"
+    "message": "ウェブページの画像、SVG、アニメーション画像、3D モデル、テクスチャ、フォント、画像シーケンス、カラーを検出・検査・エクスポートできます。"
   },
   "panelDescription": {
     "message": "フロントエンド描画開発者ツール"

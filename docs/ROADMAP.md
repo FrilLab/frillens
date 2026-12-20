@@ -21,7 +21,7 @@ This is a scope decision, not a claim that the existing code has already been re
 
 ## P1 — Strengthen the asset product
 
-- Color palette (v1.1.0, [#226](https://github.com/FrilLab/frillens/issues/226)): discover, organize and export colors applied on the current page as a read-only design resource. CSS editing, complete stylesheet export, eyedropper or image-based extraction, generated palettes, contrast analysis and broader design tokens are out of scope and need a separate decision. Element/CSS inspection remains in FrilLens Plus.
+- Color palette (implemented for v1.1.0 in [#227](https://github.com/FrilLab/frillens/pull/227), tracked in [#226](https://github.com/FrilLab/frillens/issues/226); release verification pending): discover, organize and export colors applied on the current page as a read-only design resource. CSS editing, complete stylesheet export, eyedropper or image-based extraction, generated palettes, contrast analysis and broader design tokens are out of scope and need a separate decision. Element/CSS inspection remains in FrilLens Plus.
 
 - Responsive images: collect bounded declared `srcset`, `picture` and common lazy-image references without forcing page loads or inventing URLs. Keep declared width/density distinct from decoded dimensions; preserve explicit acquisition and verify native behavior before release.
 
