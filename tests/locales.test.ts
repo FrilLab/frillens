@@ -28,6 +28,15 @@ describe("extension localization", () => {
     }
   });
 
+  it("describes the extension without a keyword list", () => {
+    for (const locale of ["en", "ko", "ja"]) {
+      const description = readLocale(locale).extensionDescription?.message;
+      expect(description?.length).toBeLessThanOrEqual(132);
+      // Chrome Web Store rejected a comma-separated list of asset types.
+      expect(description?.split(/[,、，・]/).length).toBeLessThanOrEqual(3);
+    }
+  });
+
   it("preserves GIFs and Frames filter names in all locales", () => {
     for (const [locale, gif, frames] of [
       ["en", "GIFs", "Frames"],

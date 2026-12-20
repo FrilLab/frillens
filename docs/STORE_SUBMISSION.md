@@ -6,7 +6,8 @@ Status: v1.1.0 Color Palette candidate preparation; submission and approval are 
 
 - Name: FrilLens – Image & Asset Downloader
 - Category suggestion: Developer Tools (choose the matching available category in the dashboard).
-- Short description: Discover images, SVG, animated images, 3D models, textures, fonts, sequences and colors. Inspect and export web assets.
+- Short description: Find and preview the visual assets on a webpage, then save the files you have permission to use.
+- Metadata rule: describe the purpose in a sentence. The earlier short description, a list of asset types, was rejected for keyword spam (violation reference `Yellow Argon`); do not reintroduce such lists in any locale.
 - Publisher: FrilLab (confirm dashboard identity).
 - Website: https://frillab.com/ (confirm publisher ownership and product link).
 - Support: https://github.com/FrilLab/frillens/issues
