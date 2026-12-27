@@ -22,6 +22,7 @@ import { MAX_TEXTURE_BUFFER_BYTES } from "./resource";
 export async function inspectGlbFile(
   file: Blob,
   signal: AbortSignal,
+  options?: Parameters<typeof inspectGlbGeometryPayload>[5],
 ): Promise<ModelDetails> {
   const { jsonBytes, binLength, binOffset } = await readGlbMetadata(
     file,
@@ -37,6 +38,7 @@ export async function inspectGlbFile(
     binOffset,
     binLength,
     signal,
+    options,
   );
   const buffers = collection(model.buffers);
   const images = collection(model.images);

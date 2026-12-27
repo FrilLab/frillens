@@ -14,6 +14,9 @@ export type AdvancedPreview =
       format: ModelFormat;
       sourceBytes?: number;
       reduced?: boolean;
+      texturesReduced?: boolean;
+      /** The whole file was read, but no preview fits the render budget. */
+      previewUnavailable?: boolean;
       dependencies?: DependencyResolutionRequest[];
       thumbnailAdmission?: RenderAdmission;
     }

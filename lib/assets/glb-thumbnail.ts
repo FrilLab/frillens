@@ -81,6 +81,7 @@ export async function inspectObservedGlbRanges(
   url: string,
   signal: AbortSignal,
   preparePreview = false,
+  metadataOnly = false,
 ) {
   const reader = observedGlbReader(tabId, documentId, origin, url, signal);
   const sample = await reader.sample().catch(() => null);
@@ -91,12 +92,14 @@ export async function inspectObservedGlbRanges(
         .catch(() => null)
     : null;
   signal.throwIfAborted();
-  const complete = await inspectObservedGlbStream(
-    { tabId, documentId, origin },
-    url,
-    signal,
-    preparePreview,
-  ).catch(() => null);
+  const complete = metadataOnly
+    ? null
+    : await inspectObservedGlbStream(
+        { tabId, documentId, origin },
+        url,
+        signal,
+        preparePreview && "card",
+      ).catch(() => null);
   signal.throwIfAborted();
   if (complete) return { ...complete, streamed: true as const };
   if (!sample || !result) throw new Error("GLB inspection unavailable");
@@ -204,7 +207,7 @@ export async function acquireObservedGlbThumbnail(
     document,
     url,
     signal,
-    true,
+    "card",
   ).catch(() => null);
   await assertDocument();
   signal.throwIfAborted();

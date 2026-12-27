@@ -173,7 +173,7 @@ describe("asset worker lifecycle", () => {
         operation: "model.stream",
         stream,
         size: null,
-        preview: true,
+        preview: "card",
       }),
     ).rejects.toMatchObject({ code: "timeout" });
     expect(fake.postMessage.mock.calls[0]).toEqual([
@@ -184,6 +184,45 @@ describe("asset worker lifecycle", () => {
     expect(fake.terminate).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     await waiting;
+  });
+
+  it("keeps a moving GLB stream alive and stops one that stalls", async () => {
+    vi.useFakeTimers();
+    const { fake, worker } = setup();
+    const progress = vi.fn();
+    const waiting = expect(
+      worker.run(
+        {
+          operation: "model.stream",
+          stream: new ReadableStream<Uint8Array>(),
+          size: 100,
+          preview: "detail",
+        },
+        undefined,
+        progress,
+      ),
+    ).rejects.toMatchObject({ code: "timeout" });
+    const { id, session } = fake.postMessage.mock.calls[0]?.[0] ?? {};
+    const report = (completed: number, stage: unknown) =>
+      fake.onmessage(
+        new MessageEvent("message", {
+          data: { id, session, kind: "progress", completed, total: 100, stage },
+        }),
+      );
+    for (let step = 1; step <= 3; step++) {
+      await vi.advanceTimersByTimeAsync(100_000);
+      report(step, step === 3 ? "unknown" : "download");
+    }
+    expect(progress.mock.calls).toEqual([
+      [1, 100, "download"],
+      [2, 100, "download"],
+      [3, 100, undefined],
+    ]);
+    await vi.advanceTimersByTimeAsync(119_999);
+    expect(fake.terminate).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await waiting;
+    expect(fake.terminate).toHaveBeenCalledOnce();
   });
 
   it("expires queued jobs without terminating the running job", async () => {

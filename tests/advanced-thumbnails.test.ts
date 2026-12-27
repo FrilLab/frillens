@@ -394,9 +394,10 @@ describe("automatic model render admission", () => {
       ),
     });
     model.images.push({ uri });
-    expect(modelRenderAdmission(encode(), "gltf")).toEqual({
-      allowed: false,
-      reason: "budget",
+    // The detail view keeps every material and lowers the texture resolution.
+    expect(modelRenderAdmission(encode(), "gltf")).toMatchObject({
+      allowed: true,
+      textureLimit: 1024,
     });
     expect(modelRenderAdmission(encode(), "gltf", true)).toEqual({
       allowed: true,

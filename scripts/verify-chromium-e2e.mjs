@@ -316,18 +316,36 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport, recorder)
       await sidePanel.getByRole("checkbox", { name: /rgb.png/i }).count());
 
     async function renderModel(view, file) {
+      await view.evaluate(() => {
+        window.__modelProgress?.observer.disconnect();
+        const values = [];
+        const observer = new MutationObserver(() => {
+          const bar = document.querySelector('[role="progressbar"][aria-valuemax="100"]');
+          const value = bar && Number(bar.getAttribute("aria-valuenow"));
+          if (bar && values.at(-1) !== value) values.push(value);
+        });
+        observer.observe(document.body, { attributes: true, childList: true, subtree: true });
+        window.__modelProgress = { observer, values };
+      });
       await tile(view, file).evaluate((node) => node.click());
       const start = performance.now();
       const open = view.getByRole("button", { name: "Open 3D View", exact: true });
-      await open.waitFor();
-      assert.equal(await open.getAttribute("aria-expanded"), "false");
-      assert.ok(await open.evaluate((node) => Math.abs(node.getBoundingClientRect().width - node.parentElement.clientWidth) <= 1), "3D action spans the detail content width");
-      await open.evaluate((node) => node.click());
+      const shown = view.getByRole("button", { name: "Close 3D View", exact: true });
+      // A large model read for the first time opens by itself once it is ready.
+      await open.or(shown).first().waitFor({ timeout: 20_000 });
+      if (await open.count()) {
+        assert.equal(await open.getAttribute("aria-expanded"), "false");
+        assert.ok(await open.evaluate((node) => Math.abs(node.getBoundingClientRect().width - node.parentElement.clientWidth) <= 1), "3D action spans the detail content width");
+        await open.evaluate((node) => node.click());
+      }
       const close = view.getByRole("button", { name: "Close 3D View", exact: true });
       await close.waitFor();
       assert.equal(await close.getAttribute("aria-expanded"), "true");
       const fit = view.getByRole("button", { name: "Fit view", exact: true });
       await fit.waitFor({ timeout: 20_000 });
+      const progress = await view.evaluate(() => window.__modelProgress.values);
+      assert.ok(progress.length > 0, `${file} should report its load progress`);
+      assert.deepEqual(progress, progress.toSorted((a, b) => a - b), `${file} progress only moves forward`);
       await view.bringToFront();
       const pixels = await fit.evaluate((node) => new Promise((resolve) => {
         node.click();
@@ -344,7 +362,7 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport, recorder)
       const viewName = new URL(view.url()).pathname.replace(".html", "").slice(1);
       await view.locator("section canvas").screenshot({ path: resolve(ARTIFACT_DIR, `${viewName}-${file}.png`) });
       await website.bringToFront();
-      return { pixels, ms };
+      return { pixels, ms, progress };
     }
     const viewers = {};
     for (const [name, view] of [["popup", popup], ["sidepanel", sidePanel]]) {

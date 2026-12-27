@@ -3,6 +3,7 @@ import { MAX_GLB_CONTAINER_BYTES } from "../wasm/glb";
 import { BINARY_CHUNK_BYTES, streamChunks } from "./binary-source";
 import { acquireGlbGeometryThumbnail, sampleGlbRanges } from "./glb-range";
 import { sampleStaticGlbPreview } from "./glb-sampled-preview";
+import { simplifyStaticGlb } from "./glb-simplify";
 import { modelRenderAdmission } from "./model";
 
 export async function withStagedGlb<T>(
@@ -71,7 +72,11 @@ export async function withStagedGlb<T>(
 /** Geometry-only preview from the same local immutable response. No ETag
  * or CORS-exposed range headers are needed for local file slices.
  */
-export async function localGlbGeometry(file: Blob, signal: AbortSignal) {
+export async function localGlbGeometry(
+  file: Blob,
+  signal: AbortSignal,
+  progress?: (completed: number, total: number) => void,
+) {
   const fetchRange = async (start: number, length: number) => {
     signal.throwIfAborted();
     if (length > BINARY_CHUNK_BYTES || start + length > file.size) {
@@ -118,6 +123,12 @@ export async function localGlbGeometry(file: Blob, signal: AbortSignal) {
   } catch (error) {
     signal.throwIfAborted();
     if (!(error instanceof RangeError)) throw error;
+  }
+  try {
+    return await simplifyStaticGlb(file, signal, progress);
+  } catch {
+    // Sampling accepts layouts the simplifier does not.
+    signal.throwIfAborted();
   }
   return sampleStaticGlbPreview(file, sample, signal);
 }

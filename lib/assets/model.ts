@@ -43,6 +43,10 @@ export { isModelFormat, modelFormat, sniffModelFormat };
 
 const MAX_RENDER_ACCESSOR_BYTES = 48 * 1024 * 1024;
 const MAX_THUMBNAIL_IMAGE_BYTES = MAX_TEXTURE_BUFFER_BYTES;
+const MAX_TEXTURE_PIXELS = 24_000_000;
+/** One full-size decode at a time while the detail view downsizes textures. */
+export const MAX_RESIZED_IMAGE_PIXELS = 4096 * 4096;
+const MAX_RESIZED_IMAGE_EDGE = 8192;
 
 export interface DependencyResolutionRequest {
   role: "buffer" | "image";
@@ -954,6 +958,8 @@ export type RenderAdmission =
       basis?: { maxPixels: number };
       geometryOnly?: true;
       resizeRaster?: Record<number, { width: number; height: number }>;
+      /** Longest edge of a resized texture in the detail view. */
+      textureLimit?: number;
     }
   | {
       allowed: false;
@@ -1083,6 +1089,32 @@ function modelDracoPlans(parsed: ParsedModel, counts: number[]) {
   return { plans, jobs, inputBytes, outputBytes };
 }
 
+/** Largest texture edge that fits the detail view. Decodes run one at a time,
+ * so kept textures plus one full-size source stay within the pixel budget.
+ */
+export function detailTextureLimit(
+  images: ReadonlyArray<{ width: number; height: number }>,
+): number | null {
+  let largest = 0;
+  for (const { width, height } of images) {
+    if (
+      width * height > MAX_RESIZED_IMAGE_PIXELS ||
+      Math.max(width, height) > MAX_RESIZED_IMAGE_EDGE
+    )
+      return null;
+    largest = Math.max(largest, width * height);
+  }
+  return (
+    [2048, 1024, 512, 256].find(
+      (limit) =>
+        images.reduce((sum, { width, height }) => {
+          const scale = Math.min(1, limit / Math.max(width, height));
+          return sum + width * scale * height * scale;
+        }, largest) <= MAX_TEXTURE_PIXELS,
+    ) ?? null
+  );
+}
+
 export function modelRenderAdmission(
   bytes: Uint8Array,
   format: ModelFormat,
@@ -1161,6 +1193,8 @@ function checkModelRenderAdmission(
     return { allowed: false, reason: "dependencies" };
 
   let geometryOnly = false;
+  // The pixel and source-byte budgets below bound the detail view's memory.
+  const maxImages = thumbnail ? 16 : 64;
   if (
     parsed.images.some((image) => {
       const item = object(image);
@@ -1181,7 +1215,7 @@ function checkModelRenderAdmission(
     );
   }, 0);
   if (
-    parsed.images.length > 16 ||
+    parsed.images.length > maxImages ||
     imageSourceBytes > (thumbnail ? MAX_THUMBNAIL_IMAGE_BYTES : MAX_MODEL_BYTES)
   ) {
     if (thumbnail) {
@@ -1189,7 +1223,7 @@ function checkModelRenderAdmission(
     } else {
       return {
         allowed: false,
-        reason: parsed.images.length > 16 ? "dependencies" : "budget",
+        reason: parsed.images.length > maxImages ? "dependencies" : "budget",
       };
     }
   }
@@ -1243,11 +1277,13 @@ function checkModelRenderAdmission(
   let pixels = 0;
   let basis = false;
   let resizeRaster: Extract<RenderAdmission, { allowed: true }>["resizeRaster"];
+  let textureLimit: number | undefined;
+  let oversizedEdge = false;
   // Explicit raster previews may use a larger bounded allocation. When
   // thumbnail textures exceed pixel/dimension budgets, fall back to a
   // geometry-only snapshot instead of rejecting the model thumbnail.
   const maxBasisPixels = thumbnail ? 4_000_000 : 16_000_000;
-  const maxTexturePixels = thumbnail ? 4_000_000 : 24_000_000;
+  const maxTexturePixels = thumbnail ? 4_000_000 : MAX_TEXTURE_PIXELS;
   if (!geometryOnly) {
     const images = extractModelTextures(parsed);
     for (const texture of collection(model.textures)) {
@@ -1321,7 +1357,7 @@ function checkModelRenderAdmission(
           basis = false;
           break;
         }
-        return { allowed: false, reason: "budget" };
+        oversizedEdge = true;
       }
       pixels += image.width * image.height;
     }
@@ -1333,14 +1369,33 @@ function checkModelRenderAdmission(
         } else {
           return { allowed: false, reason: "dependencies" };
         }
+      } else if (!thumbnail) {
+        if (
+          oversizedEdge ||
+          pixels > (basis ? maxBasisPixels : maxTexturePixels)
+        ) {
+          // Keep every material and downsize its textures while loading.
+          const sizes = images.map(({ width = 0, height = 0 }) => ({
+            width,
+            height,
+          }));
+          const limit = basis ? null : detailTextureLimit(sizes);
+          if (!limit) return { allowed: false, reason: "budget" };
+          textureLimit = limit;
+          resizeRaster = Object.fromEntries(
+            images.map(({ index }, at) => [
+              index,
+              sizes[at] ?? { width: 0, height: 0 },
+            ]),
+          );
+        }
       } else if (pixels > (basis ? maxBasisPixels : maxTexturePixels)) {
-        if (!thumbnail) return { allowed: false, reason: "budget" };
         // Downsample locally, in series, before handing raster textures to Three.
         // Bound temporary RGBA to the existing texture byte ceiling per image
         // and total source pixels to the existing full preview ceiling.
         if (
           !basis &&
-          pixels <= 24_000_000 &&
+          pixels <= MAX_TEXTURE_PIXELS &&
           images.every(
             ({ width, height }) =>
               width !== undefined &&
@@ -1399,7 +1454,9 @@ function checkModelRenderAdmission(
   )
     return { allowed: false, reason: "budget" };
   if (
-    counts.some((count) => count > 1_000_000) ||
+    // One large mesh costs the same as several small ones; the byte, total
+    // count and draw budgets already bound the detail view.
+    counts.some((count) => count > (thumbnail ? 1_000_000 : 3_000_000)) ||
     counts.reduce((sum, count) => sum + count, 0) > 4_000_000
   )
     return { allowed: false, reason: "budget" };
@@ -1494,5 +1551,6 @@ function checkModelRenderAdmission(
     ...(basis && !geometryOnly ? { basis: { maxPixels: maxBasisPixels } } : {}),
     ...(geometryOnly ? { geometryOnly: true } : {}),
     ...(resizeRaster ? { resizeRaster } : {}),
+    ...(textureLimit ? { textureLimit } : {}),
   };
 }

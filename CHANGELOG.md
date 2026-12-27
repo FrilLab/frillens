@@ -7,6 +7,9 @@
 - **Fit view** frames the model tightly in any panel width and frames only the meshes left visible. Clip planes follow the zoom level to prevent flickering surfaces, shaders compile without blocking where the browser supports it, and animation playback no longer redraws the mesh list.
 - Discover HDR environments declared on `<model-viewer>`, and `<model-viewer>` references inside open shadow roots and same-origin frames. In frames with many requests, earlier 3D files are no longer crowded out by unrelated entries.
 - Sort by declared triangle count.
+- Open large website GLB files in one transfer: download, geometry check and 3D view. A spinner, the current step, a percentage and **Cancel** show the progress, and the model appears by itself when ready. It pauses automatic checks of other models and stops when the transfer stalls, not after a fixed two minutes.
+- Keep materials, textures and animations for models that exceed the texture budget by lowering only the texture resolution. These models were refused or shown as plain geometry before.
+- Show geometry beyond the render budget as a continuous simplified surface with its base colors, in the 3D view and on the card, instead of scattered sample triangles.
 - No new permission or dependency. Newly discovered files use the existing bounded read and validation rules.
 
 ## [1.1.0] — Published

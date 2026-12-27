@@ -5,6 +5,7 @@ import { MAX_GLB_CONTAINER_BYTES } from "../wasm/glb";
 import { assetWorker } from "../workers/client";
 import { base64Bytes } from "./base64";
 import { BINARY_CHUNK_BYTES } from "./binary-source";
+import type { ModelProgress } from "./model-progress";
 import { observedResourceChunk } from "./observed-stream";
 
 /** Sequential fallback for an already admitted, document-owned GLB URL.
@@ -15,10 +16,16 @@ export async function inspectObservedGlbStream(
   document: Pick<QuickDocumentScope, "tabId" | "documentId" | "origin">,
   url: string,
   parent: AbortSignal,
-  preview: boolean,
-  progress?: (bytes: number) => void,
+  preview: false | "card" | "detail",
+  progress?: (value: ModelProgress) => void,
 ) {
-  const signal = AbortSignal.any([parent, AbortSignal.timeout(120_000)]);
+  // Cards share the lane, so they keep a total limit. A model the user opened
+  // may take longer and only stops when its transfer stalls.
+  const detail = preview === "detail";
+  const signal = detail
+    ? parent
+    : AbortSignal.any([parent, AbortSignal.timeout(120_000)]);
+  const stallMs = detail ? 30_000 : 8000;
   const { tabId, documentId, origin } = document;
   const token = crypto.randomUUID();
   const target = { tabId, documentIds: [documentId] };
@@ -42,7 +49,11 @@ export async function inspectObservedGlbStream(
     unlock = await acquireObservedStreamLock(documentId, signal);
     signal.throwIfAborted();
     opened = true;
-    const [reply] = await withOperationTimeout(execute("open"), 8000, signal);
+    const [reply] = await withOperationTimeout(
+      execute("open"),
+      stallMs,
+      signal,
+    );
     const source = reply?.result;
     if (!source || source.reason || !("size" in source))
       throw new Error("GLB stream unavailable");
@@ -60,7 +71,7 @@ export async function inspectObservedGlbStream(
           signal.throwIfAborted();
           const [next] = await withOperationTimeout(
             execute("read"),
-            8000,
+            stallMs,
             signal,
           );
           const part = next?.result;
@@ -81,12 +92,17 @@ export async function inspectObservedGlbStream(
           if (part.done) controller.close();
         },
       },
-      { highWaterMark: 0 },
+      // Fetch the next chunk while the Worker stores the current one.
+      { highWaterMark: 1 },
     );
     const job = { operation: "model.stream" as const, stream, size, preview };
-    return await (progress
-      ? assetWorker.run(job, signal, (completed) => progress(completed))
-      : assetWorker.run(job, signal));
+    return await assetWorker.run(
+      job,
+      signal,
+      progress &&
+        ((completed, total, stage = "download") =>
+          progress({ stage, completed, total })),
+    );
   } finally {
     try {
       if (opened)

@@ -22,14 +22,14 @@
 
 FrilLens by [FrilLab](https://github.com/FrilLab) is a local-first browser extension for discovering, inspecting, and exporting authorized web assets. The public product focuses on visual assets and frontend rendering resources through the toolbar Popup and Chrome Side Panel.
 
-FrilLens v1.1.1 improves how 3D models are found, lit, framed and sorted. It supports raster images, SVG, animated images, image sequences, GLB/glTF models, HDR/KTX2 textures, materials, fonts and a read-only page color palette. Availability depends on observed access, format validation, browser support, and existing resource budgets.
+FrilLens v1.1.1 improves how 3D models are found, opened, lit, framed and sorted. It supports raster images, SVG, animated images, image sequences, GLB/glTF models, HDR/KTX2 textures, materials, fonts and a read-only page color palette. Availability depends on observed access, format validation, browser support, and existing resource budgets.
 
 ## Asset Explorer
 
 - **Images:** Discover observed DOM images, CSS backgrounds, Data/Blob URLs and eligible Resource Timing references; inspect format, dimensions and channels.
 - **SVG:** Inspect inline and referenced SVG, including sprites; edit supported source and preview or export sanitized/reconstructed variants.
 - **Animated images:** Inspect GIF, WebP, APNG and AVIF frames where Chrome's native ImageDecoder supports them; scrub and save a static PNG snapshot. Original exports preserve animation.
-- **3D models:** Inspect GLB/glTF metadata and render eligible models locally, including admitted Meshopt, Draco and embedded Basis textures. Thumbnails and the 3D view share the same local studio lighting. Fit the view to the visible meshes, play animations and sort by triangle count. Resolve supported observed same-origin dependencies within explicit budgets.
+- **3D models:** Inspect GLB/glTF metadata and render eligible models locally, including admitted Meshopt, Draco and embedded Basis textures. Thumbnails and the 3D view share the same local studio lighting. Large models open with step-by-step progress and keep their materials at a reduced texture resolution when needed. Fit the view to the visible meshes, play animations and sort by triangle count. Resolve supported observed same-origin dependencies within explicit budgets.
 - **Textures and materials:** Inspect Radiance HDR and supported KTX2 variants, raster channels, mip levels and HDR exposure; preview eligible material groups.
 - **Fonts:** Group verified TTF, OTF, WOFF and supported WOFF2 families; preview isolated samples and available variable axes.
 - **Colors:** Browse colors applied on the page, including gradients, shadows, SVG and wide-gamut values; filter, sort and search them, copy HEX, RGB or HSL, and export TXT, JSON or CSS variables. Read-only: no CSS editing or stylesheet export.

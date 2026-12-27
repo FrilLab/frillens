@@ -441,8 +441,10 @@ describe("Quick Mode popup session", () => {
           preview: false,
         }),
         expect.any(AbortSignal),
+        undefined,
       );
-      expect(executeMock).toHaveBeenCalledTimes(4);
+      // One chunk is read ahead while the Worker starts.
+      expect(executeMock).toHaveBeenCalledTimes(5);
       expect(executeMock).toHaveBeenLastCalledWith(
         expect.objectContaining({
           args: expect.arrayContaining(["close", "model/gltf-binary"]),
@@ -453,7 +455,7 @@ describe("Quick Mode popup session", () => {
     }
   });
 
-  it("loads reduced detail geometry for a 41 MiB observed model", async () => {
+  it("verifies and prepares a 41 MiB observed model in one transfer", async () => {
     vi.useFakeTimers();
     const origin = "https://example.test";
     const url = "https://cdn.test/large.glb";
@@ -502,6 +504,7 @@ describe("Quick Mode popup session", () => {
       dependencies: [],
       sourceBytes: size,
       preview,
+      previewDetail: "textures_reduced",
     });
     try {
       await session.inspect(true);
@@ -522,12 +525,17 @@ describe("Quick Mode popup session", () => {
       );
       expect(result).toMatchObject({
         kind: "model",
-        reduced: true,
+        texturesReduced: true,
         sourceBytes: size,
         blob: preview,
       });
+      expect(result).not.toHaveProperty("reduced");
+      expect(worker).toHaveBeenCalledOnce();
       expect(worker).toHaveBeenCalledWith(
-        expect.objectContaining({ operation: "model.stream", preview: true }),
+        expect.objectContaining({
+          operation: "model.stream",
+          preview: "detail",
+        }),
         expect.any(AbortSignal),
         expect.any(Function),
       );

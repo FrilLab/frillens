@@ -17,8 +17,19 @@ export async function inspectGlbGeometryPayload(
   binOffset: number | null,
   binLength: number | null,
   signal: AbortSignal,
+  options?: {
+    /** Read every supported value of a user-opened model. */
+    complete?: boolean | undefined;
+    progress?: ((completed: number, total: number) => void) | undefined;
+  },
 ): Promise<Coverage> {
   if (binOffset === null || binLength === null) return "partial";
+  // Twice the file covers every value once. Overlapping accessors cannot make
+  // the same bytes be read without end.
+  const maxBytes = options?.complete
+    ? Math.max(MAX_SCAN_BYTES, binLength * 2)
+    : MAX_SCAN_BYTES;
+  const maxReads = options?.complete ? 16 * MAX_SCAN_READS : MAX_SCAN_READS;
   const accessors = collection(model.accessors);
   const views = collection(model.bufferViews);
   const buffers = collection(model.buffers);
@@ -85,8 +96,7 @@ export async function inspectGlbGeometryPayload(
       signal.throwIfAborted();
       const entries = Math.min(perChunk, count - at);
       const length = (entries - 1) * stride + width;
-      if (bytesRead + length > MAX_SCAN_BYTES || reads >= MAX_SCAN_READS)
-        return "partial";
+      if (bytesRead + length > maxBytes || reads >= maxReads) return "partial";
       const absolute = startOfBin + offset + start + at * stride;
       const bytes = new Uint8Array(
         await file.slice(absolute, absolute + length).arrayBuffer(),
@@ -94,6 +104,7 @@ export async function inspectGlbGeometryPayload(
       signal.throwIfAborted();
       bytesRead += length;
       reads++;
+      options?.progress?.(Math.min(bytesRead, lengthOfBin), lengthOfBin);
       if (
         bytes.length !== length ||
         !validate(bytes, stride, entries, component, limit)
@@ -124,8 +135,7 @@ export async function inspectGlbGeometryPayload(
         results.push(await scan(primitive.indices, false, count));
       if (results.includes("invalid")) return "invalid";
       if (results.includes("partial")) partial = true;
-      if (bytesRead >= MAX_SCAN_BYTES || reads >= MAX_SCAN_READS)
-        return "partial";
+      if (bytesRead >= maxBytes || reads >= maxReads) return "partial";
     }
   }
   return partial || !checked ? "partial" : "checked";

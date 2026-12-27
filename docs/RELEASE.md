@@ -69,6 +69,8 @@ Public support uses the [FrilLab issue tracker](https://github.com/FrilLab/frill
 - Metallic and glossy models now render with realistic studio lighting instead of appearing almost black, and thumbnails match the 3D view.
 - Model and material thumbnails appear faster on pages with many 3D assets.
 - Fit view frames the visible meshes, so isolating a part brings it close.
+- Large 3D files download once, are checked to the end and open by themselves, with the current step, a percentage and a Cancel button.
+- Models with many or very large textures now open with their materials at a lower texture resolution, and very dense scans appear as a continuous surface.
 - Find more `<model-viewer>` content, including HDR environments and viewers inside components and same-site frames.
 - Sort models by triangle count.
 

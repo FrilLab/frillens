@@ -1239,6 +1239,24 @@
   "svgEditExportShort": {
     "message": "エクスポート"
   },
+  "modelProgress_waiting": {
+    "message": "ほかの処理を待っています"
+  },
+  "modelProgress_download": {
+    "message": "モデルをダウンロード中"
+  },
+  "modelProgress_verify": {
+    "message": "ジオメトリを検証中"
+  },
+  "modelProgress_prepare": {
+    "message": "3D表示を準備中"
+  },
+  "modelProgress_open": {
+    "message": "3D表示を開いています"
+  },
+  "modelTexturesReducedNotice": {
+    "message": "大きなテクスチャは解像度を下げて表示しています。元のファイルは変更されません。"
+  },
   "modelReducedDetailNotice": {
     "message": "軽量ジオメトリのプレビューです。元の材質やトポロジーが省略される場合があります。"
   },
