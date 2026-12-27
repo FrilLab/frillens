@@ -146,11 +146,7 @@ const VISIBILITY_TAGS = new Set([
 ]);
 
 type SuppressionKind =
-  | "opacity"
-  | "visibility"
-  | "display"
-  | "fill-opacity"
-  | "stroke-opacity";
+  "opacity" | "visibility" | "display" | "fill-opacity" | "stroke-opacity";
 
 interface ShapePaint {
   hasFill: boolean;

@@ -1,9 +1,5 @@
 export type SessionErrorReason =
-  | "cancelled"
-  | "timeout"
-  | "eval_failed"
-  | "unavailable"
-  | "blocked";
+  "cancelled" | "timeout" | "eval_failed" | "unavailable" | "blocked";
 
 export class SessionOperationError extends Error {
   readonly reason: SessionErrorReason;

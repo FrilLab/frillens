@@ -27,12 +27,7 @@ export type DracoOutput = {
 };
 
 export type BasisTranscodeTarget =
-  | "astc"
-  | "bc7"
-  | "etc2"
-  | "bc3"
-  | "bc1"
-  | "rgba32";
+  "astc" | "bc7" | "etc2" | "bc3" | "bc1" | "rgba32";
 
 export type BasisOutput = {
   srgb: boolean;

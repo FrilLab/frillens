@@ -102,10 +102,7 @@ export interface ModelDetails {
 }
 
 export type TextureValidationStatus =
-  | "validated_payload"
-  | "header_only"
-  | "truncated"
-  | "unsupported_compression";
+  "validated_payload" | "header_only" | "truncated" | "unsupported_compression";
 
 export interface TextureMetadata {
   format: "ktx2" | "hdr";
