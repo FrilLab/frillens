@@ -22,17 +22,17 @@
 
 FrilLens는 웹페이지에서 사용되는 에셋을 발견하고, 검사하고, 내보낼 수 있도록 돕는 [FrilLab](https://github.com/FrilLab)의 로컬 중심 브라우저 확장 프로그램입니다. 공개 제품은 툴바 팝업과 Chrome 사이드 패널을 통해 시각 에셋과 프런트엔드 렌더링 리소스에 집중합니다.
 
-FrilLens v1.1.0은 래스터 이미지, SVG, 애니메이션 이미지, 이미지 시퀀스, GLB/glTF 모델, HDR/KTX2 텍스처, 재질 및 글꼴에 더해 읽기 전용 페이지 색상 팔레트를 지원합니다. 지원 여부는 관찰된 접근 가능성, 형식 검증, 브라우저 지원 및 기존 리소스 한도에 따라 달라집니다.
+FrilLens v1.1.1은 3D 모델의 탐색, 조명, 화면 맞춤과 정렬을 개선했습니다. 래스터 이미지, SVG, 애니메이션 이미지, 이미지 시퀀스, GLB/glTF 모델, HDR/KTX2 텍스처, 재질, 글꼴과 읽기 전용 페이지 색상 팔레트를 지원합니다. 지원 여부는 관찰된 접근 가능성, 형식 검증, 브라우저 지원 및 기존 리소스 한도에 따라 달라집니다.
 
 ## 주요 기능
 
 - **이미지:** DOM 이미지, CSS 배경, Data/Blob URL 및 적격 리소스 탐지, 형식·크기·채널 검사.
 - **SVG:** 인라인·참조 SVG와 스프라이트 검사, 지원되는 소스 편집 및 정제·재구성된 파일 내보내기.
 - **애니메이션 이미지:** Chrome 내장 디코더가 지원하는 GIF, WebP, APNG, AVIF의 프레임 탐색 및 현재 프레임 PNG 저장.
-- **3D 모델:** GLB/glTF 메타데이터, 로컬 미리보기, 검증된 Meshopt·Draco·내장 Basis 텍스처와 제한된 동일 출처 의존성 처리.
+- **3D 모델:** GLB/glTF 메타데이터, 로컬 미리보기, 검증된 Meshopt·Draco·내장 Basis 텍스처와 제한된 동일 출처 의존성 처리. 썸네일과 3D 보기에 같은 로컬 조명을 사용하고, 보이는 메시에 맞춘 화면 맞춤과 삼각형 수 정렬을 지원합니다.
 - **텍스처·재질:** Radiance HDR, 지원되는 KTX2, 채널·밉 레벨·노출 조정, 적격 재질 미리보기.
 - **글꼴:** 검증된 TTF, OTF, WOFF, 지원 WOFF2 패밀리 그룹화 및 격리된 샘플 미리보기.
-- **색상 (v1.1.0):** 그라디언트, 그림자, SVG, 광색역 값을 포함해 페이지에 적용된 색상을 탐색합니다. 필터, 정렬, 검색과 HEX/RGB/HSL 복사, TXT·JSON·CSS 변수 내보내기를 지원합니다. 읽기 전용이며 CSS 편집이나 스타일시트 내보내기는 제공하지 않습니다.
+- **색상:** 그라디언트, 그림자, SVG, 광색역 값을 포함해 페이지에 적용된 색상을 탐색합니다. 필터, 정렬, 검색과 HEX/RGB/HSL 복사, TXT·JSON·CSS 변수 내보내기를 지원합니다. 읽기 전용이며 CSS 편집이나 스타일시트 내보내기는 제공하지 않습니다.
 - **시퀀스·360°:** 검증된 이미지 프레임 탐색, 현재 프레임 또는 선택한 원본의 ZIP 저장. 완전하고 규칙적인 각도 범위만 360°로 표시합니다.
 - **내보내기:** 검증된 원본, 명시적으로 승인된 적격 원본 URL, ZIP, 검사 화면 PNG 및 정적 PNG/JPEG/WebP 변환.
 
@@ -60,7 +60,7 @@ Node.js 22 (22.22.2 이상), pnpm 12.21.0 및 고정 Rust 도구를 사용합니
 
 [개인정보](PRIVACY.md) · [보안](SECURITY.md) · [기여](CONTRIBUTING.md) · [변경 이력](CHANGELOG.md)
 
-이 소스의 대상 버전은 **v1.1.0**입니다. 공개 릴리스는 [GitHub Releases](https://github.com/FrilLab/frillens/releases)에서 확인하세요. 현재 설치 가능한 버전은 [Chrome 웹 스토어](https://chromewebstore.google.com/detail/jhjcpojifknlphdkfehdmjlbejgfpdkn)에서 확인하세요. 진행 상황은 [변경 이력](CHANGELOG.md), [로드맵](docs/ROADMAP.md), [출시 절차](docs/RELEASE.md)를 참고하세요.
+이 소스의 대상 버전은 **v1.1.1**입니다. 공개 릴리스는 [GitHub Releases](https://github.com/FrilLab/frillens/releases)에서 확인하세요. 현재 설치 가능한 버전은 [Chrome 웹 스토어](https://chromewebstore.google.com/detail/jhjcpojifknlphdkfehdmjlbejgfpdkn)에서 확인하세요. 진행 상황은 [변경 이력](CHANGELOG.md), [로드맵](docs/ROADMAP.md), [출시 절차](docs/RELEASE.md)를 참고하세요.
 
 ## 라이선스
 

@@ -1,6 +1,6 @@
-# Chrome Web Store — FrilLens v1.1.0 submission worksheet
+# Chrome Web Store — FrilLens v1.1.1 submission worksheet
 
-Status: v1.1.0 Color Palette candidate preparation; submission and approval are not yet recorded. Verify the exact release package before submission. Review the actual manifest, locales, package inventory and privacy policy before certifying dashboard fields.
+Status: v1.1.1 candidate preparation; submission and approval are not yet recorded. v1.1.0 is live in the store (update service checked 2026-12-27). Verify the exact release package before submission. Review the actual manifest, locales, package inventory and privacy policy before certifying dashboard fields.
 
 ## Store listing
 
@@ -59,7 +59,7 @@ Brand guidance: #1186CE and #FFCD49, consistent title and minimal copy. Check ac
 
 ## Candidate ZIP and acceptance
 
-Run required CI and Browser QA on the exact candidate SHA. After exact-commit CI and Browser QA verification, the release workflow is expected to upload `frillens-quick-store-candidate`, containing `frillens-1.1.0-chrome.zip`, package inventory, commit.txt and SHA256SUMS. Extract the artifact wrapper and upload only the inner Quick ZIP. Verify checksum and commit; do not upload any other package or test fixtures. No automatic store submission or release publication.
+Run required CI and Browser QA on the exact candidate SHA. After exact-commit CI and Browser QA verification, the release workflow is expected to upload `frillens-quick-store-candidate`, containing `frillens-1.1.1-chrome.zip`, package inventory, commit.txt and SHA256SUMS. Extract the artifact wrapper and upload only the inner Quick ZIP. Verify checksum and commit; do not upload any other package or test fixtures. No automatic store submission or release publication.
 
 Native gate: use desktop Chrome to load the built Quick directory, confirm toolbar/Side Panel access and permission denial/revocation, native picker cancel and commit, image/SVG/3D originals, compact filters, material previews, color clipboard and TXT/JSON/CSS exports, ON/OFF/navigation cleanup, keyboard navigation, light/dark and three locales. Record browser/OS, SHA, results and screenshot paths in issue #5.
 

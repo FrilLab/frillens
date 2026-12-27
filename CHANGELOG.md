@@ -1,10 +1,19 @@
 # Changelog
 
-## [1.1.0] — Release candidate
+## [1.1.1] — Release candidate
+
+- Light 3D thumbnails and the 3D view with the same generated studio environment and neutral tone mapping. Metallic materials no longer render almost black, and a card now matches its opened view.
+- Render consecutive model and material thumbnails with one reused WebGL context and environment. It holds no model data, is released after two idle seconds, when the view is hidden, and before an interactive 3D or material view opens.
+- **Fit view** frames the model tightly in any panel width and frames only the meshes left visible. Clip planes follow the zoom level to prevent flickering surfaces, shaders compile without blocking where the browser supports it, and animation playback no longer redraws the mesh list.
+- Discover HDR environments declared on `<model-viewer>`, and `<model-viewer>` references inside open shadow roots and same-origin frames. In frames with many requests, earlier 3D files are no longer crowded out by unrelated entries.
+- Sort by declared triangle count.
+- No new permission or dependency. Newly discovered files use the existing bounded read and validation rules.
+
+## [1.1.0] — Published
 
 - Add a read-only **Colors** category to Popup and Side Panel. It collects colors applied to rendered elements (text, backgrounds, gradients, borders, outlines, shadows, SVG paint, pseudo-elements, open shadow roots and same-origin frames), merges equivalent notations, preserves alpha and wide-gamut colors, and follows DOM, theme and SPA changes incrementally. Filter, sort, search, copy as HEX/RGB/HSL, and export TXT, JSON or CSS custom properties. No new permission, request or dependency. See [#226](https://github.com/FrilLab/frillens/issues/226) and [#227](https://github.com/FrilLab/frillens/pull/227).
 - Keep declared but unapplied CSS variables separate from the applied-color palette and preserve read-only, local, document-scoped processing. Wide-gamut values retain their native notation when conversion would lose information.
-- Exact v1.1.0 package verification and native clipboard/save acceptance remain release gates.
+- See the [v1.1.0 release](https://github.com/FrilLab/frillens/releases/tag/v1.1.0).
 
 ## [1.0.1] — Published
 
