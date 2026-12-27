@@ -1,14 +1,10 @@
 import {
-  AmbientLight,
-  DirectionalLight,
   DoubleSide,
   MeshBasicMaterial,
   MeshStandardMaterial,
   NeutralToneMapping,
   PerspectiveCamera,
   Scene,
-  Vector3,
-  WebGLRenderer,
 } from "three";
 import type { ModelFormat } from "../../types/asset";
 import { cachedModelThumbnailAdmission } from "../assets/advanced-inspection";
@@ -23,6 +19,13 @@ import { assetWorker } from "../workers/client";
 import { detectGpuTextureCapabilities } from "./gpu-formats";
 import { hasRenderedModel } from "./model-preview-pixels";
 import { loadLocalModel, modelBounds } from "./model-source";
+import {
+  applyStudioLighting,
+  fitDistance,
+  STUDIO_VIEW,
+  updateClipPlanes,
+} from "./studio";
+import { leaseThumbnailRenderer } from "./thumbnail-renderer";
 import {
   allowsWireframeFallback,
   resizeThumbnailTextures,
@@ -43,7 +46,8 @@ export async function renderModelThumbnail(
   if (!admission.allowed) {
     throw new ModelPreviewError(`render_${admission.reason}`);
   }
-  let renderer: WebGLRenderer | undefined;
+  let lease: ReturnType<typeof leaseThumbnailRenderer> | undefined;
+  let rendered = false;
   let dispose: (() => void) | undefined;
   let lost = false;
   let neutral: MeshStandardMaterial | undefined;
@@ -54,16 +58,12 @@ export async function renderModelThumbnail(
   };
   try {
     try {
-      renderer = new WebGLRenderer({
-        alpha: true,
-        antialias: true,
-        preserveDrawingBuffer: true,
-      });
-      renderer.setClearColor(0x000000, 0);
-      renderer.toneMapping = NeutralToneMapping;
+      lease = leaseThumbnailRenderer();
     } catch {
       throw new ModelPreviewError("renderer_unavailable");
     }
+    const { renderer, environment } = lease;
+    renderer.toneMapping = NeutralToneMapping;
     const gpuCapabilities = detectGpuTextureCapabilities(renderer.getContext());
     const maxTextureDimension = Math.min(
       256,
@@ -112,49 +112,27 @@ export async function renderModelThumbnail(
     );
     const { size, center, bounds } = modelBounds(model.scene);
     const scene = new Scene();
-    const light = new DirectionalLight(0xffffff, 1.8);
-    light.position.set(3, 5, 4);
-    const fill = new DirectionalLight(0xffffff, 0.6);
-    fill.position.set(-3, 1, -2);
-    scene.add(model.scene, new AmbientLight(0xffffff, 0.65), light, fill);
+    scene.add(model.scene);
+    applyStudioLighting(scene, environment);
     const camera = new PerspectiveCamera(
       40,
       THUMBNAIL_WIDTH / THUMBNAIL_HEIGHT,
-      size / 1000,
-      size * 20,
     );
-    const direction = new Vector3(1, 0.65, 1).normalize();
-    camera.position.copy(center).addScaledVector(direction, size);
+    const distance = fitDistance(
+      bounds,
+      center,
+      STUDIO_VIEW,
+      camera.fov,
+      camera.aspect,
+    );
+    camera.position.copy(center).addScaledVector(STUDIO_VIEW, distance);
     camera.lookAt(center);
-    camera.updateMatrixWorld();
-    const right = new Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
-    const up = new Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
-    const vertical = Math.tan((camera.fov * Math.PI) / 360);
-    let distance = size / 2;
-    for (const x of [bounds.min.x, bounds.max.x]) {
-      for (const y of [bounds.min.y, bounds.max.y]) {
-        for (const z of [bounds.min.z, bounds.max.z]) {
-          const corner = new Vector3(x, y, z).sub(center);
-          const fit = Math.max(
-            Math.abs(corner.dot(up)) / vertical,
-            Math.abs(corner.dot(right)) / (vertical * camera.aspect),
-          );
-          distance = Math.max(
-            distance,
-            corner.dot(direction) + fit * 1.18 + camera.near,
-          );
-        }
-      }
-    }
-    camera.position.copy(center).addScaledVector(direction, distance);
+    updateClipPlanes(camera, distance, size);
     const canvas = renderer.domElement;
     canvas.addEventListener("webglcontextlost", contextLost);
-    renderer.setPixelRatio(1);
-    renderer.setSize(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT, false);
-    const activeRenderer = renderer;
     const draw = async () => {
-      activeRenderer.render(scene, camera);
-      if (!hasRenderedModel(activeRenderer.getContext())) return null;
+      renderer.render(scene, camera);
+      if (!hasRenderedModel(renderer.getContext())) return null;
       return encodeCanvasPreview(
         () =>
           new Promise<Blob | null>((resolve) =>
@@ -198,6 +176,7 @@ export async function renderModelThumbnail(
       throw new ModelPreviewError("renderer_unavailable");
     if (!png)
       throw new ModelPreviewError("render_failed", "Empty model preview");
+    rendered = true;
     return png;
   } finally {
     try {
@@ -206,13 +185,12 @@ export async function renderModelThumbnail(
       wireframe?.dispose();
       for (const image of retiredImages) image.close();
     } finally {
-      if (renderer) {
-        renderer.domElement.removeEventListener(
+      if (lease) {
+        lease.renderer.domElement.removeEventListener(
           "webglcontextlost",
           contextLost,
         );
-        renderer.dispose();
-        renderer.forceContextLoss();
+        lease.release(rendered);
       }
     }
   }

@@ -997,7 +997,8 @@ async function verifyQuickViews(primaryOrigin, manifest, directReport, recorder)
         const outcomes = {};
         const close = view.getByRole("button", { name: "Close details", exact: true });
         await view.bringToFront();
-        for (const file of ["draco.glb", "draco.gltf", "draco-basis.glb", "etc1s.ktx2", "uastc.ktx2"]) {
+        // The last two are declared by a viewer in a shadow root, never fetched by the page.
+        for (const file of ["draco.glb", "draco.gltf", "draco-basis.glb", "etc1s.ktx2", "uastc.ktx2", "fixture.glb", "fixture.hdr"]) {
           const card = tile(view, file);
           await card.waitFor();
           await card.scrollIntoViewIfNeeded();

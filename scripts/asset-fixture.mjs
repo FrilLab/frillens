@@ -557,7 +557,8 @@ ${Object.keys(archiveFrames).map((name) => `<img src="/${name}" alt="">`).join("
     }
     if (path === "/compressed.html") {
       response.writeHead(200, { "Content-Type": "text/html" });
-      response.end(`<!doctype html><title>Compressed geometry and textures</title><body><script>
+      response.end(`<!doctype html><title>Compressed geometry and textures</title><body>
+<div><template shadowrootmode="open"><model-viewer src="/fixture.glb" environment-image="/fixture.hdr"></model-viewer></template></div><script>
 Promise.all(${JSON.stringify(Object.keys(compressedFixtures))}.map(async (name) => {
   await (await fetch("/" + name)).arrayBuffer();
 })).then(() => { document.body.dataset.compressedReady = "true"; });

@@ -1,6 +1,6 @@
 # FrilLens release preparation
 
-Target: v1.1.0 — Color Palette Update for the public asset-focused Chrome extension, following the published [v1.0.1 GitHub release](https://github.com/FrilLab/frillens/releases/tag/v1.0.1). The color implementation is merged in [#227](https://github.com/FrilLab/frillens/pull/227). Verify the exact versioned Quick package and obtain owner review before submission. No v1.1.0 tag, publication or store approval is implied.
+Target: FrilLens v1.1.1 — 3D discovery and viewing improvements. [v1.1.0](https://github.com/FrilLab/frillens/releases/tag/v1.1.0) is published on GitHub and was the version served by the Chrome Web Store on 2026-12-27. Verify the exact versioned Quick package and obtain owner review before submission.
 
 ## Store listing drafts
 
@@ -63,6 +63,24 @@ Public support uses the [FrilLab issue tracker](https://github.com/FrilLab/frill
 ## Release notes draft
 
 ### What's Changed
+
+### 3D Assets
+
+- Metallic and glossy models now render with realistic studio lighting instead of appearing almost black, and thumbnails match the 3D view.
+- Model and material thumbnails appear faster on pages with many 3D assets.
+- Fit view frames the visible meshes, so isolating a part brings it close.
+- Find more `<model-viewer>` content, including HDR environments and viewers inside components and same-site frames.
+- Sort models by triangle count.
+
+### Privacy
+
+- All 3D processing stays local, with no additional browser permissions or dependencies.
+
+### Full Changelog
+
+https://github.com/FrilLab/frillens/compare/v1.1.0...v1.1.1
+
+## Published v1.1.0 release notes
 
 ### Color Palette
 

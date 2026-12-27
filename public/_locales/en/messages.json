@@ -1417,6 +1417,7 @@
   "imageCandidatePending": { "message": "Declared image · click to inspect" },
   "imageCandidateHint": { "message": "Declared: $1" },
   "assetSortDeclaredWidthDesc": { "message": "Declared width (largest first)" },
+  "assetSortTrianglesDesc": { "message": "Triangles (most first)" },
   "actionTitleDetecting": {
     "message": "FrilLens — Detection ON (open to inspect assets)"
   },

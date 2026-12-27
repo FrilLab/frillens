@@ -13,7 +13,7 @@ import {
   RotateCcw,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createModelViewer } from "../../lib/rendering/model-viewer";
 import { assetWorker } from "../../lib/workers/client";
 import type { ModelFormat } from "../../types/asset";
@@ -22,6 +22,26 @@ import { Button } from "../ui/button";
 const msg = (key: string, substitutions?: string | string[]) =>
   chrome.i18n.getMessage(key, substitutions);
 type Viewer = Awaited<ReturnType<typeof createModelViewer>>;
+
+/** Playback ticks ten times a second. Keep them out of the mesh list. */
+function createPlaybackStore() {
+  let state = { time: 0, playing: false };
+  const listeners = new Set<() => void>();
+  return {
+    get: () => state,
+    set(time: number, playing: boolean) {
+      if (state.time === time && state.playing === playing) return;
+      state = { time, playing };
+      for (const listener of listeners) listener();
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
 
 export default function ModelViewer({
   blob,
@@ -45,16 +65,14 @@ export default function ModelViewer({
   const [grid, setGrid] = useState(false);
   const [mesh, setMesh] = useState(0);
   const [hidden, setHidden] = useState<ReadonlySet<number>>(new Set());
-  const [clip, setClip] = useState(0);
-  const [loop, setLoop] = useState(true);
-  const [time, setTime] = useState(0);
-  const [playing, setPlaying] = useState(false);
+  const [playback] = useState(createPlaybackStore);
 
   useEffect(() => {
     const element = host.current;
     if (!element) return;
     const controller = new AbortController();
     const { signal } = controller;
+    setError("");
     void (async () => {
       try {
         const admission = await assetWorker.run(
@@ -74,8 +92,7 @@ export default function ModelViewer({
           signal,
           (next, active) => {
             if (signal.aborted) return;
-            setTime(next);
-            setPlaying(active);
+            playback.set(next, active);
           },
           () => {
             if (signal.aborted) return;
@@ -87,10 +104,6 @@ export default function ModelViewer({
         if (!signal.aborted) {
           setWireframe(false);
           setGrid(false);
-          setClip(0);
-          setLoop(true);
-          setTime(0);
-          setPlaying(false);
           setMesh(0);
           setHidden(new Set());
           setViewer(instance);
@@ -105,14 +118,15 @@ export default function ModelViewer({
           }
         }
       } catch {
-        if (!signal.aborted) setError("modelViewerUnavailable");
+        // A lost context has already reported its own reason.
+        if (!signal.aborted)
+          setError((reason) => reason || "modelViewerUnavailable");
       }
     })();
     return () => controller.abort();
-  }, [blob, format, beforeRender]);
+  }, [blob, format, beforeRender, playback]);
 
   const selectedMesh = viewer?.meshes[mesh];
-  const selectedClip = viewer?.clips[clip];
   const meshCount = viewer?.meshes.length ?? 0;
   const visibleCount = meshCount - hidden.size;
 
@@ -222,111 +236,12 @@ export default function ModelViewer({
       </div>
       {viewer && (
         <>
-          {selectedClip && (
-            <div className="space-y-2 rounded-lg border border-border bg-accent/35 p-2 text-xs dark:bg-accent/25">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <div className="flex shrink-0 items-center gap-0.5">
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    className={
-                      playing
-                        ? "size-7 rounded-md bg-[#1186ce] text-white hover:bg-[#0f74b4] hover:text-white"
-                        : "size-7 rounded-md bg-[#1186ce]/12 text-[#1186ce] hover:bg-[#1186ce]/20 hover:text-[#1186ce] dark:bg-[#1186ce]/20 dark:text-[#5cc0ff] dark:hover:bg-[#1186ce]/30"
-                    }
-                    aria-pressed={playing}
-                    aria-label={msg(
-                      playing ? "modelViewerPause" : "modelViewerPlay",
-                    )}
-                    tooltip={msg(
-                      playing ? "modelViewerPause" : "modelViewerPlay",
-                    )}
-                    onClick={() => viewer.setPlaying(!playing)}
-                  >
-                    {playing ? (
-                      <Pause size={14} aria-hidden="true" />
-                    ) : (
-                      <Play
-                        size={14}
-                        className="translate-x-[0.5px]"
-                        aria-hidden="true"
-                      />
-                    )}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    className="size-7 rounded-md text-foreground hover:bg-accent"
-                    aria-label={msg("modelViewerRestart")}
-                    tooltip={msg("modelViewerRestart")}
-                    onClick={() => viewer.scrub(0)}
-                  >
-                    <RotateCcw size={13.5} aria-hidden="true" />
-                  </Button>
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    className="size-7 rounded-md border border-transparent text-muted hover:bg-accent hover:text-foreground aria-pressed:border-[#1186ce]/40 aria-pressed:bg-[#1186ce]/15 aria-pressed:text-[#1186ce] dark:aria-pressed:bg-[#1186ce]/25 dark:aria-pressed:text-[#5cc0ff]"
-                    aria-pressed={loop}
-                    aria-label={msg("modelViewerLoop")}
-                    tooltip={msg("modelViewerLoop")}
-                    onClick={() => {
-                      const next = !loop;
-                      setLoop(next);
-                      viewer.setLoop(next);
-                    }}
-                  >
-                    <Repeat size={13.5} aria-hidden="true" />
-                  </Button>
-                </div>
-                <div className="relative min-w-0 flex-1">
-                  <select
-                    aria-label={msg("modelAnimations")}
-                    value={clip}
-                    title={selectedClip.name}
-                    className="h-7 w-full appearance-none truncate rounded-md border border-border/80 bg-background/90 pl-2 pr-6 text-xs font-medium text-foreground transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    onChange={(event) => {
-                      const next = Number(event.currentTarget.value);
-                      setClip(next);
-                      viewer.selectClip(next);
-                    }}
-                  >
-                    {viewer.clips.map((item, index) => (
-                      <option key={item.id} value={index}>
-                        {item.name}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown
-                    size={13}
-                    className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-muted"
-                    aria-hidden="true"
-                  />
-                </div>
-                <span className="shrink-0 whitespace-nowrap text-[11px] tabular-nums text-muted">
-                  <span className="font-medium text-foreground">
-                    {time.toFixed(2)}
-                  </span>
-                  <span className="mx-0.5 text-muted/70">/</span>
-                  <span>{selectedClip.duration.toFixed(2)}s</span>
-                </span>
-              </div>
-              <input
-                type="range"
-                aria-label={msg("modelViewerTimeline")}
-                min={0}
-                max={selectedClip.duration}
-                step={0.001}
-                value={time}
-                className="block h-1.5 w-full cursor-pointer accent-[#1186ce] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                onChange={(event) =>
-                  viewer.scrub(Number(event.currentTarget.value))
-                }
-              />
-            </div>
+          {viewer.clips.length > 0 && (
+            <AnimationControls
+              key={viewer.clips[0]?.id}
+              viewer={viewer}
+              playback={playback}
+            />
           )}
           {selectedMesh && (
             <details className="group rounded-md border border-border text-xs">
@@ -459,6 +374,121 @@ export default function ModelViewer({
           )}
         </>
       )}
+    </div>
+  );
+}
+
+function AnimationControls({
+  viewer,
+  playback,
+}: {
+  viewer: Viewer;
+  playback: ReturnType<typeof createPlaybackStore>;
+}) {
+  const [clip, setClip] = useState(0);
+  const [loop, setLoop] = useState(true);
+  const { time, playing } = useSyncExternalStore(
+    playback.subscribe,
+    playback.get,
+  );
+  const selectedClip = viewer.clips[clip];
+  if (!selectedClip) return null;
+  return (
+    <div className="space-y-2 rounded-lg border border-border bg-accent/35 p-2 text-xs dark:bg-accent/25">
+      <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-0.5">
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className={
+              playing
+                ? "size-7 rounded-md bg-[#1186ce] text-white hover:bg-[#0f74b4] hover:text-white"
+                : "size-7 rounded-md bg-[#1186ce]/12 text-[#1186ce] hover:bg-[#1186ce]/20 hover:text-[#1186ce] dark:bg-[#1186ce]/20 dark:text-[#5cc0ff] dark:hover:bg-[#1186ce]/30"
+            }
+            aria-pressed={playing}
+            aria-label={msg(playing ? "modelViewerPause" : "modelViewerPlay")}
+            tooltip={msg(playing ? "modelViewerPause" : "modelViewerPlay")}
+            onClick={() => viewer.setPlaying(!playing)}
+          >
+            {playing ? (
+              <Pause size={14} aria-hidden="true" />
+            ) : (
+              <Play
+                size={14}
+                className="translate-x-[0.5px]"
+                aria-hidden="true"
+              />
+            )}
+          </Button>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="size-7 rounded-md text-foreground hover:bg-accent"
+            aria-label={msg("modelViewerRestart")}
+            tooltip={msg("modelViewerRestart")}
+            onClick={() => viewer.scrub(0)}
+          >
+            <RotateCcw size={13.5} aria-hidden="true" />
+          </Button>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="size-7 rounded-md border border-transparent text-muted hover:bg-accent hover:text-foreground aria-pressed:border-[#1186ce]/40 aria-pressed:bg-[#1186ce]/15 aria-pressed:text-[#1186ce] dark:aria-pressed:bg-[#1186ce]/25 dark:aria-pressed:text-[#5cc0ff]"
+            aria-pressed={loop}
+            aria-label={msg("modelViewerLoop")}
+            tooltip={msg("modelViewerLoop")}
+            onClick={() => {
+              const next = !loop;
+              setLoop(next);
+              viewer.setLoop(next);
+            }}
+          >
+            <Repeat size={13.5} aria-hidden="true" />
+          </Button>
+        </div>
+        <div className="relative min-w-0 flex-1">
+          <select
+            aria-label={msg("modelAnimations")}
+            value={clip}
+            title={selectedClip.name}
+            className="h-7 w-full appearance-none truncate rounded-md border border-border/80 bg-background/90 pl-2 pr-6 text-xs font-medium text-foreground transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onChange={(event) => {
+              const next = Number(event.currentTarget.value);
+              setClip(next);
+              viewer.selectClip(next);
+            }}
+          >
+            {viewer.clips.map((item, index) => (
+              <option key={item.id} value={index}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+          <ChevronDown
+            size={13}
+            className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-muted"
+            aria-hidden="true"
+          />
+        </div>
+        <span className="shrink-0 whitespace-nowrap text-[11px] tabular-nums text-muted">
+          <span className="font-medium text-foreground">{time.toFixed(2)}</span>
+          <span className="mx-0.5 text-muted/70">/</span>
+          <span>{selectedClip.duration.toFixed(2)}s</span>
+        </span>
+      </div>
+      <input
+        type="range"
+        aria-label={msg("modelViewerTimeline")}
+        min={0}
+        max={selectedClip.duration}
+        step={0.001}
+        value={time}
+        className="block h-1.5 w-full cursor-pointer accent-[#1186ce] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        onChange={(event) => viewer.scrub(Number(event.currentTarget.value))}
+      />
     </div>
   );
 }

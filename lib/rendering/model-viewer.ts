@@ -1,15 +1,17 @@
 import {
-  AmbientLight,
   type AnimationAction,
   AnimationMixer,
-  DirectionalLight,
+  Box3,
   GridHelper,
+  InstancedMesh,
   LoopOnce,
   LoopRepeat,
   type Material,
   Mesh,
+  NeutralToneMapping,
   PerspectiveCamera,
   Scene,
+  SkinnedMesh,
   Texture,
   Vector3,
   WebGLRenderer,
@@ -23,6 +25,14 @@ import {
 } from "../runtime/native-preview";
 import { detectGpuTextureCapabilities } from "./gpu-formats";
 import { loadLocalModel, modelBounds } from "./model-source";
+import {
+  applyStudioLighting,
+  createStudioEnvironment,
+  fitDistance,
+  STUDIO_VIEW,
+  updateClipPlanes,
+} from "./studio";
+import { releaseThumbnailRenderer } from "./thumbnail-renderer";
 
 export interface ViewerMesh {
   id: string;
@@ -41,11 +51,13 @@ export async function createModelViewer(
   admission: Extract<RenderAdmission, { allowed: true }>,
 ) {
   signal.throwIfAborted();
+  releaseThumbnailRenderer();
   const renderer = new WebGLRenderer({ alpha: true, antialias: true });
   const gpuCapabilities = detectGpuTextureCapabilities(renderer.getContext());
   let model: Awaited<ReturnType<typeof loadLocalModel>>["model"];
   let disposeSource: () => void = () => {};
   let framing: ReturnType<typeof modelBounds>;
+  let environment: ReturnType<typeof createStudioEnvironment>;
   try {
     const controller = new AbortController();
     const lifetime = AbortSignal.any([signal, controller.signal]);
@@ -62,6 +74,7 @@ export async function createModelViewer(
     disposeSource = loaded.dispose;
     signal.throwIfAborted();
     framing = modelBounds(model.scene);
+    environment = createStudioEnvironment(renderer);
   } catch (error) {
     disposeSource();
     renderer.dispose();
@@ -70,21 +83,20 @@ export async function createModelViewer(
   }
   const { bounds, size, center } = framing;
 
+  renderer.toneMapping = NeutralToneMapping;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   const canvas = renderer.domElement;
   canvas.className = "block h-full w-full touch-none";
   canvas.tabIndex = 0;
   host.append(canvas);
   const scene = new Scene();
-  scene.add(model.scene, new AmbientLight(0xffffff, 1.6));
-  const key = new DirectionalLight(0xffffff, 2.0);
-  key.position.set(3, 5, 4);
-  scene.add(key);
+  scene.add(model.scene);
+  applyStudioLighting(scene, environment.texture);
   const grid = new GridHelper(size * 2, 10, 0x838892, 0x737781);
   grid.position.set(center.x, bounds.min.y, center.z);
   grid.visible = false;
   scene.add(grid);
-  const camera = new PerspectiveCamera(45, 1, size / 10000, size * 100);
+  const camera = new PerspectiveCamera(45, 1);
   const controls = new OrbitControls(camera, canvas);
   controls.listenToKeyEvents(canvas);
   controls.maxDistance = size * 50;
@@ -153,9 +165,10 @@ export async function createModelViewer(
   let frame = 0;
   let lastFrame = 0;
   let lastUpdate = 0;
+  let ready = false;
 
   function requestFrame() {
-    if (!frame && !disposed && visible && !document.hidden)
+    if (ready && !frame && !disposed && visible && !document.hidden)
       frame = requestAnimationFrame(draw);
   }
   function draw(time: number) {
@@ -192,14 +205,47 @@ export async function createModelViewer(
     camera.updateProjectionMatrix();
     requestFrame();
   }
-  function fitCamera() {
-    controls.target.copy(center);
-    const distance = (size / Math.max(0.1, Math.min(1, camera.aspect))) * 1.25;
-    camera.position
-      .copy(center)
-      .add(new Vector3(1, 0.65, 1).normalize().multiplyScalar(distance));
-    controls.update();
+  function moved() {
+    updateClipPlanes(camera, controls.getDistance(), size);
     requestFrame();
+  }
+  /** Frame the meshes left visible, so isolating a part also brings it close. */
+  function fitCamera() {
+    let box = bounds;
+    if (meshes.some((mesh) => !mesh.layers.isEnabled(0))) {
+      const shown = new Box3();
+      const part = new Box3();
+      for (const mesh of meshes) {
+        if (!mesh.layers.isEnabled(0)) continue;
+        // Measure this mesh alone; expandByObject would include hidden children.
+        const source =
+          mesh instanceof SkinnedMesh || mesh instanceof InstancedMesh
+            ? mesh
+            : mesh.geometry;
+        mesh.updateWorldMatrix(true, false);
+        source.computeBoundingBox();
+        if (source.boundingBox)
+          shown.union(
+            part.copy(source.boundingBox).applyMatrix4(mesh.matrixWorld),
+          );
+      }
+      const length = shown.isEmpty()
+        ? 0
+        : shown.getSize(new Vector3()).length();
+      if (Number.isFinite(length) && length > 0) box = shown;
+    }
+    const target = box === bounds ? center : box.getCenter(new Vector3());
+    const distance = Math.min(
+      controls.maxDistance,
+      Math.max(
+        controls.minDistance,
+        fitDistance(box, target, STUDIO_VIEW, camera.fov, camera.aspect),
+      ),
+    );
+    controls.target.copy(target);
+    camera.position.copy(target).addScaledVector(STUDIO_VIEW, distance);
+    controls.update();
+    moved();
   }
   function setPlaying(value: boolean) {
     playing = Boolean(action && value);
@@ -249,12 +295,13 @@ export async function createModelViewer(
     observer.disconnect();
     intersection.disconnect();
     cancelAnimationFrame(frame);
-    controls.removeEventListener("change", requestFrame);
+    controls.removeEventListener("change", moved);
     controls.dispose();
     mixer.removeEventListener("finished", finished);
     mixer.stopAllAction();
     mixer.uncacheRoot(model.scene);
     disposeSource();
+    environment.dispose();
     grid.geometry.dispose();
     grid.material.dispose();
     renderer.dispose();
@@ -264,13 +311,25 @@ export async function createModelViewer(
   signal.addEventListener("abort", dispose, { once: true });
   document.addEventListener("visibilitychange", visibility);
   canvas.addEventListener("webglcontextlost", lost);
-  controls.addEventListener("change", requestFrame);
+  controls.addEventListener("change", moved);
   mixer.addEventListener("finished", finished);
   observer.observe(host);
   intersection.observe(host);
   resize();
   fitCamera();
   selectClip(0);
+  // Link shaders off the main thread where the driver allows it. A model with
+  // many material variants would otherwise freeze the panel on its first frame.
+  try {
+    await renderer.compileAsync(scene, camera);
+    signal.throwIfAborted();
+    if (disposed) throw new Error("model viewer context lost");
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+  ready = true;
+  requestFrame();
 
   return {
     meshes: meshInfo,
