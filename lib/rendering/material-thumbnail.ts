@@ -1,12 +1,4 @@
-import {
-  DirectionalLight,
-  Mesh,
-  PerspectiveCamera,
-  PMREMGenerator,
-  Scene,
-  WebGLRenderer,
-} from "three";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { DirectionalLight, Mesh, PerspectiveCamera, Scene } from "three";
 import { THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from "../assets/thumbnail-queue";
 import {
   createPbrMaterialSample,
@@ -14,6 +6,7 @@ import {
   type PbrMaterialMaps,
 } from "./material-preview";
 import { projectTexture, type TexturePixels } from "./texture-view";
+import { leaseThumbnailRenderer } from "./thumbnail-renderer";
 
 export async function renderMaterialSnapshot(
   maps: PbrMaterialMaps,
@@ -22,14 +15,11 @@ export async function renderMaterialSnapshot(
   signal.throwIfAborted();
   const sample = createPbrMaterialSample(maps);
   const geometry = createPreviewGeometry("sphere");
-  let renderer: WebGLRenderer | undefined;
-  let generator: PMREMGenerator | undefined;
-  let room: RoomEnvironment | undefined;
-  let environment: ReturnType<PMREMGenerator["fromScene"]> | undefined;
+  let lease: ReturnType<typeof leaseThumbnailRenderer> | undefined;
+  let rendered = false;
   try {
-    renderer = new WebGLRenderer({ alpha: true, antialias: true });
-    renderer.setPixelRatio(1);
-    renderer.setSize(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT, false);
+    lease = leaseThumbnailRenderer();
+    const { renderer, environment } = lease;
     const scene = new Scene();
     const camera = new PerspectiveCamera(
       40,
@@ -41,10 +31,7 @@ export async function renderMaterialSnapshot(
     const light = new DirectionalLight(0xffffff, 2);
     light.position.set(3, 4, 4);
     scene.add(new Mesh(geometry, sample.material), light);
-    generator = new PMREMGenerator(renderer);
-    room = new RoomEnvironment();
-    environment = generator.fromScene(room);
-    scene.environment = environment.texture;
+    scene.environment = environment;
     signal.throwIfAborted();
     renderer.render(scene, camera);
     const canvas = renderer.domElement;
@@ -55,15 +42,12 @@ export async function renderMaterialSnapshot(
     if (!png || renderer.getContext().isContextLost()) {
       throw new Error("material thumbnail unavailable");
     }
+    rendered = true;
     return png;
   } finally {
-    environment?.dispose();
-    room?.dispose();
-    generator?.dispose();
     geometry.dispose();
     sample.dispose();
-    renderer?.dispose();
-    renderer?.forceContextLoss();
+    lease?.release(rendered);
   }
 }
 

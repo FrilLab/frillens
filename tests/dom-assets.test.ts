@@ -163,6 +163,49 @@ describe("DOM asset metadata", () => {
     }
   });
 
+  it("finds viewer environments and nested viewer references", () => {
+    const origin = "https://example.test";
+    const dom = new JSDOM(
+      '<model-viewer src="/hero.glb" environment-image="/studio.hdr?v=2" skybox-image="/sky.jpg"></model-viewer><div id="host"></div>',
+      { url: `${origin}/` },
+    );
+    const shadow = dom.window.document
+      .querySelector("#host")
+      ?.attachShadow({ mode: "open" });
+    if (!shadow) throw new Error("missing shadow root");
+    shadow.innerHTML = `<model-viewer src="/nested.gltf"></model-viewer>
+      <model-viewer src="blob:${origin}/12345678-1234-1234-1234-123456789abc"></model-viewer>`;
+    vi.stubGlobal("document", dom.window.document);
+    vi.stubGlobal("location", dom.window.location);
+    vi.stubGlobal("NodeFilter", dom.window.NodeFilter);
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    vi.stubGlobal("performance", {
+      getEntriesByType: () => [],
+      timeOrigin: 1,
+    });
+    vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: () => "" }));
+    try {
+      const snapshot = parseDomSnapshot(
+        collectDocumentAssets([], DOM_SCAN_LIMITS, false, true),
+      );
+      const found = Object.fromEntries(
+        snapshot.urls.map((item) => [
+          item.url.slice(origin.length),
+          item.classification?.format,
+        ]),
+      );
+      expect(found).toEqual({
+        "/hero.glb": "glb",
+        "/studio.hdr?v=2": "hdr",
+        "/nested.gltf": "gltf",
+      });
+      expect(snapshot.locals).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+      dom.window.close();
+    }
+  });
+
   it("collects explicit responsive and lazy variants without assigning dimensions", () => {
     const dom = new JSDOM(
       `<picture>

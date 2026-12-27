@@ -107,12 +107,16 @@ for (const pattern of [
   /^chunks\/model-viewer-.*\.js$/,
   /^chunks\/texture-viewer-.*\.js$/,
   /^chunks\/font-preview-.*\.js$/,
-  /^chunks\/three\.module-.*\.js$/,
   /^chunks\/texture-view-.*\.js$/,
   /^chunks\/meshopt_decoder\.module-.*\.js$/,
 ]) {
   assert.ok(files.some((file) => pattern.test(file)), `Missing local executable asset: ${pattern}`);
 }
+// The bundler names shared chunks after any member, so check provenance.
+const threeChunks = inventory.chunks.filter(({ modules }) =>
+  modules.some((module) => module.endsWith("node_modules/three/build/three.module.js")));
+assert.equal(threeChunks.length, 1, "Expected one local Three.js chunk");
+assert.match(threeChunks[0].file, /^chunks\/.*\.js$/, "Three.js must stay outside entrypoint bundles");
 for (const file of ["wasm/frillens.js", "wasm/frillens_bg.wasm"]) verifyFile(file);
 verifyFile("decoder-licenses.txt");
 verifyFile("third-party-notices.txt");

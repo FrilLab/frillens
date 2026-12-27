@@ -9,7 +9,8 @@ export type AssetSort =
   | "size-desc"
   | "resolution-asc"
   | "resolution-desc"
-  | "declared-width-desc";
+  | "declared-width-desc"
+  | "triangles-desc";
 
 export interface AssetRefinement {
   format: string;
@@ -56,6 +57,12 @@ function resolutionPixels(asset: Asset): number | null {
 function byteSize(asset: Asset): number | null {
   const bytes = displayAssetSize(asset);
   return bytes !== null && Number.isFinite(bytes) && bytes >= 0 ? bytes : null;
+}
+
+/** Declared by inspected models only. Never fetch metadata to sort. */
+function triangles(asset: Asset): number | null {
+  const metadata = asset.advancedMetadata;
+  return metadata?.kind === "model" ? positive(metadata.triangles) : null;
 }
 
 function matchesMinimum(
@@ -118,8 +125,10 @@ export function refineAssets(
   const metric =
     refinement.sort === "declared-width-desc"
       ? (asset: Asset) => positive(asset.declaredImage?.width)
-      : refinement.sort.startsWith("size-")
-        ? byteSize
-        : resolutionPixels;
+      : refinement.sort === "triangles-desc"
+        ? triangles
+        : refinement.sort.startsWith("size-")
+          ? byteSize
+          : resolutionPixels;
   return visible.sort((a, b) => compareNumber(metric(a), metric(b), direction));
 }

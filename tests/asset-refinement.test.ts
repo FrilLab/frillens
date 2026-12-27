@@ -167,6 +167,33 @@ describe("asset metadata refinements", () => {
     ).toEqual([image]);
   });
 
+  it("orders models by declared triangles and keeps other assets last", () => {
+    const model = (id: number, triangles: number | null) =>
+      asset({
+        id,
+        name: `model-${id}.glb`,
+        format: "glb",
+        category: "model",
+        advancedMetadata: {
+          kind: "model",
+          meshes: 1,
+          triangles,
+          coverage: "structural",
+        },
+      });
+    const [light, heavy, uncounted] = [
+      model(11, 12),
+      model(12, 90_000),
+      model(13, null),
+    ];
+    expect(
+      refineAssets([image, light, uncounted, heavy], {
+        ...DEFAULT_ASSET_REFINEMENT,
+        sort: "triangles-desc",
+      }),
+    ).toEqual([heavy, light, image, uncounted]);
+  });
+
   it("treats nonfinite and invalid metadata as unknown", () => {
     const invalid = asset({
       size: Number.NaN,

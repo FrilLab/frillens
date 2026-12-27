@@ -23,10 +23,11 @@ import {
   WebGLRenderer,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { Asset } from "../../types/asset";
 import type { SemanticClassification } from "../../types/semantic";
+import { createStudioEnvironment } from "./studio";
 import type { TexturePixels } from "./texture-view";
+import { releaseThumbnailRenderer } from "./thumbnail-renderer";
 
 export const MATERIAL_MODES = [
   "baseColor",
@@ -419,6 +420,7 @@ function mountMaterialPreviewScene(
   }
 
   try {
+    releaseThumbnailRenderer();
     renderer = new WebGLRenderer({ alpha: !isHdrEnv, antialias: true });
     renderer.setPixelRatio(1);
     renderer.setSize(320, 320, false);
@@ -431,8 +433,8 @@ function mountMaterialPreviewScene(
     canvas.tabIndex = 0;
     canvas.setAttribute("aria-label", host.getAttribute("aria-label") ?? "");
     canvas.addEventListener("webglcontextlost", lost);
-    const generator = new PMREMGenerator(renderer);
     if (hdrEnv) {
+      const generator = new PMREMGenerator(renderer);
       const hdrTex = new DataTexture(
         hdrEnv.texture.pixels as Float32Array,
         hdrEnv.texture.width,
@@ -455,14 +457,8 @@ function mountMaterialPreviewScene(
         generator.dispose();
       }
     } else {
-      const room = new RoomEnvironment();
-      try {
-        environment = generator.fromScene(room);
-        scene.environment = environment.texture;
-      } finally {
-        room.dispose();
-        generator.dispose();
-      }
+      environment = createStudioEnvironment(renderer);
+      scene.environment = environment.texture;
     }
     controls = new OrbitControls(camera, canvas);
     controls.enablePan = false;

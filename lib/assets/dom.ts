@@ -559,17 +559,22 @@ export function collectDocumentAssets(
       const node = element as Element;
       const tag = node.localName;
       const isHtml = node.namespaceURI === "http://www.w3.org/1999/xhtml";
-      if (
-        selected.models &&
-        isHtml &&
-        tag === "model-viewer" &&
-        node.getRootNode() === document
-      ) {
+      if (selected.models && isHtml && tag === "model-viewer") {
+        for (const name of ["environment-image", "skybox-image"]) {
+          const lighting = node.getAttribute(name)?.trim();
+          if (
+            lighting &&
+            lighting.length <= 8192 &&
+            /\.hdr(?:[?#]|$)/i.test(lighting)
+          )
+            add(lighting, "dom", baseUri);
+        }
         const source = node.getAttribute("src")?.trim();
         if (
           source &&
           source.length <= 8192 &&
-          (source.startsWith("blob:") ||
+          // Blob reads recheck the live reference in the top document only.
+          ((source.startsWith("blob:") && node.getRootNode() === document) ||
             /\.(?:gltf|glb)(?:[?#]|$)/i.test(source))
         ) {
           add(source, "dom", baseUri);
@@ -1016,8 +1021,11 @@ export function collectDocumentAssets(
         }
         const entries = frameDoc.defaultView?.performance
           .getEntriesByType("resource")
-          .slice(-32);
+          .slice(-maxCandidates)
+          .reverse();
+        let accepted = 0;
         for (const entry of entries ?? []) {
+          if (accepted >= 32) break;
           const resource = entry as PerformanceResourceTiming;
           const url = new URL(entry.name);
           url.hash = "";
@@ -1029,6 +1037,7 @@ export function collectDocumentAssets(
             resource.initiatorType === "img" ||
             /\.(glb|gltf|ktx2|hdr|ttf|otf|woff2?)$/i.test(url.pathname)
           ) {
+            accepted += 1;
             frameResourceEntries.push(entry);
           }
         }
