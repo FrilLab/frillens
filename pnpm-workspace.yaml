@@ -2,3 +2,7 @@ packages: []
 allowBuilds:
   esbuild: true
   spawn-sync: false
+# Build-time only, through WXT > linkedom. htmlparser2 10 has no patched
+# domutils 3.x release; remove this once linkedom adopts htmlparser2 12.
+overrides:
+  "domutils@<4.1.0": "^4.1.0"
