@@ -1241,6 +1241,24 @@
   "svgEditExportShort": {
     "message": "Export"
   },
+  "modelProgress_waiting": {
+    "message": "Waiting for other work"
+  },
+  "modelProgress_download": {
+    "message": "Downloading model"
+  },
+  "modelProgress_verify": {
+    "message": "Verifying geometry"
+  },
+  "modelProgress_prepare": {
+    "message": "Preparing 3D view"
+  },
+  "modelProgress_open": {
+    "message": "Opening 3D view"
+  },
+  "modelTexturesReducedNotice": {
+    "message": "Large textures are shown at reduced resolution. The original file is unchanged."
+  },
   "modelReducedDetailNotice": {
     "message": "Reduced geometry preview. Original materials and topology may be omitted."
   },

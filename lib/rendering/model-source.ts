@@ -39,6 +39,8 @@ export interface LocalModelLoadOptions {
   gpuCapabilities?: GpuTextureCapabilities;
   maxTextureDimension?: number;
   geometryOnly?: boolean;
+  /** Share of the model's meshes and textures that are ready, from 0 to 1. */
+  onProgress?: ((fraction: number) => void) | undefined;
 }
 
 function stripTexturesForGeometryOnly(model: Record<string, unknown>) {
@@ -335,16 +337,16 @@ export async function loadLocalModel(
         stripTexturesForGeometryOnly(parser.json as Record<string, unknown>);
       }
       localizeModelResources(parser.json, urls);
-      if (
-        !geometryOnly &&
-        admission.resizeRaster &&
-        options?.maxTextureDimension
-      ) {
+      const resizeLimit =
+        admission.textureLimit ??
+        (options?.maxTextureDimension &&
+          Math.min(
+            options.maxTextureDimension,
+            Object.keys(admission.resizeRaster ?? {}).length > 8 ? 128 : 256,
+          ));
+      if (!geometryOnly && admission.resizeRaster && resizeLimit) {
         const plan = admission.resizeRaster;
-        const limit = Math.min(
-          options.maxTextureDimension,
-          Object.keys(plan).length > 8 ? 128 : 256,
-        );
+        const limit = resizeLimit;
         let lane = Promise.resolve();
         const loadImage = parser.loadImageSource.bind(parser);
         parser.loadImageSource = (index, originalLoader) => {
@@ -381,6 +383,12 @@ export async function loadLocalModel(
       }
       const original = parser.getDependency.bind(parser);
       const tracked = new WeakSet<Promise<unknown>>();
+      const { meshes, textures } = parser.json as Record<string, unknown>;
+      const parts = [meshes, textures].reduce<number>(
+        (sum, list) => sum + (Array.isArray(list) ? list.length : 0),
+        0,
+      );
+      let ready = 0;
       parser.getDependency = (type, index) => {
         const work = original(type, index);
         const plan =
@@ -406,6 +414,8 @@ export async function loadLocalModel(
               )
                 resources.add(value);
               pending.delete(work);
+              if (type === "mesh" || type === "texture")
+                options?.onProgress?.(Math.min(1, ++ready / parts));
             },
             () => pending.delete(work),
           );

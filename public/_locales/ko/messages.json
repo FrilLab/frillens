@@ -1237,6 +1237,24 @@
   "svgEditExportShort": {
     "message": "내보내기"
   },
+  "modelProgress_waiting": {
+    "message": "다른 작업을 기다리는 중"
+  },
+  "modelProgress_download": {
+    "message": "모델 내려받는 중"
+  },
+  "modelProgress_verify": {
+    "message": "메시 검증 중"
+  },
+  "modelProgress_prepare": {
+    "message": "3D 보기 준비 중"
+  },
+  "modelProgress_open": {
+    "message": "3D 보기 여는 중"
+  },
+  "modelTexturesReducedNotice": {
+    "message": "큰 텍스처는 해상도를 낮춰 표시합니다. 원본 파일은 바뀌지 않습니다."
+  },
   "modelReducedDetailNotice": {
     "message": "경량 메시 미리보기입니다. 원본 재질과 메시 연결 구조가 생략될 수 있습니다."
   },

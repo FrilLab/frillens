@@ -179,12 +179,14 @@ import {
   ManageHostAccessPanel,
 } from "./host-access-panel";
 import { MaterialGroupPanel } from "./material-group-panel";
+import { ModelLoadProgress } from "./model-load-progress";
 import { OperationHandoff } from "./operation-handoff";
 import { fontCount, QuickAssetGrid } from "./quick-asset-grid";
 import { RasterExport } from "./raster-export";
 import { SequencePanel } from "./sequence-panel";
 import { SvgSpritePreview } from "./svg-sprite-preview";
 import { useHostAccess } from "./use-host-access";
+import { useObservedModel } from "./use-observed-model";
 import { useSvgDetailMotion } from "./use-svg-detail-motion";
 import { useSvgDraft } from "./use-svg-draft";
 
@@ -391,7 +393,6 @@ export function QuickAssetExplorer({
     createRasterExportSlot(setRasterExportPhase),
   );
   const rasterExportBusy = rasterExportPhase !== "idle";
-  const [largeProgress, setLargeProgress] = useState<number | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
   const [nativeFailed, setNativeFailed] = useState(false);
@@ -452,6 +453,12 @@ export function QuickAssetExplorer({
   const scanRevision = useRef(0);
   const controlRevision = useRef(0);
   const tabIdRef = useRef<number | null>(null);
+  const observedModel = useObservedModel({
+    session,
+    tabId: tabIdRef,
+    surface,
+    operationClient,
+  });
   const tabOriginRef = useRef<string | null>(null);
   const activationPending = useRef(false);
   const windowIdRef = useRef<number | null>(null);
@@ -485,7 +492,6 @@ export function QuickAssetExplorer({
     setDimensions("");
     setRasterSize(null);
     setReducedRaster(false);
-    setLargeProgress(null);
     setPreviewLoading(false);
     setPreviewError("");
     setNativeFailed(false);
@@ -574,7 +580,6 @@ export function QuickAssetExplorer({
         setDimensions("");
         setRasterSize(null);
         setReducedRaster(false);
-        setLargeProgress(null);
         setPreviewLoading(false);
         setPreviewError("");
         setNativeFailed(false);
@@ -1209,7 +1214,6 @@ export function QuickAssetExplorer({
     setPreviewError("");
     setNativeFailed(false);
     setDownloadStatus("");
-    setLargeProgress(null);
     setPreviewLoading(false);
     setExportRestricted(false);
     const instance = session.current;
@@ -1239,6 +1243,19 @@ export function QuickAssetExplorer({
     }
     async function inspectGlb() {
       attemptedRanges = true;
+      // Read, verify and show the model in one pass. Metadata alone remains if
+      // that is cancelled, fails or was already done for the card.
+      const value =
+        asset.advancedMetadata?.kind === "model"
+          ? null
+          : await observedModel.load(asset, signal).catch(() => null);
+      if (current !== revision.current || signal.aborted) return;
+      if (value) {
+        setAdvancedPreview(value);
+        setExportRestricted(true);
+        setPreviewError("");
+        return;
+      }
       const result = await instance?.inspectLargeGlb(asset, signal);
       if (result && current === revision.current && !signal.aborted) {
         setAdvancedPreview({
@@ -1392,49 +1409,16 @@ export function QuickAssetExplorer({
   }
 
   async function loadObservedModel(asset: Asset) {
-    const instance = session.current;
-    if (!instance) return;
-    detailInspection.current?.abort();
-    const controller = new AbortController();
-    detailInspection.current = controller;
+    const signal = detailInspection.current?.signal;
     const current = revision.current;
-    setLargeProgress(0);
+    if (!signal) return;
     setPreviewError("");
-    const total = displayAssetSize(asset) ?? undefined;
-    const op = operationClient.start({
-      name: asset.name,
-      kind: "asset-inspection",
-      stage: "acquiring",
-      tabId: tabIdRef.current ?? undefined,
-      surface,
-      ...(total ? { totalBytes: total } : {}),
-      cancellable: true,
-      signal: controller.signal,
-      onCancel: () => controller.abort(),
-    });
     try {
-      const value = await instance.readObservedGlbPreview(
-        asset,
-        controller.signal,
-        (bytes) => {
-          if (current === revision.current) setLargeProgress(bytes);
-          operationClient.update(op.id, {
-            stage: "downloading",
-            completedBytes: bytes,
-          });
-        },
-      );
-      if (current === revision.current && !controller.signal.aborted) {
-        operationClient.complete(op.id);
-        setAdvancedPreview(value);
-      }
+      const value = await observedModel.load(asset, signal);
+      if (value && current === revision.current) setAdvancedPreview(value);
     } catch {
-      if (current === revision.current && !controller.signal.aborted) {
-        operationClient.fail(op.id, "modelViewerUnavailable", false);
+      if (current === revision.current)
         setPreviewError("modelViewerUnavailable");
-      }
-    } finally {
-      if (current === revision.current) setLargeProgress(null);
     }
   }
 
@@ -2291,6 +2275,14 @@ export function QuickAssetExplorer({
                       : "shrink-0 space-y-2"
                   }
                 >
+                  {observedModel.loading && (
+                    <div className="h-72 rounded-lg border border-border">
+                      <ModelLoadProgress
+                        store={observedModel.progress}
+                        onCancel={observedModel.cancel}
+                      />
+                    </div>
+                  )}
                   {advancedPreview && (
                     <AdvancedAssetPreview
                       beforeModelRender={thumbnails.whenIdle}
@@ -2302,12 +2294,17 @@ export function QuickAssetExplorer({
                       loadModel={
                         advancedPreview.kind === "model" &&
                         !advancedPreview.blob &&
+                        !advancedPreview.previewUnavailable &&
                         advancedPreview.sourceBytes !== undefined &&
                         advancedPreview.details.geometryPayload !== "invalid"
                           ? () => void loadObservedModel(selected)
                           : undefined
                       }
-                      loadingModel={largeProgress !== null}
+                      loadingModel={observedModel.loading}
+                      openModel={
+                        advancedPreview.kind === "model" &&
+                        advancedPreview.sourceBytes !== undefined
+                      }
                     />
                   )}
                   {!displayPreview && !canReadAsset(selected) && (
@@ -2320,22 +2317,7 @@ export function QuickAssetExplorer({
                     </p>
                   )}
 
-                  {largeProgress !== null && (
-                    <div className="flex items-center gap-2 text-xs text-muted">
-                      <span role="status">
-                        {msg("assetProcessingProgress")} ·{" "}
-                        {formatAssetBytes(largeProgress)}
-                      </span>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => detailInspection.current?.abort()}
-                      >
-                        {msg("cancelBatch")}
-                      </Button>
-                    </div>
-                  )}
-                  {previewLoading && (
+                  {previewLoading && !observedModel.loading && (
                     <p role="status" className="text-xs text-muted">
                       {msg("previewLoading")}
                     </p>

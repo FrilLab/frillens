@@ -14,10 +14,12 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createModelProgressStore } from "../../lib/assets/model-progress";
 import { createModelViewer } from "../../lib/rendering/model-viewer";
 import { assetWorker } from "../../lib/workers/client";
 import type { ModelFormat } from "../../types/asset";
 import { Button } from "../ui/button";
+import { ModelLoadProgress } from "./model-load-progress";
 
 const msg = (key: string, substitutions?: string | string[]) =>
   chrome.i18n.getMessage(key, substitutions);
@@ -46,12 +48,17 @@ function createPlaybackStore() {
 export default function ModelViewer({
   blob,
   format,
+  prepared = false,
+  texturesReduced = false,
   beforeRender,
   onSnapshot,
   onClose,
 }: {
   blob: Blob;
   format: ModelFormat;
+  /** Earlier load steps already filled most of the progress bar. */
+  prepared?: boolean | undefined;
+  texturesReduced?: boolean | undefined;
   beforeRender?: (() => Promise<void>) | undefined;
   onSnapshot?: ((png: Blob) => void) | undefined;
   onClose?: (() => void) | undefined;
@@ -66,6 +73,8 @@ export default function ModelViewer({
   const [mesh, setMesh] = useState(0);
   const [hidden, setHidden] = useState<ReadonlySet<number>>(new Set());
   const [playback] = useState(createPlaybackStore);
+  const [progress] = useState(createModelProgressStore);
+  const [resized, setResized] = useState(false);
 
   useEffect(() => {
     const element = host.current;
@@ -73,6 +82,17 @@ export default function ModelViewer({
     const controller = new AbortController();
     const { signal } = controller;
     setError("");
+    setResized(false);
+    const report = (completed: number) => {
+      if (!signal.aborted)
+        progress.set({
+          stage: "open",
+          completed,
+          total: 1,
+          ...(prepared ? {} : { from: 0 }),
+        });
+    };
+    report(0);
     void (async () => {
       try {
         const admission = await assetWorker.run(
@@ -84,6 +104,7 @@ export default function ModelViewer({
           setError(`modelViewer_${admission.reason}`);
           return;
         }
+        report(0.1);
         await beforeRender?.();
         signal.throwIfAborted();
         const instance = await createModelViewer(
@@ -100,8 +121,10 @@ export default function ModelViewer({
             setError("modelViewerContextLost");
           },
           admission,
+          report,
         );
         if (!signal.aborted) {
+          setResized(admission.textureLimit !== undefined);
           setWireframe(false);
           setGrid(false);
           setMesh(0);
@@ -124,7 +147,7 @@ export default function ModelViewer({
       }
     })();
     return () => controller.abort();
-  }, [blob, format, beforeRender, playback]);
+  }, [blob, format, prepared, beforeRender, playback, progress]);
 
   const selectedMesh = viewer?.meshes[mesh];
   const meshCount = viewer?.meshes.length ?? 0;
@@ -225,15 +248,25 @@ export default function ModelViewer({
             </Button>
           </div>
         )}
-        {!viewer && (
+        {!viewer && !error && (
+          <div className="absolute inset-0">
+            <ModelLoadProgress store={progress} />
+          </div>
+        )}
+        {!viewer && error && (
           <p
             role="status"
             className="absolute bottom-2.5 left-2.5 max-w-[calc(100%-20px)] rounded-md border border-border/80 bg-background/90 px-2.5 py-1 text-xs text-foreground shadow-xs backdrop-blur-sm"
           >
-            {msg(error || "previewLoading")}
+            {msg(error)}
           </p>
         )}
       </div>
+      {viewer && (texturesReduced || resized) && (
+        <p className="text-xs text-muted">
+          {msg("modelTexturesReducedNotice")}
+        </p>
+      )}
       {viewer && (
         <>
           {viewer.clips.length > 0 && (

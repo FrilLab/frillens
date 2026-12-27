@@ -12,7 +12,8 @@ Local working-tree evidence from 2026-12-27 on an Apple M2 with Playwright Chrom
 | Open the 3D view to its first image, software rendering | 116–240 ms | 785–910 ms |
 
 - The first image of a 3D view is slower because each view generates its own lighting environment. The cost is small on a hardware GPU and a one-time pause of about 0.6 s without GPU acceleration. The material preview already had this cost.
-- 693 unit tests, lint, type checking, architecture and package verification, the full Chromium E2E suite and `pnpm test:processing --phase4` passed. In the E2E grid test, Popup created one thumbnail context and Side Panel two, with a peak of one and none retained.
+- Opening a synthetic GLB right after the page loads it, at 20 MB/s: a 45.6 MiB model with eight 2K textures took 3.5 s with its materials (7.6 s as plain geometry before) and 1.2 transfers instead of 3. An 18.8 MiB model took 1.8 s; the previous build refused it. A 213.9 MiB, 8-million-triangle scan opens as a continuous simplified surface; the previous build could not show it. These are single runs with generated files.
+- 709 unit tests, lint, type checking, architecture and package verification, the full Chromium E2E suite and `pnpm test:processing --phase4` passed. In the E2E grid test, Popup created one thumbnail context and Side Panel two, with a peak of one and none retained.
 - `pnpm verify:manifest` now finds the Three.js chunk by module provenance instead of its generated file name, and requires exactly one copy.
 - Still required: exact-candidate CI and Browser QA, and native desktop acceptance with real-world models.
 

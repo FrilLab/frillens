@@ -49,6 +49,7 @@ export async function createModelViewer(
   updateTime: (time: number, playing: boolean) => void,
   contextLost: () => void,
   admission: Extract<RenderAdmission, { allowed: true }>,
+  onProgress?: (fraction: number) => void,
 ) {
   signal.throwIfAborted();
   releaseThumbnailRenderer();
@@ -62,7 +63,11 @@ export async function createModelViewer(
     const controller = new AbortController();
     const lifetime = AbortSignal.any([signal, controller.signal]);
     const loaded = await loadDetailModel(
-      () => loadLocalModel(blob, lifetime, admission, { gpuCapabilities }),
+      () =>
+        loadLocalModel(blob, lifetime, admission, {
+          gpuCapabilities,
+          onProgress: (fraction) => onProgress?.(0.2 + fraction * 0.6),
+        }),
       lifetime,
       45_000,
       (late) => late.dispose(),
@@ -74,7 +79,9 @@ export async function createModelViewer(
     disposeSource = loaded.dispose;
     signal.throwIfAborted();
     framing = modelBounds(model.scene);
+    onProgress?.(0.85);
     environment = createStudioEnvironment(renderer);
+    onProgress?.(0.95);
   } catch (error) {
     disposeSource();
     renderer.dispose();

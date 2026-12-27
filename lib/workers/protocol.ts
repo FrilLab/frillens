@@ -8,10 +8,12 @@ import type { ModelDetails, TextureMetadata } from "../../types/model";
 import type { PixelAnalysisResult } from "../../types/semantic";
 import type { BinaryDetails } from "../assets/binary-inspection";
 import type { GlbRangeSample } from "../assets/glb-range";
+import { MAX_RENDER_GLB_BYTES } from "../assets/glb-writer";
 import type {
   DependencyResolutionRequest,
   RenderAdmission,
 } from "../assets/model";
+import type { ModelStage } from "../assets/model-progress";
 import {
   type DiskRasterPreview,
   MAX_DISK_RASTER_BYTES,
@@ -41,6 +43,8 @@ export interface ModelStreamInspection extends ModelInspection {
   sourceBytes: number;
   preview?: Blob;
   previewFailure?: ModelPreviewFailure;
+  /** What a detail preview keeps. Absent for card geometry. */
+  previewDetail?: "full" | "textures_reduced" | "geometry";
 }
 
 export type Job =
@@ -56,7 +60,8 @@ export type Job =
       operation: "model.stream";
       stream: ReadableStream<Uint8Array>;
       size: number | null;
-      preview: boolean;
+      /** Cards need compact geometry; the detail view keeps its materials. */
+      preview: false | "card" | "detail";
     }
   | { operation: "model.metadata.ranges"; sample: GlbRangeSample }
   | {
@@ -150,7 +155,12 @@ export interface JobId {
 export type Request = JobId & ({ kind: "run"; job: Job } | { kind: "cancel" });
 export type Response = JobId &
   (
-    | { kind: "progress"; completed: number; total: number }
+    | {
+        kind: "progress";
+        completed: number;
+        total: number;
+        stage?: ModelStage;
+      }
     | { kind: "result"; result: JobResult<Job> }
     | { kind: "error"; code: "invalid" | "limit" | "unavailable" }
     | { kind: "cancelled" }
@@ -205,7 +215,10 @@ export function matchesResult(job: Job, value: unknown): boolean {
         ("preview" in value &&
           (!(value.preview instanceof Blob) ||
             value.preview.type !== "model/gltf-binary" ||
-            value.preview.size > 12 * 1024 * 1024))
+            value.preview.size >
+              (job.preview === "detail"
+                ? MAX_RENDER_GLB_BYTES
+                : 12 * 1024 * 1024)))
       )
         return false;
       return (

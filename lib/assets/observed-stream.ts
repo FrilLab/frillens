@@ -12,6 +12,7 @@ export async function observedResourceChunk(
   type Job = {
     token: string;
     reader?: ReadableStreamBYOBReader;
+    timer?: ReturnType<typeof setTimeout>;
     read: boolean;
     close: () => void;
   };
@@ -43,13 +44,13 @@ export async function observedResourceChunk(
       read: false,
       close: () => {
         controller.abort();
-        clearTimeout(timer);
+        clearTimeout(state.timer);
         removeEventListener("pagehide", state.close);
         if (isolated.__frillensMediaRead === state)
           delete isolated.__frillensMediaRead;
       },
     };
-    const timer = setTimeout(state.close, 120_000);
+    state.timer = setTimeout(state.close, 120_000);
     addEventListener("pagehide", state.close, { once: true });
     isolated.__frillensMediaRead = state;
     try {
@@ -128,6 +129,10 @@ export async function observedResourceChunk(
   if (!state?.reader || state.token !== token || state.read)
     return { reason: "unavailable" };
   state.read = true;
+  // An abandoned stream closes itself; one that is still read stays open.
+  clearTimeout(state.timer);
+  state.timer = setTimeout(state.close, 120_000);
+  const started = performance.now();
   try {
     let bytes = new Uint8Array(1024 * 1024);
     let used = 0;
@@ -138,6 +143,8 @@ export async function observedResourceChunk(
       if (!part.value) break;
       bytes = new Uint8Array(part.value.buffer);
       used += part.value.byteLength;
+      // Report a slow transfer in smaller steps instead of looking stalled.
+      if (used && performance.now() - started > 500) break;
     }
     const chunk = bytes.subarray(0, used) as Uint8Array & {
       toBase64?: () => string;

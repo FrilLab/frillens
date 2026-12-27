@@ -3,7 +3,6 @@ import type { SequenceSource } from "../../types/image-sequence";
 import type { AssetDomContext } from "../../types/semantic";
 import { createAssetSessionBudget } from "../runtime/budget";
 import { hostPermissionPattern, httpUrl } from "../runtime/http-url";
-import { acquireObservedStreamLock } from "../runtime/observed-stream-lock";
 import { processingMetrics } from "../runtime/processing-metrics";
 import type { QuickDocumentScope } from "../runtime/quick-operation";
 import { createReadAdmission } from "../runtime/read-admission";
@@ -19,7 +18,6 @@ import { isAdvancedAsset } from "./advanced-format";
 import type { AdvancedPreview } from "./advanced-inspection";
 import { automaticAdvancedStrategy } from "./advanced-verification";
 import { assetTrust, needsPreviewVerification } from "./asset-trust";
-import { base64Bytes } from "./base64";
 import { BINARY_CHUNK_BYTES } from "./binary-source";
 import { classifyAssetMimeType } from "./classify";
 import { parseRasterDimensions, type RasterHeaderInfo } from "./dimensions";
@@ -72,7 +70,6 @@ import {
   isDownloadBlockedByPolicy,
   requestImageDownload,
 } from "./native-download";
-import { observedResourceChunk } from "./observed-stream";
 import { processAdvancedBody } from "./popup-advanced";
 import { buildVerificationDiagnostics } from "./popup-diagnostics";
 import {
@@ -80,6 +77,10 @@ import {
   refreshSemanticClassifications,
   refreshTextureUsages,
 } from "./popup-enrichment";
+import {
+  createGlbPreviewReader,
+  type GlbInspection,
+} from "./popup-glb-preview";
 import { createPopupHostAccessController } from "./popup-host-access";
 import { createLocalAssetRegistrar } from "./popup-local-assets";
 import type { PopupInspectionState, PopupSession } from "./popup-state";
@@ -126,10 +127,6 @@ import { createVerificationScheduler } from "./verification-scheduler";
 export { isInspectableTabUrl } from "./inspectable-tab";
 export type { PopupInspectionState, PopupSession } from "./popup-state";
 
-// Leave four chunks of the existing 32 MiB pending budget for browser
-// transfer and conversion. The default complete-body path keeps its cap.
-export const MAX_WEBSITE_GLB_PREVIEW_BYTES = 28 * BINARY_CHUNK_BYTES;
-
 type AssetReadResult = {
   blob: Blob;
   svg?: SvgPipelineResult;
@@ -173,14 +170,7 @@ export function createPopupSession(
   const svgPipelines = new Map<number, SvgPipelineResult>();
   const permissionOrigins = new Map<number, string>();
   const glbSources = new Map<number, string>();
-  const glbInspections = new Map<
-    number,
-    {
-      sourceBytes: number;
-      details: import("../../types/model").ModelDetails;
-      revision: Asset["revision"];
-    }
-  >();
+  const glbInspections = new Map<number, GlbInspection>();
   const automaticAdvancedInspections = new Map<number, Promise<unknown>>();
   const thumbnailClaims = new Set<number>();
   // Render-only geometry from an inspected immutable response. Its bytes are
@@ -232,6 +222,19 @@ export function createPopupSession(
   });
 
   let previousSemanticKeys: string[] = [];
+
+  const glbPreview = createGlbPreviewReader({
+    begin: scope.begin,
+    documentScope: () => documentScope,
+    assertCurrentDocument,
+    assets,
+    sources: glbSources,
+    inspections: glbInspections,
+    admission: readAdmission,
+    budget,
+    emit: () => emit({ assets: [...assets.values()] }),
+    resume: () => activeScheduler?.wake(0),
+  });
 
   function emit(next: Partial<PopupInspectionState>) {
     const finish = processingMetrics.start("publish");
@@ -1309,6 +1312,8 @@ export function createPopupSession(
             if (isAdvancedAsset(item)) {
               return (
                 lane === "heavy" &&
+                // The model the user is opening has the stream to itself.
+                !glbPreview.busy() &&
                 automaticReaders.has(item.id) &&
                 automaticAdvancedStrategy(item, glbSources.has(item.id)) !==
                   null
@@ -1457,6 +1462,7 @@ export function createPopupSession(
             isDownloadBlockedByPolicy(streamCandidate)
           )
             return;
+          const paused = glbPreview.automaticSignal();
           const pending = inspectLargeGlb(
             streamCandidate,
             op.signal,
@@ -1465,6 +1471,9 @@ export function createPopupSession(
           automaticAdvancedInspections.set(streamCandidate.id, pending);
           try {
             await pending;
+          } catch (error) {
+            if (op.isCurrent() && paused.aborted) return "defer";
+            throw error;
           } finally {
             if (
               automaticAdvancedInspections.get(streamCandidate.id) === pending
@@ -2629,6 +2638,7 @@ export function createPopupSession(
     asset: Asset,
     userSignal: AbortSignal,
     priority: TaskPriority = "manual",
+    metadataOnly = false,
   ) {
     const url = glbSources.get(asset.id);
     const tabId = activeTabId;
@@ -2649,7 +2659,12 @@ export function createPopupSession(
       throw new Error("unavailable");
     const op = scope.begin();
     const signal = markTaskPriority(
-      AbortSignal.any([op.signal, userSignal, AbortSignal.timeout(120_000)]),
+      AbortSignal.any([
+        op.signal,
+        userSignal,
+        AbortSignal.timeout(120_000),
+        ...(priority === "automatic" ? [glbPreview.automaticSignal()] : []),
+      ]),
       priority,
     );
     const reservation = await readAdmission.reserve(
@@ -2689,6 +2704,7 @@ export function createPopupSession(
         url,
         signal,
         priority === "automatic",
+        metadataOnly,
       );
       await assertCurrentDocument(document, signal);
       const latest = assets.get(asset.id);
@@ -2750,224 +2766,6 @@ export function createPopupSession(
     }
   }
 
-  async function readReducedGlbPreview(
-    asset: Asset,
-    document: QuickDocumentScope,
-    url: string,
-    userSignal: AbortSignal,
-    progress: (bytes: number) => void,
-  ): Promise<AdvancedPreview> {
-    const op = scope.begin();
-    const lifetime = AbortSignal.any([op.signal, userSignal]);
-    const signal = AbortSignal.any([lifetime, AbortSignal.timeout(120_000)]);
-    const reservation = await readAdmission.reserve(
-      `glb-reduced:${asset.id}`,
-      16 * BINARY_CHUNK_BYTES,
-      "manual",
-      signal,
-    );
-    let retained = false;
-    const release = () => {
-      reservation?.release();
-      op.cancel();
-    };
-    try {
-      if (!reservation) throw new Error("limit");
-      await assertCurrentDocument(document, signal);
-      const { inspectObservedGlbStream } = await import("./glb-stream");
-      const result = await inspectObservedGlbStream(
-        document,
-        url,
-        signal,
-        true,
-        progress,
-      );
-      await assertCurrentDocument(document, signal);
-      const latest = assets.get(asset.id);
-      if (
-        !op.isCurrent() ||
-        signal.aborted ||
-        !latest ||
-        latest.revision !== asset.revision ||
-        glbSources.get(asset.id) !== url ||
-        assetTrust(latest) === "unsafe"
-      )
-        throw new Error("unavailable");
-      const { applyGlbMetadata } = await import("./glb-thumbnail");
-      assets.set(
-        asset.id,
-        applyGlbMetadata(
-          latest,
-          result.sourceBytes,
-          result.details,
-          true,
-          result.preview ? result.thumbnailAdmission?.allowed : false,
-        ),
-      );
-      glbInspections.set(asset.id, {
-        sourceBytes: result.sourceBytes,
-        details: result.details,
-        revision: latest.revision,
-      });
-      emit({ assets: [...assets.values()] });
-      if (!result.preview || result.details.geometryPayload === "invalid")
-        throw new Error("GLB reduced preview unavailable");
-      lifetime.addEventListener("abort", release, { once: true });
-      if (lifetime.aborted) {
-        release();
-        throw new Error("unavailable");
-      }
-      retained = true;
-      return {
-        kind: "model",
-        format: "glb",
-        details: result.details,
-        blob: result.preview,
-        sourceBytes: result.sourceBytes,
-        reduced: true,
-      };
-    } finally {
-      if (!retained) release();
-    }
-  }
-
-  async function readObservedGlbPreview(
-    asset: Asset,
-    userSignal: AbortSignal,
-    progress: (bytes: number) => void,
-  ): Promise<AdvancedPreview> {
-    const document = documentScope;
-    const url = glbSources.get(asset.id);
-    const current = assets.get(asset.id);
-    if (
-      !document ||
-      !url ||
-      asset.format !== "glb" ||
-      !current ||
-      assetTrust(current) === "unsafe"
-    )
-      throw new Error("unavailable");
-    if (
-      (current.size ?? current.observedSize ?? 0) >
-      MAX_WEBSITE_GLB_PREVIEW_BYTES
-    )
-      return readReducedGlbPreview(
-        current,
-        document,
-        url,
-        userSignal,
-        progress,
-      );
-    const { tabId, documentId, origin, href } = document;
-    const op = scope.begin();
-    const lifetime = AbortSignal.any([op.signal, userSignal]);
-    const signal = AbortSignal.any([lifetime, AbortSignal.timeout(30_000)]);
-    const reservation = await readAdmission.reserve(
-      `glb-preview:${asset.id}`,
-      MAX_WEBSITE_GLB_PREVIEW_BYTES + 4 * BINARY_CHUNK_BYTES,
-      "manual",
-      signal,
-    );
-    if (!reservation) {
-      op.cancel();
-      throw new Error("limit");
-    }
-    const token = crypto.randomUUID();
-    const target = { tabId, documentIds: [documentId] };
-    const execute = (action: "open" | "read" | "close") =>
-      chrome.scripting.executeScript({
-        target,
-        func: observedResourceChunk,
-        args: [
-          token,
-          action,
-          url,
-          origin,
-          "model/gltf-binary",
-          MAX_WEBSITE_GLB_PREVIEW_BYTES,
-          new URL(url).origin !== origin,
-        ],
-      });
-    let opened = false;
-    let retained = false;
-    let unlock: (() => void) | undefined;
-    const release = () => {
-      reservation.release();
-      op.cancel();
-    };
-    try {
-      unlock = await acquireObservedStreamLock(documentId, signal);
-      const [tab] = await chrome.tabs.query({
-        active: true,
-        currentWindow: true,
-      });
-      signal.throwIfAborted();
-      if (tab?.id !== tabId || tab.url !== href || documentScope !== document)
-        throw new Error("unavailable");
-      opened = true;
-      const [start] = await withOperationTimeout(execute("open"), 8000, signal);
-      const source = start?.result;
-      if (!source || source.reason) throw new Error("unavailable");
-      const parts: Blob[] = [];
-      let size = 0;
-      for (;;) {
-        signal.throwIfAborted();
-        const [reply] = await withOperationTimeout(
-          execute("read"),
-          8000,
-          signal,
-        );
-        const part = reply?.result;
-        if (
-          typeof part?.body !== "string" ||
-          part.body.length > Math.ceil(BINARY_CHUNK_BYTES / 3) * 4
-        )
-          throw new Error("incomplete GLB");
-        const bytes = base64Bytes(part.body);
-        size += bytes.length;
-        if (
-          bytes.length > BINARY_CHUNK_BYTES ||
-          size > MAX_WEBSITE_GLB_PREVIEW_BYTES ||
-          (!part.done && bytes.length === 0)
-        )
-          throw new Error("GLB size limit");
-        if (bytes.length) parts.push(new Blob([bytes]));
-        progress(size);
-        if (part.done) break;
-      }
-      if (source.size != null && size !== source.size)
-        throw new Error("incomplete GLB");
-      const blob = new Blob(parts, { type: "model/gltf-binary" });
-      const { details } = await assetWorker.run(
-        { operation: "model.metadata", blob },
-        signal,
-      );
-      signal.throwIfAborted();
-      lifecycleRelease();
-      retained = true;
-      return { kind: "model", format: "glb", details, blob, sourceBytes: size };
-    } finally {
-      try {
-        if (opened) {
-          await withOperationTimeout(
-            execute("close"),
-            1000,
-            new AbortController().signal,
-          ).catch(() => {});
-        }
-      } finally {
-        unlock?.();
-        if (!retained) release();
-      }
-    }
-
-    function lifecycleRelease() {
-      // Keep the preview's source bytes accounted until the detail closes.
-      lifetime.addEventListener("abort", release, { once: true });
-      if (lifetime.aborted) release();
-    }
-  }
-
   function dispose() {
     clear();
     scope.dispose();
@@ -2994,8 +2792,10 @@ export function createPopupSession(
     readSequenceFrame,
     retainSequencePreview,
     verifyPreview,
-    inspectLargeGlb,
-    readObservedGlbPreview,
+    // A model that needs its complete file goes through readObservedGlbPreview.
+    inspectLargeGlb: (asset, signal) =>
+      inspectLargeGlb(asset, signal, "manual", true),
+    readObservedGlbPreview: glbPreview.read,
     hasCachedSvg,
     inspectSvg,
     getTabHost,

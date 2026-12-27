@@ -9,6 +9,7 @@ import {
   type RenderAdmission,
 } from "../assets/model";
 import { geometryPreviewFailure } from "../assets/model-preview-failure";
+import type { ModelStage } from "../assets/model-progress";
 import { MAX_DISK_RASTER_BYTES } from "../assets/raster-preview-policy";
 import {
   MAX_MEDIA_BYTES,
@@ -135,7 +136,9 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
             job.size < 20 ||
             job.size > 0xffffffff)) ||
         !("preview" in job) ||
-        typeof job.preview !== "boolean"
+        (job.preview !== false &&
+          job.preview !== "card" &&
+          job.preview !== "detail")
       ) {
         send({ id, session, kind: "error", code: "invalid" });
         return;
@@ -144,49 +147,80 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
         "../assets/glb-staging"
       );
       const { inspectGlbFile } = await import("../assets/glb-file-inspection");
+      const report =
+        (stage: ModelStage) => (completed: number, total: number) => {
+          if (completed <= total)
+            send({ id, session, kind: "progress", completed, total, stage });
+        };
+      const detail = job.preview === "detail";
+      const { signal } = controller;
       const result = await withStagedGlb(
         job.stream,
-        controller.signal,
+        signal,
         async (file) => {
-          const details = await inspectGlbFile(file, controller.signal);
-          const preview =
-            job.preview && details.geometryPayload !== "invalid"
-              ? await localGlbGeometry(file, controller.signal)
-                  .then(async (blob) => {
-                    let thumbnailAdmission: RenderAdmission | undefined;
-                    if (details.validationCoverage === "structural") {
-                      try {
-                        thumbnailAdmission = modelRenderAdmission(
-                          new Uint8Array(await blob.arrayBuffer()),
-                          "glb",
-                          true,
-                        );
-                      } catch {
-                        thumbnailAdmission = {
-                          allowed: false,
-                          reason: "structure",
-                        };
-                      }
-                    }
-                    return {
-                      preview: blob,
-                      ...(thumbnailAdmission ? { thumbnailAdmission } : {}),
-                    };
-                  })
-                  .catch((error) => ({
-                    previewFailure: geometryPreviewFailure(error),
-                  }))
-              : {};
-          controller.signal.throwIfAborted();
-          return {
+          const details = await inspectGlbFile(file, signal, {
+            complete: detail,
+            progress: report("verify"),
+          });
+          const inspection = {
             details,
             dependencies: [],
             sourceBytes: file.size,
-            ...preview,
           };
+          if (!job.preview || details.geometryPayload === "invalid")
+            return inspection;
+          if (detail) {
+            const { prepareRenderGlb } = await import("../assets/glb-render");
+            const render = await prepareRenderGlb(
+              file,
+              signal,
+              report("prepare"),
+            ).catch(() => null);
+            signal.throwIfAborted();
+            if (render)
+              return {
+                ...inspection,
+                preview: render.blob,
+                previewDetail: render.texturesReduced
+                  ? ("textures_reduced" as const)
+                  : ("full" as const),
+              };
+          }
+          try {
+            const preview = await localGlbGeometry(
+              file,
+              signal,
+              detail ? report("prepare") : undefined,
+            );
+            signal.throwIfAborted();
+            if (detail)
+              return {
+                ...inspection,
+                preview,
+                previewDetail: "geometry" as const,
+              };
+            if (details.validationCoverage !== "structural")
+              return { ...inspection, preview };
+            let thumbnailAdmission: RenderAdmission;
+            try {
+              thumbnailAdmission = modelRenderAdmission(
+                new Uint8Array(await preview.arrayBuffer()),
+                "glb",
+                true,
+              );
+            } catch {
+              thumbnailAdmission = { allowed: false, reason: "structure" };
+            }
+            return { ...inspection, preview, thumbnailAdmission };
+          } catch (error) {
+            signal.throwIfAborted();
+            return {
+              ...inspection,
+              previewFailure: geometryPreviewFailure(error),
+            };
+          }
         },
-        (completed, total) =>
-          send({ id, session, kind: "progress", completed, total }),
+        report("download"),
         job.size,
       );
       send({ id, session, kind: "result", result });

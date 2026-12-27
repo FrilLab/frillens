@@ -1,3 +1,4 @@
+import { isModelStage, type ModelStage } from "../assets/model-progress";
 import { processingMetrics } from "../runtime/processing-metrics";
 import {
   nextTaskIndex,
@@ -35,7 +36,9 @@ interface Pending {
   cancelling: boolean;
   priority: TaskPriority;
   queuedAt: number;
-  progress?: (completed: number, total: number) => void;
+  progress?: (completed: number, total: number, stage?: ModelStage) => void;
+  /** Restart the deadline while a long stream keeps moving. */
+  extend: () => void;
 }
 
 export class AssetWorker {
@@ -121,6 +124,10 @@ export class AssetWorker {
           clearTimeout(queueTimer);
           finishQueue();
           finishWorker = processingMetrics.start("worker", job.operation);
+          pending.extend();
+        },
+        extend: () => {
+          clearTimeout(timer);
           timer = setTimeout(
             () => {
               this.reset();
@@ -221,7 +228,12 @@ export class AssetWorker {
             data.completed >= 0 &&
             data.completed <= data.total
           ) {
-            item.progress?.(data.completed, data.total);
+            if (item.request.job.operation === "model.stream") item.extend();
+            item.progress?.(
+              data.completed,
+              data.total,
+              isModelStage(data.stage) ? data.stage : undefined,
+            );
           } else if (
             data.kind === "result" &&
             matchesResult(item.request.job, data.result)

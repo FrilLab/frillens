@@ -5,6 +5,7 @@ import type { BudgetSnapshot } from "../runtime/budget";
 import type { QuickDocumentScope } from "../runtime/quick-operation";
 import type { AdvancedPreview } from "./advanced-inspection";
 import type { AssetSourceDetails } from "./metadata";
+import type { ModelProgress } from "./model-progress";
 import type { IsolatedRasterPreview } from "./raster-preview-policy";
 import type { SvgPipelineResult } from "./svg/types";
 import type { VerificationProgressStore } from "./verification-progress";
@@ -112,7 +113,7 @@ export interface PopupSession {
   readObservedGlbPreview: (
     asset: Asset,
     signal: AbortSignal,
-    progress: (bytes: number) => void,
+    progress: (value: ModelProgress) => void,
   ) => Promise<AdvancedPreview>;
   inspectLargeGlb: (
     asset: Asset,
