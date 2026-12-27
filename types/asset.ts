@@ -12,14 +12,7 @@ import type {
 import type { SemanticClassification } from "./semantic";
 
 export type ImageFormat =
-  | "png"
-  | "jpeg"
-  | "webp"
-  | "avif"
-  | "gif"
-  | "svg"
-  | "bmp"
-  | "ico";
+  "png" | "jpeg" | "webp" | "avif" | "gif" | "svg" | "bmp" | "ico";
 
 export type FontFormat = "ttf" | "otf" | "woff" | "woff2";
 
@@ -30,10 +23,7 @@ export type ModelFormat = "glb" | "gltf";
 export type AudioFormat = "mp3" | "wav" | "m4a" | "ogg" | "flac";
 export type MediaFormat = "mp4" | "webm" | "mov" | AudioFormat;
 export type MediaStatus =
-  | "protected"
-  | "stream_manifest"
-  | "stream_or_blob"
-  | "unresolved_stream";
+  "protected" | "stream_manifest" | "stream_or_blob" | "unresolved_stream";
 export type SemanticTextureRole =
   | "environment"
   | "base_color"
@@ -96,13 +86,7 @@ export type AssetFormat =
   | "unknown";
 
 export type AssetCategory =
-  | "image"
-  | "animation"
-  | "vector"
-  | "model"
-  | "font"
-  | "video"
-  | "audio";
+  "image" | "animation" | "vector" | "model" | "font" | "video" | "audio";
 
 export interface AssetClassification {
   format: AssetFormat;
@@ -110,13 +94,7 @@ export interface AssetClassification {
 }
 
 export type AssetSource =
-  | "file"
-  | "network"
-  | "dom"
-  | "background"
-  | "inline"
-  | "data"
-  | "blob";
+  "file" | "network" | "dom" | "background" | "inline" | "data" | "blob";
 
 export interface AcquisitionAttempt {
   strategy:
@@ -220,10 +198,7 @@ export interface PreviewState {
 }
 
 export type OriginalDownloadState =
-  | "verified"
-  | "unverified_allowed"
-  | "unavailable"
-  | "restricted";
+  "verified" | "unverified_allowed" | "unavailable" | "restricted";
 
 /** Page-declared responsive/lazy image; descriptors are not decoded dimensions. */
 export interface DeclaredImageCandidate {

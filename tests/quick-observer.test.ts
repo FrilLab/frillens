@@ -148,7 +148,10 @@ describe("isolated document URL observer", () => {
         { name: unrelated, initiatorType: "css", responseStatus: 0 },
       ].map(
         (entry) =>
-          ({ entryType: "resource", ...entry }) as PerformanceResourceTiming,
+          ({
+            entryType: "resource",
+            ...entry,
+          }) as Partial<PerformanceResourceTiming> as PerformanceResourceTiming,
       ),
     );
     try {

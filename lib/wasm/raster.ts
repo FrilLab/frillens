@@ -2,12 +2,7 @@ import { BINARY_CHUNK_BYTES } from "../assets/binary-source";
 import { loadCore } from "./loader";
 
 export type BinaryValidationStatus =
-  | "valid"
-  | "invalid"
-  | "incomplete"
-  | "limit"
-  | "protected"
-  | "unavailable";
+  "valid" | "invalid" | "incomplete" | "limit" | "protected" | "unavailable";
 
 export type StreamRasterFormat = "png" | "jpeg" | "webp" | "gif" | "avif";
 

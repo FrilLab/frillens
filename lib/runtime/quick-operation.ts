@@ -58,10 +58,7 @@ export interface QuickOperationRequest extends OperationDurationEvidence {
 }
 
 export type OperationRoute =
-  | "direct"
-  | "recommended"
-  | "required"
-  | "unavailable";
+  "direct" | "recommended" | "required" | "unavailable";
 
 export function isPredictablyLongOperation(
   evidence: OperationDurationEvidence,

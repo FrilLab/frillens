@@ -23,8 +23,7 @@ export interface QuickBadgeMessage {
 }
 
 type AppliedTabState =
-  | { enabled: false }
-  | { enabled: true; snapshot: QuickBadgeSnapshot | null };
+  { enabled: false } | { enabled: true; snapshot: QuickBadgeSnapshot | null };
 
 const isTabOrWindowId = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;

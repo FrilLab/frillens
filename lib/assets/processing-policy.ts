@@ -40,12 +40,7 @@ export const OPERATION_CEILINGS = {
 } as const;
 
 export type AcquisitionStrategy =
-  | "complete"
-  | "range"
-  | "stream"
-  | "prefix"
-  | "native_only"
-  | "blocked";
+  "complete" | "range" | "stream" | "prefix" | "native_only" | "blocked";
 
 const STREAM_VALIDATABLE_FORMATS = new Set<AssetFormat>([
   "png",
