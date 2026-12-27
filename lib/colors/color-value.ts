@@ -203,8 +203,7 @@ function parseHash(value: string): ColorParseResult {
 }
 
 type Component =
-  | { kind: "number" | "percentage" | "angle"; value: number }
-  | { kind: "none" };
+  { kind: "number" | "percentage" | "angle"; value: number } | { kind: "none" };
 
 function component(node: csstree.CssNode): Component | null {
   switch (node.type) {

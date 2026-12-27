@@ -38,11 +38,7 @@ export interface SvgDiagnostic {
 }
 
 export type SvgExportMode =
-  | "original"
-  | "sanitized"
-  | "reconstructed"
-  | "png_fallback"
-  | "restricted";
+  "original" | "sanitized" | "reconstructed" | "png_fallback" | "restricted";
 
 export interface SvgSanitizationReport {
   removedElements: number;

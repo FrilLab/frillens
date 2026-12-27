@@ -7,10 +7,7 @@ import {
 } from "./gpu-formats";
 
 export type RenderQualityTier =
-  | "full"
-  | "reduced_textures"
-  | "thumbnail_mip"
-  | "rejected";
+  "full" | "reduced_textures" | "thumbnail_mip" | "rejected";
 
 export interface ModelWorkloadTexture {
   width: number;

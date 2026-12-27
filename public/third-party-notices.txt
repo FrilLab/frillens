@@ -45,8 +45,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 -------------------------------------------------------------------------------
 
 npm @radix-ui/react-compose-refs@1.1.7 [LICENSE]
-npm @radix-ui/react-slot@1.5.3 [LICENSE]
-npm @radix-ui/utils@0.0.5 [LICENSE]
+npm @radix-ui/react-slot@1.5.4 [LICENSE]
+npm @radix-ui/utils@0.0.6 [LICENSE]
 
 MIT License
 
@@ -961,7 +961,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
 -------------------------------------------------------------------------------
 
-npm file-type@22.3.0 [license]
+npm file-type@22.4.0 [license]
 npm uint8array-extras@1.6.0 [license]
 
 MIT License
@@ -976,7 +976,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 -------------------------------------------------------------------------------
 
-npm lucide-react@1.90.0 [LICENSE]
+npm lucide-react@1.94.0 [LICENSE]
 
 ISC License
 
@@ -1180,7 +1180,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 -------------------------------------------------------------------------------
 
-npm strtok3@10.8.0 [LICENSE.txt]
+npm strtok3@10.10.1 [LICENSE.txt]
 
 MIT License
 
