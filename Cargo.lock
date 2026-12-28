@@ -199,9 +199,9 @@ dependencies = [
 
 [[package]]
 name = "otf-fonts-woff"
-version = "0.8.0"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e4cec6499f1375a34cda450a613e515907c2b58f401345e595757d31312723e"
+checksum = "b7ef331208a1b136b9980a05c1ec8dfc3716a4b151e535dc1817bd6c2cc29ba8"
 dependencies = [
  "otf-compress",
 ]
