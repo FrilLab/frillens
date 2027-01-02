@@ -376,7 +376,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 -------------------------------------------------------------------------------
 
-npm dompurify@3.5.1 [LICENSE]
+npm dompurify@3.5.2 [LICENSE]
 
 
                                  Apache License
@@ -583,7 +583,7 @@ npm dompurify@3.5.1 [LICENSE]
 
 -------------------------------------------------------------------------------
 
-npm dompurify@3.5.1 [LICENSE-MPL]
+npm dompurify@3.5.2 [LICENSE-MPL]
 
 Mozilla Public License Version 2.0
 ==================================
@@ -976,7 +976,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 -------------------------------------------------------------------------------
 
-npm lucide-react@1.94.0 [LICENSE]
+npm lucide-react@1.96.0 [LICENSE]
 
 ISC License
 
@@ -1258,7 +1258,7 @@ SOFTWARE.
 
 -------------------------------------------------------------------------------
 
-npm three@0.187.0 [LICENSE]
+npm three@0.188.0 [LICENSE]
 
 The MIT License
 
